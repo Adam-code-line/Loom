@@ -1,0 +1,161 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { ChatMessage } from "@/lib/chat/types";
+
+/**
+ * 把对话从"内存里的一段数组"变成"服务端有记录的一段对话"。
+ *
+ * 三条设计原则：
+ *
+ * 1. **用到才建**。进入 /c/new 不会立刻写一条空会话进库——
+ *    用户点了「新对话」然后走开的概率很高，那些空记录会淹掉项目列表。
+ *    真正发出第一条消息时才创建会话，然后原地把地址栏换成 /c/<真实 id>。
+ *
+ * 2. **地址栏用 history.replaceState 而不是 router.replace**。
+ *    /c/new → /c/<id> 是同一个页面的参数变化；走 Next 的路由跳转会让 RSC 重新渲染，
+ *    ChatPanel 拿到新的 initialMessages 后整体重挂，正在流式输出的内容会被清掉。
+ *    replaceState 只改 URL，不动 React 树，用户按刷新时又能正确落到真实会话上。
+ *
+ * 3. **流式过程中不落库**。只在"这一轮结束了"（isStreaming 变 false）之后同步一次，
+ *    并且用签名去重，避免无关的重渲染又发一遍请求。
+ *    同步是整批 upsert 语义（见 /api/conversations/[id]/messages），因此天然幂等。
+ */
+
+export interface ConversationSyncState {
+  /** 真实会话 id；用户还没发过消息时为 null。 */
+  conversationId: string | null;
+  /** 服务端根据首条用户输入生成的标题；未生成时为 null。 */
+  title: string | null;
+  saving: boolean;
+  error: string | null;
+  /** 清空对话：先清本地消息，再把服务端记录收敛为空。 */
+  clear: () => Promise<void>;
+}
+
+export function useConversationSync(options: {
+  /** 首屏从服务端带来的会话 id；/c/new 时为 null。 */
+  conversationId: string | null;
+  providerId: string;
+  modelId: string;
+  /** 实时消息（来自 useChatStream）。 */
+  messages: ChatMessage[];
+  isStreaming: boolean;
+}): ConversationSyncState {
+  const { conversationId, providerId, modelId, messages, isStreaming } = options;
+
+  const [id, setId] = useState<string | null>(conversationId);
+  const [title, setTitle] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  /** 上一次成功落库的内容签名，用来跳过重复同步。 */
+  const savedSignature = useRef<string>("");
+  /** 是否已经清空过：清空后本地消息为空，不应该再触发"创建会话"。 */
+  const clearedRef = useRef(false);
+
+  /** 内容签名：条数 + 每条的长度 + 末条 id 足以识别"内容变了"。 */
+  const signature = messages
+    .map((m) => `${m.id}:${m.content.length}`)
+    .join("|");
+
+  useEffect(() => {
+    if (isStreaming) return;
+    if (messages.length === 0) return;
+    if (signature === savedSignature.current) return;
+
+    let cancelled = false;
+
+    async function persist() {
+      setSaving(true);
+      setError(null);
+      try {
+        let targetId = id;
+
+        if (!targetId) {
+          const created = await fetch("/api/conversations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ providerId, modelId }),
+          });
+          const data = (await created.json()) as {
+            conversation?: { id: string };
+            error?: string;
+          };
+          if (!created.ok || !data.conversation) {
+            throw new Error(data.error ?? `创建会话失败（HTTP ${created.status}）`);
+          }
+          targetId = data.conversation.id;
+          if (cancelled) return;
+          setId(targetId);
+          // 只改地址栏，不触发导航（见文件头说明）。
+          window.history.replaceState(null, "", `/c/${targetId}`);
+        }
+
+        const res = await fetch(`/api/conversations/${targetId}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages }),
+        });
+        const data = (await res.json()) as { error?: string; title?: string };
+        if (!res.ok) {
+          throw new Error(data.error ?? `保存消息失败（HTTP ${res.status}）`);
+        }
+        if (!cancelled) {
+          savedSignature.current = signature;
+          // 标题由服务端在首条用户消息落库时生成，回传后同步到顶栏。
+          if (data.title) setTitle(data.title);
+        }
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (!cancelled) setSaving(false);
+      }
+    }
+
+    void persist();
+    return () => {
+      cancelled = true;
+    };
+    // signature 已经编码了 messages 的内容，因此不必把 messages 本身放进依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature, isStreaming, id, providerId, modelId]);
+
+  /** 切换模型时同步到会话上：让"这个会话用什么模型"在刷新后仍然成立。 */
+  useEffect(() => {
+    if (!id || clearedRef.current) return;
+    const controller = new AbortController();
+    void fetch(`/api/conversations/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ providerId, modelId }),
+      signal: controller.signal,
+    }).catch(() => {
+      // 改模型失败不影响对话本身，静默即可；真正的错误会在发送消息时暴露。
+    });
+    return () => controller.abort();
+  }, [id, providerId, modelId]);
+
+  const clear = useCallback(async () => {
+    clearedRef.current = true;
+    savedSignature.current = "";
+    if (!id) return;
+    setSaving(true);
+    try {
+      // replace: true 表示"服务端应以此为全集"，于是传空数组即清空。
+      await fetch(`/api/conversations/${id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: [], replace: true }),
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+      clearedRef.current = false;
+    }
+  }, [id]);
+
+  return { conversationId: id, title, saving, error, clear };
+}

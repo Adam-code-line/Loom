@@ -1,0 +1,142 @@
+// Loom 持久化层（SQLite）。
+//
+// 设计取舍：
+//  1. 用 SQLite 起步，但 schema 里不出现任何 SQLite 专有特性，
+//     之后换 Postgres 只需改 provider + DATABASE_URL。
+//  2. 复杂对象（区块数组、块负载）以 JSON 字符串列存放，而不是拆成关系表。
+//     原因：这些结构的形状由 Registry 里的 Zod schema 在运行时决定，
+//     一旦拆表，每新增一个扩展区块就要改数据库。但它们不是"不透明 blob"——
+//     仍然会解析成 Block 行为"派生索引"（见 src/lib/db-mappers.ts 的说明）。
+//  3. 所有业务实体的主键由应用侧生成（art_xxx / msg_xxx），
+//     因为客户端要先本地乐观更新、再落库；服务端 upsert 按这个 id 保证幂等。
+//     只有扩展元数据这类纯服务端产物用 cuid。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// 模型配置：用户在「模型设置」里启用的 Provider / Model 组合。
+/// 首次启动会从 Registry 同步一份内置清单进来，用户可在此禁用或改默认。
+model ModelConfig {
+  id          String   @id @default(cuid())
+  providerId  String
+  modelId     String
+  displayName String?
+  enabled     Boolean  @default(true)
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([providerId, modelId])
+}
+
+/// 一次会话。标题在首条用户消息落库时自动取前若干字，之后可手动改。
+model Conversation {
+  id         String    @id @default(cuid())
+  title      String    @default("新对话")
+  providerId String
+  modelId    String
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  messages   Message[]
+
+  // 项目列表按最近活跃排序，这是唯一的查询模式。
+  @@index([updatedAt])
+}
+
+/// 一条消息。content 是"原始文本"，是唯一的事实来源；
+/// blocks 是它解析后的派生索引，用途见下面的 Block 注释。
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String // user | assistant
+  content        String
+  inputTokens    Int?
+  outputTokens   Int?
+  done           Boolean      @default(true)
+  aborted        Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  blocks         Block[]
+
+  @@index([conversationId, createdAt])
+}
+
+/// 消息里的富内容块（chart / canvas / artifact / component）。
+///
+/// 为什么既然有了 Message.content 还要单独存一份？
+/// 因为 content 里的块是"文本里的 ```fence```"，要拿到它们必须把整段文本跑一遍解析器。
+/// 拆出来之后，「找出所有被提升过的工件」「统计图表块用了多少种」这类问题
+/// 可以在数据库里直接回答，而不必把全部消息读进内存再正则。
+/// 渲染仍然以 content 为准（这样块的解析规则升级后历史消息会自动跟着变），
+/// Block 行只是索引，允许重建。
+model Block {
+  id        String  @id @default(cuid())
+  messageId String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  kind      String // markdown | component | chart | canvas | artifact
+  payload   String // JSON，即该块的完整负载
+  ordinal   Int     @default(0)
+
+  @@index([messageId, ordinal])
+}
+
+/// 工件：从对话"提升"出来、可在工作台逐块精修的页面。
+/// blocks 列是 ArtifactBlockNode[] 的 JSON（见 src/lib/artifacts/types.ts）。
+model Artifact {
+  id          String     @id @default(cuid())
+  name        String     @default("未命名工件")
+  description String     @default("")
+  themeId     String     @default("slate")
+  blocks      String     @default("[]")
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  publishedAt DateTime?
+  /// 已发布时才有；分享链接 /p/<shareId>。同时作为"是否已发布"的判断依据。
+  shareId     String?    @unique
+  snapshots   Snapshot[]
+
+  @@index([updatedAt])
+}
+
+/// 发布快照。
+///
+/// 关键设计：快照把区块内容**冻结**一份，而不是发布时只记 artifactId 让分享页去 join。
+/// 这样作者在工作台继续改动、甚至删除工件，已经发出去的分享页看到的仍是当时那一版——
+/// 分享链接是给别人看的，"我改了一下结果对方看到的也变了"是明确的 bug 而非特性。
+model Snapshot {
+  id          String   @id @default(cuid())
+  shareId     String   @unique
+  artifactId  String
+  artifact    Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  title       String
+  description String   @default("")
+  themeId     String
+  blocks      String // JSON，发布瞬间的快照
+  views       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// 扩展元数据：把 Registry 里扫描到的扩展持久化一份，
+/// 用于「扩展管理」页展示来源（内置 / 用户）与启用状态。
+/// 注意：Registry 才是扩展是否"真的存在"的事实来源，
+/// 这张表只是它的可编辑元信息（是否启用、备注），两者按 (kind, name) 对齐。
+model Extension {
+  id          String   @id @default(cuid())
+  kind        String // block | provider | theme
+  name        String
+  source      String   @default("builtin") // builtin | user
+  enabled     Boolean  @default(true)
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([kind, name])
+}

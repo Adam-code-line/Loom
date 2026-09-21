@@ -1,0 +1,154 @@
+import Link from "next/link";
+import { ArrowLeft, Layers, MessageSquare, Plus } from "lucide-react";
+
+import { ArtifactGrid } from "@/components/projects/ArtifactGrid";
+import { DeleteButton } from "@/components/projects/DeleteButton";
+import { prisma } from "@/lib/db";
+import { toArtifact } from "@/lib/db-mappers";
+import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
+
+/**
+ * 项目管理 /projects
+ *
+ * 把"对话"和"工件"两类产物放在同一页：它们是同一条链路的上下游
+ * （对话里提升出工件），分开放会让用户来回跳。
+ *
+ * 整页走 RSC 直接读库：这里的数据没有实时性要求（不像工作台里正在编辑的页面），
+ * 服务端渲染能让首屏直接出内容，也少一层客户端状态要维护。
+ * 需要交互的删除按钮拆成客户端组件。
+ */
+export const dynamic = "force-dynamic";
+
+export default async function ProjectsPage() {
+  const [conversations, artifactRows] = await Promise.all([
+    prisma.conversation.findMany({
+      orderBy: { updatedAt: "desc" },
+      take: 50,
+      include: {
+        _count: { select: { messages: true } },
+        messages: { orderBy: { createdAt: "desc" }, take: 1 },
+      },
+    }),
+    prisma.artifact.findMany({ orderBy: { updatedAt: "desc" }, take: 100 }),
+  ]);
+
+  const artifacts = artifactRows.map(toArtifact);
+
+  return (
+    <div className="min-h-screen bg-transparent">
+      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex size-7 items-center justify-center rounded-lg border border-foreground/12 bg-card text-muted-foreground transition hover:text-foreground"
+              title="回到首页"
+            >
+              <ArrowLeft className="size-3.5" />
+            </Link>
+            <span className="inline-flex size-7 items-center justify-center rounded-lg bg-brand text-white">
+              <Layers className="size-3.5" />
+            </span>
+            <span className="text-sm font-medium text-foreground">我的项目</span>
+          </div>
+          <Link
+            href="/c/new"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition hover:opacity-90"
+          >
+            <Plus className="size-3.5" />
+            新对话
+          </Link>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 py-8">
+        {/* 对话 */}
+        <section>
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">
+              对话
+            </h2>
+            <span className="text-xs text-muted-foreground">
+              {conversations.length} 段
+            </span>
+          </div>
+
+          {conversations.length === 0 ? (
+            <div className="mt-4 rounded-2xl border border-dashed border-foreground/15 p-8 text-center">
+              <p className="text-sm text-muted-foreground">
+                还没有对话记录。去
+                <Link
+                  href="/c/new"
+                  className="mx-1 font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                >
+                  开始一段对话
+                </Link>
+                ，让 AI 帮你写点东西或生成一个页面。
+              </p>
+            </div>
+          ) : (
+            <div className="mt-4 overflow-hidden rounded-2xl border border-foreground/10 bg-card shadow-panel">
+              <div className="panel-header-surface border-b border-foreground/[0.07] px-4 py-2 text-xs uppercase tracking-wider text-muted-foreground">
+                最近活跃
+              </div>
+              <ul className="divide-y divide-foreground/[0.07]">
+                {conversations.map((conversation) => {
+                  const last = conversation.messages[0];
+                  return (
+                    <li
+                      key={conversation.id}
+                      className="flex items-center gap-3 px-4 py-3 transition hover:bg-muted/40"
+                    >
+                      <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-foreground/12 text-muted-foreground">
+                        <MessageSquare className="size-3.5" />
+                      </span>
+                      <Link
+                        href={`/c/${conversation.id}`}
+                        className="min-w-0 flex-1"
+                      >
+                        <div className="truncate text-sm font-medium text-foreground">
+                          {conversation.title}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {last
+                            ? markdownToPlainText(last.content, 90)
+                            : "（还没有消息）"}
+                        </div>
+                      </Link>
+                      <div className="hidden shrink-0 text-right text-[11px] text-muted-foreground sm:block">
+                        <div>{formatRelativeTime(conversation.updatedAt.getTime())}</div>
+                        <div>
+                          {conversation._count.messages} 条 · {conversation.modelId}
+                        </div>
+                      </div>
+                      <DeleteButton
+                        url={`/api/conversations/${conversation.id}`}
+                        confirmText={`删除对话「${conversation.title}」？该操作不可撤销。`}
+                        label=""
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </section>
+
+        {/* 工件 */}
+        <section className="mt-12">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">
+              工件
+            </h2>
+            <span className="text-xs text-muted-foreground">
+              {artifacts.length} 个
+            </span>
+          </div>
+          <div className="mt-4">
+            <ArtifactGrid initial={artifacts} />
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

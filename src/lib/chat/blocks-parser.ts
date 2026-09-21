@@ -87,17 +87,19 @@ export function parseBlocks(source: string): Block[] {
  * 把围栏体解析成对应 kind 的 Block。校验失败返回 null（由调用方决定降级策略）。
  */
 function tryParseFence(body: string, kind: string): Block | null {
+  // 错误日志里附 body 片段（前 200 字），便于排查 AI 实际输出了什么
+  const bodySnippet = body.length > 200 ? body.slice(0, 200) + "…" : body;
+
   let json: unknown;
   try {
     json = JSON.parse(body.trim());
   } catch {
-    console.error(`[blocks-parser] ${kind} 围栏 JSON 解析失败`);
+    console.error(`[blocks-parser] ${kind} 围栏 JSON 解析失败:`, bodySnippet);
     return null;
   }
 
-  // 容错：AI 偶尔把 canvas 围栏写成 [{"op":"rect",...},...]（裸 ops 数组）。
-  // 对 canvas 来说这个数组本身就是完整内容，缺的只是外壳；
-  // chart / artifact / component 的裸数组无法恢复元数据，不强包。
+  // 容错 1：AI 偶尔把 canvas 围栏写成裸数组 [{"op":"rect",...},...]，
+  // 缺的只是外壳。chart / artifact / component 的裸数组无法恢复元数据。
   if (Array.isArray(json)) {
     if (kind === "canvas") {
       console.warn(
@@ -106,14 +108,14 @@ function tryParseFence(body: string, kind: string): Block | null {
       json = { ops: json };
     } else {
       console.error(
-        `[blocks-parser] ${kind} 围栏 body 是裸数组（schema 要求对象）`,
+        `[blocks-parser] ${kind} 围栏 body 是裸数组（schema 要求对象）: ${bodySnippet}`,
       );
       return null;
     }
   }
 
   if (!json || typeof json !== "object") {
-    console.error(`[blocks-parser] ${kind} 围栏 JSON 不是对象`);
+    console.error(`[blocks-parser] ${kind} 围栏 JSON 不是对象:`, bodySnippet);
     return null;
   }
   // 强制 kind 与磁盘匹配：防 LLM 写错
@@ -121,13 +123,102 @@ function tryParseFence(body: string, kind: string): Block | null {
   if (!(json as Record<string, unknown>).id) {
     (json as Record<string, unknown>).id = nid("blk");
   }
+
+  // 容错 2：CanvasOp 偶尔缺 op 判别字段（只给 {x,y,w,h} / {x1,y1,x2,y2}），
+  // 或用 type / kind 替代 op，或写中文/长名 op。逐项尝试恢复。
+  if (kind === "canvas") {
+    const ops = (json as { ops?: unknown }).ops;
+    if (Array.isArray(ops)) {
+      (json as Record<string, unknown>).ops = ops.map(recoverCanvasOp);
+    }
+  }
+
   const result = BlockSchema.safeParse(json);
   if (!result.success) {
     console.error(
       `[blocks-parser] ${kind} 围栏 schema 校验失败：`,
       result.error.issues,
+      "\n原始 body:",
+      bodySnippet,
     );
     return null;
   }
   return result.data;
+}
+
+/**
+ * 恢复 CanvasOp 的 op 判别字段。
+ *   - 已有 op：尝试归一（中文 / 长名 → schema 接受的字面量），归一失败保留原值让 schema 报
+ *   - 别名 type / kind：转 op 后归一
+ *   - 完全没有 op 但有特征字段：按字段推断
+ *   - 推断不出来：原样返回，让 schema 报
+ */
+function recoverCanvasOp(op: unknown): unknown {
+  if (!op || typeof op !== "object") return op;
+  const o = { ...(op as Record<string, unknown>) };
+
+  // 已有 op：尝试归一
+  if (typeof o.op === "string") {
+    const norm = normalizeOpName(o.op);
+    if (norm) o.op = norm;
+    return o;
+  }
+
+  // 别名：type / kind → op
+  for (const key of ["type", "kind"] as const) {
+    if (typeof o[key] === "string") {
+      const norm = normalizeOpName(o[key]);
+      if (norm) {
+        o.op = norm;
+        delete o[key];
+        return o;
+      }
+    }
+  }
+
+  // 字段推断（理论上互斥，但顺序保证优先级：text > circle > line > rect）
+  if (typeof o.text === "string") {
+    o.op = "text";
+  } else if ("cx" in o && "cy" in o && "r" in o) {
+    o.op = "circle";
+  } else if ("x1" in o && "x2" in o) {
+    o.op = "line"; // line / arrow 字段相同，缺省当 line
+  } else if ("w" in o && "h" in o) {
+    o.op = "rect";
+  }
+
+  return o;
+}
+
+/**
+ * 把 AI 写的 op 别名归一到 schema 接受的 5 个字面量之一，无法识别返回 null。
+ */
+function normalizeOpName(
+  name: string,
+): "rect" | "circle" | "line" | "text" | "arrow" | null {
+  const k = name.toLowerCase().trim();
+  switch (k) {
+    case "rect":
+    case "rectangle":
+    case "矩形":
+    case "长方形":
+      return "rect";
+    case "circle":
+    case "圆":
+    case "圆形":
+      return "circle";
+    case "line":
+    case "直线":
+    case "线":
+      return "line";
+    case "text":
+    case "文字":
+    case "文本":
+      return "text";
+    case "arrow":
+    case "箭头":
+      return "arrow";
+    default:
+      return null;
+  }
 }

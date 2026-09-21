@@ -4,7 +4,6 @@ import { getPreviewTheme } from "@/lib/artifacts/themes";
 import type { ArtifactBlockNode } from "@/lib/artifacts/types";
 import { ensureExtensions } from "@/lib/extensions/loader";
 import { getBlock } from "@/lib/extensions/registry";
-import { defaultTheme } from "@/themes/default";
 
 /**
  * 分享页的只读正文（服务端组件）。
@@ -74,7 +73,7 @@ export function SharedArtifact({
         }
         return (
           <div key={node.id}>
-            {spec.render({ payload: node.props as never, theme: defaultTheme })}
+            {spec.render({ payload: node.props as never })}
           </div>
         );
       })}

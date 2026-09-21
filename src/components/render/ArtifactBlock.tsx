@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { ArrowUpRight, Layers } from "lucide-react";
 
 import { getBlock } from "@/lib/extensions/registry";
-import { defaultTheme } from "@/themes/default";
 import { createAndSave } from "@/lib/artifacts/store";
 import { draftFromArtifactBlock } from "@/lib/artifacts/promote";
 import { normalizeBlocks } from "@/lib/artifacts/normalize";
@@ -77,7 +76,7 @@ export function ArtifactBlock({ block }: { block: ArtifactBlockT }) {
 
       <div className="p-4">
         {spec ? (
-          spec.render({ payload: block.payload, theme: defaultTheme })
+          spec.render({ payload: block.payload })
         ) : pageBlocks.length > 0 ? (
           <div className="space-y-2">
             {pageBlocks.map((node) => (

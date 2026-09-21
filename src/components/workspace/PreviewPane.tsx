@@ -8,7 +8,6 @@ import type { Artifact, ViewportId } from "@/lib/artifacts/types";
 import { VIEWPORTS, getViewport } from "@/lib/artifacts/types";
 import { themeToCss } from "@/lib/artifacts/themes";
 import { getBlock } from "@/lib/extensions/registry";
-import { defaultTheme } from "@/themes/default";
 import { cn } from "@/lib/utils";
 
 /**
@@ -179,7 +178,7 @@ function ArtifactBody({
             data-loom-selected={node.id === selectedId ? "true" : "false"}
           >
             {spec ? (
-              spec.render({ payload: node.props as never, theme: defaultTheme })
+              spec.render({ payload: node.props as never })
             ) : (
               <div
                 className="flex min-h-[140px] flex-col items-center justify-center gap-1 border border-dashed"

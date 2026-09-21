@@ -1,7 +1,6 @@
 "use client";
 
 import { getBlock } from "@/lib/extensions/registry";
-import { defaultTheme } from "@/themes/default";
 import type { ComponentBlockT } from "@/lib/chat/blocks-schema";
 
 /**
@@ -25,5 +24,5 @@ export function ComponentBlock({ block }: { block: ComponentBlockT }) {
       </div>
     );
   }
-  return <>{spec.render({ payload: block.props, theme: defaultTheme })}</>;
+  return <>{spec.render({ payload: block.props })}</>;
 }

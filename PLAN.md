@@ -136,8 +136,7 @@ D:\code\loom\
     ├── extensions/                          ← 用户扩展根（git tracked）
     │   ├── blocks/                          ← 示例：pricing-card
     │   ├── providers/                       ← 示例：离线演示 Provider（无 Key 时注册）
-    │   ├── themes/  tools/
-    └── themes/                              ← 内置主题 default / gradient
+    │   ├── themes/  tools/                  ← themes/ 当前仅占位（CSS 变量走 globals.css）
 ```
 
 ---
@@ -148,7 +147,6 @@ D:\code\loom\
 
 - [x] Next.js 15 + TS + Tailwind + shadcn 风格 UI 原语
 - [x] `lib/extensions/` 运行时注册表与加载器（import 顺序即优先级：reset → builtins → @/extensions）
-- [x] `src/themes/` 内置主题 token（default 木色 / gradient 焦糖，已知无消费者；见遗留问题）
 - [x] `src/extensions/` 用户扩展点（每目录 README + 示例）
 - [x] 首页中文界面 + 现代 SaaS 单色蓝视觉（`app/globals.css`），`pnpm dev` 验证通过
 
@@ -292,4 +290,4 @@ export type Theme = {
 | 3 | 版本回滚无 UI（Snapshot 数据已具备） | `app/workspace/` |
 | 4 | seed.ts 未写 | `prisma/` |
 | 5 | 超长消息 > 8000 字符只显示"正在展开" | `lib/chat/markdown.tsx` |
-| 6 | `src/themes/default/` 与 `src/themes/gradient/` 的木色 / 焦糖 token 无消费者；UI 实际用 `app/globals.css` 单色蓝 + `src/lib/artifacts/themes.ts` 的工件预览主题 | `src/themes/` |
+| 6 | BlockSpec.render 的 `theme` 参数无消费者（已移除），`src/themes/default/` 与 `src/themes/gradient/` 的木色 / 焦糖 token 已清理；UI 实际用 `app/globals.css` 单色蓝 + `src/lib/artifacts/themes.ts` 的工件预览主题 | `src/themes/` |

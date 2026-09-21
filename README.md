@@ -71,9 +71,8 @@ pnpm dev                             # http://localhost:3000
 │   ├── extensions/                 # 用户扩展点（git tracked）
 │   │   ├── blocks/                 # 自定义块（示例：pricing-card）
 │   │   ├── providers/              # 自定义 LLM Provider（示例：离线演示）
-│   │   ├── themes/                 # 自定义主题
+│   │   ├── themes/                 # 主题扩展占位（CSS 变量级，详见目录 README）
 │   │   └── tools/                  # AI 可调用工具（占位）
-│   └── themes/                     # 内置主题（default / gradient）
 ├── prisma/schema.prisma            # 七张表
 ├── docs/                           # 技术难点与踩坑记录
 ├── PLAN.md                         # 实施计划与进度

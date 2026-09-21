@@ -1,13 +1,11 @@
 import { registerBuiltinProviders } from "@/lib/llm/providers";
 import { registerBuiltinBlocks } from "@/lib/chat/builtin-blocks";
 import { registerBuiltinLayoutBlocks } from "@/components/blocks";
-import { defaultTheme } from "@/themes/default";
-import { gradientTheme } from "@/themes/gradient";
 
-import { markRegisteredAsBuiltin, registerTheme } from "./registry";
+import { markRegisteredAsBuiltin } from "./registry";
 
 /**
- * 注册**全部内置扩展**：主题 → Provider → 协议块 → 布局区块。
+ * 注册**全部内置扩展**：Provider → 协议块 → 布局区块。
  *
  * 为什么这是一个模块副作用，而不是 `loadExtensions()` 里的几行调用：
  *
@@ -22,11 +20,10 @@ import { markRegisteredAsBuiltin, registerTheme } from "./registry";
  *   把内置注册也变成一个模块副作用、并让 loader 按 `reset → builtins → @/extensions`
  *   的顺序 import，顺序就完全由 import 排列决定，符合直觉且可读。
  *
- * 注意：主题（themes/default、themes/gradient）只是模块级导出的常量对象，
- * 不做自注册，因此必须在这里显式 registerTheme。
+ * 主题不在这里注册：内置主题的 `--brand-from/-via/-to` token 没有任何渲染器消费，
+ * 工件预览主题走 `lib/artifacts/themes.ts` 的 4 套独立变量表；用户要换主题就在
+ * `src/extensions/themes/` 下 registerTheme（占位，里程碑 7 之前不会真用上）。
  */
-registerTheme(defaultTheme);
-registerTheme(gradientTheme);
 registerBuiltinProviders();
 registerBuiltinBlocks();
 registerBuiltinLayoutBlocks();

@@ -1,0 +1,220 @@
+"use client";
+
+import { useCallback, useRef, useState } from "react";
+import { nid } from "@/lib/utils";
+import type { ChatMessage, ChatUsage } from "@/lib/chat/types";
+
+/**
+ * 流式聊天 Hook。
+ *
+ *   - 客户端 fetch /api/chat，按 NDJSON 行解析 `{ delta, done, usage, error }`。
+ *   - 助手消息在生成过程中以"空消息 + delta 追加"形式存在；渲染层可据此显示光标。
+ *   - 用 AbortController 支持"停止生成"：取消后会保留已吐出文本，并把该条标记为 aborted。
+ *   - 总用量在每次收尾帧累加，对应顶部 UsageBadge 的累计输入/输出 token。
+ *
+ * 返回值稳定：sendMessage / stop / reset 都用 useCallback 缓存，messages 用不可变更新。
+ */
+export function useChatStream(options: {
+  providerId: string;
+  model: string;
+  /**
+   * 可选的系统提示词。工作台用它把"当前工件的 JSON + 可用区块清单"注入对话，
+   * 让模型知道自己在改一页具体的落地页，而不是在闲聊。
+   * 放在 options 里而不是 UI 层拼接，是为了避免它被当成用户消息显示。
+   */
+  systemPrompt?: string;
+  /**
+   * 首屏由服务端恢复的历史消息。
+   *
+   * 用惰性初始值而不是"effect 里 setMessages"：后者会先渲染一帧空对话、
+   * 再把历史灌进来，视觉上是明显的闪一下，而且那一帧里 isStreaming=false、
+   * 消息为空，会让"自动保存"逻辑误判成"用户清空了对话"。
+   */
+  initialMessages?: ChatMessage[];
+}) {
+  const [messages, setMessages] = useState<ChatMessage[]>(
+    () => options.initialMessages ?? [],
+  );
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [totalUsage, setTotalUsage] = useState<ChatUsage>(() =>
+    // 历史消息的用量也要计入，否则刷新后顶部用量徽章会归零。
+    (options.initialMessages ?? []).reduce<ChatUsage>(
+      (acc, m) => ({
+        inputTokens: acc.inputTokens + (m.usage?.inputTokens ?? 0),
+        outputTokens: acc.outputTokens + (m.usage?.outputTokens ?? 0),
+      }),
+      { inputTokens: 0, outputTokens: 0 },
+    ),
+  );
+
+  // 当前进行中的请求控制器；外部调用 stop() 时用它 abort 上游 fetch。
+  const abortRef = useRef<AbortController | null>(null);
+
+  const sendMessage = useCallback(
+    async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || isStreaming) return;
+
+      const userMsg: ChatMessage = {
+        id: nid("msg"),
+        role: "user",
+        content: trimmed,
+        createdAt: Date.now(),
+      };
+      const assistantMsg: ChatMessage = {
+        id: nid("msg"),
+        role: "assistant",
+        content: "",
+        createdAt: Date.now(),
+        done: false,
+      };
+
+      // 用函数式 setState 拿到最新的 messages 列表，避免闭包陷阱。
+      let nextMessages: ChatMessage[] = [];
+      setMessages((prev) => {
+        nextMessages = [...prev, userMsg, assistantMsg];
+        return nextMessages;
+      });
+
+      setError(null);
+      setIsStreaming(true);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            providerId: options.providerId,
+            model: options.model,
+            // 只把"用户原始输入 + 助手原始输出"交给后端，不传 usage/id 等 UI 字段。
+            messages: [
+              ...(options.systemPrompt
+                ? [{ role: "system" as const, content: options.systemPrompt }]
+                : []),
+              ...[...nextMessages]
+                .filter(
+                  (m) => m.role === "user" || (m.role === "assistant" && m.done),
+                )
+                .map((m) => ({ role: m.role, content: m.content })),
+            ],
+          }),
+          signal: controller.signal,
+        });
+
+        if (!res.ok || !res.body) {
+          throw new Error(`聊天流请求失败：HTTP ${res.status}`);
+        }
+
+        // 逐行消费 NDJSON。增量 delta 直接拼到对应 assistant 消息。
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        let aborted = false;
+        const assistantId = assistantMsg.id;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let sep = buffer.indexOf("\n");
+          while (sep !== -1) {
+            const line = buffer.slice(0, sep).trim();
+            buffer = buffer.slice(sep + 1);
+            if (line) {
+              try {
+                const chunk = JSON.parse(line) as {
+                  delta?: string;
+                  done?: boolean;
+                  usage?: ChatUsage;
+                  error?: string;
+                };
+                if (chunk.error) {
+                  setError(chunk.error);
+                }
+                if (chunk.delta) {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === assistantId
+                        ? { ...m, content: m.content + chunk.delta }
+                        : m,
+                    ),
+                  );
+                }
+                if (chunk.done) {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === assistantId
+                        ? {
+                            ...m,
+                            done: true,
+                            aborted,
+                            usage: chunk.usage,
+                          }
+                        : m,
+                    ),
+                  );
+                  if (chunk.usage) {
+                    setTotalUsage((prev) => ({
+                      inputTokens:
+                        prev.inputTokens + (chunk.usage?.inputTokens ?? 0),
+                      outputTokens:
+                        prev.outputTokens + (chunk.usage?.outputTokens ?? 0),
+                    }));
+                  }
+                }
+              } catch {
+                // 不可解析的行忽略：上游可能偶发心跳/统计帧。
+              }
+            }
+            sep = buffer.indexOf("\n");
+          }
+        }
+      } catch (e: unknown) {
+        // 主动 abort 走正常路径：把消息标记为 aborted，不算入 error。
+        if (
+          e instanceof DOMException &&
+          e.name === "AbortError"
+        ) {
+          const assistantId = assistantMsg.id;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId ? { ...m, done: true, aborted: true } : m,
+            ),
+          );
+        } else {
+          const message = e instanceof Error ? e.message : String(e);
+          setError(message);
+        }
+      } finally {
+        setIsStreaming(false);
+        abortRef.current = null;
+      }
+    },
+    [options.providerId, options.model, options.systemPrompt, isStreaming],
+  );
+
+  const stop = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
+
+  const reset = useCallback(() => {
+    abortRef.current?.abort();
+    setMessages([]);
+    setError(null);
+    setTotalUsage({ inputTokens: 0, outputTokens: 0 });
+  }, []);
+
+  return {
+    messages,
+    sendMessage,
+    stop,
+    reset,
+    isStreaming,
+    error,
+    totalUsage,
+  };
+}

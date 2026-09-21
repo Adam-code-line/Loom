@@ -1,0 +1,212 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, Cpu, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { ModelCatalog, ModelOption } from "@/lib/chat/types";
+
+/**
+ * 顶部模型切换器。
+ *
+ *   - 客户端组件，初始化时 fetch /api/models 拿到 Provider + Model 二级列表。
+ *   - 用一个本地 <details> 下拉实现"两级选择"：外层选 Provider，内层选 Model。
+ *   - 切换后通过 onChange 把"最终选定的 model"通知父组件（ChatPanel），
+ *     ChatPanel 会把它喂给 useChatStream，触发下一次请求走新模型。
+ *
+ * 主题色仅在「当前激活的 Provider / Model」上画一个点，其它位置全部黑白灰。
+ */
+export function ModelSwitcher({
+  value,
+  onChange,
+}: {
+  value: ModelOption;
+  onChange: (next: ModelOption) => void;
+}) {
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/models")
+      .then((r) => r.json() as Promise<ModelCatalog>)
+      .then((data) => {
+        if (!cancelled) setCatalog(data);
+      })
+      .catch((e) => {
+        console.error("[ModelSwitcher] 拉取模型列表失败：", e);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const provider = useMemo(
+    () => catalog?.providers.find((p) => p.id === value.providerId),
+    [catalog, value.providerId],
+  );
+  const models = provider?.models ?? [];
+
+  /**
+   * 首屏兜底：catalog 到达之前，`defaultModelOption()` 给的是一个写死的选项（DeepSeek）。
+   * 如果那个供应商其实没配 Key（`configured === false`），用户第一次发消息必然失败，
+   * 而界面上完全看不出原因。所以拿到 catalog 后立刻检查当前选项是否可用，
+   * 不可用就自动切到第一个"已配置且有模型"的供应商。
+   *
+   * 只在当前选项不可用时才动，避免与用户的手动选择打架。
+   */
+  useEffect(() => {
+    if (!catalog) return;
+    const usable = (p: ModelCatalog["providers"][number]) =>
+      p.configured !== false && p.models.length > 0;
+
+    if (provider && usable(provider)) return;
+
+    const fallback = catalog.providers.find(usable);
+    if (!fallback) return;
+    const first = fallback.models[0];
+    if (fallback.id === value.providerId && first.id === value.modelId) return;
+
+    onChange({
+      providerId: fallback.id,
+      providerDisplayName: fallback.displayName,
+      modelId: first.id,
+      modelDisplayName: first.displayName,
+    });
+  }, [catalog, provider, value.providerId, value.modelId, onChange]);
+
+  // 当用户新选了 Provider，自动把 Model 切到该 Provider 的第一个。
+  function pickProvider(providerId: string) {
+    const p = catalog?.providers.find((x) => x.id === providerId);
+    if (!p || p.models.length === 0) return;
+    const first = p.models[0];
+    onChange({
+      providerId: p.id,
+      providerDisplayName: p.displayName,
+      modelId: first.id,
+      modelDisplayName: first.displayName,
+    });
+  }
+  function pickModel(modelId: string) {
+    if (!provider) return;
+    const m = provider.models.find((x) => x.id === modelId);
+    if (!m) return;
+    onChange({
+      providerId: provider.id,
+      providerDisplayName: provider.displayName,
+      modelId: m.id,
+      modelDisplayName: m.displayName,
+    });
+    setOpen(false);
+  }
+
+  return (
+    <div className="relative">
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => setOpen((v) => !v)}
+        className="gap-2"
+        aria-expanded={open}
+      >
+        <Cpu className="size-3.5 text-muted-foreground" />
+        <span className="text-foreground">
+          {value.providerDisplayName}
+        </span>
+        <span className="text-muted-foreground">/</span>
+        <span className="font-mono text-xs">
+          {value.modelDisplayName ?? value.modelId}
+        </span>
+        <ChevronDown
+          className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </Button>
+
+      {open && (
+        <div
+          className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border bg-popover p-2 shadow-panel-lg"
+          // 点击外部关闭
+          onMouseLeave={() => setOpen(false)}
+        >
+          {loading && (
+            <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              加载模型列表中…
+            </div>
+          )}
+          {!loading && catalog?.providers.length === 0 && (
+            <div className="p-3 text-sm text-muted-foreground">
+              还没有注册任何 Provider，请检查 .env.local。
+            </div>
+          )}
+          {!loading && catalog && (
+            <div className="max-h-80 overflow-y-auto">
+              {catalog.providers.map((p) => {
+                const active = p.id === value.providerId;
+                return (
+                  <div key={p.id} className="px-1 py-1">
+                    <button
+                      type="button"
+                      onClick={() => pickProvider(p.id)}
+                      className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm transition hover:bg-secondary ${
+                        active ? "text-foreground" : "text-muted-foreground"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span
+                          className={`inline-block size-1.5 rounded-full ${
+                            active ? "bg-primary" : "bg-foreground/15"
+                          }`}
+                        />
+                        {p.displayName}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {p.configured === false
+                          ? "未配置 Key"
+                          : `${p.models.length} 个模型`}
+                      </span>
+                    </button>
+                    {active && p.models.length > 0 && (
+                      <div className="ml-3 mt-1 space-y-0.5 border-l border-foreground/10 pl-3">
+                        {p.models.map((m) => {
+                          const selected = m.id === value.modelId;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => pickModel(m.id)}
+                              className={`block w-full rounded-md px-2 py-1 text-left font-mono text-xs transition hover:bg-secondary ${
+                                selected
+                                  ? "bg-secondary text-foreground"
+                                  : "text-muted-foreground"
+                              }`}
+                            >
+                              {m.displayName ?? m.id}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 默认模型选项——当 /api/models 还没返回时使用，避免 UI 闪烁。 */
+export function defaultModelOption(): ModelOption {
+  return {
+    providerId: "deepseek",
+    providerDisplayName: "DeepSeek",
+    modelId: "deepseek-chat",
+    modelDisplayName: "DeepSeek V3 Chat",
+  };
+}

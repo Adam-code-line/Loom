@@ -1,0 +1,94 @@
+"use client";
+
+import { useMemo } from "react";
+import { User2 } from "lucide-react";
+import { Markdown } from "@/lib/chat/markdown";
+import { parseBlocks } from "@/lib/chat/blocks-parser";
+import { BlockScheduler } from "@/components/render/BlockScheduler";
+import type { ChatMessage } from "@/lib/chat/types";
+
+/**
+ * 单条消息气泡。
+ *
+ *   - user：右对齐、灰底圆角；不渲染 markdown，原文保留换行。
+ *   - assistant：左对齐、白底 + 细左边框；
+ *       - 解析 message.content 为 blocks。
+ *       - 若只有 1 个 markdown 块（典型场景：常规对话文本），走 Markdown 渲染以保留
+ *         react-markdown + remark-gfm 的完整语法覆盖。
+ *       - 否则（出现 chart / canvas / component / artifact 任一）走 BlockScheduler。
+ *   - 流式生成期间显示"打字光标"（一条细线）。
+ *   - 中止时给一个淡"已停止"标记（依然用次要色，不上主题色）。
+ *   - 主题克制：标题、徽标默认中性灰黑，仅"主品牌色"留给 Logo / 主 CTA。
+ */
+export function MessageBubble({ message }: { message: ChatMessage }) {
+  if (message.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <div className="flex max-w-[85%] items-start gap-2">
+          <div className="rounded-2xl rounded-br-md border border-foreground/[0.06] bg-secondary px-4 py-2.5 text-sm leading-relaxed text-foreground shadow-panel">
+            <p className="whitespace-pre-wrap">{message.content}</p>
+          </div>
+          <span className="mt-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] text-foreground/60">
+            <User2 className="size-3.5" />
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex justify-start">
+      <div className="max-w-[85%]">
+        <AssistantBody message={message} />
+        {(message.usage || message.aborted) && (
+          <div className="mt-1.5 flex items-center gap-2 px-1 text-xs text-muted-foreground">
+            {message.aborted && <span>已停止</span>}
+            {message.usage && (
+              <span className="font-mono">
+                in {message.usage.inputTokens.toLocaleString()} · out{" "}
+                {message.usage.outputTokens.toLocaleString()}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 助手消息主体：根据 blocks 形态选择 Markdown 直渲或 BlockScheduler。
+ */
+function AssistantBody({ message }: { message: ChatMessage }) {
+  const blocks = useMemo(() => parseBlocks(message.content), [message.content]);
+
+  // 简化路径：只有 1 个 markdown 块时，沿用 Markdown 组件以享受 react-markdown + remark-gfm 的语法覆盖。
+  const singleMarkdown =
+    blocks.length === 1 && blocks[0].kind === "markdown";
+
+  return (
+    <div className="rounded-2xl rounded-bl-md border border-foreground/10 bg-card px-4 py-3 text-sm text-foreground shadow-panel">
+      {singleMarkdown ? (
+        <>
+          {message.content ? (
+            <Markdown source={message.content} />
+          ) : (
+            <span className="text-muted-foreground">正在思考…</span>
+          )}
+          {!message.done && message.content && (
+            <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
+          )}
+        </>
+      ) : (
+        <div className="space-y-2">
+          {blocks.map((b) => (
+            <BlockScheduler key={b.id} block={b} />
+          ))}
+          {!message.done && message.content && (
+            <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

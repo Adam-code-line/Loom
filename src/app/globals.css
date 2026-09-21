@@ -1,0 +1,176 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* 底色：浅灰白（近白但带一层冷灰），现代 SaaS 工作台的典型底。
+       卡片（--card）保持纯白，浮在灰白底上形成层次，而不是整屏发白。 */
+    --background: 220 20% 97%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+
+    /* 主题色：单一业务蓝。仅用于主 CTA、聚焦环、链接 hover、Logo 圆点、选区。
+       装饰性位置（卡片背景、徽章、icon 容器）一律改用黑白灰，禁止滥用。 */
+    --primary: 217 91% 60%;
+    --primary-foreground: 0 0% 100%;
+
+    /* 中性灰阶：标题栏 / 底栏 / 徽章 / 次要文本。
+       比 --background 略深一档，让"标题框"在灰白底上能自然分离出来。 */
+    --secondary: 220 16% 93.5%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 220 16% 94%;
+    --muted-foreground: 220 9% 46%;
+    --accent: 220 16% 94%;
+    --accent-foreground: 222 47% 11%;
+
+    /* 顶栏/底栏专用：介于背景与 secondary 之间的一道浅灰，
+       配合 backdrop-blur 呈现"悬浮工具条"的现代质感。 */
+    --surface-bar: 220 18% 98.5%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 14% 89%;
+    --input: 220 14% 89%;
+    --ring: 217 91% 60%;
+    --radius: 0.75rem;
+
+    /* Loom 品牌色：单色蓝。配套 utility 见 @layer utilities。 */
+    --brand: #2563EB;
+
+    --success: 142 71% 45%;
+    --warning: 38 92% 50%;
+    --info: 217 91% 60%;
+
+    /* 工件预览的语义 Token。
+       这些变量属于"工件内容"而不是"Loom 应用界面"，默认值 = 中性灰主题。
+       放在这里的原因：工件在对话流里是直接渲染在父文档中的（ArtifactBlock），
+       没有 iframe 的 BASE_CSS 兜底，所以父文档也必须有一份同名默认值。
+       iframe 内的一份定义见 components/preview/PreviewFrame.tsx 的 BASE_CSS，
+       iframe 里会被工作台主题覆盖（src/lib/artifacts/themes.ts）。 */
+    --loom-surface: #ffffff;
+    --loom-surface-alt: #f8fafc;
+    --loom-heading: #0f172a;
+    --loom-body: #475569;
+    --loom-muted: #64748b;
+    --loom-border: #e2e8f0;
+    --loom-strong: #0f172a;
+    --loom-strong-fg: #ffffff;
+    --loom-strong-body: #cbd5e1;
+    --loom-strong-alt: #334155;
+    --loom-btn: #0f172a;
+    --loom-btn-fg: #ffffff;
+    --loom-accent: #6d5bff;
+  }
+
+  .dark {
+    --background: 222 47% 6%;
+    --foreground: 220 14% 96%;
+    --card: 222 47% 8%;
+    --card-foreground: 220 14% 96%;
+    --popover: 222 47% 8%;
+    --popover-foreground: 220 14% 96%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 222 47% 12%;
+    --secondary-foreground: 220 14% 96%;
+    --muted: 222 47% 12%;
+    --muted-foreground: 220 9% 65%;
+    --accent: 222 47% 14%;
+    --accent-foreground: 220 14% 96%;
+    --surface-bar: 222 47% 7%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 222 47% 16%;
+    --input: 222 47% 16%;
+    --ring: 217 91% 60%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html,
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+  body {
+    font-family:
+      "Inter",
+      "PingFang SC",
+      "Noto Sans SC",
+      ui-sans-serif,
+      system-ui,
+      sans-serif;
+    /* 顶部一层极淡的白色高光，约 360px 内过渡到灰白底——
+       给"现代工作台"一点光线感，但不做彩色渐变，不喧宾夺主。 */
+    background-color: hsl(var(--background));
+    background-image: linear-gradient(
+      180deg,
+      hsl(0 0% 100%) 0%,
+      hsl(var(--background)) 360px
+    );
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+  ::selection {
+    background: hsl(var(--primary) / 0.2);
+    color: hsl(var(--foreground));
+  }
+}
+
+@layer utilities {
+  /* 单色品牌色填充：仅用于 Logo 圆点、CTA 等"必要"位置 */
+  .bg-brand {
+    background-color: var(--brand);
+  }
+  .text-brand {
+    color: var(--brand);
+  }
+  /* 保留旧 utility 别名，避免外部代码引用，但内部不再使用渐变效果 */
+  .bg-brand-gradient {
+    background-color: var(--brand);
+  }
+  .text-brand-gradient {
+    color: var(--brand);
+  }
+  .glass {
+    background: hsl(var(--surface-bar) / 0.75);
+    backdrop-filter: saturate(180%) blur(12px);
+    -webkit-backdrop-filter: saturate(180%) blur(12px);
+  }
+  /* 顶栏 / 底栏 / 标题条统一外观：半透明浅灰 + 模糊 + 一条细分隔线 */
+  .bar-surface {
+    background-color: hsl(var(--surface-bar) / 0.8);
+    backdrop-filter: saturate(160%) blur(10px);
+    -webkit-backdrop-filter: saturate(160%) blur(10px);
+  }
+  /* 卡片内的标题区：比纯白略深一档的灰，用来把"标题 / 操作"与"内容"分开 */
+  .panel-header-surface {
+    background-image: linear-gradient(
+      180deg,
+      hsl(var(--muted)) 0%,
+      hsl(var(--muted) / 0.55) 100%
+    );
+  }
+  /* 仅在聚焦环上保留一点品牌色，强调"必要"位置 */
+  .ring-brand {
+    box-shadow:
+      0 0 0 1px hsl(var(--primary) / 0.18),
+      0 8px 30px -12px hsl(var(--primary) / 0.25);
+  }
+  .shimmer {
+    background: linear-gradient(
+      90deg,
+      hsl(var(--muted)) 0%,
+      hsl(var(--accent)) 50%,
+      hsl(var(--muted)) 100%
+    );
+    background-size: 200% 100%;
+  }
+}

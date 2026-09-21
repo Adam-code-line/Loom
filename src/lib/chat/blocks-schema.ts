@@ -1,0 +1,128 @@
+import { z } from "zod";
+
+/**
+ * 块协议：5 类 Zod discriminated union。
+ *
+ *   - 每类 schema 描述"一段 ```fence``` 围栏里的 JSON 负载"应该长什么样。
+ *   - BlockScheduler 按 kind 路由到对应渲染器（components/render/*）。
+ *   - 扩展块（component / artifact）通过 blockKind 二次查 Registry，调用 BlockSpec.render。
+ *
+ * 为什么用 discriminated union？
+ *   - 解析阶段：safeParse 一把过，校验失败的 fence 自动降级为 markdown 文本。
+ *   - 类型阶段：switch (block.kind) 能自动收窄到对应负载，渲染器不需要再 cast。
+ *   - 协议稳定：新增块类型 = 新 union 成员 + 新 renderer + 新 BlockSpec，三处对齐即可。
+ */
+
+// === 1. markdown 块 ===
+// 默认块：未被任何 ```fence``` 包裹的文本片段都视为 markdown。
+export const MarkdownBlockSchema = z.object({
+  kind: z.literal("markdown"),
+  id: z.string(),
+  source: z.string(),
+});
+
+// === 2. component 块 ===
+// 白名单 React 组件 + props；blockKind 引用 BlockSpec.kind，render 由 BlockSpec 提供。
+export const ComponentBlockSchema = z.object({
+  kind: z.literal("component"),
+  id: z.string(),
+  blockKind: z.string(),
+  props: z.record(z.string(), z.any()).default({}),
+});
+
+// === 3. chart 块 ===
+// 自写 SVG 4 类图表（折 / 柱 / 饼 / 雷达），不依赖 recharts，体积零成本。
+// - 折 / 柱：xKey + yKeys[]
+// - 饼：nameKey + valueKey
+// - 雷达：yKeys[] + data.length === 维度数
+export const ChartBlockSchema = z.object({
+  kind: z.literal("chart"),
+  id: z.string(),
+  chartType: z.enum(["line", "bar", "pie", "radar"]),
+  title: z.string().optional(),
+  data: z.array(z.record(z.string(), z.any())),
+  xKey: z.string().optional(),
+  yKeys: z.array(z.string()).optional(),
+  nameKey: z.string().optional(),
+  valueKey: z.string().optional(),
+});
+
+// === 4. canvas 块 ===
+// 自绘指令列表：rect / circle / line / text / arrow。
+// 坐标原点在左上，单位为 px；width / height 决定 viewBox。
+export const CanvasOpSchema = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("rect"),
+    x: z.number(),
+    y: z.number(),
+    w: z.number(),
+    h: z.number(),
+    fill: z.string().optional(),
+    stroke: z.string().optional(),
+  }),
+  z.object({
+    op: z.literal("circle"),
+    cx: z.number(),
+    cy: z.number(),
+    r: z.number(),
+    fill: z.string().optional(),
+    stroke: z.string().optional(),
+  }),
+  z.object({
+    op: z.literal("line"),
+    x1: z.number(),
+    y1: z.number(),
+    x2: z.number(),
+    y2: z.number(),
+    stroke: z.string().optional(),
+  }),
+  z.object({
+    op: z.literal("text"),
+    x: z.number(),
+    y: z.number(),
+    text: z.string(),
+    size: z.number().default(14),
+    fill: z.string().optional(),
+  }),
+  z.object({
+    op: z.literal("arrow"),
+    x1: z.number(),
+    y1: z.number(),
+    x2: z.number(),
+    y2: z.number(),
+    stroke: z.string().optional(),
+  }),
+]);
+export const CanvasBlockSchema = z.object({
+  kind: z.literal("canvas"),
+  id: z.string(),
+  width: z.number().default(640),
+  height: z.number().default(360),
+  ops: z.array(CanvasOpSchema),
+});
+
+// === 5. artifact 块 ===
+// 与 component 同源，语义上代表"完整落地页片段"（hero / pricing / footer 等）。
+// 渲染时被 ArtifactBlock 包一层边框 + 标签，让用户在对话里一眼能看出"这一段可以单独精修"。
+export const ArtifactBlockSchema = z.object({
+  kind: z.literal("artifact"),
+  id: z.string(),
+  blockKind: z.string(),
+  payload: z.record(z.string(), z.any()).default({}),
+});
+
+export const BlockSchema = z.discriminatedUnion("kind", [
+  MarkdownBlockSchema,
+  ComponentBlockSchema,
+  ChartBlockSchema,
+  CanvasBlockSchema,
+  ArtifactBlockSchema,
+]);
+
+export type Block = z.infer<typeof BlockSchema>;
+export type MarkdownBlockT = z.infer<typeof MarkdownBlockSchema>;
+export type ComponentBlockT = z.infer<typeof ComponentBlockSchema>;
+export type ChartBlockT = z.infer<typeof ChartBlockSchema>;
+export type CanvasBlockT = z.infer<typeof CanvasBlockSchema>;
+export type ArtifactBlockT = z.infer<typeof ArtifactBlockSchema>;
+export type CanvasOp = z.infer<typeof CanvasOpSchema>;

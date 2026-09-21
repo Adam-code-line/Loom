@@ -1,0 +1,58 @@
+/**
+ * 对话层共享类型：客户端消息、模型选项、用量统计。
+ *
+ * 注意：与 src/lib/extensions/types.ts 里 ProviderSpec 的 ChatMessage 字段略有不同——
+ * 这里的是"页面态"，带 id / createdAt；ProviderSpec.ChatMessage 是"协议态"，
+ * 仅 role + content。两者在 /api/chat 边界处互转。
+ */
+export type ChatRole = "user" | "assistant";
+
+export interface ChatUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/**
+ * 一条对话消息。客户端状态以数组形式保存，发请求时把 user + assistant
+ * 序列化成 ProviderSpec.ChatMessage[] 给 /api/chat。
+ */
+export interface ChatMessage {
+  id: string;
+  role: ChatRole;
+  content: string;
+  createdAt: number;
+  /** 仅 assistant 消息在使用流式收尾帧时填充。 */
+  usage?: ChatUsage;
+  /** 流式收尾标记；用于 UI 区分"还在打字"和"已完成"。 */
+  done?: boolean;
+  /** 该条消息在生成过程中是否被中止。 */
+  aborted?: boolean;
+}
+
+/**
+ * 用户可选择的模型项。Provider 是来自 Registry 的逻辑分类（一组模型）；Model
+ * 是 Provider 暴露的具体模型。UI 上以"两级下拉"呈现：先选 Provider，再选 Model。
+ */
+export interface ModelOption {
+  providerId: string;
+  providerDisplayName: string;
+  modelId: string;
+  modelDisplayName?: string;
+}
+
+export interface ModelCatalog {
+  providers: Array<{
+    id: string;
+    displayName: string;
+    baseUrl?: string;
+    /**
+     * 该供应商是否已配好调用凭据。false 表示"能看到模型清单但一发就报配置错误"，
+     * UI 需要显式提示，并在首屏自动跳过它。
+     */
+    configured?: boolean;
+    models: Array<{
+      id: string;
+      displayName?: string;
+    }>;
+  }>;
+}

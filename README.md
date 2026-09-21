@@ -101,10 +101,13 @@ Provider（`registerProvider`）与主题（`registerTheme`）同理，
 
 ## 设计风格
 
-- **配色**：木色调（沙土 #D4A373 · 赭石棕 #A0522D · 深咖 #6F4E37），奶白底，柔和暖光。
-- **字体**：Inter / PingFang SC / Noto Sans SC，等宽 JetBrains Mono。
-- **关键词**：现代极简 SaaS、对话优先、柔和暖色、可扩展。
-- **支持深色模式**：自动跟随系统。
+- **主色**：单色蓝 `#2563EB`（`--brand`，HSL `217 91% 60%`），仅用于主 CTA / 聚焦环 / Logo 圆点 / 选区 / 链接 hover；装饰位置一律黑白灰，克制使用
+- **中性灰阶**：背景 `#f3f5f9`（HSL `220 20% 97%`）、卡片纯白 `#ffffff`、标题 `#0f172a`、正文 `#475569`、边框 `#e2e8f0`
+- **顶栏 / 浮层**：半透明浅灰 `220 18% 98.5%` + `backdrop-blur`，body 顶部 360px 白色高光，给"现代工作台"一点光线感
+- **工件预览主题**：4 套可切换 —— 中性灰 / 品牌紫蓝 / 暖调 / 深色（见 `src/lib/artifacts/themes.ts`，通过 CSS 变量覆写）
+- **字体**：Inter / PingFang SC / Noto Sans SC，等宽 JetBrains Mono
+- **关键词**：现代极简 SaaS、对话优先、单色克制、可扩展
+- **支持深色模式**：自动跟随系统，`.dark` 覆写关键变量
 
 ## 文档
 

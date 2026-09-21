@@ -148,9 +148,9 @@ D:\code\loom\
 
 - [x] Next.js 15 + TS + Tailwind + shadcn 风格 UI 原语
 - [x] `lib/extensions/` 运行时注册表与加载器（import 顺序即优先级：reset → builtins → @/extensions）
-- [x] `src/themes/` 默认主题（木色调）+ gradient
+- [x] `src/themes/` 内置主题 token（default 木色 / gradient 焦糖，已知无消费者；见遗留问题）
 - [x] `src/extensions/` 用户扩展点（每目录 README + 示例）
-- [x] 首页中文界面 + 木色调视觉，`pnpm dev` 验证通过
+- [x] 首页中文界面 + 现代 SaaS 单色蓝视觉（`app/globals.css`），`pnpm dev` 验证通过
 
 ### Milestone 2 · LLM 网关（已完成）
 
@@ -262,13 +262,16 @@ export type Theme = {
 
 | 项 | 值 |
 | --- | --- |
-| 主色 | 木色渐变 `#D4A373 → #A0522D → #6F4E37`（沙土 → 赭石棕 → 深咖） |
-| 背景 | 暖白 `#FAF7F2` / 米白 / 浅米 |
-| 文字 | 深咖 `#2A1F1A` / 中咖 / 浅咖 |
-| 功能色 | 成功 `#15803D` · 警告 `#D97706` · 错误 `#B91C1C` · 链接 `#2563EB` |
+| 主色 | 单色蓝 `#2563EB`（`--brand`，HSL `217 91% 60%`）；仅用于主 CTA / 聚焦环 / Logo 圆点 / 选区 / 链接 hover，装饰位置一律黑白灰 |
+| 背景 | 浅灰白 `#f3f5f9`（HSL `220 20% 97%`），卡片纯白 `#ffffff`；body 顶部 360px 白色高光 |
+| 文字 | 标题 `#0f172a`（slate-900）· 正文 `#475569`（slate-600）· 次要 `#64748b`（slate-500） |
+| 中性灰阶 | 边框 `#e2e8f0` · 分隔 `#cbd5e1` · 强反差 `#334155` |
+| 功能色 | 成功 `#22c55e`（HSL `142 71% 45%`）· 警告 `#f59e0b`（HSL `38 92% 50%`）· 错误 `#ef4444`（HSL `0 84% 60%`） |
+| 顶栏 / 浮层 | 半透明 `220 18% 98.5%` + `backdrop-blur(10px)`（`.bar-surface` 工具类） |
+| 工件预览主题 | 4 套可切换 —— 中性灰 / 品牌紫蓝 / 暖调 / 深色（`src/lib/artifacts/themes.ts`，通过 `--loom-*` CSS 变量覆写） |
 | 字体 | Inter / PingFang SC / Noto Sans SC |
 | 等宽 | JetBrains Mono |
-| 风格关键词 | 现代极简 SaaS、对话优先、柔和暖色、可扩展 |
+| 风格关键词 | 现代极简 SaaS、对话优先、单色克制、可扩展 |
 
 ---
 
@@ -289,3 +292,4 @@ export type Theme = {
 | 3 | 版本回滚无 UI（Snapshot 数据已具备） | `app/workspace/` |
 | 4 | seed.ts 未写 | `prisma/` |
 | 5 | 超长消息 > 8000 字符只显示"正在展开" | `lib/chat/markdown.tsx` |
+| 6 | `src/themes/default/` 与 `src/themes/gradient/` 的木色 / 焦糖 token 无消费者；UI 实际用 `app/globals.css` 单色蓝 + `src/lib/artifacts/themes.ts` 的工件预览主题 | `src/themes/` |

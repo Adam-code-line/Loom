@@ -161,6 +161,11 @@ function recoverCanvasOp(op: unknown): unknown {
   if (typeof o.op === "string") {
     const norm = normalizeOpName(o.op);
     if (norm) o.op = norm;
+    // line / arrow 的字段名 AI 经常写成 (x, y, x2, y2) 而非 (x1, y1, x2, y2)，
+    // 需要重命名（见 remapLineFields）。
+    if (o.op === "line" || o.op === "arrow") {
+      remapLineFields(o);
+    }
     return o;
   }
 
@@ -171,23 +176,47 @@ function recoverCanvasOp(op: unknown): unknown {
       if (norm) {
         o.op = norm;
         delete o[key];
+        if (o.op === "line" || o.op === "arrow") {
+          remapLineFields(o);
+        }
         return o;
       }
     }
   }
 
-  // 字段推断（理论上互斥，但顺序保证优先级：text > circle > line > rect）
+  // 字段推断（理论上互斥，优先级：text > circle > (x1,x2) > rect > (x,y,x2,y2)）
   if (typeof o.text === "string") {
     o.op = "text";
   } else if ("cx" in o && "cy" in o && "r" in o) {
     o.op = "circle";
   } else if ("x1" in o && "x2" in o) {
-    o.op = "line"; // line / arrow 字段相同，缺省当 line
+    o.op = "line"; // line / arrow 同字段，缺省当 line
   } else if ("w" in o && "h" in o) {
     o.op = "rect";
+  } else if ("x" in o && "y" in o && "x2" in o && "y2" in o) {
+    // AI 写 (x, y, x2, y2) 形式 line / arrow（缺省按 line 处理）
+    o.x1 = o.x;
+    o.y1 = o.y;
+    delete o.x;
+    delete o.y;
+    o.op = "line";
   }
 
   return o;
+}
+
+/**
+ * AI 经常把 line / arrow 写成 (x, y, x2, y2) 而非 (x1, y1, x2, y2)。
+ * 命中时把 x/y 重命名为 x1/y1，x2/y2 保持；其他情况不动。
+ * 仅在 x1 不存在时触发，避免误改合法数据。
+ */
+function remapLineFields(o: Record<string, unknown>): void {
+  if (!("x1" in o) && "x" in o && "y" in o && "x2" in o && "y2" in o) {
+    o.x1 = o.x;
+    o.y1 = o.y;
+    delete o.x;
+    delete o.y;
+  }
 }
 
 /**

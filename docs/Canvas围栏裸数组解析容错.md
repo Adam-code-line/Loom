@@ -1,6 +1,6 @@
 # Canvas 围栏解析容错
 
-> 记录 `tryParseFence` 在 canvas 围栏上的两次容错修复，分别处理"裸数组 body"和"CanvasOp 缺判别字段"两类 AI 常见的输出偏差。改动集中在 `src/lib/chat/blocks-parser.ts`。
+> 记录 `tryParseFence` 在 canvas 围栏上的三次容错修复，分别处理"裸数组 body"、"CanvasOp 缺判别字段"、"line/arrow 字段名错位"三类 AI 常见的输出偏差。改动集中在 `src/lib/chat/blocks-parser.ts`。
 
 ## 背景
 
@@ -201,7 +201,70 @@ function normalizeOpName(
 
 恢复失败（既无 op 别名、又无特征字段、或 op 值不可识别）的项会原样送进 schema，最终失败降级 —— **这是设计意图**，避免画出错的图。
 
-### 副带改进：错误日志附 body 片段
+---
+
+## v3：line / arrow 字段名错位
+
+### 现象
+
+`v2` 修完后实际线上又遇到：
+
+```
+[blocks-parser] canvas 围栏 schema 校验失败： [{...},{...}]
+原始 body: {"kind":"canvas","id":"cmp1","width":680,"height":400,"ops":[{"op":"text","x":40,"y":30,"text":"React vs Vue 核心差异","fill":"#1e293b"},{"op":"line","x":340,"y":60,"x2":340,"y2":370,"stroke":"#cbd5e1"},{…}]}
+```
+
+关键线索是 ops 数组里的 `line` 项：
+
+```json
+{"op":"line","x":340,"y":60,"x2":340,"y2":370,"stroke":"#cbd5e1"}
+```
+
+`op` 已经正确写了 `"line"`，但坐标用了 `(x, y, x2, y2)` —— 而 schema 要求 `(x1, y1, x2, y2)`。
+
+### 根因
+
+`CanvasOpSchema` 的 line / arrow 沿用数学记号 `x1, y1, x2, y2`（两点坐标），但 LLM 在自然语言训练里更倾向"起点 + 终点"的简化写法 `(x, y, x2, y2)`。两种命名都自洽，AI 几乎总是选后者。
+
+`recoverCanvasOp` v2 只修了 `op` 字段本身，没修字段名，所以这条路径完全没救到 —— op 是合法 `"line"`、第一段 if 直接 return、字段保留 `(x, y, x2, y2)` → Zod 拒绝 → 降级 markdown。
+
+### 修复
+
+1. 新增 `remapLineFields(o)`：把 `(x, y, x2, y2)` 重命名为 `(x1, y1, x2, y2)`。仅当 `x1` 不存在时触发，避免误改合法数据。
+
+   ```ts
+   function remapLineFields(o: Record<string, unknown>): void {
+     if (!("x1" in o) && "x" in o && "y" in o && "x2" in o && "y2" in o) {
+       o.x1 = o.x;
+       o.y1 = o.y;
+       delete o.x;
+       delete o.y;
+     }
+   }
+   ```
+
+2. 在 `recoverCanvasOp` 三处调用：
+   - 已有 `op` 且归一后是 `line` / `arrow` → 重命名
+   - 通过 `type` / `kind` 别名解析出 `line` / `arrow` → 重命名
+   - 字段推断的新分支：`{x, y, x2, y2}` 无 op → 重命名并设 `op = "line"`
+
+   ```ts
+   // 字段推断新增分支
+   } else if ("x" in o && "y" in o && "x2" in o && "y2" in o) {
+     // AI 写 (x, y, x2, y2) 形式 line / arrow（缺省按 line 处理）
+     o.x1 = o.x;
+     o.y1 = o.y;
+     delete o.x;
+     delete o.y;
+     o.op = "line";
+   }
+   ```
+
+> 为什么只 remap line / arrow：rect / text 的 (x, y) 是**主坐标**不是端点，remap 会破坏语义；circle 用的是 (cx, cy, r)，根本不沾边。
+
+---
+
+## 副带改进：错误日志附 body 片段
 
 之前所有错误日志只打 `issues`，无法看到 AI 实际写了什么。新增 `bodySnippet`：
 
@@ -224,6 +287,7 @@ const bodySnippet = body.length > 200 ? body.slice(0, 200) + "…" : body;
 | CanvasOp 写中文 / 长名（`"矩形"` / `"rectangle"`） | ❌ schema 失败 | ✅ 归一到 schema 字面量 |
 | CanvasOp 完全缺 `op`，有特征字段（`{x,y,w,h}` / `{x1,y1,x2,y2}`） | ❌ schema 失败 | ✅ 按字段推断 |
 | CanvasOp 完全缺 `op`，无特征字段 | ❌ schema 失败 | ❌ schema 失败（带 body 日志） |
+| line / arrow 用 `(x, y, x2, y2)` 而非 `(x1, y1, x2, y2)` | ❌ schema 失败 | ✅ 字段重命名为 `(x1, y1, x2, y2)` |
 | `{ ops: [...] }` 漏 `kind` | ✅ 旧逻辑强制写入 kind | ✅ 同上 |
 | 真正坏的 JSON（解析失败） | ❌ 降级 | ❌ 降级（带 body 日志） |
 | 字符串 / 数字 / null 等非对象 body | ❌ 降级 | ❌ 降级（带 body 日志） |
@@ -250,12 +314,13 @@ const bodySnippet = body.length > 200 ? body.slice(0, 200) + "…" : body;
 1. 让模型"画一个简单矩形 + 文字"（不主动引导协议细节）
 2. **v1 触发**：模型输出裸数组 → 控制台 1 条 `console.warn`（"已自动包成 { ops }"），canvas 渲染成功
 3. **v2 触发**：模型输出 `{x,y,w,h,...}` / `{type:"rect",...}` / `{"op":"矩形",...}` → 控制台无任何 error，canvas 渲染成功
-4. **未覆盖**：模型输出真正坏的 JSON → 控制台 1 条 `console.error`，附带 body 片段前 200 字
-5. 旧表现（修复前）：控制台 `schema 校验失败` + N 条 issue，canvas 整段退化为 markdown
+4. **v3 触发**：模型输出 `{"op":"line","x":...,"y":...,"x2":...,"y2":...}` 或等价无 op 形式 → 控制台无任何 error，canvas 渲染成功
+5. **未覆盖**：模型输出真正坏的 JSON → 控制台 1 条 `console.error`，附带 body 片段前 200 字
+6. 旧表现（修复前）：控制台 `schema 校验失败` + N 条 issue，canvas 整段退化为 markdown
 
 ## 相关文件
 
-- `src/lib/chat/blocks-parser.ts` —— 修复位置（`tryParseFence` + `recoverCanvasOp` + `normalizeOpName`）
+- `src/lib/chat/blocks-parser.ts` —— 修复位置（`tryParseFence` + `recoverCanvasOp` + `remapLineFields` + `normalizeOpName`）
 - `src/lib/chat/blocks-schema.ts` —— `CanvasBlockSchema` 与 `CanvasOpSchema` 定义
 - `src/lib/chat/system-prompt.ts` —— 围栏协议说明（示例已正确包装）
 - `docs/项目运作机制与块渲染管线.md` —— 块协议整体流程

@@ -1,0 +1,2 @@
+// Loom extension point: tools that the AI can call (added in a later milestone).
+export {};

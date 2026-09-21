@@ -1,0 +1,18 @@
+// Loom extension point: register your custom blocks here.
+//
+// Example:
+//
+//   import { registerBlock } from "@/lib/extensions/registry";
+//   import { z } from "zod";
+//
+//   registerBlock({
+//     kind: "my-poll",
+//     label: "简易投票",
+//     description: "在对话中嵌入一个投票组件，可让用户实时选择。",
+//     category: "content",
+//     schema: z.object({ question: z.string(), options: z.array(z.string()) }),
+//     render: ({ payload }) => <Poll {...payload} />,
+//   });
+//
+// Drop this file into extensions/blocks/ and it will be auto-loaded.
+export {};

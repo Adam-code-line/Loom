@@ -1,0 +1,17 @@
+// Loom extension point: register your custom LLM providers here.
+//
+// Example:
+//
+//   import { registerProvider } from "@/lib/extensions/registry";
+//
+//   registerProvider({
+//     id: "volcengine-ark",
+//     kind: "openai-compatible",
+//     displayName: "火山方舟",
+//     baseUrl: process.env.VOLCENGINE_BASE_URL!,
+//     listModels: async () => [
+//       { id: "doubao-pro", displayName: "Doubao Pro" },
+//     ],
+//     streamChat: async (opts) => { /* ... */ },
+//   });
+export {};

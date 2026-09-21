@@ -1,0 +1,10 @@
+// Loom extension point: drop custom themes here.
+//
+//   import { registerTheme } from "@/lib/extensions/registry";
+//
+//   registerTheme({
+//     id: "my-corp",
+//     displayName: "公司主题",
+//     tokens: { "--brand-from": "#0066FF", "--brand-to": "#003D99" },
+//   });
+export {};

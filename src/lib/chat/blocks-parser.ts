@@ -94,6 +94,24 @@ function tryParseFence(body: string, kind: string): Block | null {
     console.error(`[blocks-parser] ${kind} 围栏 JSON 解析失败`);
     return null;
   }
+
+  // 容错：AI 偶尔把 canvas 围栏写成 [{"op":"rect",...},...]（裸 ops 数组）。
+  // 对 canvas 来说这个数组本身就是完整内容，缺的只是外壳；
+  // chart / artifact / component 的裸数组无法恢复元数据，不强包。
+  if (Array.isArray(json)) {
+    if (kind === "canvas") {
+      console.warn(
+        `[blocks-parser] canvas 围栏 body 是裸数组，已自动包成 { ops }（width/height 走默认 640x360）`,
+      );
+      json = { ops: json };
+    } else {
+      console.error(
+        `[blocks-parser] ${kind} 围栏 body 是裸数组（schema 要求对象）`,
+      );
+      return null;
+    }
+  }
+
   if (!json || typeof json !== "object") {
     console.error(`[blocks-parser] ${kind} 围栏 JSON 不是对象`);
     return null;

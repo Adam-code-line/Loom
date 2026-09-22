@@ -57,7 +57,7 @@ export default function NewWorkspacePage() {
             <Link
               href="/"
               title="回到首页"
-              className="inline-flex size-7 items-center justify-center rounded-lg bg-brand text-white"
+              className="inline-flex size-7 items-center justify-center rounded-lg bg-brand text-brand-foreground"
             >
               <Layers className="size-3.5" />
             </Link>

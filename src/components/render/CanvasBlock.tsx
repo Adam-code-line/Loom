@@ -1,18 +1,20 @@
 "use client";
 
 import type { CanvasBlockT, CanvasOp } from "@/lib/chat/blocks-schema";
+import { NEUTRAL_HEX } from "@/lib/theme/tokens";
 
 /**
  * 画布块渲染器：把 ops 指令列表渲染成 SVG。
  *
  *   - 指令类型：rect / circle / line / text / arrow
  *   - 坐标原点在左上，单位 px；width / height 决定 viewBox
- *   - 颜色：默认中性灰（slate-200 ~ slate-900），箭头用 slate-700
+ *   - 颜色：默认中性灰（slate-200 ~ slate-900），箭头用 slate-700；
+ *     灰阶取自 `lib/theme/tokens.ts` 的 `NEUTRAL_HEX`，不在渲染器里写色值
  *   - 主题色不放这里：保持画布"中性工具"的角色，让用户后续可以染色
  */
-const DEFAULT_STROKE = "#0F172A";
-const DEFAULT_LINE = "#CBD5E1";
-const ARROW_COLOR = "#334155";
+const DEFAULT_STROKE = NEUTRAL_HEX[900];
+const DEFAULT_LINE = NEUTRAL_HEX[300];
+const ARROW_COLOR = NEUTRAL_HEX[700];
 
 export function CanvasBlock({ block }: { block: CanvasBlockT }) {
   const { width = 640, height = 360, ops } = block;

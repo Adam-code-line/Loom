@@ -1,20 +1,29 @@
 "use client";
 
 import type { ChartBlockT } from "@/lib/chat/blocks-schema";
+import { NEUTRAL_HEX } from "@/lib/theme/tokens";
 
 /**
  * 图表块渲染器：自写 SVG（折 / 柱 / 饼 / 雷达）。
  *
- *   - 不依赖任何运行时包：体积零成本，主题色克制（只用 slate 灰阶）。
+ *   - 不依赖任何运行时包：体积零成本，主题色克制（只用中性灰阶）。
  *   - viewBox 用 640×280 / 320×280 等固定值，css width:100% 自适应放大。
  *   - 坐标变换集中在每个子组件的 pad / x / y 闭包内，便于复用。
  *
- * 颜色策略：所有图表使用 slate 灰色阶（#CBD5E1 ~ #0F172A），
- * 与品牌色解耦——数据多系列时不同 yKey 用不同灰度区分，而不是上主题色。
+ * 颜色策略：所有图表使用中性灰阶（slate-300 ~ slate-900），与品牌色**解耦**——
+ * 数据多系列时不同 yKey 用不同灰度区分，而不是上主题色；
+ * 这样一来图表既不会跟界面的主 CTA 抢注意力，也不会因为换品牌色而需要重新调色。
+ * 灰阶本身仍然只有一处定义：`lib/theme/tokens.ts` 的 `NEUTRAL_HEX`。
  */
-const SLATE = ["#0F172A", "#334155", "#64748B", "#94A3B8", "#CBD5E1"];
-const GRID = "#E2E8F0";
-const AXIS_LABEL = "#94A3B8";
+const SLATE = [
+  NEUTRAL_HEX[900],
+  NEUTRAL_HEX[700],
+  NEUTRAL_HEX[500],
+  NEUTRAL_HEX[400],
+  NEUTRAL_HEX[300],
+];
+const GRID = NEUTRAL_HEX[200];
+const AXIS_LABEL = NEUTRAL_HEX[400];
 
 export function ChartBlock({ block }: { block: ChartBlockT }) {
   const { chartType, title, data } = block;
@@ -298,7 +307,7 @@ function PieChart({ block }: { block: ChartBlockT }) {
             key={`arc${i}`}
             d={a.path}
             fill={a.color}
-            stroke="#fff"
+            stroke={NEUTRAL_HEX[0]}
             strokeWidth="1"
           />
         ))}

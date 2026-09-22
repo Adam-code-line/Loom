@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { previewTokenCss } from "@/lib/theme/tokens";
 import { cn } from "@/lib/utils";
 
 /**
@@ -41,32 +42,21 @@ export interface PreviewFrameProps {
 }
 
 /**
- * 预览基线样式 + 主题变量的默认值。
+ * 预览基线样式。
  *
- * 白名单区块只引用这些语义变量，因此换主题 = 换变量，而不是改组件。
- * 变量默认值代表"中性灰"主题（PREVIEW_THEMES[0]）。
+ * 白名单区块只引用语义变量（--loom-*），因此换主题 = 换变量，而不是改组件。
  *
- * 这份默认值刻意同步写进 iframe 的 head（而不是只依赖父文档克隆过来的样式表），
- * 因为生产环境父文档是 <link rel=stylesheet>，克隆到 iframe 后是异步生效的；
- * 把它内联在 iframe 里可以让首帧就有正确的颜色，避免闪一下无样式内容。
- * 与 `src/app/globals.css` 的 `:root` 保持同名同值（那边负责对话内工件渲染）。
+ * 变量默认值来自 `lib/theme/tokens.ts` 的 `previewTokenCss()`（即"中性灰"主题）。
+ * 那份 token 表同时被 Tailwind 的 addBase 插件写进父文档，所以
+ * 「对话里直接渲染的工件」与「iframe 里的工作台预览」永远同源 ——
+ * 以前这里和 globals.css 各抄了一份，改一边忘了另一边就会出现两道不同的灰。
+ *
+ * 为什么还要在 iframe 里内联一份：生产环境父文档是外链 CSS，克隆到 iframe 后是
+ * 异步生效的；内联可以让首帧就有正确颜色，避免闪一下无样式内容。
+ * 工作台选中的主题会在其后追加覆盖（`injectStyle`）。
  */
 const BASE_CSS = `
-:root {
-  --loom-surface: #ffffff;
-  --loom-surface-alt: #f8fafc;
-  --loom-heading: #0f172a;
-  --loom-body: #475569;
-  --loom-muted: #64748b;
-  --loom-border: #e2e8f0;
-  --loom-strong: #0f172a;
-  --loom-strong-fg: #ffffff;
-  --loom-strong-body: #cbd5e1;
-  --loom-strong-alt: #334155;
-  --loom-btn: #0f172a;
-  --loom-btn-fg: #ffffff;
-  --loom-accent: #6d5bff;
-}
+${previewTokenCss()}
 html, body {
   margin: 0;
   padding: 0;
@@ -79,9 +69,12 @@ html, body {
 body { min-height: 100%; overflow-x: hidden; }
 * { box-sizing: border-box; }
 
-/* 区块选中 / 悬停提示：只在工作台预览里出现，靠 data 属性驱动 */
+/* 区块选中 / 悬停提示：只在工作台预览里出现，靠 data 属性驱动。
+   两级视觉刻意用两个不同的语义变量：
+     悬停 = 中性灰虚线（"你可以点这里"，不是品牌信息）
+     选中 = 品牌色实线（"当前正在编辑这里"，与应用的聚焦环同色） */
 [data-loom-block] { position: relative; }
-[data-loom-block]:hover { outline: 1px dashed rgba(109, 91, 255, 0.5); outline-offset: -1px; }
+[data-loom-block]:hover { outline: 1px dashed var(--loom-muted); outline-offset: -1px; }
 [data-loom-block][data-loom-selected="true"] {
   outline: 2px solid var(--loom-accent);
   outline-offset: -2px;

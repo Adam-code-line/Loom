@@ -87,7 +87,7 @@ function Header() {
       <div className="container mx-auto flex h-16 items-center justify-between">
         <div className="flex items-center gap-2">
           {/* Logo 圆点：唯一使用主题色填充的位置之一，作为品牌锚点 */}
-          <span className="inline-flex size-8 items-center justify-center rounded-lg bg-brand text-white">
+          <span className="inline-flex size-8 items-center justify-center rounded-lg bg-brand text-brand-foreground">
             <Layers className="size-4" />
           </span>
           <span className="text-lg font-semibold tracking-tight text-foreground">Loom</span>
@@ -147,7 +147,7 @@ function Hero() {
       */}
       <form
         action="/c/new"
-        className="mx-auto mt-10 flex max-w-2xl gap-3 rounded-2xl border border-foreground/10 bg-card p-3 shadow-panel-lg ring-brand transition focus-within:border-primary/40"
+        className="mx-auto mt-10 flex max-w-2xl gap-3 rounded-2xl border border-foreground/10 bg-card p-3 shadow-panel-lg brand-glow transition focus-within:border-primary/40"
       >
         <input
           name="q"
@@ -191,7 +191,7 @@ function Footer() {
     <footer className="container mx-auto mt-28 border-t border-foreground/10 pt-10 pb-16 text-sm text-muted-foreground">
       <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
         <div className="flex items-center gap-2">
-          <span className="inline-flex size-6 items-center justify-center rounded-md bg-brand text-white">
+          <span className="inline-flex size-6 items-center justify-center rounded-md bg-brand text-brand-foreground">
             <Layers className="size-3" />
           </span>
           <span>Loom · 把任意对话编织成任意界面。</span>

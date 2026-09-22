@@ -131,12 +131,13 @@ D:\code\loom\
     │   ├── chat/                            ← blocks-schema / blocks-parser / system-prompt / block-catalog / builtin-blocks / markdown / types
     │   ├── artifacts/                       ← types / store / templates / themes / normalize / promote
     │   ├── schema/inspector-fields.ts       ← 检视器字段 schema（表单自动派生）
+    │   ├── theme/tokens.ts                  ← 主题色唯一来源（蓝灰色阶 / 应用变量表 / 工件变量表 / 中性灰阶）
     │   ├── hooks/                           ← use-chat-stream / use-conversation-sync
     │   ├── db.ts / db-mappers.ts / api.ts / format.ts / utils.ts
     ├── extensions/                          ← 用户扩展根（git tracked）
     │   ├── blocks/                          ← 示例：pricing-card
     │   ├── providers/                       ← 示例：离线演示 Provider（无 Key 时注册）
-    │   ├── themes/  tools/                  ← themes/ 当前仅占位（CSS 变量走 globals.css）
+    │   ├── themes/  tools/                  ← themes/ 当前仅占位（实际视觉走 lib/theme/tokens.ts）
 ```
 
 ---
@@ -148,7 +149,7 @@ D:\code\loom\
 - [x] Next.js 15 + TS + Tailwind + shadcn 风格 UI 原语
 - [x] `lib/extensions/` 运行时注册表与加载器（import 顺序即优先级：reset → builtins → @/extensions）
 - [x] `src/extensions/` 用户扩展点（每目录 README + 示例）
-- [x] 首页中文界面 + 现代 SaaS 单色蓝视觉（`app/globals.css`），`pnpm dev` 验证通过
+- [x] 首页中文界面 + 现代 SaaS 克制单色视觉（主题色蓝灰，统一来源为 `src/lib/theme/tokens.ts`），`pnpm dev` 验证通过
 
 ### Milestone 2 · LLM 网关（已完成）
 
@@ -260,13 +261,15 @@ export type Theme = {
 
 | 项 | 值 |
 | --- | --- |
-| 主色 | 单色蓝 `#2563EB`（`--brand`，HSL `217 91% 60%`）；仅用于主 CTA / 聚焦环 / Logo 圆点 / 选区 / 链接 hover，装饰位置一律黑白灰 |
+| 主题色来源 | **唯一来源** `src/lib/theme/tokens.ts`：蓝灰色阶 + 应用变量表 + 工件变量表 + 中性灰阶；由 `tailwind.config.ts` 的 `addBase` 插件编译成 CSS 变量并生成 `bg-brand` 等工具类，`globals.css` 与组件里不写任何颜色字面量 |
+| 主色 | 蓝灰 `#4A6B96`（`--brand` / `--primary`，HSL `214 34% 44%`，色阶 600 步进）；仅用于主 CTA / 聚焦环 / Logo 圆点 / 选区 / 链接 hover，装饰位置一律黑白灰 |
 | 背景 | 浅灰白 `#f3f5f9`（HSL `220 20% 97%`），卡片纯白 `#ffffff`；body 顶部 360px 白色高光 |
 | 文字 | 标题 `#0f172a`（slate-900）· 正文 `#475569`（slate-600）· 次要 `#64748b`（slate-500） |
 | 中性灰阶 | 边框 `#e2e8f0` · 分隔 `#cbd5e1` · 强反差 `#334155` |
 | 功能色 | 成功 `#22c55e`（HSL `142 71% 45%`）· 警告 `#f59e0b`（HSL `38 92% 50%`）· 错误 `#ef4444`（HSL `0 84% 60%`） |
 | 顶栏 / 浮层 | 半透明 `220 18% 98.5%` + `backdrop-blur(10px)`（`.bar-surface` 工具类） |
-| 工件预览主题 | 4 套可切换 —— 中性灰 / 品牌紫蓝 / 暖调 / 深色（`src/lib/artifacts/themes.ts`，通过 `--loom-*` CSS 变量覆写） |
+| 工件预览主题 | 4 套可切换 —— 中性灰 / 品牌蓝灰 / 暖调 / 深色（`src/lib/artifacts/themes.ts`，通过 `--loom-*` CSS 变量覆写）；"品牌蓝灰"引用主题色阶，"中性灰"即 `tokens.ts` 的默认变量表 |
+| 图表 / 画布 | 与主题色解耦，只用 `NEUTRAL_HEX`（slate 灰阶）；图表不依赖任何绘图库 |
 | 字体 | Inter / PingFang SC / Noto Sans SC |
 | 等宽 | JetBrains Mono |
 | 风格关键词 | 现代极简 SaaS、对话优先、单色克制、可扩展 |
@@ -290,4 +293,4 @@ export type Theme = {
 | 3 | 版本回滚无 UI（Snapshot 数据已具备） | `app/workspace/` |
 | 4 | seed.ts 未写 | `prisma/` |
 | 5 | 超长消息 > 8000 字符只显示"正在展开" | `lib/chat/markdown.tsx` |
-| 6 | BlockSpec.render 的 `theme` 参数无消费者（已移除），`src/themes/default/` 与 `src/themes/gradient/` 的木色 / 焦糖 token 已清理；UI 实际用 `app/globals.css` 单色蓝 + `src/lib/artifacts/themes.ts` 的工件预览主题 | `src/themes/` |
+| 6 | BlockSpec.render 的 `theme` 参数无消费者（已移除），`src/themes/default/` 与 `src/themes/gradient/` 的木色 / 焦糖 token 已清理；UI 实际用 `src/lib/theme/tokens.ts` 的蓝灰主题色 + `src/lib/artifacts/themes.ts` 的工件预览主题 | `src/themes/` |

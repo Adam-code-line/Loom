@@ -1,3 +1,5 @@
+import { BRAND_HEX, NEUTRAL_HEX } from "@/lib/theme/tokens";
+
 /**
  * 工件预览主题。
  *
@@ -5,8 +7,16 @@
  * 白名单区块只引用语义变量（--loom-surface / --loom-heading / --loom-btn …），
  * 换主题 = 替换变量表，因此任何新增区块都会自动跟随主题，无需额外适配。
  *
- * 变量默认值定义在 PreviewFrame 的 BASE_CSS 里，这里只列覆盖值，
- * 保证"结构变量"与"配色变量"分离。
+ * 变量默认值（= "中性灰"主题）定义在 `lib/theme/tokens.ts` 的 `PREVIEW_TOKEN_DEFAULTS`，
+ * 由 Tailwind 的 addBase 插件写进父文档、由 PreviewFrame 内联进 iframe。
+ * 这里只列**覆盖值**，保证"结构变量"与"配色变量"分离。
+ *
+ * 颜色从哪来：有品牌含义的主题（品牌蓝灰）直接引用 `BRAND_HEX` 色阶，
+ * 与应用的 --primary / bg-brand 是同一份定义；纯中性主题（中性灰）引用 `NEUTRAL_HEX`。
+ * 也就是说，改主题色只需要改 `lib/theme/tokens.ts` 一处，这两套主题会自动跟着走。
+ *
+ * 例外是"暖调"与"深色"：它们是**内容侧的独立配色**（焦糖 / 夜间），
+ * 与品牌色没有关系，也不应该跟着品牌色变，所以这里保留字面色值。
  */
 
 export interface PreviewTheme {
@@ -22,22 +32,24 @@ export const PREVIEW_THEMES: PreviewTheme[] = [
   {
     id: "slate",
     label: "中性灰",
-    swatch: "#0f172a",
+    swatch: NEUTRAL_HEX[900],
+    /* 空覆盖表 = 完全用 `PREVIEW_TOKEN_DEFAULTS`。
+       这也是"默认主题"的定义方式：默认值即主题本身，不再两处各写一份。 */
     vars: {},
   },
   {
-    id: "indigo",
-    label: "品牌紫蓝",
-    swatch: "#6d5bff",
+    id: "brand",
+    label: "品牌蓝灰",
+    swatch: BRAND_HEX[600],
     vars: {
-      "--loom-accent": "#6d5bff",
-      "--loom-btn": "#4f46e5",
-      "--loom-btn-fg": "#ffffff",
-      "--loom-strong": "#1e1b4b",
-      "--loom-strong-body": "#c7d2fe",
-      "--loom-strong-alt": "#4338ca",
-      "--loom-surface-alt": "#f5f5ff",
-      "--loom-muted": "#6366f1",
+      "--loom-accent": BRAND_HEX[600],
+      "--loom-btn": BRAND_HEX[600],
+      "--loom-btn-fg": NEUTRAL_HEX[0],
+      "--loom-strong": BRAND_HEX[900],
+      "--loom-strong-body": BRAND_HEX[200],
+      "--loom-strong-alt": BRAND_HEX[700],
+      "--loom-surface-alt": BRAND_HEX[50],
+      "--loom-muted": BRAND_HEX[500],
     },
   },
   {
@@ -81,8 +93,19 @@ export const PREVIEW_THEMES: PreviewTheme[] = [
   },
 ];
 
+/**
+ * 旧主题 id → 当前 id。
+ * 工件的 themeId 是落库的，改 id 必须留一份映射：否则老数据会静默退回第一个主题，
+ * 用户只会看到"我的工件自己换了配色"，很难定位。
+ * `indigo`（品牌紫蓝）在主题色统一为蓝灰后改名为 `brand`。
+ */
+const LEGACY_THEME_IDS: Record<string, string> = {
+  indigo: "brand",
+};
+
 export function getPreviewTheme(id: string): PreviewTheme {
-  return PREVIEW_THEMES.find((t) => t.id === id) ?? PREVIEW_THEMES[0];
+  const normalized = LEGACY_THEME_IDS[id] ?? id;
+  return PREVIEW_THEMES.find((t) => t.id === normalized) ?? PREVIEW_THEMES[0];
 }
 
 /** 把主题编译成可注入 iframe 的 CSS。返回空串表示"用默认变量"。 */

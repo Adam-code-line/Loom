@@ -1,5 +1,13 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
+import { baseCssVars, SHADOW_INK } from "./src/lib/theme/tokens";
+
+/**
+ * 设计变量（品牌色 / 灰阶 / 圆角）不在这个文件里定义，也不在 `globals.css` 里定义，
+ * 而是集中在 `src/lib/theme/tokens.ts` —— 它是全项目唯一的颜色来源。
+ * 这里只做两件事：把 token 表翻成 CSS 变量、把变量接进 Tailwind 的配色表。
+ */
 const config: Config = {
   darkMode: ["class"],
   content: [
@@ -53,12 +61,20 @@ const config: Config = {
         surface: {
           bar: "hsl(var(--surface-bar))",
         },
+        /* 品牌色：与 --primary 同源（同一个色阶步进），但语义不同。
+           bg-brand 表示"这是 Loom 的标识"，bg-primary 表示"这是主操作"。
+           两者都不允许在别处再写一份色值。 */
+        brand: {
+          DEFAULT: "hsl(var(--brand))",
+          foreground: "hsl(var(--brand-foreground))",
+        },
       },
       boxShadow: {
-        /* 浮在灰白底上的卡片阴影：更柔、更收敛，避免"脏灰" */
-        panel: "0 1px 2px 0 hsl(220 43% 11% / 0.04), 0 1px 3px 0 hsl(220 43% 11% / 0.06)",
-        "panel-lg":
-          "0 1px 2px 0 hsl(220 43% 11% / 0.05), 0 12px 32px -12px hsl(220 43% 11% / 0.14)",
+        /* 浮在灰白底上的卡片阴影：更柔、更收敛，避免"脏灰"。
+           墨水色取自 token（SHADOW_INK），因为阴影在任何模式下都必须"压暗"，
+           不能跟着 --foreground 在深色模式下反过来变成一层白光。 */
+        panel: `0 1px 2px 0 hsl(${SHADOW_INK} / 0.04), 0 1px 3px 0 hsl(${SHADOW_INK} / 0.06)`,
+        "panel-lg": `0 1px 2px 0 hsl(${SHADOW_INK} / 0.05), 0 12px 32px -12px hsl(${SHADOW_INK} / 0.14)`,
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -97,7 +113,16 @@ const config: Config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    /* 把 token 表写进 CSS 变量：`:root` 一套浅色（含工件的 --loom-* 默认值）、
+       `.dark` 一套深色。之所以用 addBase 而不是写在 globals.css 里：
+       变量值与 Tailwind 配色表（品牌色、阴影墨水色）必须同源，
+       写在两处就一定会慢慢漂移。 */
+    plugin(({ addBase }) => {
+      addBase(baseCssVars());
+    }),
+    require("tailwindcss-animate"),
+  ],
 };
 
 export default config;

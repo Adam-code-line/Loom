@@ -24,10 +24,10 @@ export const CanvasOpSchema = z.discriminatedUnion("op", [
 ]);
 ```
 
-系统提示词（`src/lib/chat/system-prompt.ts:34-35`）给出的示例也是完整包装好的对象：
+系统提示词（`src/lib/chat/system-prompt.ts:35-36`）给出的示例也是完整包装好的对象：
 
 ```json
-{"kind":"canvas","id":"v1","width":640,"height":360,"ops":[{"op":"rect","x":40,"y":40,"w":200,"h":80,"fill":"#eef2ff"}]}
+{"kind":"canvas","id":"v1","width":640,"height":360,"ops":[{"op":"rect","x":40,"y":40,"w":200,"h":80,"fill":"#F1F4F8"}]}
 ```
 
 但 AI 实际输出时**频繁**偏离协议，导致 `tryParseFence` 触发 Zod 校验失败、整段围栏降级为 markdown。

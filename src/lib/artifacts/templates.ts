@@ -29,7 +29,7 @@ export const ARTIFACT_TEMPLATES: ArtifactTemplate[] = [
     id: "product",
     name: "产品发布页",
     description: "首屏 + 特性网格 + 行动号召，最通用的三段式。",
-    themeId: "indigo",
+    themeId: "brand",
     blocks: createDefaultBlocks(),
   },
   {

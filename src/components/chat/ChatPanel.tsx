@@ -101,7 +101,7 @@ export function ChatPanel({
           <div className="flex items-center gap-2">
             <Link
               href="/"
-              className="inline-flex size-7 items-center justify-center rounded-lg bg-brand text-white"
+              className="inline-flex size-7 items-center justify-center rounded-lg bg-brand text-brand-foreground"
               title="回到首页"
             >
               <Layers className="size-3.5" />

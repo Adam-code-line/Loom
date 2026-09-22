@@ -73,7 +73,7 @@ const BASE_RULES = `…
 
 2) 自绘图 —— info string 写 canvas
 {"kind":"canvas","id":"v1","width":640,"height":360,
- "ops":[{"op":"rect","x":40,"y":40,"w":200,"h":80,"fill":"#eef2ff"},
+ "ops":[{"op":"rect","x":40,"y":40,"w":200,"h":80,"fill":"#F1F4F8"},
         {"op":"text","x":60,"y":85,"text":"开始"}]}
 
 3) 页面提案 —— 内容里写

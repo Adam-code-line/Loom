@@ -46,7 +46,7 @@ export default async function ProjectsPage() {
             >
               <ArrowLeft className="size-3.5" />
             </Link>
-            <span className="inline-flex size-7 items-center justify-center rounded-lg bg-brand text-white">
+            <span className="inline-flex size-7 items-center justify-center rounded-lg bg-brand text-brand-foreground">
               <Layers className="size-3.5" />
             </span>
             <span className="text-sm font-medium text-foreground">我的项目</span>

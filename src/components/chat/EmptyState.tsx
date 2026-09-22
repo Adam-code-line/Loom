@@ -22,7 +22,7 @@ export function EmptyState({
 }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col items-center py-20 text-center">
-      <span className="inline-flex size-10 items-center justify-center rounded-xl bg-brand text-white">
+      <span className="inline-flex size-10 items-center justify-center rounded-xl bg-brand text-brand-foreground">
         <Sparkles className="size-5" />
       </span>
       <h2 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">

@@ -1,3 +1,4 @@
+import { BRAND_HEX } from "@/lib/theme/tokens";
 import { describeLayoutBlocks } from "./block-catalog";
 
 /**
@@ -32,7 +33,7 @@ const BASE_RULES = `你是 Loom —— 一个以对话为中心、可通过扩�
 - 折线图、柱状图用 xKey + yKeys；饼图用 nameKey + valueKey；雷达图用 yKeys，且 data 条数 = 维度数。
 
 2) 自绘图 —— info string 写 canvas
-{"kind":"canvas","id":"v1","width":640,"height":360,"ops":[{"op":"rect","x":40,"y":40,"w":200,"h":80,"fill":"#eef2ff"},{"op":"text","x":60,"y":85,"text":"开始"}]}
+{"kind":"canvas","id":"v1","width":640,"height":360,"ops":[{"op":"rect","x":40,"y":40,"w":200,"h":80,"fill":"${BRAND_HEX[50]}"},{"op":"text","x":60,"y":85,"text":"开始"}]}
 - ops 支持 rect / circle / line / text / arrow；原点在左上角，单位 px，坐标不要超出 width / height。
 - 图元控制在 30 个以内，文字要短（不超过 8 个字）。
 

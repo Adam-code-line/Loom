@@ -1,4 +1,5 @@
 import { registerProvider } from "@/lib/extensions/registry";
+import { BRAND_HEX, NEUTRAL_HEX } from "@/lib/theme/tokens";
 import type {
   ChatMessage,
   ChatOptions,
@@ -75,7 +76,9 @@ const SHOWCASE_LINES: string[] = [
   "体积接近于零，且能随主题一起换肤：",
   "",
   "```canvas",
-  '{"kind":"canvas","id":"demo-canvas","width":680,"height":300,"ops":[{"op":"rect","x":24,"y":110,"w":140,"h":72,"fill":"#EEF2FF","stroke":"#C7D2FE"},{"op":"text","x":54,"y":152,"text":"用户输入","size":14,"fill":"#312E81"},{"op":"arrow","x1":168,"y1":146,"x2":236,"y2":146,"stroke":"#6366F1"},{"op":"rect","x":240,"y":110,"w":150,"h":72,"fill":"#F5F3FF","stroke":"#DDD6FE"},{"op":"text","x":268,"y":152,"text":"块构建器","size":14,"fill":"#4C1D95"},{"op":"arrow","x1":394,"y1":146,"x2":462,"y2":146,"stroke":"#6366F1"},{"op":"rect","x":466,"y":110,"w":180,"h":72,"fill":"#ECFEFF","stroke":"#A5F3FC"},{"op":"text","x":494,"y":152,"text":"五类渲染器","size":14,"fill":"#155E75"},{"op":"circle","cx":556,"cy":52,"r":26,"fill":"#6D5BFF","stroke":"#4F46E5"},{"op":"text","x":540,"y":58,"text":"SSE","size":13,"fill":"#FFFFFF"},{"op":"line","x1":556,"y1":78,"x2":556,"y2":110,"stroke":"#A5B4FC"},{"op":"text","x":24,"y":228,"text":"token 流 → 增量重组 → 按 kind 调度渲染","size":13,"fill":"#64748B"}]}',
+  // 演示图的配色同样取自统一 token：三个方框用同一色阶的相邻步进，
+  // 于是"流程从左到右逐步加深"这件事是被色阶保证的，而不是手工挑三个好看的颜色。
+  `{"kind":"canvas","id":"demo-canvas","width":680,"height":300,"ops":[{"op":"rect","x":24,"y":110,"w":140,"h":72,"fill":"${BRAND_HEX[50]}","stroke":"${BRAND_HEX[200]}"},{"op":"text","x":54,"y":152,"text":"用户输入","size":14,"fill":"${BRAND_HEX[900]}"},{"op":"arrow","x1":168,"y1":146,"x2":236,"y2":146,"stroke":"${BRAND_HEX[500]}"},{"op":"rect","x":240,"y":110,"w":150,"h":72,"fill":"${BRAND_HEX[100]}","stroke":"${BRAND_HEX[300]}"},{"op":"text","x":268,"y":152,"text":"块构建器","size":14,"fill":"${BRAND_HEX[900]}"},{"op":"arrow","x1":394,"y1":146,"x2":462,"y2":146,"stroke":"${BRAND_HEX[500]}"},{"op":"rect","x":466,"y":110,"w":180,"h":72,"fill":"${BRAND_HEX[200]}","stroke":"${BRAND_HEX[400]}"},{"op":"text","x":494,"y":152,"text":"五类渲染器","size":14,"fill":"${BRAND_HEX[900]}"},{"op":"circle","cx":556,"cy":52,"r":26,"fill":"${BRAND_HEX[600]}","stroke":"${BRAND_HEX[700]}"},{"op":"text","x":540,"y":58,"text":"SSE","size":13,"fill":"${NEUTRAL_HEX[0]}"},{"op":"line","x1":556,"y1":78,"x2":556,"y2":110,"stroke":"${BRAND_HEX[300]}"},{"op":"text","x":24,"y":228,"text":"token 流 → 增量重组 → 按 kind 调度渲染","size":13,"fill":"${NEUTRAL_HEX[500]}"}]}`,
   "```",
   "",
   "### ③ 组件块（来自用户扩展）",

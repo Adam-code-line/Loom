@@ -67,7 +67,7 @@ export default async function SharePage({ params }: Props) {
       <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
         <div className="mx-auto flex h-12 max-w-6xl items-center justify-between gap-3 px-4">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-brand text-white">
+            <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-brand text-brand-foreground">
               <Layers className="size-3" />
             </span>
             <span className="truncate text-sm font-medium text-foreground">
@@ -88,7 +88,7 @@ export default async function SharePage({ params }: Props) {
           这是分享页存在的第二重目的——它是产品最好的落地页。 */}
       <Link
         href="/"
-        className="group fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2.5 text-sm font-medium text-white shadow-panel-lg transition hover:-translate-y-0.5 hover:opacity-95"
+        className="group fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2.5 text-sm font-medium text-brand-foreground shadow-panel-lg transition hover:-translate-y-0.5 hover:opacity-95"
       >
         <Sparkles className="size-4" />
         自己做一个

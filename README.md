@@ -66,6 +66,7 @@ pnpm dev                             # http://localhost:3000
 │   │   ├── chat/                   # 块协议 schema / 解析器 / 系统提示词 / Markdown 渲染
 │   │   ├── artifacts/              # 工件模型 / 模板 / 主题 / 提升逻辑
 │   │   ├── schema/                 # 检视器字段 schema（表单自动派生）
+│   │   ├── theme/                  # 主题色唯一来源（蓝灰色阶 → CSS 变量 / Tailwind / 工件主题）
 │   │   ├── hooks/                  # use-chat-stream / use-conversation-sync
 │   │   └── db.ts / db-mappers.ts   # Prisma 单例与行映射
 │   ├── extensions/                 # 用户扩展点（git tracked）
@@ -100,13 +101,20 @@ Provider（`registerProvider`）与主题（`registerTheme`）同理，
 
 ## 设计风格
 
-- **主色**：单色蓝 `#2563EB`（`--brand`，HSL `217 91% 60%`），仅用于主 CTA / 聚焦环 / Logo 圆点 / 选区 / 链接 hover；装饰位置一律黑白灰，克制使用
+- **主题色唯一来源**：`src/lib/theme/tokens.ts`。色阶、应用变量表、工件变量表都在这一处；
+  `tailwind.config.ts` 用 `addBase` 插件把它编译成 CSS 变量（`--primary` / `--brand` / `--loom-*` …）
+  并生成 `bg-brand` / `text-brand-foreground` 等工具类，`globals.css` 与各组件里不再出现颜色字面量。
+  **改主题色只改这一个文件**
+- **主色**：蓝灰 `#4A6B96`（`--brand`，HSL `214 34% 44%`，色阶 600 步进），仅用于主 CTA / 聚焦环 / Logo 圆点 / 选区 / 链接 hover；装饰位置一律黑白灰，克制使用
 - **中性灰阶**：背景 `#f3f5f9`（HSL `220 20% 97%`）、卡片纯白 `#ffffff`、标题 `#0f172a`、正文 `#475569`、边框 `#e2e8f0`
 - **顶栏 / 浮层**：半透明浅灰 `220 18% 98.5%` + `backdrop-blur`，body 顶部 360px 白色高光，给"现代工作台"一点光线感
-- **工件预览主题**：4 套可切换 —— 中性灰 / 品牌紫蓝 / 暖调 / 深色（见 `src/lib/artifacts/themes.ts`，通过 CSS 变量覆写）
+- **工件预览主题**：4 套可切换 —— 中性灰 / 品牌蓝灰 / 暖调 / 深色（见 `src/lib/artifacts/themes.ts`，通过 CSS 变量覆写）。
+  其中"品牌蓝灰"直接引用主题色阶，"中性灰"就是 `tokens.ts` 里的 `--loom-*` 默认值；"暖调 / 深色"是内容侧的独立配色，与品牌色无关
+- **图表 / 自绘图 / 画布**：刻意与主题色解耦，只用中性灰阶（数据系列靠不同灰度区分），
+  灰阶同样来自 `tokens.ts` 的 `NEUTRAL_HEX`，渲染器里不写色值
 - **字体**：Inter / PingFang SC / Noto Sans SC，等宽 JetBrains Mono
 - **关键词**：现代极简 SaaS、对话优先、单色克制、可扩展
-- **支持深色模式**：自动跟随系统，`.dark` 覆写关键变量
+- **支持深色模式**：`.dark` 覆写关键变量（同一份 token 表的 dark 分支）
 
 ## 文档
 

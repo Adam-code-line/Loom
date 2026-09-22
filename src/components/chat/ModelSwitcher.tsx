@@ -206,7 +206,7 @@ export function defaultModelOption(): ModelOption {
   return {
     providerId: "deepseek",
     providerDisplayName: "DeepSeek",
-    modelId: "deepseek-chat",
-    modelDisplayName: "DeepSeek V3 Chat",
+    modelId: "deepseek-flash",
+    modelDisplayName: "DeepSeek V4.1 Flash（1M 上下文 · 含图像理解）",
   };
 }

@@ -6,6 +6,12 @@ import { createOpenAICompatibleProvider } from "./openai-compatible";
  * DeepSeek 官方对外暴露的是 OpenAI-兼容的 Chat Completions 流式接口（默认 baseUrl
  * 是 https://api.deepseek.com），因此本 Provider 完全可以复用通用 OpenAI-兼容工厂。
  * 这里只是显式列出默认模型，并允许用户通过 DEEPSEEK_BASE_URL 覆盖网关（便于代理场景）。
+ *
+ * 模型清单对齐官方「模型 & 价格」页（api-docs.deepseek.com/zh-cn/quick_start/pricing）：
+ *   - deepseek-flash  → DeepSeek-V4.1-Flash，1M 上下文 / 384K 最大输出，支持图像理解
+ *   - deepseek-v4-pro → DeepSeek-V4-Pro-0813，1M 上下文 / 384K 最大输出，不支持图像理解
+ * 两者都支持思考模式与 Tool Calls。早期的 deepseek-chat / deepseek-reasoner 一代
+ * 模型已下线，不要再用作默认值。
  */
 export const deepseekProvider = createOpenAICompatibleProvider({
   id: "deepseek",
@@ -18,16 +24,18 @@ export const deepseekProvider = createOpenAICompatibleProvider({
   apiKeyEnv: "DEEPSEEK_API_KEY",
   defaultModels: [
     {
-      id: "deepseek-chat",
-      displayName: "DeepSeek V3 Chat",
-      contextWindow: 64_000,
+      id: "deepseek-flash",
+      displayName: "DeepSeek V4.1 Flash（1M 上下文 · 含图像理解）",
+      contextWindow: 1_048_576,
       supportsTools: true,
+      supportsVision: true,
     },
     {
-      id: "deepseek-reasoner",
-      displayName: "DeepSeek R1 推理",
-      contextWindow: 64_000,
-      supportsTools: false,
+      id: "deepseek-v4-pro",
+      displayName: "DeepSeek V4 Pro（1M 上下文 · 旗舰）",
+      contextWindow: 1_048_576,
+      supportsTools: true,
+      supportsVision: false,
     },
   ],
 });

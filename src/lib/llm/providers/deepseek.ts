@@ -24,18 +24,18 @@ export const deepseekProvider = createOpenAICompatibleProvider({
   apiKeyEnv: "DEEPSEEK_API_KEY",
   defaultModels: [
     {
-      id: "deepseek-flash",
-      displayName: "DeepSeek V4.1 Flash（1M 上下文 · 含图像理解）",
-      contextWindow: 1_048_576,
-      supportsTools: true,
-      supportsVision: true,
-    },
-    {
       id: "deepseek-v4-pro",
       displayName: "DeepSeek V4 Pro（1M 上下文 · 旗舰）",
       contextWindow: 1_048_576,
       supportsTools: true,
       supportsVision: false,
+    },
+    {
+      id: "deepseek-flash",
+      displayName: "DeepSeek V4.1 Flash（1M 上下文 · 含图像理解）",
+      contextWindow: 1_048_576,
+      supportsTools: true,
+      supportsVision: true,
     },
   ],
 });

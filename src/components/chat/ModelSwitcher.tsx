@@ -201,12 +201,18 @@ export function ModelSwitcher({
   );
 }
 
-/** 默认模型选项——当 /api/models 还没返回时使用，避免 UI 闪烁。 */
+/**
+ * 新会话的默认模型选项——当 /api/models 还没返回时使用，避免 UI 闪烁。
+ *
+ * 这里是"新会话默认模型"的唯一写死处：ChatPanel 与 ArtifactChat 都从这里取初值。
+ * 注意 modelId 必须与 lib/llm/providers/deepseek.ts 里 defaultModels 的 id 完全一致，
+ * 否则下拉框会显示成一个"模型不存在"的名字。
+ */
 export function defaultModelOption(): ModelOption {
   return {
     providerId: "deepseek",
     providerDisplayName: "DeepSeek",
-    modelId: "deepseek-flash",
-    modelDisplayName: "DeepSeek V4.1 Flash（1M 上下文 · 含图像理解）",
+    modelId: "deepseek-v4-pro",
+    modelDisplayName: "DeepSeek V4 Pro（1M 上下文 · 旗舰）",
   };
 }

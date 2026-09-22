@@ -22,22 +22,22 @@ export const googleProvider = createOpenAICompatibleProvider({
   apiKeyEnv: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
   defaultModels: [
     {
-      id: "gemini-2.5-pro",
-      displayName: "Gemini 2.5 Pro",
+      id: "gemini-3.1-pro",
+      displayName: "Gemini 3.1 Pro",
       contextWindow: 1_048_576,
       supportsTools: true,
       supportsVision: true,
     },
     {
-      id: "gemini-2.5-flash",
-      displayName: "Gemini 2.5 Flash",
+      id: "gemini-3.6-flash",
+      displayName: "Gemini 3.6 Flash",
       contextWindow: 1_048_576,
       supportsTools: true,
       supportsVision: true,
     },
     {
-      id: "gemini-2.0-flash",
-      displayName: "Gemini 2.0 Flash",
+      id: "gemini-3.5-flash-lite",
+      displayName: "Gemini 3.5 Flash Lite",
       contextWindow: 1_048_576,
       supportsTools: true,
       supportsVision: true,

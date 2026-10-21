@@ -1,0 +1,40 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
+
+/**
+ * "正在思考"等待态：从请求发出、到收到第一个字之间的那段空窗。
+ *
+ * 旗舰模型 / 带思考模式的模型首 token 常常要等十几秒，这段时间内消息气泡是空的。
+ * 用户分不清是网络卡了、请求没发出去、还是模型在想，很容易以为发送失败。
+ * 所以这里：
+ *   1. 立刻给出 spinner + 文案，表明"请求已发出，正在等上游"；
+ *   2. 超过 3 秒才显示秒数——短等待不需要制造焦虑，长等待才需要"它还活着"的证据。
+ *
+ * 秒数从挂载开始计时（组件在空助手消息出现的那一刻挂载，与发请求几乎同时）。
+ */
+export function ThinkingIndicator() {
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+      <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
+      {/* 只有静态文案进无障碍区域：秒数每秒变一次，念出来是骚扰。 */}
+      <span role="status">正在思考…</span>
+      {seconds >= 3 ? (
+        <span
+          className="font-mono text-[10px] text-muted-foreground/70"
+          aria-hidden
+        >
+          已等待 {seconds}s
+        </span>
+      ) : null}
+    </span>
+  );
+}

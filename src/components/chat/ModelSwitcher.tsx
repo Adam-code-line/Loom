@@ -211,11 +211,19 @@ export function ModelSwitcher({
  * 注意 modelId 必须与 lib/llm/providers/deepseek.ts 里 defaultModels 的 id 完全一致，
  * 否则下拉框会显示成一个"模型不存在"的名字。
  */
+/**
+ * 首屏兜底模型。
+ *
+ * 选 flash 而不是 pro：旗舰模型（deepseek-v4-pro）带思考模式，首 token 常常要等
+ * 十几秒，而思考期间的输出走 `delta.reasoning_content`，解析器只读 `delta.content`
+ * （见 lib/llm/providers/openai-compatible.ts），那段时间界面上一个字都没有。
+ * 默认给响应更快的 flash，需要更长推理的用户在下拉里自己切 pro。
+ */
 export function defaultModelOption(): ModelOption {
   return {
     providerId: "deepseek",
     providerDisplayName: "DeepSeek",
-    modelId: "deepseek-v4-pro",
-    modelDisplayName: "DeepSeek V4 Pro（1M 上下文 · 旗舰）",
+    modelId: "deepseek-flash",
+    modelDisplayName: "DeepSeek V4.1 Flash（1M 上下文 · 含图像理解）",
   };
 }

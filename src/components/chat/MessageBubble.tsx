@@ -5,6 +5,7 @@ import { User2 } from "lucide-react";
 import { Markdown } from "@/lib/chat/markdown";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import { BlockScheduler } from "@/components/render/BlockScheduler";
+import { ThinkingIndicator } from "./ThinkingIndicator";
 import type { ChatMessage } from "@/lib/chat/types";
 
 /**
@@ -82,16 +83,20 @@ function AssistantBody({ message }: { message: ChatMessage }) {
   const singleMarkdown =
     blocks.length === 1 && blocks[0].kind === "markdown";
 
+  // 还没收到第一个字。此时 content 为空 → parseBlocks 返回 [] →
+  // singleMarkdown 不成立、也没有任何块可渲染，气泡会是一张空卡片。
+  // 首 token 可能要等十几秒（旗舰 / 思考模型），必须单独给等待反馈，
+  // 否则用户以为请求没发出去。
+  const waiting = !message.done && !message.content;
+
   return (
     <div className="rounded-2xl rounded-bl-md border border-foreground/10 bg-card px-4 py-3 text-sm text-foreground shadow-panel">
-      {singleMarkdown ? (
+      {waiting ? (
+        <ThinkingIndicator />
+      ) : singleMarkdown ? (
         <>
-          {message.content ? (
-            <Markdown source={message.content} />
-          ) : (
-            <span className="text-muted-foreground">正在思考…</span>
-          )}
-          {!message.done && message.content && (
+          <Markdown source={message.content} />
+          {!message.done && (
             <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
           )}
         </>
@@ -100,7 +105,7 @@ function AssistantBody({ message }: { message: ChatMessage }) {
           {blocks.map((b) => (
             <BlockScheduler key={b.id} block={b} />
           ))}
-          {!message.done && message.content && (
+          {!message.done && (
             <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
           )}
         </div>

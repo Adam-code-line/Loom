@@ -21,10 +21,33 @@ const SUPPORTED_KINDS = new Set(["chart", "canvas", "artifact", "component"]);
 // 匹配 ```kind\n...\n```，kind 由 [a-zA-Z][a-zA-Z0-9_-]* 限定
 const FENCE_RE = /```([a-zA-Z][a-zA-Z0-9_-]*)[^\n]*\n([\s\S]*?)```/g;
 
-export function parseBlocks(source: string): Block[] {
+/**
+ * 未闭合的围栏：```kind\n...（还没有收尾的 ```）。
+ *
+ * 流式输出时这是常态——模型正写到一半，围栏体必然不是合法 JSON。
+ * 与其把它降级成 markdown 把裸 JSON 打给用户，不如标记成 pending，
+ * 由渲染层显示骨架屏，等围栏闭合、解析成功后再换成真正的富组件。
+ */
+export interface PendingBlock {
+  kind: "pending";
+  id: string;
+  /** 围栏标注的块类型（chart / canvas / component / artifact）。 */
+  fenceKind: string;
+  /** 已收到的围栏正文字符数，给用户一点"还在长"的进度感。 */
+  received: number;
+}
+
+/** 解析结果：已定型的 Block，或还在流式中、尚未成型的 pending 占位。 */
+export type ParsedBlock = Block | PendingBlock;
+
+export function parseBlocks(
+  source: string,
+  options?: { pending?: boolean },
+): ParsedBlock[] {
+  const allowPending = options?.pending ?? false;
   if (!source) return [];
 
-  const blocks: Block[] = [];
+  const blocks: ParsedBlock[] = [];
   let lastIndex = 0;
   let m: RegExpExecArray | null;
 
@@ -53,6 +76,16 @@ export function parseBlocks(source: string): Block[] {
     const parsed = tryParseFence(body, kind);
     if (parsed) {
       blocks.push(parsed);
+    } else if (allowPending) {
+      // 围栏已闭合但还不是合法 JSON（模型偶尔先补上收尾符）。
+      // 同样先给骨架屏：等这一轮整条消息定稿后再解析一次，
+      // 那时若仍非法，就说明输出真的有问题，会把原文显示出来供排查。
+      blocks.push({
+        kind: "pending",
+        id: `blk_pending_${m.index}`,
+        fenceKind: kind,
+        received: body.length,
+      });
     } else {
       // 解析失败：把整段围栏降级为 markdown，保留原始文本方便排查
       blocks.push({
@@ -65,14 +98,27 @@ export function parseBlocks(source: string): Block[] {
     lastIndex = m.index + whole.length;
   }
 
-  // 末尾剩余文本
-  const after = source.slice(lastIndex).trim();
-  if (after) {
+  // 末尾剩余文本。流式期间这里可能是一个"只写了头、还没收尾"的围栏：
+  // 优先识别成 pending 块，剩下的才当 markdown。
+  const after = source.slice(lastIndex);
+  const unclosed = allowPending ? findUnclosedFence(after) : null;
+
+  if (unclosed) {
+    const before = after.slice(0, unclosed.index).trim();
+    if (before) {
+      blocks.push({ kind: "markdown", id: nid("blk"), source: before });
+    }
     blocks.push({
-      kind: "markdown",
-      id: nid("blk"),
-      source: after,
+      kind: "pending",
+      // id 必须跨帧稳定：parseBlocks 每帧都重跑一次，若每次现生成 id，
+      // 骨架屏会被当成新节点反复卸载重挂，shimmer 动画从头开始抽搐。
+      // 围栏起点在整段文本里的位置是固定的，用它做 id 即可。
+      id: `blk_pending_${lastIndex + unclosed.index}`,
+      fenceKind: unclosed.kind,
+      received: unclosed.body.length,
     });
+  } else if (after.trim()) {
+    blocks.push({ kind: "markdown", id: nid("blk"), source: after.trim() });
   }
 
   // 退化：完全没有任何块时，至少给一个空 markdown，避免 MessageBubble 渲染空白
@@ -81,6 +127,31 @@ export function parseBlocks(source: string): Block[] {
   }
 
   return blocks;
+}
+
+/**
+ * 在"主循环没消费掉的尾巴"里找未闭合的富块围栏。
+ *
+ * 取最后一个 ```：成对的围栏都已被主循环消费，剩下的若还有起始标记，
+ * 它必然没有收尾（有收尾的话早就被 FENCE_RE 匹配走了）。
+ * kind 不在支持列表里（比如模型正在写一段 ```ts 示例）时返回 null，
+ * 让它按老样子当 markdown 渲染——普通代码块流式露出来是符合预期的。
+ */
+function findUnclosedFence(
+  tail: string,
+): { index: number; kind: string; body: string } | null {
+  const index = tail.lastIndexOf("```");
+  if (index === -1) return null;
+
+  const m = /```([a-zA-Z][a-zA-Z0-9_-]*)[^\n]*\n?([\s\S]*)$/.exec(
+    tail.slice(index),
+  );
+  if (!m) return null;
+
+  const kind = m[1].toLowerCase();
+  if (!SUPPORTED_KINDS.has(kind)) return null;
+
+  return { index, kind, body: m[2] ?? "" };
 }
 
 /**

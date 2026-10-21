@@ -60,7 +60,15 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
  * 助手消息主体：根据 blocks 形态选择 Markdown 直渲或 BlockScheduler。
  */
 function AssistantBody({ message }: { message: ChatMessage }) {
-  const blocks = useMemo(() => parseBlocks(message.content), [message.content]);
+  // pending 只在流式期间开：没写完的围栏标记成"生成中"占位，避免裸代码刷屏。
+  // 一旦 done（本轮结束或历史消息），解析器回到原语义——
+  // 那时若围栏仍未闭合，说明模型输出有问题，宁可把原文显示出来让人排查，
+  // 也不要用一个永远转圈的骨架屏把内容吞掉。
+  const streaming = message.done === false;
+  const blocks = useMemo(
+    () => parseBlocks(message.content, { pending: streaming }),
+    [message.content, streaming],
+  );
 
   // 简化路径：只有 1 个 markdown 块时，沿用 Markdown 组件以享受 react-markdown + remark-gfm 的语法覆盖。
   const singleMarkdown =

@@ -104,24 +104,27 @@ export function ModelSwitcher({
   }
 
   return (
-    <div className="relative">
+    // min-w-0 + max-w-full：作为 flex 子项时默认 min-width:auto 不可收缩，
+    // 在工作台 320px 左栏里会把整行按钮撑出面板、盖住预览区。
+    // 有了这两条，按钮才能被压缩，内部文字走 truncate 截断。
+    <div className="relative min-w-0 max-w-full">
       <Button
         variant="outline"
         size="sm"
         onClick={() => setOpen((v) => !v)}
-        className="gap-2"
+        className="min-w-0 max-w-full gap-2"
         aria-expanded={open}
       >
-        <Cpu className="size-3.5 text-muted-foreground" />
-        <span className="text-foreground">
+        <Cpu className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 truncate text-foreground">
           {value.providerDisplayName}
         </span>
-        <span className="text-muted-foreground">/</span>
-        <span className="font-mono text-xs">
+        <span className="shrink-0 text-muted-foreground">/</span>
+        <span className="min-w-0 truncate font-mono text-xs">
           {value.modelDisplayName ?? value.modelId}
         </span>
         <ChevronDown
-          className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
         />
       </Button>
 

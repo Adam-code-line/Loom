@@ -89,7 +89,9 @@ export function ArtifactChat({
   return (
     <div className="flex h-full min-w-0 flex-col">
       <div className="panel-header-surface flex shrink-0 items-center justify-between gap-2 border-b border-foreground/[0.07] px-3 py-2">
-        <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+        {/* whitespace-nowrap：不给 nowrap 的话，空间不足时这四个字会被
+            挤成一字一行的竖排（模型选择器曾经就是这样把它压瘪的）。 */}
+        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-foreground">
           <Wand2 className="size-3.5 text-muted-foreground" />
           对话精修
         </span>

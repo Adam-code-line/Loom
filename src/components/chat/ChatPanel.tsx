@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Layers } from "lucide-react";
+import { Layers, PanelLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
 import { useChatStream } from "@/lib/hooks/use-chat-stream";
 import { useConversationSync } from "@/lib/hooks/use-conversation-sync";
@@ -15,12 +15,17 @@ import { UsageBadge } from "./UsageBadge";
 import { MessageList } from "./MessageList";
 import { InputBar } from "./InputBar";
 import { EmptyState } from "./EmptyState";
+import { ChatSidebar } from "./ChatSidebar";
 import type { ChatMessage, ModelOption } from "@/lib/chat/types";
 
+/** 桌面端侧边栏展开状态的本地存储键。 */
+const SIDEBAR_STORAGE_KEY = "loom:chat-sidebar-open";
+
 /**
- * 对话面板容器：组合顶部 navbar + 中部消息流 + 底部输入栏。
+ * 对话面板容器：组合顶部 navbar + 左侧历史侧边栏 + 中部消息流 + 底部输入栏。
  *
- *   - 顶部：Logo + 会话名 + ModelSwitcher + UsageBadge + 「项目」入口
+ *   - 顶部：侧边栏开关 + Logo + 会话名 + ModelSwitcher + UsageBadge
+ *   - 左侧：ChatSidebar（历史对话 / 导航入口），桌面可折叠、窄屏走抽屉
  *   - 中部：空态时显示 EmptyState 与示例 prompt，否则显示 MessageList
  *   - 底部：InputBar（输入 / 发送 / 停止 / 清空）
  *
@@ -45,6 +50,22 @@ export function ChatPanel({
   const [model, setModel] = useState<ModelOption>(
     () => initialModel ?? defaultModelOption(),
   );
+
+  // 侧边栏展开状态：默认展开，之后跟随用户上一次的选择（只在挂载后读，
+  // 避免服务端渲染与客户端首帧不一致）。
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+    if (stored !== null) setSidebarOpen(stored === "1");
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarOpen ? "1" : "0");
+  }, [sidebarOpen]);
+
+  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
 
   // 提示词里包含"当前注册了哪些区块"，必须等客户端 Registry 初始化完成后再取；
   // 同时它是整个会话的常量，用 useMemo 固定引用，避免每次渲染都重建 request body。
@@ -89,6 +110,18 @@ export function ChatPanel({
     void sync.clear();
   }, [stream, sync]);
 
+  // 侧边栏列表的刷新时机：本轮保存"刚刚结束"的那一刻（saving 的下降沿）。
+  // 保存进行中就拉列表只会拉到旧数据，所以不能用 saving 本身做依赖。
+  const [historyKey, setHistoryKey] = useState(0);
+  const wasSaving = useRef(false);
+  useEffect(() => {
+    if (wasSaving.current && !sync.saving) setHistoryKey((k) => k + 1);
+    wasSaving.current = sync.saving;
+  }, [sync.saving]);
+
+  // 当前打开的会话：优先用服务端已落库的 id（/c/new 在首条消息保存后才会拿到）。
+  const activeConversationId = sync.conversationId ?? conversationId;
+
   // 标题优先用服务端生成的（首条消息落库时产生），否则用调用方给的名字。
   const headerTitle = sync.title ?? title;
 
@@ -97,11 +130,34 @@ export function ChatPanel({
       {/* 顶部 navbar：Logo（品牌色）+ 会话名 + 模型切换器 + 用量徽标。
           底栏走"浅灰条"：与灰白页面底色自然分离，同时不抢对话内容的视觉权重。 */}
       <header className="bar-surface sticky top-0 z-30 shrink-0 border-b border-foreground/[0.08]">
-        <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between gap-3 px-4">
-          <div className="flex items-center gap-2">
+        <div className="flex h-14 w-full items-center gap-2 px-3">
+          {/* 侧边栏开关：桌面折叠/展开，窄屏弹出抽屉。
+              两个按钮互斥地出现，避免同一位置出现两种语义。 */}
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((prev) => !prev)}
+            title={sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
+            className="hidden rounded-lg p-1.5 text-muted-foreground transition hover:bg-card hover:text-foreground lg:inline-flex"
+          >
+            {sidebarOpen ? (
+              <PanelLeftClose className="size-4" />
+            ) : (
+              <PanelLeftOpen className="size-4" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            title="打开侧边栏"
+            className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-card hover:text-foreground lg:hidden"
+          >
+            <PanelLeft className="size-4" />
+          </button>
+
+          <div className="flex min-w-0 items-center gap-2">
             <Link
               href="/"
-              className="inline-flex size-7 items-center justify-center rounded-lg bg-brand text-brand-foreground"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground"
               title="回到首页"
             >
               <Layers className="size-3.5" />
@@ -110,7 +166,7 @@ export function ChatPanel({
               {headerTitle}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             {/* 保存状态：只有落库的会话才需要提示，新建未落库时不显示，
                 避免"已保存"出现在其实还没有任何记录的时刻。 */}
             {sync.conversationId ? (
@@ -124,39 +180,56 @@ export function ChatPanel({
         </div>
       </header>
 
-      {/* 中部对话流（可滚动） */}
-      <main className="flex-1 overflow-y-auto px-4">
-        {stream.messages.length === 0 ? (
-          <EmptyState onPick={onPickPrompt} />
-        ) : (
-          <MessageList
-            messages={stream.messages}
-            isStreaming={stream.isStreaming}
-          />
-        )}
-        {stream.error && (
-          <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-destructive/30 bg-destructive/[0.04] p-4 text-destructive">
-            <p className="text-sm font-medium">生成出错</p>
-            <p className="mt-1 text-xs text-destructive/80">{stream.error}</p>
-          </div>
-        )}
-        {sync.error && (
-          <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-warning/40 bg-warning/[0.06] p-4 text-foreground">
-            <p className="text-sm font-medium">对话未能保存</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {sync.error}（内容仍在页面上，可继续对话，稍后会自动重试保存）
-            </p>
-          </div>
-        )}
-      </main>
+      {/* 主体：左侧历史侧边栏 + 右侧对话区。
+          用 min-h-0 让子级能真正滚动——否则 flex 子项会按内容撑高，
+          消息流溢出到页面外而不是在自己的容器里滚。 */}
+      <div className="flex min-h-0 flex-1">
+        <ChatSidebar
+          open={sidebarOpen}
+          mobileOpen={mobileSidebarOpen}
+          activeId={activeConversationId}
+          reloadKey={historyKey}
+          onCloseMobile={closeMobileSidebar}
+        />
 
-      {/* 底部输入栏（fixed 视觉，flex 自然占据底部） */}
-      <InputBar
-        isStreaming={stream.isStreaming}
-        onSend={stream.sendMessage}
-        onStop={stream.stop}
-        onReset={onReset}
-      />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* 中部对话流（可滚动） */}
+          <main className="flex-1 overflow-y-auto px-4">
+            {stream.messages.length === 0 ? (
+              <EmptyState onPick={onPickPrompt} />
+            ) : (
+              <MessageList
+                messages={stream.messages}
+                isStreaming={stream.isStreaming}
+              />
+            )}
+            {stream.error && (
+              <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-destructive/30 bg-destructive/[0.04] p-4 text-destructive">
+                <p className="text-sm font-medium">生成出错</p>
+                <p className="mt-1 text-xs text-destructive/80">
+                  {stream.error}
+                </p>
+              </div>
+            )}
+            {sync.error && (
+              <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-warning/40 bg-warning/[0.06] p-4 text-foreground">
+                <p className="text-sm font-medium">对话未能保存</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {sync.error}（内容仍在页面上，可继续对话，稍后会自动重试保存）
+                </p>
+              </div>
+            )}
+          </main>
+
+          {/* 底部输入栏（fixed 视觉，flex 自然占据底部） */}
+          <InputBar
+            isStreaming={stream.isStreaming}
+            onSend={stream.sendMessage}
+            onStop={stream.stop}
+            onReset={onReset}
+          />
+        </div>
+      </div>
     </div>
   );
 }

@@ -40,6 +40,24 @@ export interface ModelOption {
   modelDisplayName?: string;
 }
 
+/**
+ * 会话列表项：`GET /api/conversations` 的返回结构。
+ *
+ * 只带"列表够用"的字段（摘要、条数、活跃时间），不装整段消息——
+ * 侧边栏要渲染几十上百条，把 messages 一起捞出来会白白拖慢首屏。
+ */
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  providerId: string;
+  modelId: string;
+  createdAt: number;
+  updatedAt: number;
+  messageCount: number;
+  /** 最后一条消息的截断文本，用作卡片摘要。 */
+  preview: string;
+}
+
 export interface ModelCatalog {
   providers: Array<{
     id: string;

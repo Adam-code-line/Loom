@@ -1,0 +1,405 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  FolderOpen,
+  LayoutTemplate,
+  Loader2,
+  MessageSquare,
+  Puzzle,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
+import type { ConversationSummary } from "@/lib/chat/types";
+import type { Artifact } from "@/lib/artifacts/types";
+
+/**
+ * 侧边栏内容：导航入口 + 历史对话 + 最近工件。
+ *
+ * 这一层不关心自己被放在桌面的固定栏里还是移动的抽屉里（由 ChatSidebar 决定），
+ * 只负责"取数 + 渲染"，因此两种形态共用同一份实现。
+ *
+ * 数据走客户端 fetch 而不是 RSC props：对话列表需要跟着"当前会话刚被保存"
+ * 实时变化，而父组件 ChatPanel 是流式输出的主战场，不希望列表刷新牵动 RSC 重挂。
+ */
+
+/** 侧边栏里的固定导航：对话之外的几条主路径。 */
+const NAV_ITEMS = [
+  { href: "/projects", label: "我的项目", icon: FolderOpen },
+  { href: "/workspace/new", label: "新建工件", icon: Sparkles },
+  { href: "/settings/extensions", label: "扩展管理", icon: Puzzle },
+] as const;
+
+/** 最近工件最多展示几条：够"回到刚才那页"，又不至于让侧边栏变成第二个项目页。 */
+const RECENT_ARTIFACT_LIMIT = 5;
+
+const DAY = 24 * 60 * 60 * 1000;
+
+export function SidebarContent({
+  activeId = null,
+  reloadKey = 0,
+  onNavigate,
+  onClose,
+}: {
+  /** 当前打开的会话 id，用于高亮。 */
+  activeId?: string | null;
+  /** 变化即触发一次重新取数（例如当前会话刚落库）。 */
+  reloadKey?: number;
+  /** 点击链接后调用；移动抽屉用它来关闭自己。 */
+  onNavigate?: () => void;
+  /** 显示关闭按钮时（仅移动端抽屉）的回调。 */
+  onClose?: () => void;
+}) {
+  const router = useRouter();
+
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [conversationRes, artifactRes] = await Promise.all([
+        fetch("/api/conversations"),
+        fetch("/api/artifacts"),
+      ]);
+
+      if (conversationRes.ok) {
+        const data = (await conversationRes.json()) as {
+          conversations?: ConversationSummary[];
+        };
+        setConversations(data.conversations ?? []);
+      } else {
+        setError("历史对话加载失败");
+      }
+
+      // 工件只是侧边栏的次要信息，取不到就当没有，不值得为此报错。
+      if (artifactRes.ok) {
+        const data = (await artifactRes.json()) as { artifacts?: Artifact[] };
+        setArtifacts((data.artifacts ?? []).slice(0, RECENT_ARTIFACT_LIMIT));
+      }
+    } catch {
+      setError("历史对话加载失败");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load, reloadKey]);
+
+  const filtered = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    if (!keyword) return conversations;
+    return conversations.filter((item) =>
+      `${item.title} ${item.preview} ${item.modelId}`
+        .toLowerCase()
+        .includes(keyword),
+    );
+  }, [conversations, query]);
+
+  const groups = useMemo(() => groupByRecency(filtered), [filtered]);
+
+  const onDelete = useCallback(
+    async (item: ConversationSummary) => {
+      if (!window.confirm(`删除对话「${item.title}」？该操作不可撤销。`)) return;
+      setDeletingId(item.id);
+      try {
+        const res = await fetch(`/api/conversations/${item.id}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(data.error ?? `HTTP ${res.status}`);
+        }
+        setConversations((prev) => prev.filter((c) => c.id !== item.id));
+        // 删的正是当前会话：跳回新对话，否则页面上的内容会"指向一条已消失的记录"。
+        if (item.id === activeId) router.push("/c/new");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "删除失败，请稍后重试");
+      } finally {
+        setDeletingId(null);
+      }
+    },
+    [activeId, router],
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* 顶部：品牌 + 新对话 */}
+      <div className="shrink-0 border-b border-foreground/[0.07] p-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            Loom
+          </span>
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              title="关闭侧边栏"
+              className="rounded-md p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+            >
+              <span className="sr-only">关闭侧边栏</span>
+              <X className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
+
+        {/* 走原生 <a> 而不是 Link：新建对话必须拿到一张干净的白纸。
+            若用户此刻已经在 /c/new（含"已 replaceState 成真实 id"的情况），
+            软导航不会重挂 ChatPanel，上一段对话的消息会留在屏幕上。 */}
+        <a
+          href="/c/new"
+          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-foreground px-3 py-2 text-xs font-medium text-background transition hover:opacity-90"
+        >
+          <MessageSquare className="size-3.5" />
+          新对话
+        </a>
+      </div>
+
+      {/* 固定导航：对话之外的去处 */}
+      <nav className="shrink-0 space-y-0.5 p-2">
+        {NAV_ITEMS.map((item) => (
+          <NavItem
+            key={item.href}
+            href={item.href}
+            label={item.label}
+            icon={item.icon}
+            onNavigate={onNavigate}
+          />
+        ))}
+      </nav>
+
+      {/* 搜索：历史一多，靠滚不如靠筛 */}
+      <div className="relative shrink-0 px-3 pb-2">
+        <Search className="pointer-events-none absolute left-5 top-3.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜索历史对话"
+          className="w-full rounded-lg border border-foreground/12 bg-background/60 py-1.5 pl-7 pr-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60"
+        />
+      </div>
+
+      {/* 列表区 */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        {loading && conversations.length === 0 ? (
+          <p className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" />
+            加载中…
+          </p>
+        ) : null}
+
+        {error ? (
+          <p className="mx-2 mt-1 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-[11px] text-destructive">
+            {error}
+          </p>
+        ) : null}
+
+        {!loading && filtered.length === 0 ? (
+          <p className="px-2 py-3 text-xs text-muted-foreground">
+            {query.trim() ? "没有匹配的对话" : "还没有历史对话"}
+          </p>
+        ) : null}
+
+        {groups.map((group) => (
+          <section key={group.label} className="mt-1">
+            <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground/70">
+              {group.label}
+            </div>
+            <ul className="space-y-0.5">
+              {group.items.map((item) => (
+                <ConversationRow
+                  key={item.id}
+                  item={item}
+                  active={item.id === activeId}
+                  deleting={deletingId === item.id}
+                  onNavigate={onNavigate}
+                  onDelete={() => void onDelete(item)}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
+
+        {artifacts.length > 0 ? (
+          <section className="mt-4 border-t border-foreground/[0.07] pt-3">
+            <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground/70">
+              最近工件
+            </div>
+            <ul className="space-y-0.5">
+              {artifacts.map((artifact) => (
+                <li key={artifact.id}>
+                  <Link
+                    href={`/workspace/${artifact.id}`}
+                    onClick={onNavigate}
+                    className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-muted-foreground transition hover:bg-muted/50 hover:text-foreground"
+                  >
+                    <LayoutTemplate className="size-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {artifact.name || "未命名工件"}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <Link
+              href="/projects"
+              onClick={onNavigate}
+              className="mt-1 block px-2.5 py-1 text-[11px] text-muted-foreground transition hover:text-foreground"
+            >
+              查看全部 →
+            </Link>
+          </section>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function NavItem({
+  href,
+  label,
+  icon: Icon,
+  onNavigate,
+}: {
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  onNavigate?: () => void;
+}) {
+  return (
+    <Link
+      href={href}
+      onClick={onNavigate}
+      className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-muted-foreground transition hover:bg-card hover:text-foreground"
+    >
+      <Icon className="size-3.5 shrink-0" />
+      <span className="truncate">{label}</span>
+    </Link>
+  );
+}
+
+function ConversationRow({
+  item,
+  active,
+  deleting,
+  onNavigate,
+  onDelete,
+}: {
+  item: ConversationSummary;
+  active: boolean;
+  deleting: boolean;
+  onNavigate?: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <li
+      className={cn(
+        "group/item relative flex items-start gap-2 rounded-lg px-2.5 py-2 transition-colors",
+        active ? "bg-card text-foreground shadow-panel" : "hover:bg-muted/50",
+      )}
+    >
+      <MessageSquare
+        className={cn(
+          "mt-0.5 size-3.5 shrink-0",
+          active ? "text-brand" : "text-muted-foreground",
+        )}
+      />
+
+      {/* 只有文字区域是链接。右侧那一格归"时间 / 删除"独占，
+          两个可点目标不重叠，标题和摘要也都不需要再为它让位。 */}
+      <Link
+        href={`/c/${item.id}`}
+        onClick={onNavigate}
+        title={item.title}
+        className="min-w-0 flex-1"
+      >
+        <span className="block truncate text-xs font-medium">
+          {item.title}
+        </span>
+        <span className="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">
+          {item.preview
+            ? markdownToPlainText(item.preview, 40)
+            : `（还没有消息）· ${item.modelId}`}
+        </span>
+      </Link>
+
+      {/* 时间与删除按钮叠在同一格里：平时显示时间，悬停淡出换成删除。
+          这样一行里不用为两个元素各留一列，窄栏也不会被挤成两截。 */}
+      <span className="relative block h-4 w-14 shrink-0">
+        <span
+          className={cn(
+            "absolute right-0 top-0 max-w-[3.5rem] truncate text-right text-[10px] leading-4 text-muted-foreground/70 transition-opacity group-hover/item:opacity-0",
+            deleting && "opacity-0",
+          )}
+        >
+          {formatRelativeTime(item.updatedAt)}
+        </span>
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={deleting}
+          title="删除这段对话"
+          className={cn(
+            // pointer-events-none：触屏上没有 hover，隐藏时也不该被误点到。
+            "absolute -top-0.5 right-0 rounded-md p-1 text-muted-foreground opacity-0 transition hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100 disabled:cursor-wait",
+            "pointer-events-none",
+            deleting && "opacity-100",
+          )}
+        >
+          {deleting ? (
+            <Loader2 className="size-3 animate-spin" />
+          ) : (
+            <Trash2 className="size-3" />
+          )}
+        </button>
+      </span>
+    </li>
+  );
+}
+
+/**
+ * 按"最近活跃"把会话分成几段。
+ *
+ * 用本地日历天而不是"24 小时前"切分：用户心里的"昨天"是日期翻了一页，
+ * 而不是过去了 24 小时——晚上 11 点开的会话，凌晨 1 点看应该已经归到"昨天"。
+ */
+function groupByRecency(list: ConversationSummary[]) {
+  const now = new Date();
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
+
+  const buckets: Array<{ label: string; items: ConversationSummary[] }> = [
+    { label: "今天", items: [] },
+    { label: "昨天", items: [] },
+    { label: "最近 7 天", items: [] },
+    { label: "更早", items: [] },
+  ];
+
+  for (const item of list) {
+    if (item.updatedAt >= startOfToday) buckets[0].items.push(item);
+    else if (item.updatedAt >= startOfToday - DAY) buckets[1].items.push(item);
+    else if (item.updatedAt >= startOfToday - 7 * DAY) buckets[2].items.push(item);
+    else buckets[3].items.push(item);
+  }
+
+  return buckets.filter((bucket) => bucket.items.length > 0);
+}

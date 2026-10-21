@@ -44,6 +44,10 @@ export default async function ConversationPage({
 
   return (
     <ChatPanel
+      // key 不能少：/c/<id1> → /c/<id2> 是同一个动态路由的参数变化，
+      // React 默认会复用组件实例，于是上一段对话的消息会留在屏幕上。
+      // 加上 key 强制重挂，ChatPanel 才能用新的 initialMessages 重新初始化。
+      key={conversationId}
       title={conversation?.title ?? "新对话"}
       conversationId={conversation?.id ?? null}
       initialMessages={conversation?.messages.map(toChatMessage) ?? []}

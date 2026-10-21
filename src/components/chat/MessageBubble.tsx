@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { User2 } from "lucide-react";
 import { Markdown } from "@/lib/chat/markdown";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
@@ -19,8 +19,16 @@ import type { ChatMessage } from "@/lib/chat/types";
  *   - 流式生成期间显示"打字光标"（一条细线）。
  *   - 中止时给一个淡"已停止"标记（依然用次要色，不上主题色）。
  *   - 主题克制：标题、徽标默认中性灰黑，仅"主品牌色"留给 Logo / 主 CTA。
+ *
+ * 包 memo 的意义：流式期间每个 delta 都会让 MessageList 重渲染，
+ * 而历史消息的对象引用并未改变（use-chat-stream 用 `prev.map(m => 命中才替换)`），
+ * 所以 memo 能让几十条历史气泡全部跳过——只有正在流式输出的那条会重渲染。
  */
-export function MessageBubble({ message }: { message: ChatMessage }) {
+export const MessageBubble = memo(function MessageBubble({
+  message,
+}: {
+  message: ChatMessage;
+}) {
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -54,7 +62,7 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
       </div>
     </div>
   );
-}
+});
 
 /**
  * 助手消息主体：根据 blocks 形态选择 Markdown 直渲或 BlockScheduler。

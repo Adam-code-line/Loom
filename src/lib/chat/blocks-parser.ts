@@ -1,5 +1,8 @@
-import { BlockSchema, type Block } from "./blocks-schema";
-import { nid } from "@/lib/utils";
+import {
+  BlockSchema,
+  type Block,
+  type MarkdownBlockT,
+} from "./blocks-schema";
 
 /**
  * 把 AI 输出的一段文本切成 Block[]。
@@ -12,11 +15,40 @@ import { nid } from "@/lib/utils";
  *   - 校验失败（kind 不支持 / JSON 不合法 / schema 不匹配）→ 把整段围栏当 markdown
  *   - 完全没有围栏：返回单条 markdown 块
  *
- * 性能：每帧流式都会重跑一次，但 fenced regex + JSON.parse 是 O(n)，< 200 字符实测 < 1ms。
+ * 性能：流式期间每来一个 delta 就要重跑一次，且是对**整段累积文本**跑。
+ * 正则扫描本身是 O(n) 但常数极小，真正的开销在围栏的 JSON.parse + Zod 校验——
+ * 已定型的围栏不该每帧重跑，见下面的 BLOCK_CACHE。
  * 上限保护由 markdown 渲染层的 RENDER_BUDGET 兜底；解析器本身不截断。
  */
 
 const SUPPORTED_KINDS = new Set(["chart", "canvas", "artifact", "component"]);
+
+/**
+ * 跨帧解析结果缓存。
+ *
+ * 流式输出时 parseBlocks 被调用得非常频繁（每个 delta 一次），
+ * 但**只有最后一个块会随着文本增长而变化**，前面那些块的原文早已固定。
+ * 每帧都把已定型的围栏重新 JSON.parse + Zod 校验一遍是纯浪费，
+ * 而且每帧生成的新对象还会让 React 认为"块变了"，白白重渲染富组件。
+ *
+ * 于是按「起始偏移 + kind」缓存上一次的结果，只有原文真的变了才重新解析：
+ *   - 省掉定型围栏的重复 JSON.parse + Zod；
+ *   - 复用意味着**对象引用不变**，配合 React.memo，定型块连 re-render 都不会发生。
+ *
+ * key 用起始偏移而不是内容哈希：流式只会追加，偏移天然稳定；
+ * 内容变化只发生在正在增长的那个块上，它会覆盖自己那一项，缓存因此不会无限膨胀
+ * （条目数 ≈ 块数，再兜一个上限）。
+ *
+ * 缓存是模块级的、纯函数式的（同样的输入必然同样的输出），
+ * 因此跨消息、跨 SSR 请求共享都是安全的。
+ */
+const BLOCK_CACHE = new Map<string, { raw: string; block: Block | null }>();
+const BLOCK_CACHE_MAX = 300;
+
+function putCache(key: string, raw: string, block: Block | null): void {
+  if (BLOCK_CACHE.size >= BLOCK_CACHE_MAX) BLOCK_CACHE.clear();
+  BLOCK_CACHE.set(key, { raw, block });
+}
 
 // 匹配 ```kind\n...\n```，kind 由 [a-zA-Z][a-zA-Z0-9_-]* 限定
 const FENCE_RE = /```([a-zA-Z][a-zA-Z0-9_-]*)[^\n]*\n([\s\S]*?)```/g;
@@ -64,16 +96,10 @@ export function parseBlocks(
 
     // 围栏前的文本：作为 markdown 块
     const before = source.slice(lastIndex, m.index).trim();
-    if (before) {
-      blocks.push({
-        kind: "markdown",
-        id: nid("blk"),
-        source: before,
-      });
-    }
+    if (before) blocks.push(reuseMarkdown(lastIndex, before));
 
-    // 尝试解析 JSON 并匹配 schema
-    const parsed = tryParseFence(body, kind);
+    // 尝试解析 JSON 并匹配 schema（定型后走缓存，不再每帧重解析）
+    const parsed = reuseFence(m.index, kind, body);
     if (parsed) {
       blocks.push(parsed);
     } else if (allowPending) {
@@ -88,11 +114,7 @@ export function parseBlocks(
       });
     } else {
       // 解析失败：把整段围栏降级为 markdown，保留原始文本方便排查
-      blocks.push({
-        kind: "markdown",
-        id: nid("blk"),
-        source: whole,
-      });
+      blocks.push(reuseMarkdown(m.index, whole));
     }
 
     lastIndex = m.index + whole.length;
@@ -105,9 +127,7 @@ export function parseBlocks(
 
   if (unclosed) {
     const before = after.slice(0, unclosed.index).trim();
-    if (before) {
-      blocks.push({ kind: "markdown", id: nid("blk"), source: before });
-    }
+    if (before) blocks.push(reuseMarkdown(lastIndex, before));
     blocks.push({
       kind: "pending",
       // id 必须跨帧稳定：parseBlocks 每帧都重跑一次，若每次现生成 id，
@@ -118,15 +138,50 @@ export function parseBlocks(
       received: unclosed.body.length,
     });
   } else if (after.trim()) {
-    blocks.push({ kind: "markdown", id: nid("blk"), source: after.trim() });
+    blocks.push(reuseMarkdown(lastIndex, after.trim()));
   }
 
   // 退化：完全没有任何块时，至少给一个空 markdown，避免 MessageBubble 渲染空白
   if (blocks.length === 0) {
-    blocks.push({ kind: "markdown", id: nid("blk"), source: "" });
+    blocks.push(reuseMarkdown(0, ""));
   }
 
   return blocks;
+}
+
+/**
+ * 取（或解析）一个 markdown 块。
+ *
+ * id 用**起始偏移**而不是随机 id：流式只会追加，同一个块的起始偏移永远不变，
+ * 于是 id 跨帧稳定 —— React 的 key 就稳定，正在增长的块是"重渲染"而不是
+ * "卸载重挂"（后者会让 react-markdown 每帧从头 parse、光标和滚动位置都会跳）。
+ */
+function reuseMarkdown(at: number, source: string): MarkdownBlockT {
+  const key = `md:${at}`;
+  const hit = BLOCK_CACHE.get(key);
+  if (hit && hit.raw === source && hit.block?.kind === "markdown") {
+    return hit.block;
+  }
+  const block: MarkdownBlockT = {
+    kind: "markdown",
+    id: `blk_md_${at}`,
+    source,
+  };
+  putCache(key, source, block);
+  return block;
+}
+
+/**
+ * 取（或解析）一个围栏块。解析失败缓存 null，避免每帧对同一段非法 JSON 反复 parse。
+ */
+function reuseFence(at: number, kind: string, body: string): Block | null {
+  const key = `fence:${at}:${kind}`;
+  const hit = BLOCK_CACHE.get(key);
+  if (hit && hit.raw === body) return hit.block;
+
+  const block = tryParseFence(body, kind, at);
+  putCache(key, body, block);
+  return block;
 }
 
 /**
@@ -156,8 +211,10 @@ function findUnclosedFence(
 
 /**
  * 把围栏体解析成对应 kind 的 Block。校验失败返回 null（由调用方决定降级策略）。
+ *
+ * `at` 是该围栏在整段文本里的起始偏移，用来生成确定性 id。
  */
-function tryParseFence(body: string, kind: string): Block | null {
+function tryParseFence(body: string, kind: string, at: number): Block | null {
   // 错误日志里附 body 片段（前 200 字），便于排查 AI 实际输出了什么
   const bodySnippet = body.length > 200 ? body.slice(0, 200) + "…" : body;
 
@@ -191,9 +248,9 @@ function tryParseFence(body: string, kind: string): Block | null {
   }
   // 强制 kind 与磁盘匹配：防 LLM 写错
   (json as Record<string, unknown>).kind = kind;
-  if (!(json as Record<string, unknown>).id) {
-    (json as Record<string, unknown>).id = nid("blk");
-  }
+  // id 直接按"围栏起始偏移"生成，不再尊重 LLM 自带的 id：
+  // 自带 id 每帧解析都会变（哪怕内容没变），会让 React key 漂移、块被反复重挂。
+  (json as Record<string, unknown>).id = `blk_${kind}_${at}`;
 
   // 容错 2：CanvasOp 偶尔缺 op 判别字段（只给 {x,y,w,h} / {x1,y1,x2,y2}），
   // 或用 type / kind 替代 op，或写中文/长名 op。逐项尝试恢复。

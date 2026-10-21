@@ -44,3 +44,6 @@ prisma/dev.db-journal
 
 # logs
 *.log
+
+# 临时验证脚本（本地复盘用，不进仓库）
+verify/

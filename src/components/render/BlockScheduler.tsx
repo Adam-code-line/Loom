@@ -1,3 +1,5 @@
+import { memo } from "react";
+
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
 import { MarkdownBlock } from "./MarkdownBlock";
 import { BlockPending } from "./BlockPending";
@@ -27,8 +29,18 @@ import { ArtifactBlock } from "./ArtifactBlock";
  *     弱网下 200~500ms，这段时间只能显示骨架屏。省下的字节远不够抵这次往返。
  *   - 真要拆，也只适合将来接入的重型渲染器（Sandpack / Monaco / mermaid 量级），
  *     且应当配合空闲预热，而不是裸用 dynamic。
+ *
+ * 为什么包一层 memo：流式期间每来一个 delta，整条消息都会被重新解析一遍，
+ * 解析产物是"最后一个块在变、前面的块没变"。配合 blocks-parser 的跨帧缓存，
+ * 定型块拿到的是**同一个对象引用**，memo 于是直接跳过它们的渲染——
+ * 只有正在增长的那个块会真正重渲染。
+ * 前提是 key 稳定（block.id 由起始偏移生成），否则 memo 还没来得及命中就被重挂了。
  */
-export function BlockScheduler({ block }: { block: ParsedBlock }) {
+export const BlockScheduler = memo(function BlockScheduler({
+  block,
+}: {
+  block: ParsedBlock;
+}) {
   switch (block.kind) {
     case "markdown":
       return <MarkdownBlock source={block.source} />;
@@ -45,4 +57,4 @@ export function BlockScheduler({ block }: { block: ParsedBlock }) {
     default:
       return null;
   }
-}
+});

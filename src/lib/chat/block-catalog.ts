@@ -45,9 +45,15 @@ function fieldSketch(field: FieldDef): string {
 }
 
 /** 当前注册的全部"页面积木"。注册顺序即展示顺序（与区块库一致）。 */
-export function listLayoutBlockEntries(): BlockCatalogEntry[] {
+export function listLayoutBlockEntries(
+  /** 只要这几个 kind；省略则全部。按需注入时用（见 block-examples）。 */
+  only?: string[],
+): BlockCatalogEntry[] {
   return listBlocks()
-    .filter((spec) => spec.category === "layout")
+    .filter(
+      (spec) =>
+        spec.category === "layout" && (!only || only.includes(spec.kind)),
+    )
     .map((spec) => ({
       kind: spec.kind,
       label: spec.label,
@@ -56,8 +62,8 @@ export function listLayoutBlockEntries(): BlockCatalogEntry[] {
 }
 
 /** 渲染成提示词里的多行清单。没有任何布局区块时返回一句明确说明。 */
-export function describeLayoutBlocks(): string {
-  const entries = listLayoutBlockEntries();
+export function describeLayoutBlocks(only?: string[]): string {
+  const entries = listLayoutBlockEntries(only);
   if (entries.length === 0) {
     return "（当前没有注册任何布局区块）";
   }

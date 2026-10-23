@@ -80,7 +80,9 @@ function figure(chart: ReactNode): ReactNode {
 
 export function registerBuiltinBlocks(): void {
   // 1. markdown：默认块，未被任何 fence 包裹的文本都归这里。
-  const markdownSpec: BlockSpec<MarkdownBlockT> = {
+  // 泛型用"内容层"类型（去掉协议字段 kind / id）：schema、example、检视器表单
+  // 三者因此完全一致，都只面对真正的内容字段。
+  const markdownSpec: BlockSpec<Omit<MarkdownBlockT, "kind" | "id">> = {
     kind: "markdown",
     label: "Markdown",
     description: "默认块：未用 ```fence``` 包裹的文本都渲染为 Markdown。",
@@ -88,6 +90,11 @@ export function registerBuiltinBlocks(): void {
     // 用内容层 schema（只有 source）：对话里就地编辑这个块时，
     // 表单里不会冒出 kind / id 两个不该由用户改的字段。
     schema: MarkdownPayloadSchema as unknown as ZodTypeAny,
+    // example 供提示词与 validateBlockExamples 用：块示例全部出自 Registry，
+    // 不再手写，改了 schema 也不会教模型错的形状。
+    example: {
+      source: "结论：**先用表格对齐口径**，再谈自动化。\n\n- 第一步：拉齐字段\n- 第二步：定责任人",
+    },
     render: ({ payload }) => {
       const p = payload as MarkdownBlockT;
       return createElement(MarkdownBlock, { source: p.source });
@@ -201,12 +208,27 @@ export function registerBuiltinBlocks(): void {
   registerBlock(formSpec);
 
   // 6. component：白名单 React 组件，按 blockKind 二次查 Registry。
-  const componentSpec: BlockSpec<ComponentBlockT> = {
+  const componentSpec: BlockSpec<Omit<ComponentBlockT, "kind" | "id">> = {
     kind: "component",
     label: "组件",
     description: "白名单 React 组件；blockKind 引用另一个 BlockSpec。",
     category: "content",
-    schema: ComponentBlockSchema as unknown as ZodTypeAny,
+    // 与其他块一致：schema 用"内容层"（去掉 kind / id），这样检视器与示例
+    // 都只面对真正的内容字段。
+    schema: ComponentBlockSchema.omit({
+      kind: true,
+      id: true,
+    }) as unknown as ZodTypeAny,
+    example: {
+      blockKind: "pricing-card",
+      props: {
+        title: "订阅方案",
+        plans: [
+          { name: "个人版", price: "¥0 / 月", features: ["5 个会话"] },
+          { name: "专业版", price: "¥39 / 月", features: ["无限会话"], highlight: true },
+        ],
+      },
+    },
     render: ({ payload }) => {
       const p = payload as ComponentBlockT;
       return createElement(ComponentBlock, { block: p });
@@ -215,12 +237,43 @@ export function registerBuiltinBlocks(): void {
   registerBlock(componentSpec);
 
   // 5. artifact：与 component 同源，语义代表"完整落地页片段"。
-  const artifactSpec: BlockSpec<ArtifactBlockT> = {
+  const artifactSpec: BlockSpec<Omit<ArtifactBlockT, "kind" | "id">> = {
     kind: "artifact",
     label: "工件",
     description: "落地页片段：hero / pricing / features 等可单独精修。",
     category: "layout",
-    schema: ArtifactBlockSchema as unknown as ZodTypeAny,
+    schema: ArtifactBlockSchema.omit({
+      kind: true,
+      id: true,
+    }) as unknown as ZodTypeAny,
+    example: {
+      blockKind: "page",
+      payload: {
+        description: "产品落地页：Hero + 特性 + 收尾",
+        blocks: [
+          {
+            kind: "hero",
+            props: {
+              eyebrow: "新产品发布",
+              title: "把对话编织成任意界面",
+              subtitle: "描述你想要的页面，Loom 把它拆成可编辑的区块。",
+              primaryCta: "免费开始",
+              secondaryCta: "看示例",
+              align: "center",
+            },
+          },
+          {
+            kind: "cta",
+            props: {
+              title: "现在就开始",
+              subtitle: "三步得到属于你的产品页：描述、精修、发布。",
+              buttonLabel: "进入对话",
+              buttonHref: "#",
+            },
+          },
+        ],
+      },
+    },
     render: ({ payload }) => {
       const p = payload as ArtifactBlockT;
       return createElement(ArtifactBlock, { block: p });

@@ -1,0 +1,137 @@
+import { getBlock, listBlocks } from "@/lib/extensions/registry";
+import { LAYOUT_BLOCK_ORDER } from "@/components/blocks";
+
+/**
+ * 提示词的"示例"与"区块清单"都从 Registry 生成 —— 任务 5a（成功率工程）的地基。
+ *
+ * 为什么不再手写示例：
+ *   以前每种块的示例 JSON 写死在 system-prompt.ts 里。块 schema 一改（加字段、
+ *   改枚举），示例就悄悄过期，而**模型会照着过期的示例写**——它不知道哪个是真的。
+ *   示例改从 BlockSpec.example 生成后，"示例"和"校验"出自同一份 schema，
+ *   漂移在物理上不可能发生，而且新增块自动获得示例，不需要再来改提示词。
+ *
+ * 为什么清单要按需注入：
+ *   全量注入 12 个区块时，模型容易挑花眼（在 hero 的位置塞 testimonial），
+ *   也更容易编造清单里没有的 kind。按需注入把候选压到"这次真用得上的几个"，
+ *   挑错与编造的机会同时变小，提示词也更短。
+ */
+
+/** 生成一个"能直接抄"的块示例 JSON（紧凑单行，含 kind / id）。 */
+export function blockExampleJson(kind: string, id = `${kind}1`): string | null {
+  const spec = getBlock(kind);
+  if (!spec?.example) return null;
+  // kind / id 写在外面：example 是 payload，不含协议字段（与检视器同源）。
+  return JSON.stringify({ kind, id, ...(spec.example as Record<string, unknown>) });
+}
+
+/** 生成一个 artifact 里的区块示例：`{ "kind": "hero", "props": {…} }`。 */
+export function layoutBlockExampleJson(kind: string): string | null {
+  const spec = getBlock(kind);
+  if (!spec?.example) return null;
+  return JSON.stringify({ kind, props: spec.example as Record<string, unknown> });
+}
+
+/**
+ * 自检：每个 spec 的 example 必须能通过它自己的 schema。
+ *
+ * 这是"示例不会骗模型"的保证——example 写错（漏必填、字段名打错）时，
+ * 模型照抄就会写出一个解析失败的块，而失败会静默降级成源码文本，
+ * 很难从界面上反推原因。所以这条在开发期就要断言住。
+ */
+export function validateBlockExamples(): Array<{
+  kind: string;
+  ok: boolean;
+  reason: string;
+}> {
+  return listBlocks().map((spec) => {
+    if (!spec.example) {
+      return { kind: spec.kind, ok: false, reason: "缺少 example" };
+    }
+    const parsed = spec.schema.safeParse(spec.example);
+    return {
+      kind: spec.kind,
+      ok: parsed.success,
+      reason: parsed.success
+        ? ""
+        : parsed.error.issues
+            .slice(0, 2)
+            .map((i) => `${i.path.join(".") || "root"} ${i.message}`)
+            .join("；"),
+    };
+  });
+}
+
+/* ------------------------- 按需注入 ------------------------- */
+
+/**
+ * 意图 → 相关区块。
+ *
+ * 用关键词而不是 embedding：这里要的是"便宜且可预测"，不是"理解语义"。
+ * 关键词命中不了时回落到最小集（见 DEFAULT_PAGE_KINDS），最坏结果是清单保守一点，
+ * 不会出错。规则的写法刻意宽松：宁可多注入一个，也不要漏掉用户点名要的那个
+ * ——用户说"加个 FAQ"时如果清单里没有 faq，他只能看到一个空白区块。
+ */
+const INTENT_RULES: Array<{ test: RegExp; kinds: string[] }> = [
+  { test: /图片|截图|照片|画廊|图墙|界面一览|作品集/, kinds: ["gallery"] },
+  { test: /指标|大数字|统计|增长|占比|数据概览/, kinds: ["stats"] },
+  { test: /评价|口碑|证言|客户说|用户说|quote/i, kinds: ["testimonial"] },
+  { test: /常见问题|答疑|问与答|faq/i, kinds: ["faq"] },
+  { test: /价格|套餐|定价|收费|订阅方案|档位/, kinds: ["pricing-card"] },
+  { test: /表格|对比|明细|参数表|逐行|清单|优缺点|哪种|区别/, kinds: ["table"] },
+  { test: /趋势|走势|折线|柱状|饼图|雷达|图表|画个图|变化/, kinds: ["chart"] },
+  { test: /流程|架构|结构图|示意图|关系图|拓扑/, kinds: ["canvas"] },
+  { test: /页脚|footer|版权|备案|底部导航/i, kinds: ["footer"] },
+  { test: /特性|功能点|优势|亮点|三列|卡片网格/, kinds: ["features"] },
+  { test: /段落|正文|说明文字|介绍一段/, kinds: ["text"] },
+  { test: /首屏|头部|主视觉|hero|banner/i, kinds: ["hero"] },
+  { test: /按钮|引导|注册|联系我们|试用|行动号召|cta/i, kinds: ["cta"] },
+];
+
+/** 明确的"要做一整页"信号。命中才把骨架区块（hero / text / features / cta）铺上。 */
+const PAGE_INTENT = /落地页|登陆页|官网|主页|首页|产品页|一整页|整个页面|landing|page|做个页|生成页面|宣传页/i;
+
+/** 落地页最小可用集：什么信号都没有时给这几个，够拼出一页。 */
+const DEFAULT_PAGE_KINDS = ["hero", "text", "features", "cta"];
+
+/**
+ * 按用户输入挑选要注入提示词的区块。
+ *
+ * 两个保守设计：
+ *   - 只从**当前已注册**的区块里选，扩展块被删掉后不会残留在提示词里
+ *   - 有上限（默认 6）：清单越长模型越容易挑错，也越费 token
+ */
+export function selectLayoutBlockKinds(userText: string, limit = 6): string[] {
+  const registered = new Set(
+    listBlocks()
+      .filter((s) => s.category === "layout")
+      .map((s) => s.kind),
+  );
+
+  const text = userText ?? "";
+  const matched: string[] = [];
+  for (const rule of INTENT_RULES) {
+    if (!rule.test.test(text)) continue;
+    for (const kind of rule.kinds) {
+      if (registered.has(kind) && !matched.includes(kind)) matched.push(kind);
+    }
+  }
+
+  // 明确要做页面 → 铺骨架；什么都没命中 → 也铺骨架（否则模型连 hero 都不敢用）。
+  const wantsPage = PAGE_INTENT.test(text);
+  const base = wantsPage || matched.length === 0 ? DEFAULT_PAGE_KINDS : [];
+
+  const all = [...base, ...matched].filter(
+    (kind, i, arr) => registered.has(kind) && arr.indexOf(kind) === i,
+  );
+
+  // 按区块库的阅读顺序排（hero 在 footer 前），而不是按命中顺序。
+  // 不在顺序表里的（例如 artifact）排到最后：indexOf 为 -1 时若不做处理，
+  // 它会因为 -1 最小而排到第一位，把"页面示例"抢成 artifact。
+  const rank = (k: string) => {
+    const i = LAYOUT_BLOCK_ORDER.indexOf(k);
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  all.sort((a, b) => rank(a) - rank(b));
+
+  return all.slice(0, limit);
+}

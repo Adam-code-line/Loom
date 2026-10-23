@@ -44,6 +44,15 @@ registerBlock({
     title: z.string(),
     plans: z.array(planSchema).min(1),
   }),
+  // example 不是装饰：提示词里的块示例、区块库"添加"时的初始 payload
+  // 都来自它，少一个字段模型就可能照着写出渲染不出来的块。
+  example: {
+    title: "订阅方案",
+    plans: [
+      { name: "个人版", price: "¥0 / 月", features: ["5 个会话", "Markdown 渲染"] },
+      { name: "专业版", price: "¥39 / 月", features: ["无限会话", "工件精修"], highlight: true },
+    ],
+  },
   render: ({ payload }) => {
     const { title, plans } = payload as {
       title: string;

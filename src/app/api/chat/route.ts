@@ -9,6 +9,7 @@ import type {
   ChatMessage,
   ChatOptions,
   ToolCallRequest,
+  ToolDefinition,
 } from "@/lib/extensions/types";
 
 /**
@@ -77,7 +78,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   const models = (await provider.listModels()) ?? [];
   const supportsTools =
     models.find((m) => m.id === params.model)?.supportsTools === true;
-  const toolDefs = supportsTools
+  // 用 let 而不是 const：一旦某个网关因为不认 tools 字段而拒绝请求，
+  // 本轮后续步骤会把它清空（见下面的 startStream）。
+  let toolDefs: ToolDefinition[] = supportsTools
     ? listTools().map((t) => ({
         name: t.name,
         description: t.description,
@@ -100,15 +103,35 @@ export async function POST(req: NextRequest): Promise<Response> {
         try {
           // 工具循环：模型可能"调工具 → 拿到结果 → 继续说"，所以最多跑几步。
           // 步数上限是防呆：模型万一陷入反复调用，不能无限烧 token。
+          // 带 tools 的请求被网关拒绝时（不少 OpenAI-兼容网关不认这个字段，直接 400），
+          // 自动去掉工具重试一次。这是任务 5a 里"失败自愈"最实际的一处：
+          // 与其靠 supportsTools 标记猜，不如让请求自己证明，失败了就退回手写围栏。
+          // 只在**启动阶段**重试——此时一个字节都还没吐给前端，重来不会重复输出。
+          const startStream = async (msgs: ChatMessage[]) => {
+            try {
+              return await provider.streamChat({
+                model: params.model!,
+                messages: msgs,
+                temperature: params.temperature,
+                maxTokens: params.maxTokens,
+                tools: toolDefs,
+                signal: req.signal,
+              } satisfies ChatOptions);
+            } catch (e) {
+              if (toolDefs.length === 0) throw e;
+              toolDefs = []; // 后续步骤也不再带工具，否则每一步都会先撞一次 400
+              return await provider.streamChat({
+                model: params.model!,
+                messages: msgs,
+                temperature: params.temperature,
+                maxTokens: params.maxTokens,
+                signal: req.signal,
+              } satisfies ChatOptions);
+            }
+          };
+
           for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
-            const chunkStream = await provider.streamChat({
-              model: params.model!,
-              messages,
-              temperature: params.temperature,
-              maxTokens: params.maxTokens,
-              tools: toolDefs,
-              signal: req.signal,
-            } satisfies ChatOptions);
+            const chunkStream = await startStream(messages);
 
             let text = "";
             const calls: ToolCallRequest[] = [];

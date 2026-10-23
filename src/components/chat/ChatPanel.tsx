@@ -74,14 +74,19 @@ export function ChatPanel({
 
   const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
 
-  // 提示词里包含"当前注册了哪些区块"，必须等客户端 Registry 初始化完成后再取；
-  // 同时它是整个会话的常量，用 useMemo 固定引用，避免每次渲染都重建 request body。
-  const systemPrompt = useMemo(() => buildChatSystemPrompt(), []);
+  // 提示词里包含"当前注册了哪些区块"，必须等客户端 Registry 初始化完成后再取。
+  // 做成函数而不是常量：系统提示词里的区块清单按**本轮输入**裁剪（任务 5a），
+  // 第一轮问文案、第五轮问落地页，需要的清单不一样。
+  // useCallback 固定引用，避免每次渲染都让 useChatStream 的 sendMessage 重建。
+  const buildPrompt = useCallback(
+    (userText: string) => buildChatSystemPrompt(userText),
+    [],
+  );
 
   const stream = useChatStream({
     providerId: model.providerId,
     model: model.modelId,
-    systemPrompt,
+    systemPrompt: buildPrompt,
     initialMessages,
   });
 

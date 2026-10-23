@@ -21,8 +21,12 @@ export function useChatStream(options: {
    * 可选的系统提示词。工作台用它把"当前工件的 JSON + 可用区块清单"注入对话，
    * 让模型知道自己在改一页具体的落地页，而不是在闲聊。
    * 放在 options 里而不是 UI 层拼接，是为了避免它被当成用户消息显示。
+   *
+   * 也接受函数：此时按**本轮用户输入**现算，用于"按需求裁剪区块清单"（任务 5a）。
+   * 每轮都重算是有意的——第一轮问"写段文案"、第五轮问"顺便做个落地页"，
+   * 需要的区块清单不同，用首轮那一份就会缺 hero / cta。
    */
-  systemPrompt?: string;
+  systemPrompt?: string | ((userText: string) => string);
   /**
    * 首屏由服务端恢复的历史消息。
    *
@@ -84,6 +88,12 @@ export function useChatStream(options: {
       abortRef.current = controller;
 
       try {
+        // 系统提示词允许按本轮输入现算（按需注入区块清单）。
+        const systemPrompt =
+          typeof options.systemPrompt === "function"
+            ? options.systemPrompt(trimmed)
+            : options.systemPrompt;
+
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -92,8 +102,8 @@ export function useChatStream(options: {
             model: options.model,
             // 只把"用户原始输入 + 助手原始输出"交给后端，不传 usage/id 等 UI 字段。
             messages: [
-              ...(options.systemPrompt
-                ? [{ role: "system" as const, content: options.systemPrompt }]
+              ...(systemPrompt
+                ? [{ role: "system" as const, content: systemPrompt }]
                 : []),
               ...[...nextMessages]
                 .filter(

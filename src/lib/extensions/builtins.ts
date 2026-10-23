@@ -1,5 +1,6 @@
 import { registerBuiltinProviders } from "@/lib/llm/providers";
 import { registerBuiltinBlocks } from "@/lib/chat/builtin-blocks";
+import { registerBuiltinTools } from "@/lib/chat/builtin-tools";
 import { registerBuiltinLayoutBlocks } from "@/components/blocks";
 
 import { markRegisteredAsBuiltin } from "./registry";
@@ -26,6 +27,7 @@ import { markRegisteredAsBuiltin } from "./registry";
  */
 registerBuiltinProviders();
 registerBuiltinBlocks();
+registerBuiltinTools();
 registerBuiltinLayoutBlocks();
 
 // 打快照：此刻注册表里的全部内容都是内置的。

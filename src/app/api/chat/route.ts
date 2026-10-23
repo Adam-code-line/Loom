@@ -1,7 +1,15 @@
 import { NextRequest } from "next/server";
+
 import { ensureExtensions } from "@/lib/extensions/loader";
-import { getProvider } from "@/lib/extensions/registry";
-import type { ChatMessage } from "@/lib/extensions/types";
+import { getProvider, listTools } from "@/lib/extensions/registry";
+import { zodToJsonSchema } from "@/lib/schema/zod-json-schema";
+import { serializeBlockFence } from "@/lib/chat/block-fence";
+import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
+import type {
+  ChatMessage,
+  ChatOptions,
+  ToolCallRequest,
+} from "@/lib/extensions/types";
 
 /**
  * POST /api/chat
@@ -16,6 +24,9 @@ import type { ChatMessage } from "@/lib/extensions/types";
  * 出参：NDJSON 流（每个 chunk 一行 JSON），方便前端用 ReadableStream 流式解析。
  *   - 正常帧：{ delta: string, done?: bool, usage?: { inputTokens, outputTokens } }
  *   - 错误帧：{ error: string }
+ *
+ * 工具（任务 3）：模型可以调用工具，服务端执行后把结果变成围栏文本写进同一条流。
+ * 客户端因此**不需要知道工具的存在**——它拿到的仍然只是一段文本，块照旧解析。
  *
  * 路由用 nodejs runtime：edge runtime 也能跑 fetch，但本项目当前不会部署到 edge；
  * 选 nodejs 后未来要接 Prisma 持久化时不需要再迁移 runtime。
@@ -57,30 +68,105 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
-  try {
-    const upstream = await provider.streamChat({
-      model: params.model,
-      messages: params.messages,
-      temperature: params.temperature,
-      maxTokens: params.maxTokens,
-    });
+  // 工具：把"块由谁产出"从模型手里拿回来。
+  //
+  // 只有模型明确声明支持工具时才带（ModelInfo.supportsTools === true）：
+  // 给不支持的网关发 tools 字段可能直接 400，宁可这一轮退回"模型手写围栏"，
+  // 也不要整条对话起不来。
+  // listModels 允许是异步的（扩展可以动态拉取模型清单），所以要 await。
+  const models = (await provider.listModels()) ?? [];
+  const supportsTools =
+    models.find((m) => m.id === params.model)?.supportsTools === true;
+  const toolDefs = supportsTools
+    ? listTools().map((t) => ({
+        name: t.name,
+        description: t.description,
+        parameters: zodToJsonSchema(t.parameters),
+      }))
+    : [];
 
+  try {
     // 把 ProviderSpec 的 AsyncIterable<StreamChunk> 转成前端友好的 NDJSON 字节流：
     // 每帧一行 JSON，字段名稳定（delta/done/usage/error），便于客户端按行 split。
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
+        const write = (frame: unknown) =>
+          controller.enqueue(encoder.encode(JSON.stringify(frame) + "\n"));
+
+        const usage = { inputTokens: 0, outputTokens: 0 };
+        let messages: ChatMessage[] = [...params.messages!];
+
         try {
-          for await (const chunk of upstream) {
-            controller.enqueue(encoder.encode(JSON.stringify(chunk) + "\n"));
+          // 工具循环：模型可能"调工具 → 拿到结果 → 继续说"，所以最多跑几步。
+          // 步数上限是防呆：模型万一陷入反复调用，不能无限烧 token。
+          for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
+            const chunkStream = await provider.streamChat({
+              model: params.model!,
+              messages,
+              temperature: params.temperature,
+              maxTokens: params.maxTokens,
+              tools: toolDefs,
+              signal: req.signal,
+            } satisfies ChatOptions);
+
+            let text = "";
+            const calls: ToolCallRequest[] = [];
+            /** 需要回传给模型的工具结果（文字型工具才有）。 */
+            const toolMessages: ChatMessage[] = [];
+            let producedBlock = false;
+
+            for await (const chunk of chunkStream) {
+              if (chunk.delta) {
+                text += chunk.delta;
+                write({ delta: chunk.delta });
+              }
+              if (chunk.usage) {
+                usage.inputTokens += chunk.usage.inputTokens ?? 0;
+                usage.outputTokens += chunk.usage.outputTokens ?? 0;
+              }
+
+              if (chunk.toolCall) {
+                calls.push(chunk.toolCall);
+                const result = await runTool(chunk.toolCall);
+                if ("block" in result) {
+                  // 块直接以围栏文本写进回复流——客户端按块协议照常解析，
+                  // 它并不需要知道这个块是工具产出的还是模型手写的。
+                  write({
+                    delta: serializeBlockFence(
+                      result.block.kind,
+                      result.block.payload,
+                    ),
+                  });
+                  producedBlock = true;
+                } else {
+                  toolMessages.push({
+                    role: "tool",
+                    content: result.text,
+                    toolCallId: chunk.toolCall.id,
+                  });
+                }
+              }
+            }
+
+            // 产出过块就收工：块本身就是这一轮要给的东西，再续一轮只是多烧一次请求。
+            // 模型想在块后面补话，应该在调用工具之前说完（提示词里会讲明）。
+            if (producedBlock || toolMessages.length === 0) break;
+
+            // 没产出块：把"我调了什么"和"工具回了什么"补进上下文，让模型接着说。
+            messages = [
+              ...messages,
+              { role: "assistant", content: text, toolCalls: calls },
+              ...toolMessages,
+            ];
           }
+
+          write({ done: true, usage });
           controller.close();
         } catch (e) {
           // 单帧错误不会让前端拿不到已经吐出的内容；只把错误作为尾帧。
           const message = e instanceof Error ? e.message : String(e);
-          controller.enqueue(
-            encoder.encode(JSON.stringify({ error: message }) + "\n"),
-          );
+          write({ error: message });
           controller.close();
         }
       },

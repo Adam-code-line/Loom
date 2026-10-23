@@ -169,9 +169,15 @@ const demoProvider: ProviderSpec = {
   isConfigured: () => true,
 
   listModels() {
+    // supportsTools: true —— 演示 Provider 也要能走"工具产出块"这条路，
+    // 否则没配 Key 的人永远看不到任务 3 的效果（真实模型才有工具）。
     return [
-      { id: "demo-showcase", displayName: "演示 · 五类块全览" },
-      { id: "demo-chat", displayName: "演示 · 纯文本对话" },
+      {
+        id: "demo-showcase",
+        displayName: "演示 · 五类块全览",
+        supportsTools: true,
+      },
+      { id: "demo-chat", displayName: "演示 · 纯文本对话", supportsTools: true },
     ];
   },
 
@@ -179,9 +185,61 @@ const demoProvider: ProviderSpec = {
     if (opts.model === "demo-chat") {
       return streamText(chitchatReply(opts.messages).join("\n"), opts.signal);
     }
-    return streamText(SHOWCASE_LINES.join("\n"), opts.signal);
+    return showcaseWithToolCall(opts);
   },
 };
+
+/**
+ * 演示"块由工具产出"这条链路。
+ *
+ * 真实模型会自己在流里插一个 tool_calls；这里没有模型，就**照着同样的形状
+ * 手动造一次调用**——下游（/api/chat 的工具循环 → 服务端生成围栏 → 客户端解析）
+ * 收到的输入与真模型完全一致，因此没配 Key 也能验证整条链路。
+ *
+ * 注意：产出的围栏不是这里拼的。这里只给"调用意图"，围栏由服务端用
+ * serializeBlockFence 生成 —— 这正是任务 3 要表达的分工。
+ */
+async function* showcaseWithToolCall(
+  opts: ChatOptions,
+): AsyncIterable<StreamChunk> {
+  yield* streamText(SHOWCASE_LINES.join("\n"), opts.signal);
+
+  const hasEmitTable = (opts.tools ?? []).some((t) => t.name === "emit_table");
+  if (!hasEmitTable) return;
+
+  yield* streamText(
+    [
+      "",
+      "---",
+      "",
+      "### ⑤ 表格块（由工具产出）",
+      "",
+      "上面四类块都是**模型手写围栏**的结果。下面这张表走的是另一条路：模型调用 "
+        + "`emit_table` 工具、只填结构化参数，围栏由服务端生成 —— 不会再出现"
+        + "「把裸 JSON 贴在正文里」这类手写失误。",
+      "",
+    ].join("\n"),
+    opts.signal,
+  );
+
+  yield {
+    delta: "",
+    toolCall: {
+      id: "call_demo_table",
+      name: "emit_table",
+      args: {
+        title: "三种接入方式对比",
+        caption: "由 emit_table 工具产出",
+        columns: ["方式", "成本", "上线周期", "适用"],
+        data: [
+          { 方式: "手写围栏", 成本: "低", 上线周期: "即时", 适用: "一次性展示" },
+          { 方式: "工具产出", 成本: "低", 上线周期: "即时", 适用: "任何结构化数据" },
+          { 方式: "接外部数据源", 成本: "中", 上线周期: "1–2 天", 适用: "真实业务数据" },
+        ],
+      },
+    },
+  };
+}
 
 if (!hasRealProviderConfigured()) {
   registerProvider(demoProvider);

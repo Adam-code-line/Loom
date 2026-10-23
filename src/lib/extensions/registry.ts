@@ -1,4 +1,10 @@
-import type { AnyBlockSpec, BlockSpec, ProviderSpec, Theme } from "./types";
+import type {
+  AnyBlockSpec,
+  AnyToolSpec,
+  BlockSpec,
+  ProviderSpec,
+  Theme,
+} from "./types";
 
 /**
  * Central in-memory registries for all extension kinds.
@@ -17,6 +23,7 @@ import type { AnyBlockSpec, BlockSpec, ProviderSpec, Theme } from "./types";
 const blocks = new Map<string, AnyBlockSpec>();
 const providers = new Map<string, ProviderSpec>();
 const themes = new Map<string, Theme>();
+const tools = new Map<string, AnyToolSpec>();
 
 /* ----------------------- 惰性初始化 ----------------------- */
 
@@ -97,6 +104,24 @@ export function listThemes(): Theme[] {
   return Array.from(themes.values());
 }
 
+/* ----------------------- Tools ----------------------- */
+
+export function registerTool(spec: AnyToolSpec): void {
+  if (tools.has(spec.name)) {
+    // eslint-disable-next-line no-console
+    console.warn(`[loom] tool "${spec.name}" is being overridden.`);
+  }
+  tools.set(spec.name, spec);
+}
+
+export function getTool(name: string): AnyToolSpec | undefined {
+  return tools.get(name);
+}
+
+export function listTools(): AnyToolSpec[] {
+  return Array.from(tools.values());
+}
+
 /* ----------------------- 来源（内置 / 用户扩展） ----------------------- */
 
 export type ExtensionSource = "builtin" | "extension";
@@ -123,6 +148,7 @@ export function markRegisteredAsBuiltin(): void {
   for (const kind of blocks.keys()) sources.set(sourceKey("block", kind), "builtin");
   for (const id of providers.keys()) sources.set(sourceKey("provider", id), "builtin");
   for (const id of themes.keys()) sources.set(sourceKey("theme", id), "builtin");
+  for (const name of tools.keys()) sources.set(sourceKey("tool", name), "builtin");
 }
 
 /** 查询某个扩展项的来源；未登记即视为用户扩展（它们是后注册的那一批）。 */
@@ -151,7 +177,7 @@ export function registryStats(): RegistryStats {
     blocks: blocks.size,
     providers: providers.size,
     themes: themes.size,
-    tools: 0,
+    tools: tools.size,
   };
 }
 
@@ -162,5 +188,6 @@ export function __resetAllRegistries(): void {
   blocks.clear();
   providers.clear();
   themes.clear();
+  tools.clear();
   sources.clear();
 }

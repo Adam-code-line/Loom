@@ -1,5 +1,6 @@
 import { parseSSE } from "../sse";
 import type {
+  ChatMessage,
   ChatOptions,
   ModelInfo,
   ProviderSpec,
@@ -102,13 +103,25 @@ export function createOpenAICompatibleProvider(
         },
         body: JSON.stringify({
           model: chatOpts.model,
-          messages: chatOpts.messages.map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
+          messages: chatOpts.messages.map(toUpstreamMessage),
           temperature: chatOpts.temperature ?? 0.7,
           max_tokens: chatOpts.maxTokens,
           stream: true,
+          // 只在调用方确实给了工具时才带上：给不支持 tools 的网关发这个字段
+          // 可能直接 400，所以"要不要发"由上层按模型能力决定（见 /api/chat）。
+          ...(chatOpts.tools && chatOpts.tools.length > 0
+            ? {
+                tools: chatOpts.tools.map((t) => ({
+                  type: "function",
+                  function: {
+                    name: t.name,
+                    description: t.description,
+                    parameters: t.parameters,
+                  },
+                })),
+                tool_choice: "auto",
+              }
+            : {}),
         }),
         signal: chatOpts.signal,
       });
@@ -128,30 +141,84 @@ export function createOpenAICompatibleProvider(
 
 /**
  * 把 OpenAI 兼容 SSE 帧（`data: {json}`）翻译回统一 StreamChunk 形状。
- * 内部使用 parseSSE 解析帧，对每帧 JSON 解出 choices[0].delta.content。
+ *
+ * 除了文本增量，还要处理工具调用：它的参数（`arguments`）是**一段一段**到的
+ * （可能一帧只有 "{"），名字也可能只在首帧出现。所以这里按 index 累积，
+ * 等收到 `finish_reason === "tool_calls"` 再一次性产出完整的调用。
+ *
+ * 拼出来的 arguments 如果 JSON.parse 不了就整条丢弃：坏参数流到工具里只会
+ * 让工具崩溃或产出半个块，不如当作这次调用没发生。
  */
 async function* openAICompatibleChunks(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal | undefined,
 ): AsyncIterable<StreamChunk> {
+  /** index → 正在拼的那次调用。 */
+  const pending = new Map<number, { id: string; name: string; args: string }>();
+
   for await (const data of parseSSE(body, signal)) {
     // 个别厂商会在错误时只发一行纯文本 JSON 段，这里用 try 兜底避免单帧坏数据杀死整条流。
     try {
       const json = JSON.parse(data) as {
         choices?: Array<{
-          delta?: { content?: string };
+          delta?: {
+            content?: string;
+            tool_calls?: Array<{
+              index?: number;
+              id?: string;
+              function?: { name?: string; arguments?: string };
+            }>;
+          };
           finish_reason?: string | null;
         }>;
         usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
       const choice = json.choices?.[0];
-      const delta = choice?.delta?.content ?? "";
+      const delta = choice?.delta;
+      const text = delta?.content ?? "";
       const finish = choice?.finish_reason;
       const usage = json.usage;
-      if (delta || finish || usage) {
+
+      // 累积工具调用片段
+      for (const tc of delta?.tool_calls ?? []) {
+        const index = tc.index ?? 0;
+        const prev = pending.get(index) ?? { id: "", name: "", args: "" };
+        pending.set(index, {
+          id: tc.id || prev.id,
+          name: tc.function?.name || prev.name,
+          args: prev.args + (tc.function?.arguments ?? ""),
+        });
+      }
+
+      if (text) yield { delta: text };
+
+      if (finish === "tool_calls") {
+        const ordered = [...pending.entries()].sort((a, b) => a[0] - b[0]);
+        pending.clear();
+        for (const [, call] of ordered) {
+          let args: unknown = {};
+          try {
+            args = call.args ? JSON.parse(call.args) : {};
+          } catch {
+            continue;
+          }
+          yield {
+            delta: "",
+            toolCall: {
+              // 上游没给 id 时造一个：多步回传要靠它把结果对应回这次调用。
+              id: call.id || `call_${call.name}`,
+              name: call.name,
+              args,
+            },
+          };
+        }
+      }
+
+      const done = finish === "stop" || finish === "length";
+      if (done || usage) {
         yield {
-          delta,
-          done: finish === "stop" || finish === "length",
+          delta: "",
+          done,
           usage: usage
             ? {
                 inputTokens: usage.prompt_tokens,
@@ -164,4 +231,27 @@ async function* openAICompatibleChunks(
       // 忽略不可解析的帧：某些网关会在每行末尾追加心跳/统计信息，不应阻断流。
     }
   }
+}
+
+/**
+ * 把统一的 ChatMessage 映射成上游消息。
+ *
+ * 多步工具循环要靠两个 OpenAI 专属字段（其余供应商也照抄这套）：
+ *   - assistant 消息上的 `tool_calls`（模型请求了哪些调用）
+ *   - tool 消息上的 `tool_call_id`（这条结果对应哪次调用）
+ * 没有它们，模型在第二步就不知道自己刚才调了什么。
+ */
+function toUpstreamMessage(m: ChatMessage): Record<string, unknown> {
+  const out: Record<string, unknown> = { role: m.role, content: m.content };
+
+  if (m.toolCalls && m.toolCalls.length > 0) {
+    out.tool_calls = m.toolCalls.map((c) => ({
+      id: c.id,
+      type: "function",
+      function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) },
+    }));
+  }
+  if (m.toolCallId) out.tool_call_id = m.toolCallId;
+
+  return out;
 }

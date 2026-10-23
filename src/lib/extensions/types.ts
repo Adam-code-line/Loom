@@ -74,6 +74,10 @@ export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
   name?: string;
+  /** 助手消息里带的工具调用（多步循环时回传给上游用）。 */
+  toolCalls?: ToolCallRequest[];
+  /** tool 消息对应哪一次调用。 */
+  toolCallId?: string;
 }
 
 export interface ChatOptions {
@@ -82,6 +86,8 @@ export interface ChatOptions {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  /** 本次可调用的工具。Provider 负责翻译成自家协议并回报调用事件。 */
+  tools?: ToolDefinition[];
 }
 
 export interface StreamChunk {
@@ -94,7 +100,75 @@ export interface StreamChunk {
     inputTokens?: number;
     outputTokens?: number;
   };
+  /**
+   * 一次**完整**的工具调用。
+   *
+   * 上游是逐字节吐参数的（arguments 是一段一段的 JSON 片段），但消费方
+   * （/api/chat）只需要"拼好的那一次调用"，所以拼装由 Provider 完成，
+   * 这里一次性给出。参数解析不了的调用直接丢弃，不让坏参数流到工具里。
+   */
+  toolCall?: ToolCallRequest;
 }
+
+/* ----------------------------- 工具 ----------------------------- */
+
+/** 一次工具调用：模型请求 → 服务端执行 → 结果回传（多步循环时要用 id 对应）。 */
+export interface ToolCallRequest {
+  /** 调用 id。上游给的就沿用，没有就由调用方生成一个短 id。 */
+  id: string;
+  name: string;
+  args: unknown;
+}
+
+/**
+ * 工具执行结果，二选一：
+ *
+ *   - `block`：服务端据此生成围栏写进回复流——这是"块由工具产出"的落点，
+ *     模型不用手写 JSON，也就不会再把裸 JSON 吐在正文里。
+ *   - `text`：作为工具结果回传给模型，让它继续（多步）。参数校验失败时
+ *     正是走这条路：把错误说清楚，模型有机会自己改对。
+ */
+export type ToolResult =
+  | { block: { kind: string; payload: Record<string, unknown> } }
+  | { text: string };
+
+/**
+ * 工具扩展锚点：模型可以调用它，拿到"自己生成不出来的东西"
+ * （真实数据 / 计算 / 外部 API），或让服务端代为产出块。
+ *
+ * 与 BlockSpec 一样走 Registry：用户写在 `src/extensions/tools/` 下注册，
+ * 就会自动出现在给模型的工具清单里，也会自动进入 /api/chat 的执行循环。
+ */
+export interface ToolSpec<A = Record<string, unknown>> {
+  /** 唯一名，模型用它来调用。建议动词开头：emit_table / query_sales。 */
+  name: string;
+  /** 给模型看的说明：什么时候该调、调用了会发生什么。 */
+  description: string;
+  /**
+   * 参数的 Zod schema。一份 schema 两处用：
+   *   - 转成 JSON Schema 发给模型（见 lib/schema/zod-json-schema）
+   *   - 在服务端校验模型给回来的参数（模型经常写错，校验住了才能自愈）
+   */
+  parameters: ZodTypeAny;
+  execute: (args: A) => ToolResult | Promise<ToolResult>;
+}
+
+/** 发给模型的工具描述（已转成 JSON Schema，因此与具体供应商协议无关）。 */
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  /** JSON Schema object。 */
+  parameters: Record<string, unknown>;
+}
+
+/**
+ * 注册表里实际存放的工具类型。
+ *
+ * 与 AnyBlockSpec 同理：`execute` 的参数是逆变位置，异构的 ToolSpec 放不进
+ * 同一个 Map，所以在容器这一层把泛型抹成 any，强类型留给扩展作者那一侧。
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyToolSpec = ToolSpec<any>;
 
 export interface ProviderSpec {
   id: string;

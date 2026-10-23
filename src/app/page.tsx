@@ -99,13 +99,7 @@ function Header() {
           >
             新对话
           </Link>
-          {/* 工作台是"对话 → 工件"链路的终点：没有工件时先建一个再进三栏精修 */}
-          <Link
-            href="/workspace/new"
-            className="text-sm text-muted-foreground transition hover:text-foreground"
-          >
-            工作台
-          </Link>
+          {/* 工件是从对话里收藏来的，入口在项目页；这里不再单列"工作台" */}
           <Link
             href="/projects"
             className="text-sm text-muted-foreground transition hover:text-foreground"

@@ -41,13 +41,13 @@ export function ArtifactGrid({ initial }: { initial: Artifact[] }) {
     return (
       <div className="rounded-2xl border border-dashed border-foreground/15 p-8 text-center">
         <p className="text-sm text-muted-foreground">
-          还没有工件。在对话里让 AI 生成一个页面，或者在
+          还没有收藏。在对话里让 AI 产出内容，然后点块上的「转工件」收进来。
         </p>
         <Link
-          href="/workspace/new"
+          href="/c/new"
           className="mt-2 inline-block text-sm font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
         >
-          工作台用模板新建一个
+          去对话里产出点东西
         </Link>
       </div>
     );
@@ -101,7 +101,7 @@ export function ArtifactGrid({ initial }: { initial: Artifact[] }) {
               className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-foreground transition hover:bg-secondary"
             >
               <PenLine className="size-3" />
-              打开工作台
+              查看
             </Link>
             <button
               type="button"

@@ -10,7 +10,6 @@ import {
   MessageSquare,
   Puzzle,
   Search,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -32,8 +31,9 @@ import type { Artifact } from "@/lib/artifacts/types";
 
 /** 侧边栏里的固定导航：对话之外的几条主路径。 */
 const NAV_ITEMS = [
+  // 没有"新建工件"入口：工件只能从对话里收藏（对话中块上的「转工件」），
+  // 空手建一个空仓库没有意义。
   { href: "/projects", label: "我的项目", icon: FolderOpen },
-  { href: "/workspace/new", label: "新建工件", icon: Sparkles },
   { href: "/settings/extensions", label: "扩展管理", icon: Puzzle },
 ] as const;
 

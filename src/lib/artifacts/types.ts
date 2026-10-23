@@ -36,30 +36,9 @@ export interface Artifact {
   shareId?: string;
 }
 
-export type ViewportId = "desktop" | "tablet" | "mobile";
-
-export interface ViewportSpec {
-  id: ViewportId;
-  label: string;
-  /** 逻辑宽度（CSS px），用于 iframe 宽度与检视器断点提示。 */
-  width: number;
-  /** 逻辑高度，仅用于状态栏展示。 */
-  height: number;
-}
-
-export const VIEWPORTS: ViewportSpec[] = [
-  { id: "desktop", label: "桌面", width: 1440, height: 900 },
-  { id: "tablet", label: "平板", width: 834, height: 1112 },
-  { id: "mobile", label: "手机", width: 390, height: 844 },
-];
-
-export function getViewport(id: ViewportId): ViewportSpec {
-  return VIEWPORTS.find((v) => v.id === id) ?? VIEWPORTS[0];
-}
-
 /**
- * 新建工件的默认内容：一个能立刻看到效果的最小落地页。
- * 让用户打开工作台时不是面对空白，而是"有一个可以先改的东西"。
+ * 工件为空时的兜底内容：一个能立刻看到效果的最小示例。
+ * 正常路径下工件都由对话「转工件」带来真实块，这里只是防止出现空白仓库。
  */
 export function createDefaultBlocks(): ArtifactBlockNode[] {
   return [
@@ -70,7 +49,7 @@ export function createDefaultBlocks(): ArtifactBlockNode[] {
         eyebrow: "Loom 0.1",
         title: "把对话编织成任意界面",
         subtitle:
-          "描述你想要的页面，Loom 会把它拆成可编辑的区块；每一块都能在右侧检视器里逐项精修。",
+          "描述你想要的页面，Loom 会把它拆成一组区块；收进工件后每一块都能单独查看、移除、分享。",
         primaryCta: "免费开始",
         secondaryCta: "看示例",
         align: "center",
@@ -81,7 +60,7 @@ export function createDefaultBlocks(): ArtifactBlockNode[] {
       kind: "features",
       props: {
         title: "为什么是区块化的",
-        subtitle: "页面不再是黑盒 HTML，而是一组可替换、可排序、可精修的积木。",
+        subtitle: "页面不再是黑盒 HTML，而是一组可复用、可单独查看的积木。",
         items: [
           {
             icon: "Layers",

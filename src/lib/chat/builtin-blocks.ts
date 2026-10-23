@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import type { ReactNode } from "react";
 import type { ZodTypeAny } from "zod";
 
 import { registerBlock } from "@/lib/extensions/registry";
@@ -6,14 +7,18 @@ import type { BlockSpec } from "@/lib/extensions/types";
 import {
   ArtifactBlockSchema,
   CanvasBlockSchema,
+  CanvasPayloadSchema,
   ChartBlockSchema,
+  ChartPayloadSchema,
   ComponentBlockSchema,
   MarkdownBlockSchema,
 } from "@/lib/chat/blocks-schema";
 import type {
   ArtifactBlockT,
   CanvasBlockT,
+  CanvasPayloadT,
   ChartBlockT,
+  ChartPayloadT,
   ComponentBlockT,
   MarkdownBlockT,
 } from "@/lib/chat/blocks-schema";
@@ -39,6 +44,31 @@ import { ArtifactBlock } from "@/components/render/ArtifactBlock";
  *   用 createElement 完全绕开 JSX 解析，避免歧义。
  */
 
+/**
+ * 图形块在页面里的外框：限制到"对话里的阅读宽度"并居中。
+ *
+ * 为什么需要它：同一个 ChartBlock / CanvasBlock 既在对话气泡里渲染，
+ * 也作为工件的一个区块在页面里渲染。对话那一侧宽度天然被限制住
+ * （max-w-3xl 的对话列 × 85% 的气泡 − 内边距 ≈ 620px），
+ * 而页面那一侧容器是整屏——不限制的话卡片会被拉到一两千像素宽，
+ * 观感上"比对话里大一圈、也更扁"，还和旁边的文字块对不齐。
+ *
+ * 640px 是量出来的折中：比对话气泡略宽一点点，正好等于图表 SVG 的设计宽度
+ * （viewBox 640×280），因此放进页面后既不会被拉伸，也不会被压小。
+ *
+ * 只加在 Registry 的 render 上（页面 / 预览 / 分享页），对话流走的是
+ * BlockScheduler 直连渲染器，不受影响、保持原样。
+ *
+ * 纵向只留 py-2（8px）：图表卡片自己还有 my-3（12px），合起来 20px，
+ * 跟它在对话里占的高度一致。给多了会把转出来的工件撑得很散。
+ */
+const FIGURE_FRAME = "mx-auto w-full max-w-[40rem] px-4 py-2";
+
+/** 给图形块套一层外框，保持对话里的观感。 */
+function figure(chart: ReactNode): ReactNode {
+  return createElement("div", { className: FIGURE_FRAME }, chart);
+}
+
 export function registerBuiltinBlocks(): void {
   // 1. markdown：默认块，未被任何 fence 包裹的文本都归这里。
   const markdownSpec: BlockSpec<MarkdownBlockT> = {
@@ -55,29 +85,53 @@ export function registerBuiltinBlocks(): void {
   registerBlock(markdownSpec);
 
   // 2. chart：自写 SVG 4 类图表。
-  const chartSpec: BlockSpec<ChartBlockT> = {
+  //
+  // category 刻意标成 layout：图表既是"对话里的渲染壳"，也是"可插入页面的积木"——
+  // 对话里生成的图表块要能原样变成工件的一个区块，进而在检视器里改、在区块库里加。
+  // schema 用 ChartPayloadSchema（不含 kind / id），这样检视器派生出的表单
+  // 只有真正的内容字段。
+  const chartSpec: BlockSpec<ChartPayloadT> = {
     kind: "chart",
     label: "图表",
-    description: "SVG 图表：折 / 柱 / 饼 / 雷达。",
-    category: "data",
-    schema: ChartBlockSchema as unknown as ZodTypeAny,
+    description:
+      "数据图表：折线 / 柱状 / 饼图 / 雷达。有数值对比或趋势时用它，配一段文字说明更好。",
+    category: "layout",
+    schema: ChartPayloadSchema as unknown as ZodTypeAny,
+    example: {
+      chartType: "bar",
+      title: "季度营收",
+      data: [
+        { 季度: "Q1", 营收: 120 },
+        { 季度: "Q2", 营收: 180 },
+      ],
+      xKey: "季度",
+      yKeys: ["营收"],
+    },
     render: ({ payload }) => {
       const p = payload as ChartBlockT;
-      return createElement(ChartBlock, { block: p });
+      return figure(createElement(ChartBlock, { block: p }));
     },
   };
   registerBlock(chartSpec);
 
   // 3. canvas：自绘 SVG 指令（rect / circle / line / text / arrow）。
-  const canvasSpec: BlockSpec<CanvasBlockT> = {
+  const canvasSpec: BlockSpec<CanvasPayloadT> = {
     kind: "canvas",
     label: "画布",
-    description: "自绘指令：rect / circle / line / text / arrow。",
-    category: "media",
-    schema: CanvasBlockSchema as unknown as ZodTypeAny,
+    description: "自绘示意图：流程、结构、关系图。ops 支持 rect / circle / line / text / arrow。",
+    category: "layout",
+    schema: CanvasPayloadSchema as unknown as ZodTypeAny,
+    example: {
+      width: 640,
+      height: 360,
+      ops: [
+        { op: "rect", x: 40, y: 40, w: 200, h: 80, fill: "var(--loom-accent-soft)" },
+        { op: "text", x: 60, y: 85, text: "开始", size: 14 },
+      ],
+    },
     render: ({ payload }) => {
       const p = payload as CanvasBlockT;
-      return createElement(CanvasBlock, { block: p });
+      return figure(createElement(CanvasBlock, { block: p }));
     },
   };
   registerBlock(canvasSpec);

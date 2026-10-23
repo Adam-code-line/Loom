@@ -35,9 +35,14 @@ export const ComponentBlockSchema = z.object({
 // - 折 / 柱：xKey + yKeys[]
 // - 饼：nameKey + valueKey
 // - 雷达：yKeys[] + data.length === 维度数
-export const ChartBlockSchema = z.object({
-  kind: z.literal("chart"),
-  id: z.string(),
+/**
+ * chart 的"内容部分"（不含 kind / id）。
+ *
+ * 为什么要单独拆一份：工件里的区块节点是 `{ id, kind, props }`，
+ * props 里不该再出现协议层的 kind / id，否则检视器会把它们当可编辑字段列出来。
+ * 注册到 Registry 的 BlockSpec.schema 用这份，解析围栏时才用下面那份完整 schema。
+ */
+const chartPayloadShape = {
   chartType: z.enum(["line", "bar", "pie", "radar"]),
   title: z.string().optional(),
   data: z.array(z.record(z.string(), z.any())),
@@ -45,6 +50,13 @@ export const ChartBlockSchema = z.object({
   yKeys: z.array(z.string()).optional(),
   nameKey: z.string().optional(),
   valueKey: z.string().optional(),
+};
+export const ChartPayloadSchema = z.object(chartPayloadShape);
+
+export const ChartBlockSchema = z.object({
+  kind: z.literal("chart"),
+  id: z.string(),
+  ...chartPayloadShape,
 });
 
 // === 4. canvas 块 ===
@@ -93,12 +105,18 @@ export const CanvasOpSchema = z.discriminatedUnion("op", [
     stroke: z.string().optional(),
   }),
 ]);
-export const CanvasBlockSchema = z.object({
-  kind: z.literal("canvas"),
-  id: z.string(),
+/** 同上：canvas 的内容部分，供工件区块 / 检视器使用。 */
+const canvasPayloadShape = {
   width: z.number().default(640),
   height: z.number().default(360),
   ops: z.array(CanvasOpSchema),
+};
+export const CanvasPayloadSchema = z.object(canvasPayloadShape);
+
+export const CanvasBlockSchema = z.object({
+  kind: z.literal("canvas"),
+  id: z.string(),
+  ...canvasPayloadShape,
 });
 
 // === 5. artifact 块 ===
@@ -124,5 +142,7 @@ export type MarkdownBlockT = z.infer<typeof MarkdownBlockSchema>;
 export type ComponentBlockT = z.infer<typeof ComponentBlockSchema>;
 export type ChartBlockT = z.infer<typeof ChartBlockSchema>;
 export type CanvasBlockT = z.infer<typeof CanvasBlockSchema>;
+export type ChartPayloadT = z.infer<typeof ChartPayloadSchema>;
+export type CanvasPayloadT = z.infer<typeof CanvasPayloadSchema>;
 export type ArtifactBlockT = z.infer<typeof ArtifactBlockSchema>;
 export type CanvasOp = z.infer<typeof CanvasOpSchema>;

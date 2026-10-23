@@ -6,6 +6,7 @@ import { Markdown } from "@/lib/chat/markdown";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import { BlockScheduler } from "@/components/render/BlockScheduler";
 import { ThinkingIndicator } from "./ThinkingIndicator";
+import { BlockActions, MessageToArtifactButton } from "./BlockActions";
 import type { ChatMessage } from "@/lib/chat/types";
 
 /**
@@ -95,19 +96,30 @@ function AssistantBody({ message }: { message: ChatMessage }) {
         <ThinkingIndicator />
       ) : singleMarkdown ? (
         <>
-          <Markdown source={message.content} />
+          {/* 单块也要挂操作条：一段话同样是可复用的积木，能单独存成工件。 */}
+          <div className="group/block relative">
+            <Markdown source={message.content} />
+            <BlockActions block={blocks[0]} />
+          </div>
           {!message.done && (
             <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
           )}
+          <MessageToArtifactButton blocks={blocks} />
         </>
       ) : (
         <div className="space-y-2">
           {blocks.map((b) => (
-            <BlockScheduler key={b.id} block={b} />
+            // 每个块各包一层 group/block：悬停时只显示"这一块"的操作条，
+            // 不会整条消息一起亮起来。
+            <div key={b.id} className="group/block relative">
+              <BlockScheduler block={b} />
+              <BlockActions block={b} />
+            </div>
           ))}
           {!message.done && (
             <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
           )}
+          <MessageToArtifactButton blocks={blocks} />
         </div>
       )}
     </div>

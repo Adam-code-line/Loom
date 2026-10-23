@@ -4,6 +4,7 @@ import { registerBlock } from "@/lib/extensions/registry";
 import type { AnyBlockSpec, BlockSpec } from "@/lib/extensions/types";
 
 import { HeroBlock, heroSchema, type HeroProps } from "./hero";
+import { TextBlock, textSchema, type TextProps } from "./text";
 import { FeaturesBlock, featuresSchema, type FeaturesProps } from "./features";
 import { StatsBlock, statsSchema, type StatsProps } from "./stats";
 import {
@@ -51,6 +52,23 @@ export function registerBuiltinLayoutBlocks(): void {
       align: "center",
     },
     render: ({ payload }) => createElement(HeroBlock, { payload }),
+  };
+
+  // 文本段落：让"对话里 AI 说过的话"能原样成为页面的一块。
+  // 没有它，把对话导出成页面时文字部分无处安放，只剩图表和空壳区块。
+  const textSpec: BlockSpec<TextProps> = {
+    kind: "text",
+    label: "文本段落",
+    description: "一段 Markdown 正文（可带小标题）。用来讲清背景、结论、步骤。",
+    category: "layout",
+    schema: textSchema,
+    example: {
+      title: "关于这组数据",
+      source:
+        "一季度营收环比增长 **50%**，主要来自企业版订阅。\n\n- 新签客户 120 家\n- 续约率 92%",
+      align: "left",
+    },
+    render: ({ payload }) => createElement(TextBlock, { payload }),
   };
 
   const featuresSpec: BlockSpec<FeaturesProps> = {
@@ -216,6 +234,7 @@ export function registerBuiltinLayoutBlocks(): void {
 
   specs.push(
     heroSpec,
+    textSpec,
     featuresSpec,
     statsSpec,
     testimonialSpec,
@@ -234,6 +253,9 @@ export function registerBuiltinLayoutBlocks(): void {
  */
 export const LAYOUT_BLOCK_ORDER = [
   "hero",
+  "text",
+  "chart",
+  "canvas",
   "features",
   "stats",
   "gallery",

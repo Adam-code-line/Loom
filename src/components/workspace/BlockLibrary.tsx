@@ -21,14 +21,14 @@ import { cn, nid } from "@/lib/utils";
  * 再不行就给空对象——保证插进来的区块不会因为缺字段直接崩溃。
  */
 
-/** 这几类是"渲染壳"，本身不是可插入的内容区块，需要排除。 */
-const RESERVED = new Set([
-  "markdown",
-  "chart",
-  "canvas",
-  "component",
-  "artifact",
-]);
+/**
+ * 这几类是纯"渲染壳"，本身不是可插入的内容区块，需要排除。
+ *
+ * chart / canvas 曾经也在这里——它们既是对话的渲染壳，也是可插入页面的积木
+ * （对话里生成的图表要能原样变成工件的区块），所以已经移出，
+ * 并随 category: "layout" 一起进入本列表。
+ */
+const RESERVED = new Set(["markdown", "component", "artifact"]);
 
 function pickInitialProps(spec: BlockSpec<unknown>): Record<string, unknown> {
   if (spec.example && typeof spec.example === "object") {

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, Loader2 } from "lucide-react";
+import { ArrowUpRight, Loader2, Pencil, X } from "lucide-react";
 
 import { createAndSave } from "@/lib/artifacts/store";
 import { draftFromBlock, draftFromBlocks } from "@/lib/artifacts/promote";
@@ -43,7 +43,17 @@ const CHIP =
 /**
  * 单个块的操作条：平时隐藏，鼠标移到块上（或键盘聚焦）时出现。
  */
-export function BlockActions({ block }: { block: ParsedBlock }) {
+export function BlockActions({
+  block,
+  editing,
+  onToggleEdit,
+}: {
+  block: ParsedBlock;
+  /** 编辑面板当前是否展开，用于把按钮显示成"关闭"。 */
+  editing?: boolean;
+  /** 该块支持就地编辑时才传（pending / artifact 没有可编辑的属性）。 */
+  onToggleEdit?: () => void;
+}) {
   const { busy, promote } = usePromote();
 
   // artifact 块自带「提升为工件」入口，不再叠一层；pending 还没成型，无从转换。
@@ -52,7 +62,32 @@ export function BlockActions({ block }: { block: ParsedBlock }) {
   const draft = draftFromBlock(block);
 
   return (
-    <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/block:opacity-100">
+    // 展开编辑面板时保持常亮：否则鼠标一移开，面板还在、按钮却消失了。
+    <div
+      className={`absolute right-1.5 top-1.5 z-10 flex items-center gap-1 transition-opacity focus-within:opacity-100 group-hover/block:opacity-100 ${
+        editing ? "opacity-100" : "opacity-0"
+      }`}
+    >
+      {onToggleEdit ? (
+        <button
+          type="button"
+          onClick={onToggleEdit}
+          title={
+            editing
+              ? "收起编辑面板"
+              : "就地改这一块的内容（改完写回消息，下一轮 AI 也能看到）"
+          }
+          className={CHIP}
+        >
+          {editing ? (
+            <X className="size-3" />
+          ) : (
+            <Pencil className="size-3" />
+          )}
+          {editing ? "收起" : "编辑"}
+        </button>
+      ) : null}
+
       <button
         type="button"
         onClick={() => void promote(draft)}

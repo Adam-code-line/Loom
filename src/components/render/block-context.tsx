@@ -34,10 +34,26 @@ export interface BlockContextValue {
    * 渲染器据此决定要不要给可点样式，避免出现"能点但点了没反应"。
    */
   canAsk: boolean;
+
+  /**
+   * 就地改一个块的属性：写回消息原文（见 lib/chat/block-patch.ts）。
+   *
+   * 传的是块 id（`blk_chart_<offset>`），而不是块对象——渲染器拿到的块
+   * 是解析产物，改它没用；真正要改的是消息里那段围栏原文。
+   */
+  patch: (blockId: string, props: Record<string, unknown>) => void;
+
+  /** 当前环境是否支持就地编辑（对话里为 true，预览 / 分享页为 false）。 */
+  canPatch: boolean;
 }
 
 /** 默认上下文：什么都做不了。用于工作台预览 / 分享页 / SSR。 */
-const INERT: BlockContextValue = { ask: () => {}, canAsk: false };
+const INERT: BlockContextValue = {
+  ask: () => {},
+  canAsk: false,
+  patch: () => {},
+  canPatch: false,
+};
 
 const BlockContext = createContext<BlockContextValue>(INERT);
 

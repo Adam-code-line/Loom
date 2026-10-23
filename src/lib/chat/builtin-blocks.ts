@@ -12,6 +12,7 @@ import {
   ChartPayloadSchema,
   ComponentBlockSchema,
   MarkdownBlockSchema,
+  MarkdownPayloadSchema,
 } from "@/lib/chat/blocks-schema";
 import type {
   ArtifactBlockT,
@@ -76,7 +77,9 @@ export function registerBuiltinBlocks(): void {
     label: "Markdown",
     description: "默认块：未用 ```fence``` 包裹的文本都渲染为 Markdown。",
     category: "content",
-    schema: MarkdownBlockSchema as unknown as ZodTypeAny,
+    // 用内容层 schema（只有 source）：对话里就地编辑这个块时，
+    // 表单里不会冒出 kind / id 两个不该由用户改的字段。
+    schema: MarkdownPayloadSchema as unknown as ZodTypeAny,
     render: ({ payload }) => {
       const p = payload as MarkdownBlockT;
       return createElement(MarkdownBlock, { source: p.source });

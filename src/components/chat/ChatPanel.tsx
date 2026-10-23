@@ -20,6 +20,9 @@ import {
   BlockContextProvider,
   type BlockContextValue,
 } from "@/components/render/block-context";
+import { parseBlocks } from "@/lib/chat/blocks-parser";
+import { patchBlockContent } from "@/lib/chat/block-patch";
+import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import type { ChatMessage, ModelOption } from "@/lib/chat/types";
 
 /** 桌面端侧边栏展开状态的本地存储键。 */
@@ -137,8 +140,32 @@ export function ChatPanel({
     () => ({
       ask: (prompt: string) => void sendMessage(prompt),
       canAsk: !isStreaming,
+      patch: () => {},
+      canPatch: false,
     }),
     [sendMessage, isStreaming],
+  );
+
+  /**
+   * 就地编辑一个块：取出它的消息原文 → 按偏移替换那一段 → 写回消息。
+   *
+   * patch 必须由"知道自己在哪条消息里"的那一层来绑定（MessageBubble 会用
+   * 自己的 messageId 再包一层 Provider），放在这里只能拿到 messageId 参数。
+   */
+  const patchBlock = useCallback(
+    (messageId: string, blockId: string, props: Record<string, unknown>) => {
+      const target = stream.messages.find((m) => m.id === messageId);
+      if (!target) return;
+      const block = parseBlocks(target.content).find((b) => b.id === blockId);
+      if (!block) return;
+      const next = patchBlockContent(target.content, block, props);
+      // 没变就不写：否则会产生一次无意义的重渲染与保存。
+      if (next === target.content) return;
+      stream.editMessageContent(messageId, next);
+    },
+    // 只依赖 messages 与稳定的 setter：若依赖整个 stream 对象，
+    // 它每次渲染都是新引用，会让 MessageBubble 的 memo 全部失效。
+    [stream.messages, stream.editMessageContent],
   );
 
   return (
@@ -218,6 +245,7 @@ export function ChatPanel({
                 <MessageList
                   messages={stream.messages}
                   isStreaming={stream.isStreaming}
+                  onPatchBlock={patchBlock}
                 />
               </BlockContextProvider>
             )}

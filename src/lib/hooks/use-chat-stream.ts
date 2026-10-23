@@ -208,6 +208,22 @@ export function useChatStream(options: {
     setTotalUsage({ inputTokens: 0, outputTokens: 0 });
   }, []);
 
+  /**
+   * 改一条消息的原文。
+   *
+   * 就地编辑块之后走这里：块的内容最终存在 message.content 里（它是唯一事实来源），
+   * 改它才会触发自动保存、也才会被下一轮模型看到。
+   * 只替换目标那一条，其余消息保持原引用，避免整条对话无谓重渲染。
+   */
+  const editMessageContent = useCallback(
+    (messageId: string, content: string) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId ? { ...m, content } : m)),
+      );
+    },
+    [],
+  );
+
   return {
     messages,
     sendMessage,
@@ -216,5 +232,6 @@ export function useChatStream(options: {
     isStreaming,
     error,
     totalUsage,
+    editMessageContent,
   };
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { MessageBubble } from "./MessageBubble";
+import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import type { ChatMessage } from "@/lib/chat/types";
 
 /**
@@ -13,9 +14,12 @@ import type { ChatMessage } from "@/lib/chat/types";
 export function MessageList({
   messages,
   isStreaming,
+  onPatchBlock,
 }: {
   messages: ChatMessage[];
   isStreaming: boolean;
+  /** 就地编辑块：透传给气泡，气泡会把自己的 messageId 绑进去。 */
+  onPatchBlock?: PatchBlockFn;
 }) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -34,7 +38,7 @@ export function MessageList({
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6">
       {messages.map((m) => (
-        <MessageBubble key={m.id} message={m} />
+        <MessageBubble key={m.id} message={m} onPatchBlock={onPatchBlock} />
       ))}
       <div ref={bottomRef} />
     </div>

@@ -21,6 +21,23 @@ export const MarkdownBlockSchema = z.object({
   source: z.string(),
 });
 
+/**
+ * 同上：markdown 的内容部分（只有 source）。
+ *
+ * 供"对话里就地编辑"用——用完整 schema 的话表单里会多出 kind / id 两个
+ * 不该被用户改的字段。describe 写长是为了让检视器把它渲染成多行 textarea，
+ * 否则一整段 Markdown 会被塞进单行输入框。
+ */
+export const MarkdownPayloadSchema = z.object({
+  // describe 要写够长（> 60 字）：zodToFields 靠它判断该用 textarea 还是单行输入，
+  // 短了的话一整段正文会被塞进单行输入框，根本没法改。
+  source: z
+    .string()
+    .describe(
+      "Markdown 正文：支持标题、列表、表格、代码块与行内代码，可以写多行；这一段会原样渲染在对话里，改完会写回消息原文，下一轮 AI 看到的也是改后的内容。",
+    ),
+});
+
 // === 2. component 块 ===
 // 白名单 React 组件 + props；blockKind 引用 BlockSpec.kind，render 由 BlockSpec 提供。
 export const ComponentBlockSchema = z.object({

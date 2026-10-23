@@ -54,6 +54,76 @@ function putCache(key: string, raw: string, block: Block | null): void {
 const FENCE_RE = /```([a-zA-Z][a-zA-Z0-9_-]*)[^\n]*\n([\s\S]*?)```/g;
 
 /**
+ * 块在原文里的区间（供"就地编辑回写"定位用）。
+ *
+ * 就地编辑要做的不是"全文正则替换"，而是"把某个块的那一段原文换掉"——
+ * 所以必须知道它在 content 里的精确起止。切分规则与 parseBlocks 完全一致
+ * （见函数内注释），否则改完的块会和自己错位。
+ */
+export interface BlockSpan {
+  /** markdown 或围栏标注的 kind（chart / canvas / ...）。 */
+  kind: string;
+  start: number;
+  end: number;
+  /** 原文片段（含围栏符号 / 含首尾空白）。 */
+  raw: string;
+  /** 围栏体内的 JSON 原文，markdown 段为 undefined。 */
+  body?: string;
+}
+
+/**
+ * 扫出每个块在原文里的区间。
+ *
+ * 与 parseBlocks 共用同一套切分规则，两处若不一致会导致"编辑后块错位"，
+ * 所以这里刻意把规则再写一遍并注明对应关系：
+ *   - 不支持的 kind：**不推进 lastIndex**（并入 markdown），与 parseBlocks 的 continue 一致
+ *   - 段与段之间的空白留在各自的 raw 里，回写时原样保留
+ */
+export function scanBlockSpans(content: string): BlockSpan[] {
+  const spans: BlockSpan[] = [];
+  if (!content) return spans;
+
+  FENCE_RE.lastIndex = 0;
+  let lastIndex = 0;
+  let m: RegExpExecArray | null;
+
+  while ((m = FENCE_RE.exec(content)) !== null) {
+    const [whole, kindRaw, body] = m;
+    const kind = kindRaw.toLowerCase();
+
+    // 不支持的 kind：当普通文本，不推进 lastIndex（与 parseBlocks 一致）
+    if (!SUPPORTED_KINDS.has(kind)) continue;
+
+    if (m.index > lastIndex) {
+      spans.push({
+        kind: "markdown",
+        start: lastIndex,
+        end: m.index,
+        raw: content.slice(lastIndex, m.index),
+      });
+    }
+    spans.push({
+      kind,
+      start: m.index,
+      end: m.index + whole.length,
+      raw: whole,
+      body,
+    });
+    lastIndex = m.index + whole.length;
+  }
+
+  if (lastIndex < content.length) {
+    spans.push({
+      kind: "markdown",
+      start: lastIndex,
+      end: content.length,
+      raw: content.slice(lastIndex),
+    });
+  }
+  return spans;
+}
+
+/**
  * 未闭合的围栏：```kind\n...（还没有收尾的 ```）。
  *
  * 流式输出时这是常态——模型正写到一半，围栏体必然不是合法 JSON。

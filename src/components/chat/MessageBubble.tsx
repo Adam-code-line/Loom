@@ -2,11 +2,11 @@
 
 import { memo, useMemo } from "react";
 import { User2 } from "lucide-react";
-import { Markdown } from "@/lib/chat/markdown";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
-import { BlockScheduler } from "@/components/render/BlockScheduler";
+import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import { ThinkingIndicator } from "./ThinkingIndicator";
-import { BlockActions, MessageToArtifactButton } from "./BlockActions";
+import { MessageToArtifactButton } from "./BlockActions";
+import { ChatBlock, MessageBlockContext } from "./ChatBlock";
 import type { ChatMessage } from "@/lib/chat/types";
 
 /**
@@ -28,8 +28,11 @@ import type { ChatMessage } from "@/lib/chat/types";
  */
 export const MessageBubble = memo(function MessageBubble({
   message,
+  onPatchBlock,
 }: {
   message: ChatMessage;
+  /** 就地编辑一个块：由 ChatPanel 实现（写回消息原文）。 */
+  onPatchBlock?: PatchBlockFn;
 }) {
   if (message.role === "user") {
     return (
@@ -49,7 +52,7 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <div className="flex justify-start">
       <div className="max-w-[85%]">
-        <AssistantBody message={message} />
+        <AssistantBody message={message} onPatchBlock={onPatchBlock} />
         {(message.usage || message.aborted) && (
           <div className="mt-1.5 flex items-center gap-2 px-1 text-xs text-muted-foreground">
             {message.aborted && <span>已停止</span>}
@@ -69,7 +72,13 @@ export const MessageBubble = memo(function MessageBubble({
 /**
  * 助手消息主体：根据 blocks 形态选择 Markdown 直渲或 BlockScheduler。
  */
-function AssistantBody({ message }: { message: ChatMessage }) {
+function AssistantBody({
+  message,
+  onPatchBlock,
+}: {
+  message: ChatMessage;
+  onPatchBlock?: PatchBlockFn;
+}) {
   // pending 只在流式期间开：没写完的围栏标记成"生成中"占位，避免裸代码刷屏。
   // 一旦 done（本轮结束或历史消息），解析器回到原语义——
   // 那时若围栏仍未闭合，说明模型输出有问题，宁可把原文显示出来让人排查，
@@ -92,36 +101,28 @@ function AssistantBody({ message }: { message: ChatMessage }) {
 
   return (
     <div className="rounded-2xl rounded-bl-md border border-foreground/10 bg-card px-4 py-3 text-sm text-foreground shadow-panel">
-      {waiting ? (
-        <ThinkingIndicator />
-      ) : singleMarkdown ? (
-        <>
-          {/* 单块也要挂操作条：一段话同样是可复用的积木，能单独存成工件。 */}
-          <div className="group/block relative">
-            <Markdown source={message.content} />
-            <BlockActions block={blocks[0]} />
-          </div>
-          {!message.done && (
-            <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
-          )}
-          <MessageToArtifactButton blocks={blocks} />
-        </>
-      ) : (
-        <div className="space-y-2">
-          {blocks.map((b) => (
-            // 每个块各包一层 group/block：悬停时只显示"这一块"的操作条，
-            // 不会整条消息一起亮起来。
-            <div key={b.id} className="group/block relative">
-              <BlockScheduler block={b} />
-              <BlockActions block={b} />
+      {/* 块要能"改自己"，就得知道自己在哪条消息里——由这一层把 messageId 绑进上下文。
+          用户消息没有块，不用包。 */}
+      <MessageBlockContext messageId={message.id} onPatchBlock={onPatchBlock}>
+        {waiting ? (
+          <ThinkingIndicator />
+        ) : (
+          <>
+            <div className={singleMarkdown ? "" : "space-y-2"}>
+              {blocks.map((b) => (
+                // ChatBlock 一个块一层 group/block：悬停只亮"这一块"的操作条，
+                // 不会整条消息一起亮起来。单块（纯文字回复）同样走它——
+                // 一段话也能就地编辑、也能单独存成工件。
+                <ChatBlock key={b.id} block={b} />
+              ))}
             </div>
-          ))}
-          {!message.done && (
-            <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
-          )}
-          <MessageToArtifactButton blocks={blocks} />
-        </div>
-      )}
+            {!message.done && (
+              <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
+            )}
+            <MessageToArtifactButton blocks={blocks} />
+          </>
+        )}
+      </MessageBlockContext>
     </div>
   );
 }

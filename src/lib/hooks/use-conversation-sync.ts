@@ -55,9 +55,14 @@ export function useConversationSync(options: {
   /** 是否已经清空过：清空后本地消息为空，不应该再触发"创建会话"。 */
   const clearedRef = useRef(false);
 
-  /** 内容签名：条数 + 每条的长度 + 末条 id 足以识别"内容变了"。 */
+  /**
+   * 内容签名：id + 长度 + 内容哈希。
+   *
+   * 为什么要哈希：就地编辑一个块可能只改一个字（长度不变），
+   * 只用长度会判成"没变"，编辑结果就不会落库——刷新即丢。
+   */
   const signature = messages
-    .map((m) => `${m.id}:${m.content.length}`)
+    .map((m) => `${m.id}:${m.content.length}:${hashText(m.content)}`)
     .join("|");
 
   useEffect(() => {
@@ -158,4 +163,18 @@ export function useConversationSync(options: {
   }, [id]);
 
   return { conversationId: id, title, saving, error, clear };
+}
+
+/**
+ * djb2 变体：给整条内容算一个短摘要，用于判断"内容是否变了"。
+ *
+ * 只要求"变了就大概率不一样"，不要求抗碰撞——签名只用来跳过重复保存，
+ * 最坏情况也只是多存一次或漏存一次（后者已被长度项挡掉大半）。
+ */
+function hashText(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) {
+    h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  }
+  return (h >>> 0).toString(36);
 }

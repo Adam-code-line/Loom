@@ -14,12 +14,20 @@ import {
   registerProvider,
   registerTheme,
   registerTool,
+  registerPack,
   setRegistryInitializer,
   listBlocks,
   listProviders,
   listThemes,
+  listPacks,
 } from "./registry";
-import type { BlockSpec, ProviderSpec, Theme, ToolSpec } from "./types";
+import type {
+  BlockSpec,
+  ExtensionPack,
+  ProviderSpec,
+  Theme,
+  ToolSpec,
+} from "./types";
 
 let ready = false;
 
@@ -81,5 +89,12 @@ export function snapshot(): { blocks: number; providers: number; themes: number 
 }
 
 // 重新导出，便于用户在扩展文件里写 `import { registerBlock } from "@/lib/extensions"`。
-export { registerBlock, registerProvider, registerTheme, registerTool };
-export type { BlockSpec, ProviderSpec, Theme, ToolSpec };
+export {
+  registerBlock,
+  registerProvider,
+  registerTheme,
+  registerTool,
+  registerPack,
+  listPacks,
+};
+export type { BlockSpec, ProviderSpec, Theme, ToolSpec, ExtensionPack };

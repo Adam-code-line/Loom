@@ -3,7 +3,7 @@ import { registerBuiltinBlocks } from "@/lib/chat/builtin-blocks";
 import { registerBuiltinTools } from "@/lib/chat/builtin-tools";
 import { registerBuiltinLayoutBlocks } from "@/components/blocks";
 
-import { markRegisteredAsBuiltin } from "./registry";
+import { markRegisteredAsBuiltin, registerPack } from "./registry";
 
 /**
  * 注册**全部内置扩展**：Provider → 协议块 → 布局区块。
@@ -29,6 +29,23 @@ registerBuiltinProviders();
 registerBuiltinBlocks();
 registerBuiltinTools();
 registerBuiltinLayoutBlocks();
+
+/**
+ * 内置内容也声明成一个包。
+ *
+ * register 是空的：上面的四个函数已经注册过了，这里只补一份**声明**——
+ * 让"装了什么"这个问句对所有内容都有答案，而不是内置项在包列表里缺席。
+ * 它不申请任何能力，因此永远 active。
+ */
+registerPack({
+  id: "loom-core",
+  name: "Loom 核心",
+  version: "1.0.0",
+  description: "内置块（Markdown / 图表 / 画布 / 表格 / 表单 / 工件）、内置 Provider 与 emit_* 工具。",
+  register() {
+    // 内容由上面的 registerBuiltin* 注册，这里不需要再做一遍。
+  },
+});
 
 // 打快照：此刻注册表里的全部内容都是内置的。
 // 用户扩展（@/extensions）在 loader 的 import 顺序里排在本模块之后，

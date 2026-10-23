@@ -153,6 +153,39 @@ export interface ToolSpec<A = Record<string, unknown>> {
   execute: (args: A) => ToolResult | Promise<ToolResult>;
 }
 
+/* ----------------------------- 扩展包 ----------------------------- */
+
+/**
+ * 宿主能提供哪些能力。
+ *
+ * "能力"是包与宿主之间的契约：包声明"我需要 network"，宿主说"我有/我没有"。
+ * 为什么要这一层：扩展作者写的往往是"有外部依赖"的功能（调 API、读库、看图），
+ * 而宿主的运行环境不一定允许。没有声明机制时，这类扩展只能**静默失效**——
+ * 注册成功、出现在清单里、一调用就崩。声明了就能在加载阶段降级，并把原因说清楚。
+ */
+export type Capability = "network" | "storage" | "tools" | "vision";
+
+/**
+ * 一个扩展包：一组扩展（块 / Provider / 主题 / 工具）+ 一份声明。
+ *
+ * 为什么要"包"这一层：单个 registerBlock 只能表达"加一个块"，表达不了
+ * "这几个东西是一组、同进同退、依赖同一个外部能力"。包让"装/不装"成为
+ * 一次决定，也让"为什么没生效"有地方回答。
+ *
+ * register() 由包自己实现（在里面调 registerBlock / registerTool 等），
+ * 这样包可以按需决定注册什么——能力不足时宿主根本不会调用它。
+ */
+export interface ExtensionPack {
+  /** 唯一 id，同时也是"禁用"与"能力申请"的键。 */
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  /** 需要宿主提供的能力；缺一个就不激活（降级，并写明原因）。 */
+  requires?: Capability[];
+  register(): void;
+}
+
 /** 发给模型的工具描述（已转成 JSON Schema，因此与具体供应商协议无关）。 */
 export interface ToolDefinition {
   name: string;

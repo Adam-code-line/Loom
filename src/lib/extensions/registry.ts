@@ -2,6 +2,8 @@ import type {
   AnyBlockSpec,
   AnyToolSpec,
   BlockSpec,
+  Capability,
+  ExtensionPack,
   ProviderSpec,
   Theme,
 } from "./types";
@@ -122,6 +124,110 @@ export function listTools(): AnyToolSpec[] {
   return Array.from(tools.values());
 }
 
+/* ----------------------- 扩展包 ----------------------- */
+
+/** 宿主当前提供的能力。可被环境变量覆盖，便于验证降级路径。 */
+const capabilities = new Set<Capability>(readCapabilities());
+
+function readCapabilities(): Capability[] {
+  const raw = process.env.LOOM_CAPABILITIES;
+  if (raw) {
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean) as Capability[];
+  }
+  // 默认不给 vision：它取决于**当前模型**支不支持（ModelInfo.supportsVision），
+  // 加载期判断不了。需要它的包因此会降级——这是刻意的：宁可明说"缺能力"，
+  // 也不要注册一个一调用就崩的工具。
+  return ["network", "storage", "tools"];
+}
+
+export function setCapabilities(list: Capability[]): void {
+  capabilities.clear();
+  for (const c of list) capabilities.add(c);
+}
+
+export function hasCapability(c: Capability): boolean {
+  return capabilities.has(c);
+}
+
+export function listCapabilities(): Capability[] {
+  return [...capabilities];
+}
+
+export interface PackStatus {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  requires: Capability[];
+  /** 是否真的注册了。false 时一定带 reason。 */
+  active: boolean;
+  /** 未激活的原因：能力缺失 / 被显式禁用 / 注册本身抛错。 */
+  reason?: string;
+  source: ExtensionSource;
+}
+
+const packs = new Map<string, { pack: ExtensionPack; status: Omit<PackStatus, "source"> }>();
+
+/**
+ * 注册一个扩展包。
+ *
+ * 三种不激活的情况都**记录原因**而不是静默跳过：扩展最常见的故障
+ * 是"装了但没生效"，界面上看不出区别。把原因留在状态里，
+ * /api/extensions 与扩展管理页才能直接回答"为什么"。
+ */
+export function registerPack(pack: ExtensionPack): PackStatus {
+  const disabled = (process.env.LOOM_DISABLE_PACKS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  let active = true;
+  let reason: string | undefined;
+
+  if (disabled.includes(pack.id)) {
+    active = false;
+    reason = "被 LOOM_DISABLE_PACKS 禁用";
+  } else {
+    const missing = (pack.requires ?? []).filter((c) => !capabilities.has(c));
+    if (missing.length > 0) {
+      active = false;
+      reason = `缺少能力：${missing.join("、")}`;
+    }
+  }
+
+  if (active) {
+    try {
+      pack.register();
+    } catch (e) {
+      active = false;
+      reason = `注册失败：${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
+
+  if (packs.has(pack.id)) {
+    // eslint-disable-next-line no-console
+    console.warn(`[loom] pack "${pack.id}" is being overridden.`);
+  }
+  packs.set(pack.id, { pack, status: { ...pack, requires: pack.requires ?? [], active, reason } });
+
+  return { ...pack, requires: pack.requires ?? [], active, reason, source: extensionSource("pack", pack.id) };
+}
+
+export function listPacks(): PackStatus[] {
+  return Array.from(packs.values()).map(({ status }) => ({
+    ...status,
+    source: extensionSource("pack", status.id),
+  }));
+}
+
+export function getPack(id: string): PackStatus | undefined {
+  const found = packs.get(id);
+  return found ? { ...found.status, source: extensionSource("pack", id) } : undefined;
+}
+
 /* ----------------------- 来源（内置 / 用户扩展） ----------------------- */
 
 export type ExtensionSource = "builtin" | "extension";
@@ -149,6 +255,7 @@ export function markRegisteredAsBuiltin(): void {
   for (const id of providers.keys()) sources.set(sourceKey("provider", id), "builtin");
   for (const id of themes.keys()) sources.set(sourceKey("theme", id), "builtin");
   for (const name of tools.keys()) sources.set(sourceKey("tool", name), "builtin");
+  for (const id of packs.keys()) sources.set(sourceKey("pack", id), "builtin");
 }
 
 /** 查询某个扩展项的来源；未登记即视为用户扩展（它们是后注册的那一批）。 */
@@ -163,6 +270,7 @@ export interface RegistryStats {
   providers: number;
   themes: number;
   tools: number;
+  packs: number;
 }
 
 /**
@@ -178,6 +286,7 @@ export function registryStats(): RegistryStats {
     providers: providers.size,
     themes: themes.size,
     tools: tools.size,
+    packs: packs.size,
   };
 }
 
@@ -189,5 +298,8 @@ export function __resetAllRegistries(): void {
   providers.clear();
   themes.clear();
   tools.clear();
+  packs.clear();
   sources.clear();
+  // 能力不清：它描述的是**宿主环境**，与注册表里的扩展无关
+  // （重置注册表是 HMR / 测试用，不应该把宿主能力也一起重置掉）。
 }

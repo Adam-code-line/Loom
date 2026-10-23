@@ -32,4 +32,9 @@ import "./providers/demo";
 // --- tools ---
 // import "./tools/my-tool";
 
+// --- packs ---
+// 扩展包：一组扩展 + 一份能力声明。示例包默认降级（需要 vision 能力），
+// 用来演示"缺能力时不静默失效，而是说明原因"。
+import "./packs/example-vision-pack";
+
 export {};

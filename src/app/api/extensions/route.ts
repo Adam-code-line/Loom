@@ -1,21 +1,36 @@
-import { route } from "@/lib/api";
+import { ensureExtensions } from "@/lib/extensions/loader";
 import {
-  listExtensionMetadata,
-  registryCounts,
-} from "@/lib/extensions/metadata";
+  listCapabilities,
+  listPacks,
+  listTools,
+  registryStats,
+} from "@/lib/extensions/registry";
 
 /**
  * GET /api/extensions
  *
- * 返回扩展元数据（数据库中的可编辑信息）与 Registry 实时数量。
- * 两者的差异本身就是有用的信号：如果数量与元数据条数对不上，
- * 说明有扩展刚被加载进来还没同步，或某个扩展被移除了。
- * 具体同步与读取逻辑见 lib/extensions/metadata.ts。
+ * 返回当前装了哪些扩展包、宿主提供了哪些能力、以及每个包是否真的生效。
+ *
+ * 为什么要这个接口：扩展机制最常见的故障不是报错，而是**"装了但没生效"**——
+ * 块没出现、工具没出现，界面上看不出任何区别，只能靠猜。这个接口把答案直接给出来：
+ * 哪个包被禁用了、哪个缺能力、缺的是哪一个。
+ *
+ * 能力（capabilities）是宿主侧的环境事实，与注册表里的扩展无关，因此和包状态一起返回，
+ * 前端才能把"缺 vision"翻译成人话。
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const GET = route(async (): Promise<Response> => {
-  const extensions = await listExtensionMetadata();
-  return Response.json({ extensions, counts: registryCounts() });
-});
+export async function GET(): Promise<Response> {
+  ensureExtensions();
+
+  return Response.json({
+    capabilities: listCapabilities(),
+    stats: registryStats(),
+    packs: listPacks(),
+    tools: listTools().map((t) => ({
+      name: t.name,
+      description: t.description,
+    })),
+  });
+}

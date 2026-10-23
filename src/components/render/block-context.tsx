@@ -1,0 +1,57 @@
+"use client";
+
+import { createContext, useContext } from "react";
+
+/**
+ * 块渲染上下文：让"块"能和用户、和对话双向通信。
+ *
+ * 在此之前，块是**单向**的：AI 输出 → 解析 → 渲染 → 结束。
+ * 用户在块上做的任何事（点某个数据点、改一个字段）都没有通路回到模型，
+ * 所以只能叫"富渲染"，谈不上"富交互"。
+ *
+ * 这个 context 就是那条回路的第一个接口：块可以"以用户身份"发起新一轮对话。
+ * 后续（任务 2）会在这里加 `patch(payload)` —— 就地改块的属性并回写到消息原文。
+ *
+ * 为什么用 React Context 而不是给 `BlockSpec.render` 加第二个参数：
+ *   - 不用改 4 处调用点（PreviewPane / SharedArtifact / ComponentBlock / ArtifactBlock），
+ *     也不用给第三方扩展作者增加负担；
+ *   - 更重要的：**它天然处理了"降级"**。工作台预览跑在 iframe Portal 里、
+ *     分享页是独立渲染树，这些地方拿不到对话上下文，读到的是默认值，
+ *     块自动退化成纯展示——正是我们想要的行为。显式传参反而要在每个
+ *     调用点判断"这里该传什么"。
+ */
+export interface BlockContextValue {
+  /**
+   * 以用户身份发起新一轮对话，等价于在输入框里敲下这句话并发送。
+   *
+   * 典型用法：点击图表里某个数据点 → `ask("「Q2」这一项展开讲讲")`。
+   * 于是"看不懂这个数"变成一次点击，而不是用户自己组织语言重问一遍。
+   */
+  ask: (prompt: string) => void;
+
+  /**
+   * 当前是否允许发起（生成中不允许：会打断正在进行的回答）。
+   * 渲染器据此决定要不要给可点样式，避免出现"能点但点了没反应"。
+   */
+  canAsk: boolean;
+}
+
+/** 默认上下文：什么都做不了。用于工作台预览 / 分享页 / SSR。 */
+const INERT: BlockContextValue = { ask: () => {}, canAsk: false };
+
+const BlockContext = createContext<BlockContextValue>(INERT);
+
+export function BlockContextProvider({
+  value,
+  children,
+}: {
+  value: BlockContextValue;
+  children: React.ReactNode;
+}) {
+  return <BlockContext.Provider value={value}>{children}</BlockContext.Provider>;
+}
+
+/** 渲染器取当前块的交互上下文。取不到时返回惰性默认值（纯展示）。 */
+export function useBlockContext(): BlockContextValue {
+  return useContext(BlockContext);
+}

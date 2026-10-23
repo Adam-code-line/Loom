@@ -1,7 +1,10 @@
 "use client";
 
+import { useState } from "react";
+
 import type { ChartBlockT } from "@/lib/chat/blocks-schema";
 import { NEUTRAL_HEX } from "@/lib/theme/tokens";
+import { useBlockContext } from "./block-context";
 
 /**
  * 图表块渲染器：自写 SVG（折 / 柱 / 饼 / 雷达）。
@@ -9,6 +12,13 @@ import { NEUTRAL_HEX } from "@/lib/theme/tokens";
  *   - 不依赖任何运行时包：体积零成本，主题色克制（只用中性灰阶）。
  *   - viewBox 用 640×280 / 320×280 等固定值，css width:100% 自适应放大。
  *   - 坐标变换集中在每个子组件的 pad / x / y 闭包内，便于复用。
+ *
+ * 交互（折线 / 柱状）：
+ *   - 悬浮某一列：整列浅色高亮 + 气泡显示该行的各项数值（纯本地 state）
+ *   - 点击某一列：以用户身份发起追问（useBlockContext().ask）
+ *     于是"这个数为什么是这样"从"用户自己组织语言重问"变成一次点击。
+ *     工作台预览 / 分享页拿不到对话上下文，.ctx.canAsk 为 false，
+ *     只有悬浮、没有点击——块自动退化成纯展示。
  *
  * 颜色策略：所有图表使用中性灰阶（slate-300 ~ slate-900），与品牌色**解耦**——
  * 数据多系列时不同 yKey 用不同灰度区分，而不是上主题色；
@@ -58,6 +68,9 @@ function Empty({ title, reason }: { title?: string; reason: string }) {
 /* ---------- 折线图 ---------- */
 function LineChart({ block }: { block: ChartBlockT }) {
   const { data, xKey, yKeys = [] } = block;
+  // hook 必须早于下面的 early return，否则条件返回会打乱 hook 顺序。
+  const ctx = useBlockContext();
+  const [hover, setHover] = useState<number | null>(null);
   if (!xKey || yKeys.length === 0) {
     return <Empty title={block.title} reason="折线图需要 xKey 与 yKeys" />;
   }
@@ -92,6 +105,12 @@ function LineChart({ block }: { block: ChartBlockT }) {
     (data.length === 1 ? innerW / 2 : (i / (data.length - 1)) * innerW);
   const yAt = (v: number) =>
     pad.t + innerH - ((v - yMin) / (yMax - yMin)) * innerH;
+
+  // 悬浮热区：以每个数据点为中心切一条竖带（折线的点是"铺开"的，
+  // 不像柱状那样均分，所以要按点半宽算，否则高亮会和数据点错开半格）。
+  const bandW = innerW / Math.max(1, data.length - 1);
+  const hitX = (i: number) =>
+    Math.min(Math.max(xAt(i) - bandW / 2, pad.l), pad.l + innerW - bandW);
 
   const xTicks = data.map((d, i) => ({
     px: xAt(i),
@@ -157,13 +176,45 @@ function LineChart({ block }: { block: ChartBlockT }) {
                 key={`p${k}${i}`}
                 cx={xAt(i)}
                 cy={yAt(Number(d[k]))}
-                r={2.5}
+                r={hover === i ? 4 : 2.5}
                 fill={color}
               />
             ))}
           </g>
         );
       })}
+
+      {/* 交互层：每列一块透明热区，负责悬浮高亮 / 气泡 / 点击追问。
+          画在数据之后，才能盖在数据上面接收事件；高亮只用 4% 黑，不遮数据。 */}
+      {data.map((d, i) => (
+        <rect
+          key={`hit${i}`}
+          x={hitX(i)}
+          y={pad.t}
+          width={bandW}
+          height={innerH}
+          fill={hover === i ? "rgba(0,0,0,0.04)" : "transparent"}
+          className={ctx.canAsk ? "cursor-pointer" : undefined}
+          onMouseEnter={() => setHover(i)}
+          onMouseLeave={() => setHover(null)}
+          onClick={() => {
+            if (ctx.canAsk && xKey) ctx.ask(askAboutRow(block, d, xKey));
+          }}
+        />
+      ))}
+
+      {hover !== null && xKey ? (
+        <ChartTooltip
+          W={W}
+          x={xAt(hover)}
+          title={String(data[hover][xKey] ?? "")}
+          rows={yKeys.map((k, ki) => ({
+            key: k,
+            value: formatNum(Number(data[hover][k])),
+            color: SLATE[ki % SLATE.length],
+          }))}
+        />
+      ) : null}
     </svg>
   );
 }
@@ -171,6 +222,8 @@ function LineChart({ block }: { block: ChartBlockT }) {
 /* ---------- 柱状图 ---------- */
 function BarChart({ block }: { block: ChartBlockT }) {
   const { data, xKey, yKeys = [] } = block;
+  const ctx = useBlockContext();
+  const [hover, setHover] = useState<number | null>(null);
   if (!xKey || yKeys.length === 0) {
     return <Empty title={block.title} reason="柱状图需要 xKey 与 yKeys" />;
   }
@@ -262,7 +315,119 @@ function BarChart({ block }: { block: ChartBlockT }) {
           </g>
         );
       })}
+
+      {/* 交互层：整组一块热区（柱图按组均分，直接用 groupW） */}
+      {data.map((d, i) => (
+        <rect
+          key={`hit${i}`}
+          x={pad.l + i * groupW}
+          y={pad.t}
+          width={groupW}
+          height={innerH}
+          fill={hover === i ? "rgba(0,0,0,0.04)" : "transparent"}
+          className={ctx.canAsk ? "cursor-pointer" : undefined}
+          onMouseEnter={() => setHover(i)}
+          onMouseLeave={() => setHover(null)}
+          onClick={() => {
+            if (ctx.canAsk) ctx.ask(askAboutRow(block, d, xKey));
+          }}
+        />
+      ))}
+
+      {hover !== null ? (
+        <ChartTooltip
+          W={W}
+          x={pad.l + hover * groupW + groupW / 2}
+          title={String(data[hover][xKey] ?? "")}
+          rows={yKeys.map((k, ki) => ({
+            key: k,
+            value: formatNum(Number(data[hover][k])),
+            color: SLATE[ki % SLATE.length],
+          }))}
+        />
+      ) : null}
     </svg>
+  );
+}
+
+/* ---------- 交互辅助 ---------- */
+
+function formatNum(v: number): string {
+  if (!Number.isFinite(v)) return "-";
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+/**
+ * 点某一列时要问的那句话。
+ *
+ * 刻意把"这一项的值"也写进去：否则只说"讲讲 Q2"，模型并不知道用户指的是
+ * 哪张图、哪个数，回答会泛泛而论。带上数据与来源，追问才有落点。
+ */
+function askAboutRow(
+  block: ChartBlockT,
+  row: Record<string, unknown>,
+  xKey: string,
+): string {
+  const x = String(row[xKey] ?? "这一项");
+  const head = block.title ? `图表「${block.title}」` : "这张图表";
+  const values = (block.yKeys ?? [])
+    .filter((k) => Number.isFinite(Number(row[k])))
+    .map((k) => `${k} ${formatNum(Number(row[k]))}`)
+    .join("、");
+  return `${head}中 ${xKey} 为「${x}」${values ? `（${values}）` : ""} 的这一项展开讲讲：它为什么是这个值，有哪些影响因素？`;
+}
+
+/**
+ * 悬浮气泡。
+ *
+ * 用 SVG 原语画而不是 HTML 浮层：图表会被塞进各种容器（对话气泡、工件预览、
+ * 分享页），HTML 浮层要处理定位与溢出，SVG 内部画则永远跟着 viewBox 缩放。
+ * 代价是宽度只能按字数估——对"季度 / 营收 120"这种短标签够用了。
+ */
+function ChartTooltip({
+  W,
+  x,
+  title,
+  rows,
+}: {
+  W: number;
+  x: number;
+  title: string;
+  rows: Array<{ key: string; value: string; color: string }>;
+}) {
+  const lines = [title, ...rows.map((r) => `${r.key} ${r.value}`)];
+  const maxChars = Math.max(...lines.map((l) => l.length));
+  const w = Math.min(W - 8, 14 + maxChars * 6.6);
+  const h = 10 + lines.length * 14;
+  // 贴着列画，超出 viewBox 就夹回来，避免气泡被裁掉半截。
+  const tx = Math.max(2, Math.min(x - w / 2, W - w - 2));
+
+  return (
+    // pointerEvents: none —— 气泡必须"透明"，否则鼠标移到它上面会触发
+    // 热区的 mouseleave，气泡自己又消失，出现闪烁。
+    <g pointerEvents="none">
+      <rect
+        x={tx}
+        y={4}
+        width={w}
+        height={h}
+        rx="4"
+        style={{ fill: "var(--loom-surface, #ffffff)" }}
+        stroke={GRID}
+      />
+      {lines.map((line, i) => (
+        <text
+          key={`tl${i}`}
+          x={tx + 7}
+          y={18 + i * 14}
+          fontSize="10"
+          fontWeight={i === 0 ? 600 : 400}
+          fill={i === 0 ? NEUTRAL_HEX[900] : AXIS_LABEL}
+        >
+          {line}
+        </text>
+      ))}
+    </g>
   );
 }
 

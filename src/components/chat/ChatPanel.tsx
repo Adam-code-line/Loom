@@ -16,6 +16,10 @@ import { MessageList } from "./MessageList";
 import { InputBar } from "./InputBar";
 import { EmptyState } from "./EmptyState";
 import { ChatSidebar } from "./ChatSidebar";
+import {
+  BlockContextProvider,
+  type BlockContextValue,
+} from "@/components/render/block-context";
 import type { ChatMessage, ModelOption } from "@/lib/chat/types";
 
 /** 桌面端侧边栏展开状态的本地存储键。 */
@@ -125,6 +129,18 @@ export function ChatPanel({
   // 标题优先用服务端生成的（首条消息落库时产生），否则用调用方给的名字。
   const headerTitle = sync.title ?? title;
 
+  // 块的交互上下文：对话里的块（图表等）拿到它之后，就能"以用户身份"发起追问。
+  // sendMessage 在生成中本就会自己拒绝，这里再给 canAsk 是为了让渲染器
+  // 提前收起可点样式，避免出现"看着能点、点了没反应"。
+  const { sendMessage, isStreaming } = stream;
+  const blockCtx = useMemo<BlockContextValue>(
+    () => ({
+      ask: (prompt: string) => void sendMessage(prompt),
+      canAsk: !isStreaming,
+    }),
+    [sendMessage, isStreaming],
+  );
+
   return (
     <div className="flex h-screen flex-col bg-transparent">
       {/* 顶部 navbar：Logo（品牌色）+ 会话名 + 模型切换器 + 用量徽标。
@@ -198,10 +214,12 @@ export function ChatPanel({
             {stream.messages.length === 0 ? (
               <EmptyState onPick={onPickPrompt} />
             ) : (
-              <MessageList
-                messages={stream.messages}
-                isStreaming={stream.isStreaming}
-              />
+              <BlockContextProvider value={blockCtx}>
+                <MessageList
+                  messages={stream.messages}
+                  isStreaming={stream.isStreaming}
+                />
+              </BlockContextProvider>
             )}
             {stream.error && (
               <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-destructive/30 bg-destructive/[0.04] p-4 text-destructive">

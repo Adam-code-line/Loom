@@ -256,6 +256,7 @@ export const LAYOUT_BLOCK_ORDER = [
   "text",
   "chart",
   "canvas",
+  "table",
   "features",
   "stats",
   "gallery",

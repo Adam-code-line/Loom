@@ -11,8 +11,10 @@ import {
   ChartBlockSchema,
   ChartPayloadSchema,
   ComponentBlockSchema,
+  FormPayloadSchema,
   MarkdownBlockSchema,
   MarkdownPayloadSchema,
+  TablePayloadSchema,
 } from "@/lib/chat/blocks-schema";
 import type {
   ArtifactBlockT,
@@ -21,18 +23,24 @@ import type {
   ChartBlockT,
   ChartPayloadT,
   ComponentBlockT,
+  FormBlockT,
+  FormPayloadT,
   MarkdownBlockT,
+  TableBlockT,
+  TablePayloadT,
 } from "@/lib/chat/blocks-schema";
 import { MarkdownBlock } from "@/components/render/MarkdownBlock";
 import { ChartBlock } from "@/components/render/ChartBlock";
 import { CanvasBlock } from "@/components/render/CanvasBlock";
+import { TableBlock } from "@/components/render/TableBlock";
+import { FormBlock } from "@/components/render/FormBlock";
 import { ComponentBlock } from "@/components/render/ComponentBlock";
 import { ArtifactBlock } from "@/components/render/ArtifactBlock";
 
 /**
- * 注册 5 类内置 Block。
+ * 注册内置 Block。
  *
- * 这 5 个 BlockSpec 是块协议与渲染层之间的"胶水"：
+ * 这些 BlockSpec 是块协议与渲染层之间的"胶水"：
  *   - kind 与 BlockSchema.discriminated union 一一对应
  *   - schema 用于解析阶段校验
  *   - render 把 spec 转发给具体渲染器（components/render/*）
@@ -139,7 +147,60 @@ export function registerBuiltinBlocks(): void {
   };
   registerBlock(canvasSpec);
 
-  // 4. component：白名单 React 组件，按 blockKind 二次查 Registry。
+  // 4. table：明细数据表。
+  //
+  // category 同 chart 标成 layout：一张对比表放进页面是有意义的（参数表 / 价格表），
+  // 对话里的表格也要能原样变成工件的一个区块。
+  const tableSpec: BlockSpec<TablePayloadT> = {
+    kind: "table",
+    label: "表格",
+    description:
+      "明细数据表：多字段、多行对比。字段超过 3 个或需要逐行查看时用表格而不是图表——图表看趋势，表格看明细。",
+    category: "layout",
+    schema: TablePayloadSchema as unknown as ZodTypeAny,
+    example: {
+      title: "方案对比",
+      columns: ["方案", "成本", "上线周期"],
+      data: [
+        { 方案: "自建", 成本: "高", 上线周期: "3 个月" },
+        { 方案: "采购", 成本: "中", 上线周期: "2 周" },
+      ],
+    },
+    render: ({ payload }) => {
+      const p = payload as TableBlockT;
+      return figure(createElement(TableBlock, { block: p }));
+    },
+  };
+  registerBlock(tableSpec);
+
+  // 5. form：让 AI 递上一组选项，把"要用户补的信息"变成界面。
+  //
+  // category 刻意**不是** layout：表单的接收方是对话，而发布出去的页面没有对话。
+  // 不进 layout 就意味着它不会出现在区块库和"页面积木"提示词里——
+  // 模型也就不会往静态页面里塞一个填不了的表单。
+  const formSpec: BlockSpec<FormPayloadT> = {
+    kind: "form",
+    label: "表单",
+    description:
+      "收集结构化输入：需要用户提供选项 / 数字 / 简短说明时用。提交后作为一条消息发进对话。",
+    category: "custom",
+    schema: FormPayloadSchema as unknown as ZodTypeAny,
+    example: {
+      title: "先确认几件事",
+      fields: [
+        { key: "budget", label: "预算", type: "choice", options: ["10 万以内", "10-50 万", "50 万以上"] },
+        { key: "team", label: "团队规模", type: "number", placeholder: "人数" },
+      ],
+      submitLabel: "确认",
+    },
+    render: ({ payload }) => {
+      const p = payload as FormBlockT;
+      return figure(createElement(FormBlock, { block: p }));
+    },
+  };
+  registerBlock(formSpec);
+
+  // 6. component：白名单 React 组件，按 blockKind 二次查 Registry。
   const componentSpec: BlockSpec<ComponentBlockT> = {
     kind: "component",
     label: "组件",

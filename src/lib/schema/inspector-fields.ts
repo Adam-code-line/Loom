@@ -239,11 +239,28 @@ export function toField(key: string, schema: ZodTypeAny): FieldDef {
           defaultValue: defaultValue ?? [],
         };
       }
+      // 元素不是标量也不是对象时（最常见的是 z.record —— 图表 / 表格的每一行
+      // 就是 `z.record(z.string(), z.any())`），只能按 JSON 逐项编辑。
+      //
+      // 以前这里一律标成 string，于是那样的数组在检视器里每一项都渲染成
+      // **一个空的单行输入框**（`<input value={对象}>` 拿到的是空串）——
+      // 看着能改，一保存整行数据就被写成空字符串了。
+      const itemType = itemDef?.typeName;
+      const scalar =
+        itemType === "ZodString" ||
+        itemType === "ZodNumber" ||
+        itemType === "ZodBoolean" ||
+        itemType === "ZodEnum" ||
+        itemType === "ZodLiteral";
       return {
         ...base,
         kind: "array",
         itemFields: [],
-        itemKind: itemDef?.typeName === "ZodNumber" ? "number" : "string",
+        itemKind: scalar
+          ? itemType === "ZodNumber"
+            ? "number"
+            : "string"
+          : "json",
         defaultValue: defaultValue ?? [],
       };
     }

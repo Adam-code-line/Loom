@@ -136,7 +136,75 @@ export const CanvasBlockSchema = z.object({
   ...canvasPayloadShape,
 });
 
-// === 5. artifact 块 ===
+// === 5. table 块 ===
+/**
+ * 表格：多字段明细数据的落地形态。
+ *
+ * 为什么要有它——Markdown 也能画表格，但那种表是**死的**：
+ *   - 不能排序（"哪个最高"要用户自己扫一遍）
+ *   - 不能点某一行追问（而"这一行为什么是这个值"正是最高频的追问）
+ *   - 不能就地改数据（Markdown 表改完不会回到对话上下文里）
+ * 另外 Markdown 表在流式输出时很容易露出来半张，围栏块则是等 JSON 完整才渲染。
+ */
+const tablePayloadShape = {
+  title: z.string().optional(),
+  caption: z.string().optional().describe("表下一行小字，写口径 / 单位 / 数据来源"),
+  /**
+   * 列顺序。省略时从 data 的 key 推导。
+   *
+   * 刻意做成选填：多给一个必填字段，模型就多一次写错的机会，
+   * 而"列的顺序"从 data 里推导已经够用——它真正有用的场景是
+   * "只想展示其中几列"或"列的顺序和 data 里的 key 顺序不一致"。
+   */
+  columns: z.array(z.string()).optional(),
+  // 与 chart 的 data 同型（zodToFields 对它退化成 JSON 编辑器）：
+  // 值域是标量，表格渲染器按 number / 其它分别右对齐与排序。
+  data: z.array(z.record(z.string(), z.any())),
+};
+export const TablePayloadSchema = z.object(tablePayloadShape);
+
+export const TableBlockSchema = z.object({
+  kind: z.literal("table"),
+  id: z.string(),
+  ...tablePayloadShape,
+});
+
+// === 6. form 块 ===
+/**
+ * 表单：把"用户要提供的结构化信息"变成界面。
+ *
+ * 这是"对话不局限于文本"里**输入**那一半——此前块只能由 AI 输出，
+ * 用户唯一能做的就是打字。有了表单，AI 可以递上一组选项让用户点，
+ * 用户点完的结果以一条用户消息回到对话里（见 FormBlock 的 ask 回路）。
+ *
+ * 字段类型刻意只留四种（text / number / choice / boolean）：
+ * 类型越多模型越容易写错、渲染器越难覆盖，而这四种已能表达绝大多数"要用户补的信息"。
+ */
+export const FormFieldSchema = z.object({
+  key: z.string().describe("字段名，提交时作为该项的标识"),
+  label: z.string().describe("给用户看的标签"),
+  type: z.enum(["text", "number", "choice", "boolean"]),
+  /** choice 必填：可选项列表。 */
+  options: z.array(z.string()).optional(),
+  placeholder: z.string().optional(),
+  required: z.boolean().optional(),
+});
+
+const formPayloadShape = {
+  title: z.string().optional(),
+  description: z.string().optional().describe("表单上方的说明，写清楚填了之后会怎样"),
+  fields: z.array(FormFieldSchema),
+  submitLabel: z.string().optional().describe("提交按钮文案，默认「提交」"),
+};
+export const FormPayloadSchema = z.object(formPayloadShape);
+
+export const FormBlockSchema = z.object({
+  kind: z.literal("form"),
+  id: z.string(),
+  ...formPayloadShape,
+});
+
+// === 7. artifact 块 ===
 // 与 component 同源，语义上代表"完整落地页片段"（hero / pricing / footer 等）。
 // 渲染时被 ArtifactBlock 包一层边框 + 标签，让用户在对话里一眼能看出"这一段可以单独精修"。
 export const ArtifactBlockSchema = z.object({
@@ -151,6 +219,8 @@ export const BlockSchema = z.discriminatedUnion("kind", [
   ComponentBlockSchema,
   ChartBlockSchema,
   CanvasBlockSchema,
+  TableBlockSchema,
+  FormBlockSchema,
   ArtifactBlockSchema,
 ]);
 
@@ -159,6 +229,11 @@ export type MarkdownBlockT = z.infer<typeof MarkdownBlockSchema>;
 export type ComponentBlockT = z.infer<typeof ComponentBlockSchema>;
 export type ChartBlockT = z.infer<typeof ChartBlockSchema>;
 export type CanvasBlockT = z.infer<typeof CanvasBlockSchema>;
+export type TableBlockT = z.infer<typeof TableBlockSchema>;
+export type TablePayloadT = z.infer<typeof TablePayloadSchema>;
+export type FormBlockT = z.infer<typeof FormBlockSchema>;
+export type FormPayloadT = z.infer<typeof FormPayloadSchema>;
+export type FormFieldT = z.infer<typeof FormFieldSchema>;
 export type ChartPayloadT = z.infer<typeof ChartPayloadSchema>;
 export type CanvasPayloadT = z.infer<typeof CanvasPayloadSchema>;
 export type ArtifactBlockT = z.infer<typeof ArtifactBlockSchema>;

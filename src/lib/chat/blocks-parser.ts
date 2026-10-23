@@ -21,7 +21,14 @@ import {
  * 上限保护由 markdown 渲染层的 RENDER_BUDGET 兜底；解析器本身不截断。
  */
 
-const SUPPORTED_KINDS = new Set(["chart", "canvas", "artifact", "component"]);
+const SUPPORTED_KINDS = new Set([
+  "chart",
+  "canvas",
+  "artifact",
+  "component",
+  "table",
+  "form",
+]);
 
 /**
  * 跨帧解析结果缓存。

@@ -261,7 +261,14 @@ function ArrayControl({
                       ...field,
                       key: "value",
                       label: "值",
-                      kind: field.itemKind === "number" ? "number" : "string",
+                      // itemKind 为 json 时（数组元素是 record / 任意结构）
+                      // 必须给 JSON 控件：退回 string 会把整项显示成一个空输入框。
+                      kind:
+                        field.itemKind === "json"
+                          ? "json"
+                          : field.itemKind === "number"
+                            ? "number"
+                            : "string",
                       optional: false,
                     }}
                     value={item}

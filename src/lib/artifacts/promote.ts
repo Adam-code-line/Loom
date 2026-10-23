@@ -110,6 +110,8 @@ export function draftFromArtifactBlock(
  *   - markdown → `text` 区块（对话里的文字原样带进页面）
  *   - chart    → `chart` 区块（数据原样保留，可在检视器里改标题 / 类型）
  *   - canvas   → `canvas` 区块
+ *   - table    → `table` 区块
+ *   - form     → 放弃（表单的接收方是对话，页面里没有对话）
  *   - component→ 用它的 blockKind 查 Registry，查不到就放弃（未注册的组件渲染不出来）
  *   - artifact → 交给 draftFromArtifactBlock（它可能是多块），这里不处理
  */
@@ -137,6 +139,18 @@ function nodeFromBlock(block: ParsedBlock): ArtifactBlockNode | null {
         kind: "canvas",
         props: stripProtocolKeys(block as unknown as Record<string, unknown>),
       };
+
+    case "table":
+      return {
+        id: nid("blk"),
+        kind: "table",
+        props: stripProtocolKeys(block as unknown as Record<string, unknown>),
+      };
+
+    case "form":
+      // 表单不适合转成工件：它的接收方是对话，而工件 / 发布页里没有对话，
+      // 转过去只会得到一个填不了也提交不出去的死表单。
+      return null;
 
     case "component": {
       // component 只是"引用另一个区块"的壳，真正能不能渲染取决于 blockKind 是否注册。

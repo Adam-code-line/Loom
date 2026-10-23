@@ -5,6 +5,8 @@ import { MarkdownBlock } from "./MarkdownBlock";
 import { BlockPending } from "./BlockPending";
 import { ChartBlock } from "./ChartBlock";
 import { CanvasBlock } from "./CanvasBlock";
+import { TableBlock } from "./TableBlock";
+import { FormBlock } from "./FormBlock";
 import { ComponentBlock } from "./ComponentBlock";
 import { ArtifactBlock } from "./ArtifactBlock";
 
@@ -50,6 +52,10 @@ export const BlockScheduler = memo(function BlockScheduler({
       return <ChartBlock block={block} />;
     case "canvas":
       return <CanvasBlock block={block} />;
+    case "table":
+      return <TableBlock block={block} />;
+    case "form":
+      return <FormBlock block={block} />;
     case "component":
       return <ComponentBlock block={block} />;
     case "artifact":

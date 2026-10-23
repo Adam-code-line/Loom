@@ -91,7 +91,9 @@ export function editableProps(block: ParsedBlock): Record<string, unknown> | nul
     case "markdown":
       return { source: block.source };
     case "chart":
-    case "canvas": {
+    case "canvas":
+    case "table":
+    case "form": {
       const { kind: _k, id: _i, ...rest } = block as unknown as Record<string, unknown>;
       return rest;
     }

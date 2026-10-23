@@ -5,6 +5,11 @@
 //
 // ESM 的 import 提升决定了顺序**只能**写在 import 列表里：函数体永远晚于所有依赖求值。
 // 踩坑细节见 ./reset.ts 与 ./builtins.ts 的文件说明。
+//
+// ⚠️ 扩展文件**不要**导入本文件（也不要导入任何 re-export 了本文件的入口）：
+// 本文件顶层 import 了 @/extensions，扩展文件再 import 回来就成环，
+// 环回到这里时模块还没求值完，注册函数全是 undefined。
+// 扩展请用 `@/lib/extensions`（它只到 ./registry，不带副作用）。
 import "./reset";
 import "./builtins";
 import "@/extensions";
@@ -88,7 +93,9 @@ export function snapshot(): { blocks: number; providers: number; themes: number 
   };
 }
 
-// 重新导出，便于用户在扩展文件里写 `import { registerBlock } from "@/lib/extensions"`。
+// 这些重新导出是给**框架代码**用的（`@/lib/extensions/loader`）。
+// 扩展作者请写 `import { registerBlock } from "@/lib/extensions"` —— 那个入口只到
+// ./registry，不经过本文件，因此不会形成循环依赖（见文件顶部说明）。
 export {
   registerBlock,
   registerProvider,

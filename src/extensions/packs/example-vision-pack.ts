@@ -1,3 +1,7 @@
+// 从 `@/lib/extensions`（而不是 `@/lib/extensions/loader`）导入是**必须的**：
+// loader 顶层 import 了本文件所在的扩展入口，再从 loader 导入就成环，
+// 环回去时 loader 还没求值完，registerPack 会是 undefined。
+// 详见 docs/故障-扩展入口的循环依赖.md。
 import { registerPack, registerTool } from "@/lib/extensions";
 import { z } from "zod";
 

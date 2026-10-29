@@ -133,7 +133,7 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 ````
 
 7 种 kind（`src/lib/chat/blocks-schema.ts`）：`markdown` / `component` / `chart` / `canvas` /
-`table`（可排序筛选）/ `form`（输入回传）/ `artifact`（整页提案）。
+`table`（可排序、点行追问）/ `form`（输入回传）/ `artifact`（整页提案）。
 
 要点：
 

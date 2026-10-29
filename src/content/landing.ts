@@ -115,7 +115,7 @@ export const landing = {
     {
       icon: MousePointerClick,
       title: "富交互",
-      desc: "块不是死的：悬浮取值、点击追问、表格排序筛选、表单填完回传，还能就地改完直接回写这条消息。",
+      desc: "块不是死的：悬浮取值、点击追问、表格点表头排序、表单填完回传，还能就地改完直接回写这条消息。",
     },
     {
       icon: Puzzle,
@@ -132,7 +132,7 @@ export const landing = {
       { kind: "component", icon: Boxes, label: "白名单组件", desc: "受控 React 组件，渲染前先过 schema" },
       { kind: "chart", icon: BarChart3, label: "图表", desc: "柱状 / 折线 / 饼图，悬浮取值，点击追问" },
       { kind: "canvas", icon: Shapes, label: "示意图", desc: "自绘 SVG 的架构图与流程，比文字直观" },
-      { kind: "table", icon: Table, label: "表格", desc: "可排序筛选，点某一行接着问" },
+      { kind: "table", icon: Table, label: "表格", desc: "点表头排序，点某一行接着问" },
       { kind: "form", icon: ClipboardList, label: "表单", desc: "收集结构化输入，提交即作为下一轮输入" },
       { kind: "artifact", icon: LayoutTemplate, label: "整页提案", desc: "一次给出完整页面，可收进工件" },
     ],

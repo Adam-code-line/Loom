@@ -84,4 +84,77 @@
     );
     background-size: 200% 100%;
   }
+
+  /* ---------- 宇宙蓝背景层 ----------
+     星云光晕 + 星点 + 细网格，全部由 CSS 渐变合成：
+     不引图片（零请求）、不用 canvas / JS（零 hydration 成本、移动端不掉帧）。
+     颜色只引用 --brand，不写字面量 —— 换主题色时背景自动跟随。
+
+     ::before 负责星云与星点（可加极慢动画），::after 负责网格（静态）。
+     两者都用 z-index: -1 沉到内容后面，靠父级的 isolate 限制在自己的层叠上下文里，
+     不会穿透到 body 之下。 */
+  .cosmic-field::before,
+  .cosmic-field::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .cosmic-field::before {
+    /* 上移一截，让星云集中在 Hero 上方而不是铺满整页 */
+    height: 900px;
+    background-image:
+      /* 星点：两层不同疏密与透明度的 1px 圆点，避免规则感 */
+        radial-gradient(hsl(var(--brand) / 0.35) 1px, transparent 1.6px),
+      radial-gradient(hsl(var(--brand) / 0.22) 1px, transparent 1.6px),
+      /* 星云：两团大半径弥散，位置错开 */ radial-gradient(
+          42rem 26rem at 16% 8%,
+          hsl(var(--brand) / 0.16),
+          transparent 65%
+        ),
+      radial-gradient(34rem 22rem at 84% 2%, hsl(var(--brand) / 0.12), transparent 68%);
+    background-size:
+      260px 260px,
+      410px 410px,
+      auto,
+      auto;
+    background-position:
+      0 0,
+      120px 180px,
+      center,
+      center;
+    background-repeat: repeat, repeat, no-repeat, no-repeat;
+  }
+
+  .cosmic-field::after {
+    /* 网格：交叉细线 + 径向遮罩，从顶部向下方淡出 */
+    background-image:
+      linear-gradient(to right, hsl(var(--brand) / 0.07) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--brand) / 0.07) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(ellipse 75% 55% at 50% 0%, black 35%, transparent 78%);
+    -webkit-mask-image: radial-gradient(ellipse 75% 55% at 50% 0%, black 35%, transparent 78%);
+  }
+
+  /* 极慢漂浮：30s 一个来回。只是平移+微缩放，不触发重排。 */
+  @keyframes cosmic-drift {
+    from {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    to {
+      transform: translate3d(2%, -1.5%, 0) scale(1.05);
+    }
+  }
+  .cosmic-drift::before {
+    animation: cosmic-drift 30s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  /* 系统开启"减少动效"时关掉 —— 这是无障碍要求，不是可选项。 */
+  @media (prefers-reduced-motion: reduce) {
+    .cosmic-drift::before {
+      animation: none;
+    }
+  }
 }

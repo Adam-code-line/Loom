@@ -62,6 +62,7 @@ pnpm verify:blocks           # 唯一挂了 script 的回归脚本
 
 | 脚本 | 验证什么 |
 | --- | --- |
+| `landing.ts` | 首页数据：展示的块 kind 都已注册、文案无空值、链接是站内路由、**数量没被写死** |
 | `blocks-parser-incremental.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
 | `block-patch.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
 | `block-to-artifact.ts` | 对话块 → 工件的折算 |
@@ -91,8 +92,10 @@ src/
 │   ├── p/[shareId]/             公开分享（服务端组件，读快照，不依赖工作台）
 │   ├── settings/extensions/     扩展管理
 │   └── api/                     chat / models / conversations(+messages) / artifacts / publish / extensions
+├── content/
+│   └── landing.ts                  首页全部文案（改首页文字只改这里）
 ├── components/
-│   ├── chat/                    ChatPanel / MessageList / ChatBlock（就地编辑入口）/ BlockActions（转工件）
+│   ├── chat/                                          ChatPanel / MessageList / ChatBlock（就地编辑入口）/ BlockActions（转工件）
 │   ├── render/                  BlockScheduler + 各类块渲染器
 │   ├── blocks/                  工件白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text）
 │   └── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
@@ -197,7 +200,8 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 
 | 场景 | 用什么 |
 | --- | --- |
-| 主 CTA / 聚焦环 / 选区 / Logo / 链接 hover | `--primary` / `--brand`（蓝灰 `#4A6B96`，600 步进） |
+| 按钮底 / 聚焦环 | `--primary`（宇宙蓝 `#2C61DD`，600 步进，白字 5.44:1） |
+| Logo / 渐变 / 光晕 / 星点 | `--brand`（更亮的 `#3E69EA`）——**不承载正文**，所以可以比 `--primary` 亮 |
 | 装饰位置（卡片底、徽章、图标容器、图表数据系列） | 中性灰阶，**禁止用品牌色** |
 | 功能色（成功 / 警告 / 错误） | `APP_TOKENS` 里各自的独立值，不并入品牌色系 |
 | 工件内容区块（hero / features …） | 只引用 `--loom-*`，不要写死色值 |
@@ -208,6 +212,10 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 
 工件主题切换是"换一组 `--loom-*` 变量"（`src/lib/artifacts/themes.ts`，4 套：中性灰 / 品牌蓝灰 /
 暖调 / 深色）。`.dark` **不**覆盖 `--loom-*`——工件长什么样由工件主题决定，与应用明暗模式无关。
+
+**首页背景层**：`globals.css` 里的 `.cosmic-field`（星云 + 星点 + 细网格）与 `.cosmic-drift`
+（30s 极慢漂浮，`prefers-reduced-motion` 时自动关闭）。纯 CSS 渐变合成，**不引图片、不用 canvas**。
+颜色只引用 `--brand`，所以换主题色时背景自动跟随。要改背景请改这里，不要在组件里叠内联渐变。
 
 ---
 
@@ -220,7 +228,9 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 5. **块的 schema 是唯一事实来源**，不要另写一份"给表单用的"字段定义——用 `zodToFields` 派生。
 6. **流式渲染相关改动要验证增量解析**（`verify/blocks-parser-incremental.ts`）：块 id 必须跨帧稳定。
 7. **不要往工作台加回编辑能力**。它是仓库，不是编辑器；"能编辑"的职责在对话里（任务 2 的既定结论）。
-8. **提交前**：`npx tsc --noEmit` + 相关 verify；涉及扩展加载的改动还要真起一次服务（见 §3）。
+8. **首页文案只在 `src/content/landing.ts` 改**，不要在 `page.tsx` 里写死；数量不写进数据文件
+   （从 `registryStats()` 实时读，否则加一个扩展就过期一次）。
+9. **提交前**：`npx tsc --noEmit` + 相关 verify；涉及扩展加载的改动还要真起一次服务（见 §3）。
 
 ---
 

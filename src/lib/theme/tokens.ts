@@ -4,7 +4,7 @@
  * 为什么要有这个文件：
  *   主题色原本散落在五个地方：`app/globals.css` 的 `--primary` / `--brand`、
  *   `tailwind.config.ts` 的阴影墨水色、`lib/artifacts/themes.ts` 的"品牌紫蓝"、
- *   `PreviewFrame` 的 iframe 基线、以及自绘图的示例色。
+ *   工件预览的 `--loom-*` 默认值、以及自绘图的示例色。
  *   改一次品牌色要同步改五处，漏改还不会报错——只会在界面上留下两个"看起来都像
  *   品牌色的蓝"。现在所有颜色都从这一份色阶派生：
  *
@@ -12,7 +12,7 @@
  *        并把 `brand` 加进配色表（于是有了 `bg-brand` / `text-brand` / `ring-brand`）。
  *     2. `app/globals.css` —— 只保留结构与效果（圆角、灰阶层级、blur、渐变），不再写颜色字面量。
  *     3. `lib/artifacts/themes.ts` —— 工件预览的"品牌蓝灰"主题直接用这里的色阶。
- *     4. `components/preview/PreviewFrame.tsx` —— iframe 基线里的 `--loom-*` 默认值同样来自这里。
+ *     4. 工件预览的 `--loom-*` 默认值同样来自这里（见 `PREVIEW_TOKEN_DEFAULTS`）。
  *     5. 图表 / 自绘图的灰阶也在这里（见 `NEUTRAL_HEX`），渲染器只引用不写字面量。
  *
  * 为什么是"蓝灰"：
@@ -35,7 +35,7 @@
  */
 
 /** 品牌色相（HSL 的 H）。改这一个数字，整套主题色会跟着偏冷或偏蓝。 */
-export const BRAND_HUE = 214;
+export const BRAND_HUE = 222;
 
 export type BrandStep =
   | 50
@@ -54,17 +54,21 @@ export type BrandStep =
  * 写法与 `globals.css` 里的其它变量一致，所以可以直接 `hsl(var(--x))`。
  */
 export const BRAND_HSL: Record<BrandStep, string> = {
-  50: "214 34% 96%",
-  100: "214 32% 92%",
-  200: "214 28% 84%",
-  300: "214 26% 72%",
-  400: "214 28% 58%",
-  500: "214 32% 50%",
-  /** 主色：浅色模式下的按钮底 / 聚焦环 / 选区。与白字对比度 5.5:1。 */
-  600: "214 34% 44%",
-  700: "215 38% 36%",
-  800: "216 40% 27%",
-  900: "217 42% 18%",
+  50: "224 92% 96%",
+  100: "224 88% 92%",
+  200: "223 84% 84%",
+  300: "223 80% 73%",
+  400: "222 78% 65%",
+  500: "223 78% 60%",
+  /**
+   * 主色（宇宙蓝）：按钮底 / 聚焦环 / 选区。与白字对比度 **5.44:1**（过 AA）。
+   * 亮度压在 52% 是被对比度倒推出来的：再亮一档（56%）只有 4.65:1，
+   * 小字与按钮文字就开始发虚。"更亮"由下面的 BRAND_VIVID 承担。
+   */
+  600: "222 72% 52%",
+  700: "223 70% 44%",
+  800: "224 66% 34%",
+  900: "226 62% 25%",
 };
 
 /** 把 `"214 34% 44%"` 这样的 HSL 分量串转成 `#4A6B96`。 */
@@ -100,6 +104,20 @@ export const BRAND_HEX: Record<BrandStep, string> = {
   800: hslTripletToHex(BRAND_HSL[800]),
   900: hslTripletToHex(BRAND_HSL[900]),
 };
+
+/**
+ * 鲜明品牌色（"宇宙蓝"本体）—— 与 `--primary` **刻意取不同值**。
+ *
+ * 为什么要分两个：
+ *   `--primary` 要承载白字（按钮底），亮度被对比度约束在 52%，看起来偏稳；
+ *   `--brand` 用在 Logo、渐变、光晕、星点、选区这些**不承载正文**的位置，
+ *   可以用更亮更饱和的一档（58%），让界面真的"亮起来"。
+ *   合并成一个值只能二选一：取亮的按钮字发虚，取稳的整体发灰。
+ *
+ * 分工依据的是 `tokens.ts` 里原本就有的语义区分：
+ *   `--primary` 回答"主操作是什么"，`--brand` 回答"Loom 是谁"。
+ */
+export const BRAND_VIVID = "225 80% 58%";
 
 /**
  * 中性灰阶（slate 色阶）的 hex 形式。
@@ -147,9 +165,10 @@ export const APP_TOKENS: {
   dark: Record<string, string>;
 } = {
   light: {
-    /* 底色：浅灰白（近白但带一层冷灰），现代 SaaS 工作台的典型底。
-       卡片（--card）保持纯白，浮在灰白底上形成层次，而不是整屏发白。 */
-    "--background": "220 20% 97%",
+    /* 底色：近白带一层冷蓝（宇宙蓝的极浅档），比原来的中性灰更"透气"。
+       卡片（--card）保持纯白，浮在冷白底上形成层次，而不是整屏发白。
+       实测与正文（#475569）对比 7.20:1 —— 比换成蓝调之前的 7.07 还更高。 */
+    "--background": "222 40% 98%",
     "--foreground": "222 47% 11%",
     "--card": "0 0% 100%",
     "--card-foreground": "222 47% 11%",
@@ -162,9 +181,11 @@ export const APP_TOKENS: {
     "--primary-foreground": "0 0% 100%",
     "--ring": BRAND_HSL[600],
 
-    /* 品牌色：与 --primary 同源（同一个色阶步进），仅供 bg-brand / text-brand 这类
-       "品牌标识"位置使用；语义上它回答"Loom 是谁"，--primary 回答"主操作是什么"。 */
-    "--brand": BRAND_HSL[600],
+    /* 品牌色：比 --primary 更亮一档（见 BRAND_VIVID 的说明）。
+       仅供 bg-brand / text-brand / 渐变 / 光晕 / 星点这类"品牌标识"位置使用；
+       语义上它回答"Loom 是谁"，--primary 回答"主操作是什么"。
+       --brand-foreground 只用于 Logo 圆点里的小图标，不承载正文。 */
+    "--brand": BRAND_VIVID,
     "--brand-foreground": "0 0% 100%",
 
     /* 中性灰阶：标题栏 / 底栏 / 徽章 / 次要文本。
@@ -197,36 +218,37 @@ export const APP_TOKENS: {
   },
 
   dark: {
-    "--background": "222 47% 6%",
+    /* 深色底偏蓝（226°）：宇宙蓝在深空上才成立，深灰底会把它压回普通蓝。 */
+    "--background": "226 55% 7%",
     "--foreground": "220 14% 96%",
-    "--card": "222 47% 8%",
+    "--card": "226 50% 9%",
     "--card-foreground": "220 14% 96%",
-    "--popover": "222 47% 8%",
+    "--popover": "226 50% 9%",
     "--popover-foreground": "220 14% 96%",
 
-    /* 深色下主色不变：它处在中间明度（44%），
-       对白字仍有 5.5:1，对深底（6%）也足够显眼，不必为暗色调一套新值。 */
+    /* 深色下主色不变：它处在中间明度（52%），
+       对白字仍有 5.44:1，对深底（7%）也足够显眼，不必为暗色调一套新值。 */
     "--primary": BRAND_HSL[600],
     "--primary-foreground": "0 0% 100%",
     "--ring": BRAND_HSL[600],
-    "--brand": BRAND_HSL[600],
+    "--brand": BRAND_VIVID,
     "--brand-foreground": "0 0% 100%",
 
-    "--secondary": "222 47% 12%",
+    "--secondary": "226 50% 13%",
     "--secondary-foreground": "220 14% 96%",
-    "--muted": "222 47% 12%",
+    "--muted": "226 50% 13%",
     "--muted-foreground": "220 9% 65%",
-    "--accent": "222 47% 14%",
+    "--accent": "226 50% 15%",
     "--accent-foreground": "220 14% 96%",
-    "--surface-bar": "222 47% 7%",
+    "--surface-bar": "226 55% 8%",
     /* --surface-highlight 不在深色里覆写：它是一条刻意不做彩色的高光，
        两套模式共用 :root 里的同一个值。 */
 
     "--destructive": "0 72% 51%",
     "--destructive-foreground": "0 0% 100%",
 
-    "--border": "222 47% 16%",
-    "--input": "222 47% 16%",
+    "--border": "226 50% 18%",
+    "--input": "226 50% 18%",
   },
 };
 

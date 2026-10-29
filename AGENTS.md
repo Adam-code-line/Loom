@@ -1,0 +1,282 @@
+# AGENTS.md
+
+> 给 AI 的项目速查。目标是**读完这一页就能动手**，不用再翻源码查结构。
+> 内容过期时请顺手更新这一页。
+>
+> 语言：代码注释与文档一律**简体中文**；提交信息中文。
+> 包管理器：**pnpm**（不要用 npm / yarn，仓库锁的是 pnpm-lock.yaml）。
+
+---
+
+## 1. 三十秒版本
+
+Loom 是一个 **AI 对话的富渲染、富交互平台**（Next.js 15）。
+AI 的回复不是"一段文字"，而是**一串类型化块**——流式解析、逐块渲染，块还能点、能改、能回问。
+
+最重要的三条规矩（违反了会出真故障）：
+
+1. 扩展文件**只能** `import { … } from "@/lib/extensions"`。写 `@/lib/extensions/loader` 会成环，
+   表现为 `Cannot read properties of undefined (reading 'registerXxx')`。
+2. **改颜色只改 `src/lib/theme/tokens.ts`**。其它任何文件（含 `globals.css`）都不写颜色字面量。
+3. 改完跑 `npx tsc --noEmit` + 相关 `verify/*.ts`。构建通过不等于运行时对——涉及扩展加载的改动要
+   真正起一次服务验证（那条循环依赖故障就是在打包后才暴露的）。
+
+---
+
+## 2. 技术栈
+
+| 层 | 选型 | 备注 |
+| --- | --- | --- |
+| 框架 | Next.js 15（App Router + Turbopack dev） | React 19 |
+| 语言 | TypeScript 5.6，`strict: true` | 路径别名 `@/* → src/*`、`~/* → 项目根` |
+| 样式 | Tailwind 3.4 + CSS 变量 + `tailwindcss-animate` | shadcn 风格（`components.json`） |
+| 图标 | lucide-react | |
+| 校验 | Zod 3 | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生 |
+| LLM | Vercel AI SDK 3 + `@ai-sdk/{openai,anthropic,google}` | 另有自写的 OpenAI-兼容适配，覆盖任意网关 |
+| 数据 | Prisma 5 + SQLite | 7 张表；`DATABASE_URL` 缺省落到 `<根>/data/app.db` |
+| 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
+
+**没有**的东西：没有状态管理库（用模块级缓存 + 订阅）、没有组件库依赖（shadcn 风格手写）、
+没有测试框架（回归靠 `verify/` 下的脚本）。
+
+---
+
+## 3. 常用命令
+
+```bash
+pnpm install                 # 安装
+pnpm db:generate             # 生成 Prisma Client（改 schema 后必做，首次克隆也要）
+pnpm db:push                 # 同步表结构到 SQLite（开发期）
+pnpm db:migrate              # 建迁移（要留历史时用）
+cp .env.local.example .env.local   # 可选：填 Key；不填进演示模式
+
+pnpm dev                     # 开发（Turbopack），http://localhost:3000
+pnpm build                   # 生产构建
+pnpm start                   # 起生产服务
+pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
+pnpm lint                    # next lint
+pnpm verify:blocks           # 唯一挂了 script 的回归脚本
+```
+
+回归脚本（都是 `npx tsx verify/<name>.ts`，只依赖 `src/lib/**`，不 import 组件、不发 HTTP）：
+
+| 脚本 | 验证什么 |
+| --- | --- |
+| `blocks-parser-incremental.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
+| `block-patch.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
+| `block-to-artifact.ts` | 对话块 → 工件的折算 |
+| `table-form-blocks.ts` | 表格块 / 表单块：解析、编辑、转工件 |
+| `tool-blocks.ts` | 工具产块：注册、参数 → JSON Schema、服务端围栏一定能解析 |
+| `prompt-engineering.ts` | 每个块的 example 必须通过自己的 schema；清单按需注入 |
+| `packs.ts` | 扩展包：能力降级、显式禁用、barrel 无循环依赖 |
+
+起服务验证扩展加载改动（关键，别省）：
+
+```bash
+pnpm build
+node node_modules/next/dist/bin/next start -p 3111
+curl -s http://127.0.0.1:3111/api/extensions      # 应 200，且 stderr 无 instrumentation 报错
+```
+
+---
+
+## 4. 目录约定
+
+```
+src/
+├── app/
+│   ├── c/[conversationId]/      对话主页（/c/new 新建）——产品主入口
+│   ├── workspace/[id]/          工件 = 块的仓库 / 收藏夹（只读浏览 + 移除 + 发布）
+│   ├── projects/                对话列表 + 工件列表
+│   ├── p/[shareId]/             公开分享（服务端组件，读快照，不依赖工作台）
+│   ├── settings/extensions/     扩展管理
+│   └── api/                     chat / models / conversations(+messages) / artifacts / publish / extensions
+├── components/
+│   ├── chat/                    ChatPanel / MessageList / ChatBlock（就地编辑入口）/ BlockActions（转工件）
+│   ├── render/                  BlockScheduler + 各类块渲染器
+│   ├── blocks/                  工件白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text）
+│   └── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
+├── lib/
+│   ├── extensions/              ★ 扩展机制核心：registry / loader / builtins / types
+│   ├── llm/                     Provider 接口 + SSE 解析 + 各家适配 + 工厂
+│   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt /
+│   │                            block-catalog（清单按需注入）/ block-examples / builtin-tools（emit_*）
+│   ├── artifacts/               types / store（模块级缓存 + 400ms 防抖落库）/ promote（对话→工件）/ themes / normalize
+│   ├── schema/inspector-fields  Zod → 编辑表单字段（同时服务对话就地编辑与提示词目录）
+│   ├── theme/tokens.ts          ★ 全项目颜色唯一来源
+│   ├── hooks/                   use-chat-stream（SSE 消费）/ use-conversation-sync（消息幂等同步）
+│   └── db.ts / db-mappers.ts    Prisma 单例 / 行↔应用层映射
+├── extensions/                  ★ 用户扩展点（唯一该放扩展的地方）
+│   ├── blocks/ providers/ themes/ tools/ packs/
+│   └── index.ts                 新增扩展文件后在这里加一行 import
+└── instrumentation.ts           启动时预加载注册表
+```
+
+**放东西的地方**：新增块 → `src/extensions/blocks/`；新增 LLM 供应商 → `src/extensions/providers/`；
+新增 AI 可调用工具 → `src/extensions/tools/`；一组同进同退的扩展 → `src/extensions/packs/`。
+
+---
+
+## 5. 核心概念速查
+
+### 5.1 块协议
+
+AI 在回复里写**围栏**，客户端增量解析成块：
+
+````
+```chart
+{ "type": "bar", "data": [...] }
+```
+````
+
+7 种 kind（`src/lib/chat/blocks-schema.ts`）：`markdown` / `component` / `chart` / `canvas` /
+`table`（可排序筛选）/ `form`（输入回传）/ `artifact`（整页提案）。
+
+要点：
+
+- **一个 Zod schema 三用**：校验渲染、派生编辑表单（`inspector-fields`）、生成提示词 few-shot 示例
+  （`BlockSpec.example`）。所以**新增块必须给 `example`**，否则提示词里没示例，模型更容易写错；
+  `verify/prompt-engineering.ts` 会断言这件事。
+- **块 id 必须在流式过程中保持稳定**，定型块复用同一对象引用 —— 这是渲染层 `React.memo` 的前提。
+- 解析失败**不抛错**，退化成源码文本。所以"模型写坏 JSON"表现为用户看到一坨 JSON，而不是报错。
+
+### 5.2 扩展注册表
+
+`src/lib/extensions/registry.ts` 是全局 Map 集合；注册顺序编排在 `loader.ts` 的 import 列表里
+（`reset → builtins → @/extensions`，后写者胜，因此**用户扩展可覆盖内置**）。
+
+注册函数：`registerBlock` / `registerProvider` / `registerTheme` / `registerTool` / `registerPack`。
+
+扩展包（`registerPack`）= 一组扩展 + 能力声明（`network` / `storage` / `tools` / `vision`）。
+**门禁在加载期**：缺能力则 `register()` 根本不被调用，包里的东西不会进提示词与工具清单。
+三种不激活都留原因（缺能力 / `LOOM_DISABLE_PACKS` / register 抛错），`GET /api/extensions` 一次答清。
+`vision` 默认**不给**——它取决于当前模型，加载期判断不了。
+
+### 5.3 数据怎么流
+
+```
+输入 → POST /api/chat → Provider.streamChat（NDJSON 流）
+     → 工具循环（模型调 emit_* → 服务端执行 → 块以围栏文本写回同一条流）
+     → 客户端 use-chat-stream 逐帧消费
+     → blocks-parser 增量解析 → BlockScheduler 分发 → 各块渲染器
+     → use-conversation-sync 按 id 幂等回写（POST /api/conversations/[id]/messages）
+```
+
+块从对话到工件的唯一通路：对话里块上的「转工件」/「整条转工件」（`BlockActions`）→
+`promote.ts` 折算 → `store.createAndSave` → 跳转 `/workspace/<id>`。
+
+### 5.4 工件（不是页面编辑器）
+
+工件 = **一批块的收藏**。`/workspace/[id]` 只做：展示每块（用它自己的渲染器）、移除块、改名、
+发布/删除工件。**没有** iframe 预览、检视器、区块库、台内对话（已按计划删除）。
+改内容请在对话里让它重新产出一块。
+
+分享：`POST /api/publish` 生成冻结快照，`/p/<shareId>` 服务端渲染；重复发布复用同一 shareId，链接不变。
+
+---
+
+## 6. 主题色与样式约定（重要）
+
+**唯一来源：`src/lib/theme/tokens.ts`**（`src/lib/theme/` 目录下就这一个文件）。
+不要在任何其它地方写颜色字面量——包括 `globals.css`、组件内联 `style`、SVG 属性。
+
+派生关系（都在 `tokens.ts` 里）：
+
+```
+BRAND_HUE(214) → BRAND_HSL[50..900] → BRAND_HEX（同一份推导，不会失配）
+                                    → APP_TOKENS.light/dark（--primary / --brand / --ring …）
+                                    → PREVIEW_TOKEN_DEFAULTS（--loom-* 工件变量默认值）
+NEUTRAL_HEX → 灰阶（背景 / 卡片 / 文字 / 图表数据系列）
+SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色模式阴影会发光）
+```
+
+落地方式：`tailwind.config.ts` 用 `addBase(baseCssVars())` 把它写进 `:root` / `.dark`，
+并把 `brand` 加进配色表（`bg-brand` / `text-brand-foreground`）。
+
+规则：
+
+| 场景 | 用什么 |
+| --- | --- |
+| 主 CTA / 聚焦环 / 选区 / Logo / 链接 hover | `--primary` / `--brand`（蓝灰 `#4A6B96`，600 步进） |
+| 装饰位置（卡片底、徽章、图标容器、图表数据系列） | 中性灰阶，**禁止用品牌色** |
+| 功能色（成功 / 警告 / 错误） | `APP_TOKENS` 里各自的独立值，不并入品牌色系 |
+| 工件内容区块（hero / features …） | 只引用 `--loom-*`，不要写死色值 |
+| SVG 属性、色卡、提示词示例色 | `BRAND_HEX` / `NEUTRAL_HEX`（这些位置喂不进 CSS 变量） |
+
+**改主题色**：改 `tokens.ts` 一处，整套（应用 + 工件品牌主题 + 阴影）自动跟随。
+**新增颜色**：先归类（品牌 / 中性 / 功能），加到 `tokens.ts`，不要就地写字面量。
+
+工件主题切换是"换一组 `--loom-*` 变量"（`src/lib/artifacts/themes.ts`，4 套：中性灰 / 品牌蓝灰 /
+暖调 / 深色）。`.dark` **不**覆盖 `--loom-*`——工件长什么样由工件主题决定，与应用明暗模式无关。
+
+---
+
+## 7. 硬规矩
+
+1. **扩展只从 `@/lib/extensions` 导入**（循环依赖，见 §8.1）。
+2. **新增扩展文件后，在 `src/extensions/index.ts` 加一行 import**，否则不会被加载。
+3. **新增块必须给 `example`**，且 example 必须通过自己的 schema（`verify/prompt-engineering.ts` 会查）。
+4. **颜色只在 `tokens.ts` 改**（见 §6）。
+5. **块的 schema 是唯一事实来源**，不要另写一份"给表单用的"字段定义——用 `zodToFields` 派生。
+6. **流式渲染相关改动要验证增量解析**（`verify/blocks-parser-incremental.ts`）：块 id 必须跨帧稳定。
+7. **不要往工作台加回编辑能力**。它是仓库，不是编辑器；"能编辑"的职责在对话里（任务 2 的既定结论）。
+8. **提交前**：`npx tsc --noEmit` + 相关 verify；涉及扩展加载的改动还要真起一次服务（见 §3）。
+
+---
+
+## 8. 已经踩过的坑
+
+**8.1 扩展入口的循环依赖（真实线上故障）**
+`src/lib/extensions/index.ts` 是 barrel，曾经还 `export * from "./loader"`；而 `loader.ts` 顶层
+`import "@/extensions"`（为了注册顺序）。扩展文件再 `import "@/lib/extensions"` 就成环，环回 loader 时
+它还没求值完 → `registerPack === undefined`。
+修法：barrel 只导出无副作用的 `types` / `registry`；框架内部用 `@/lib/extensions/loader`，扩展作者用
+`@/lib/extensions`。`verify/packs.ts` 里加了三条守卫（含静态扫描 `src/extensions` 下禁止 import loader），
+有人改回去会立刻红。详见 `docs/故障-扩展入口的循环依赖.md`。
+
+**8.2 消息同步必须幂等**
+消息按 id upsert 同步（不是 append）。否则重发、刷新、快速连发会产出重复消息或丢块索引。
+
+**8.3 网关不认 `tools`**
+部分 OpenAI-兼容网关收到 `tools` 字段直接 400。`/api/chat` 会在启动阶段去掉工具重试一次
+（此时还没吐给前端一个字节）。不要只靠 `supportsTools` 标记去猜。
+
+**8.4 排序里的 `indexOf` 返回 -1**
+`artifact` 不在布局区块顺序表里，`indexOf` 得 -1，直接排序会因为它最小而**排到第一位**。
+任何"按名单排序"的地方都要先处理 -1。
+
+**8.5 Prisma + SQLite 的路径**
+`DATABASE_URL` 缺省时 `lib/db.ts` 兜底成 `<cwd>/data/app.db` 绝对路径（相对路径在 Prisma 里会相对
+schema 文件解析，容易对不上）。生产一定配绝对路径。
+
+**8.6 修改 `.next` 残留会骗过 tsc**
+删掉页面后 `.next/types` 里还有旧的类型文件，`tsc --noEmit` 会报"找不到模块"。
+`Remove-Item -Recurse .next` 后重新 build 即可。
+
+---
+
+## 9. 当前状态
+
+路线文档五个核心任务**全部完成**：块可交互 + 回流、就地编辑回写、工具产出块、表格/表单块、
+成功率工程 + 扩展包机制。工件工作台已降级为块的仓库。
+
+**刻意不做**（有触发条件，别提前做，尤其"引用来源块"——没有检索时做引用等于教模型编出处）：
+接真实数据源 / 可运行代码预览块 / 引用来源块 / 事件回传 `emit`（等第二个消费者）。
+理由与触发条件见 `docs/未来可能的扩展（暂不做）.md`。
+
+---
+
+## 10. 文档索引
+
+| 文档 | 什么时候看 |
+| --- | --- |
+| `docs/项目运作机制与块渲染管线.md` | 想理解完整链路（输入 → 流 → 解析 → 渲染） |
+| `docs/项目依赖图.md` | 想看模块依赖关系 |
+| `docs/富交互与块能力扩展路线.md` | 想看五个任务的路线与设计取舍 |
+| `docs/任务3-块由工具产出.md` | 改 / 加"AI 可调用工具"时 |
+| `docs/任务5-成功率与扩展包.md` | 改提示词、示例、扩展包时 |
+| `docs/块匹配与增量解析机制.md` / `流式渲染性能优化.md` | 动解析器或渲染性能时 |
+| `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
+| `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |
+| `docs/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
+| `PLAN.md` | 里程碑进度 |

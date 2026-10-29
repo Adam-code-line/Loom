@@ -38,22 +38,45 @@ const SUPPORTED_KINDS = new Set([
  * 每帧都把已定型的围栏重新 JSON.parse + Zod 校验一遍是纯浪费，
  * 而且每帧生成的新对象还会让 React 认为"块变了"，白白重渲染富组件。
  *
- * 于是按「起始偏移 + kind」缓存上一次的结果，只有原文真的变了才重新解析：
+ * 于是按「消息 id + 起始偏移 + kind」缓存上一次的结果，只有原文真的变了才重新解析：
  *   - 省掉定型围栏的重复 JSON.parse + Zod；
  *   - 复用意味着**对象引用不变**，配合 React.memo，定型块连 re-render 都不会发生。
  *
  * key 用起始偏移而不是内容哈希：流式只会追加，偏移天然稳定；
- * 内容变化只发生在正在增长的那个块上，它会覆盖自己那一项，缓存因此不会无限膨胀
- * （条目数 ≈ 块数，再兜一个上限）。
+ * 内容变化只发生在正在增长的那个块上，它会覆盖自己那一项，缓存因此不会无限膨胀。
+ *
+ * key 里带消息 id（分桶）是因为**偏移只在单条消息内唯一**：
+ * 消息 A 和消息 B 都可以有"偏移 0 的 markdown 块"，不带消息 id 时它们会互相覆盖。
+ * 有 raw 比对兜底，错了只是 miss、不会拿错块，但会白白丢掉命中率——
+ * 而丢命中的时机恰好是"就地编辑一条历史消息"：改一个块要重解析整条消息，
+ * 此时其余块本该全部命中缓存、从而完全不重渲染。
+ * 不传 messageId 的调用（服务端建索引、回归脚本）退化进 "" 桶，行为与分桶前一致。
  *
  * 缓存是模块级的、纯函数式的（同样的输入必然同样的输出），
  * 因此跨消息、跨 SSR 请求共享都是安全的。
  */
 const BLOCK_CACHE = new Map<string, { raw: string; block: Block | null }>();
 const BLOCK_CACHE_MAX = 300;
+/** 触顶时淘汰多少条。一次清一批而不是全清，理由见 putCache。 */
+const BLOCK_CACHE_EVICT = 60;
 
 function putCache(key: string, raw: string, block: Block | null): void {
-  if (BLOCK_CACHE.size >= BLOCK_CACHE_MAX) BLOCK_CACHE.clear();
+  if (BLOCK_CACHE.size >= BLOCK_CACHE_MAX) {
+    // Map 的迭代顺序就是插入顺序，因此前 N 个 key 就是最久没被写入的。
+    //
+    // 为什么不是 clear() 全清：全清会让**正在流式的那条消息**里所有已定型块
+    // 在同一帧集体 miss，于是一帧之内要把整条消息的围栏全部重新 JSON.parse + Zod，
+    // 表现为一次可感知的卡顿。淘汰一批则只让最老的（多半是早已滚出视口的
+    // 历史消息）让位，正在用的那些不受影响。
+    let remaining = BLOCK_CACHE_EVICT;
+    for (const oldest of BLOCK_CACHE.keys()) {
+      if (remaining-- <= 0) break;
+      BLOCK_CACHE.delete(oldest);
+    }
+  }
+  // 覆盖前先删：Map.set 一个已存在的 key 不会改变它的插入顺序，
+  // 先删再插才能让"正在增长的块"（每帧都写）始终排在最前面，不被淘汰。
+  BLOCK_CACHE.delete(key);
   BLOCK_CACHE.set(key, { raw, block });
 }
 
@@ -149,11 +172,24 @@ export interface PendingBlock {
 /** 解析结果：已定型的 Block，或还在流式中、尚未成型的 pending 占位。 */
 export type ParsedBlock = Block | PendingBlock;
 
+/** parseBlocks 的可选项。 */
+export interface ParseOptions {
+  /** 流式期间是否把未闭合的围栏标记成 pending（由渲染层显示骨架屏）。 */
+  pending?: boolean;
+  /**
+   * 消息 id：缓存分桶用。传了就把这条消息的块缓存与其他消息隔开，
+   * 不传则退化进公共桶（见 BLOCK_CACHE 的说明）。
+   */
+  messageId?: string;
+}
+
 export function parseBlocks(
   source: string,
-  options?: { pending?: boolean },
+  options?: ParseOptions,
 ): ParsedBlock[] {
   const allowPending = options?.pending ?? false;
+  /** 缓存分桶。空串表示"公共桶"，行为与分桶之前完全一致。 */
+  const bucket = options?.messageId ?? "";
   if (!source) return [];
 
   const blocks: ParsedBlock[] = [];
@@ -173,10 +209,10 @@ export function parseBlocks(
 
     // 围栏前的文本：作为 markdown 块
     const before = source.slice(lastIndex, m.index).trim();
-    if (before) blocks.push(reuseMarkdown(lastIndex, before));
+    if (before) blocks.push(reuseMarkdown(bucket, lastIndex, before));
 
     // 尝试解析 JSON 并匹配 schema（定型后走缓存，不再每帧重解析）
-    const parsed = reuseFence(m.index, kind, body);
+    const parsed = reuseFence(bucket, m.index, kind, body);
     if (parsed) {
       blocks.push(parsed);
     } else if (allowPending) {
@@ -191,7 +227,7 @@ export function parseBlocks(
       });
     } else {
       // 解析失败：把整段围栏降级为 markdown，保留原始文本方便排查
-      blocks.push(reuseMarkdown(m.index, whole));
+      blocks.push(reuseMarkdown(bucket, m.index, whole));
     }
 
     lastIndex = m.index + whole.length;
@@ -204,7 +240,7 @@ export function parseBlocks(
 
   if (unclosed) {
     const before = after.slice(0, unclosed.index).trim();
-    if (before) blocks.push(reuseMarkdown(lastIndex, before));
+    if (before) blocks.push(reuseMarkdown(bucket, lastIndex, before));
     blocks.push({
       kind: "pending",
       // id 必须跨帧稳定：parseBlocks 每帧都重跑一次，若每次现生成 id，
@@ -215,12 +251,12 @@ export function parseBlocks(
       received: unclosed.body.length,
     });
   } else if (after.trim()) {
-    blocks.push(reuseMarkdown(lastIndex, after.trim()));
+    blocks.push(reuseMarkdown(bucket, lastIndex, after.trim()));
   }
 
   // 退化：完全没有任何块时，至少给一个空 markdown，避免 MessageBubble 渲染空白
   if (blocks.length === 0) {
-    blocks.push(reuseMarkdown(0, ""));
+    blocks.push(reuseMarkdown(bucket, 0, ""));
   }
 
   return blocks;
@@ -233,8 +269,12 @@ export function parseBlocks(
  * 于是 id 跨帧稳定 —— React 的 key 就稳定，正在增长的块是"重渲染"而不是
  * "卸载重挂"（后者会让 react-markdown 每帧从头 parse、光标和滚动位置都会跳）。
  */
-function reuseMarkdown(at: number, source: string): MarkdownBlockT {
-  const key = `md:${at}`;
+function reuseMarkdown(
+  bucket: string,
+  at: number,
+  source: string,
+): MarkdownBlockT {
+  const key = `${bucket}|md:${at}`;
   const hit = BLOCK_CACHE.get(key);
   if (hit && hit.raw === source && hit.block?.kind === "markdown") {
     return hit.block;
@@ -251,8 +291,13 @@ function reuseMarkdown(at: number, source: string): MarkdownBlockT {
 /**
  * 取（或解析）一个围栏块。解析失败缓存 null，避免每帧对同一段非法 JSON 反复 parse。
  */
-function reuseFence(at: number, kind: string, body: string): Block | null {
-  const key = `fence:${at}:${kind}`;
+function reuseFence(
+  bucket: string,
+  at: number,
+  kind: string,
+  body: string,
+): Block | null {
+  const key = `${bucket}|fence:${at}:${kind}`;
   const hit = BLOCK_CACHE.get(key);
   if (hit && hit.raw === body) return hit.block;
 

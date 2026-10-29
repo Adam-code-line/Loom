@@ -64,6 +64,7 @@ pnpm verify:blocks           # 唯一挂了 script 的回归脚本
 | --- | --- |
 | `landing.ts` | 首页数据：展示的块 kind 都已注册、文案无空值、链接是站内路由、**数量没被写死** |
 | `blocks-parser-incremental.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
+| `block-cache.ts` | 块解析缓存：按消息分桶、淘汰最旧而非全清（机制见 `docs/block-cache.md`） |
 | `block-patch.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
 | `block-to-artifact.ts` | 对话块 → 工件的折算 |
 | `table-form-blocks.ts` | 表格块 / 表单块：解析、编辑、转工件 |

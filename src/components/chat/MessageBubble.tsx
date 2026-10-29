@@ -84,9 +84,11 @@ function AssistantBody({
   // 那时若围栏仍未闭合，说明模型输出有问题，宁可把原文显示出来让人排查，
   // 也不要用一个永远转圈的骨架屏把内容吞掉。
   const streaming = message.done === false;
+  // 带上 messageId 让块缓存按消息分桶：否则本条消息的块会和别的消息
+  // 在"相同偏移"上互相覆盖，就地编辑后重解析时白白丢掉命中率。
   const blocks = useMemo(
-    () => parseBlocks(message.content, { pending: streaming }),
-    [message.content, streaming],
+    () => parseBlocks(message.content, { pending: streaming, messageId: message.id }),
+    [message.content, streaming, message.id],
   );
 
   // 简化路径：只有 1 个 markdown 块时，沿用 Markdown 组件以享受 react-markdown + remark-gfm 的语法覆盖。

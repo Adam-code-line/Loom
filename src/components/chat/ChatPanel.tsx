@@ -158,21 +158,31 @@ export function ChatPanel({
    *
    * patch 必须由"知道自己在哪条消息里"的那一层来绑定（MessageBubble 会用
    * 自己的 messageId 再包一层 Provider），放在这里只能拿到 messageId 参数。
+   *
+   * messages 走 ref 读取而不是进依赖数组：stream.messages 每来一个 delta
+   * 就是一个新数组，若进依赖，patchBlock 每次渲染都是新引用，
+   * 而它正是传给 MessageBubble 的 onPatchBlock —— 那会让所有历史气泡的
+   * memo 全部失效，每个 delta 都要把几十条历史消息重新渲染一遍。
+   * （注释里原本只防了"依赖整个 stream 对象"，没防住 messages 本身。）
    */
+  const messagesRef = useRef(stream.messages);
+  messagesRef.current = stream.messages;
+
   const patchBlock = useCallback(
     (messageId: string, blockId: string, props: Record<string, unknown>) => {
-      const target = stream.messages.find((m) => m.id === messageId);
+      const target = messagesRef.current.find((m) => m.id === messageId);
       if (!target) return;
-      const block = parseBlocks(target.content).find((b) => b.id === blockId);
+      const block = parseBlocks(target.content, { messageId }).find(
+        (b) => b.id === blockId,
+      );
       if (!block) return;
       const next = patchBlockContent(target.content, block, props);
       // 没变就不写：否则会产生一次无意义的重渲染与保存。
       if (next === target.content) return;
       stream.editMessageContent(messageId, next);
     },
-    // 只依赖 messages 与稳定的 setter：若依赖整个 stream 对象，
-    // 它每次渲染都是新引用，会让 MessageBubble 的 memo 全部失效。
-    [stream.messages, stream.editMessageContent],
+    // 只依赖稳定的 setter：messages 已从 ref 读，引用因此可以跨帧不变。
+    [stream.editMessageContent],
   );
 
   return (

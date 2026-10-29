@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Layers, PanelLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { PanelLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+
+import { LogoMark } from "@/components/brand/Logo";
 
 import { useChatStream } from "@/lib/hooks/use-chat-stream";
 import { useConversationSync } from "@/lib/hooks/use-conversation-sync";
@@ -205,10 +207,10 @@ export function ChatPanel({
           <div className="flex min-w-0 items-center gap-2">
             <Link
               href="/"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground"
+              className="inline-flex shrink-0 items-center justify-center"
               title="回到首页"
             >
-              <Layers className="size-3.5" />
+              <LogoMark size={24} />
             </Link>
             <span className="truncate text-sm font-medium text-foreground">
               {headerTitle}

@@ -5,7 +5,6 @@ import {
   Boxes,
   ClipboardList,
   FileText,
-  Layers,
   LayoutTemplate,
   MousePointerClick,
   MessageSquare,
@@ -173,6 +172,5 @@ export const landing = {
   },
 } satisfies LandingContent;
 
-/** Logo 用的图标（顶栏与页脚同一个，避免两处各写一次）。 */
-export const brandIcon = Layers;
+/** 首页各处 CTA 的箭头（顶栏 / Hero / CTA 区共用，避免各写一次）。 */
 export const arrowIcon = ArrowRight;

@@ -7,7 +7,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { arrowIcon as ArrowRight, brandIcon as Layers, landing } from "@/content/landing";
+import { LogoMark } from "@/components/brand/Logo";
+import { arrowIcon as ArrowRight, landing } from "@/content/landing";
 import { registryStats } from "@/lib/extensions";
 
 /**
@@ -43,10 +44,8 @@ function Header() {
     <header className="bar-surface sticky top-0 z-40 border-b border-foreground/[0.07]">
       <div className="container mx-auto flex h-16 items-center justify-between">
         <div className="flex items-center gap-2">
-          {/* Logo 圆点：品牌色填充，作为全页的品牌锚点 */}
-          <span className="inline-flex size-8 items-center justify-center rounded-lg bg-brand text-brand-foreground">
-            <Layers className="size-4" />
-          </span>
+          {/* 图形本身已是品牌蓝，不再需要品牌色底块 —— 直接放图 */}
+          <LogoMark size={30} />
           <span className="text-lg font-semibold tracking-tight text-foreground">Loom</span>
         </div>
         <nav className="flex items-center gap-3">
@@ -263,9 +262,7 @@ function Footer() {
     <footer className="container mx-auto mt-28 border-t border-foreground/10 pt-10 pb-16 text-sm text-muted-foreground">
       <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
         <div className="flex items-center gap-2">
-          <span className="inline-flex size-6 items-center justify-center rounded-md bg-brand text-brand-foreground">
-            <Layers className="size-3" />
-          </span>
+          <LogoMark size={22} />
           <span>{tagline}</span>
         </div>
         <div className="flex gap-6">

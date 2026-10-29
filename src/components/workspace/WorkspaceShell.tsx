@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Layers, Trash2 } from "lucide-react";
 
+import { LogoMark } from "@/components/brand/Logo";
+
 import { PublishControl } from "./PublishControl";
 import type { Artifact } from "@/lib/artifacts/types";
 import { PREVIEW_THEMES } from "@/lib/artifacts/themes";
@@ -97,9 +99,9 @@ export function WorkspaceShell({
             <Link
               href="/projects"
               title="回到项目"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground"
+              className="inline-flex shrink-0 items-center justify-center"
             >
-              <Layers className="size-3.5" />
+              <LogoMark size={24} />
             </Link>
             <input
               value={artifact.name}

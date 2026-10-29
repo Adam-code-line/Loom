@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ArrowLeft, Layers, MessageSquare, Plus } from "lucide-react";
+import { ArrowLeft, MessageSquare, Plus } from "lucide-react";
+
+import { LogoMark } from "@/components/brand/Logo";
 
 import { ArtifactGrid } from "@/components/projects/ArtifactGrid";
 import { DeleteButton } from "@/components/projects/DeleteButton";
@@ -46,9 +48,7 @@ export default async function ProjectsPage() {
             >
               <ArrowLeft className="size-3.5" />
             </Link>
-            <span className="inline-flex size-7 items-center justify-center rounded-lg bg-brand text-brand-foreground">
-              <Layers className="size-3.5" />
-            </span>
+            <LogoMark size={24} />
             <span className="text-sm font-medium text-foreground">我的项目</span>
           </div>
           <Link

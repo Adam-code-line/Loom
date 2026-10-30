@@ -304,7 +304,8 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 
 ## 6. 主题色与样式约定（重要）
 
-**唯一来源：`src/lib/theme/tokens.ts`**（`src/lib/theme/` 目录下就这一个文件）。
+**唯一来源：`src/lib/theme/tokens.ts`。** 同目录的 `mode.ts` 管的是另一件事——
+明暗模式的存储与切换（配色不在这里，它只决定"什么时候挂上 `.dark`"）。
 不要在任何其它地方写颜色字面量——包括 `globals.css`、组件内联 `style`、SVG 属性。
 
 派生关系（都在 `tokens.ts` 里）：
@@ -345,6 +346,34 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 **首页背景层**：`globals.css` 里的 `.cosmic-field`（星云 + 星点 + 细网格）与 `.cosmic-drift`
 （30s 极慢漂浮，`prefers-reduced-motion` 时自动关闭）。纯 CSS 渐变合成，**不引图片、不用 canvas**。
 颜色只引用 `--brand`，所以换主题色时背景自动跟随。要改背景请改这里，不要在组件里叠内联渐变。
+
+### 6.1 明暗模式：真相在 DOM，不在 React
+
+深色配色写在 `tokens.ts` 的 `APP_TOKENS.dark`，由 Tailwind 写进 `.dark`（`darkMode: ["class"]`）。
+所以做暗色模式剩下的唯一一件事是：**决定什么时候给 `<html>` 挂上 `dark` 这个类**。
+
+机制（`src/lib/theme/mode.ts` + `src/lib/hooks/use-theme.ts`）：
+
+1. **首屏脚本内联在 `layout.tsx` 的 `<head>`**，同步执行（读 localStorage → 挂 class）。
+   它必须在首次绘制**之前**跑：放到 React 里做，深色用户每次刷新都会先闪一帧浅色。
+   它改了 `<html>` 的 class，所以服务端渲染结果与客户端 DOM 不同——
+   `suppressHydrationWarning` 是为这个存在的，别删。
+2. **真相是 DOM class + localStorage。** `useTheme()` 只做两件事：把用户的选择写进去、
+   把"当前实际是什么外观"报给组件（用来画图标）。**不要**再用 store 存一份"当前主题"——
+   那会变成第二份真相，还要写同步代码；而首屏那次无论如何得靠脚本（§6.1 的教训和
+   §5.6 里 sync 那个是同一类：真相在 React 之外时，往 React 里搬只会多一份要同步的状态）。
+3. **`mounted` 标记必须有**：服务端渲染时不知道用户选了什么，首帧只能给占位值。
+   组件在 mounted 之前不要渲染依赖主题的东西，否则图标会在 hydration 后跳一下。
+
+三态 `system / light / dark`：`system` 时监听 `matchMedia` 的 change（系统切到深色要跟着变），
+另外监听 `storage` 事件做跨标签页同步。切换按钮是**一个按钮循环**（不加下拉依赖），
+图标显示当前模式、tooltip 说明点击后变成什么。
+
+**`color-scheme` 要和 class 一起设**：它决定原生控件的颜色（滚动条、下拉框、日期选择器），
+只切 class 的话深色界面上会留一条白滚动条。
+
+**`.dark` 不覆盖 `--loom-*`（工件变量）**——工件是"内容"，长什么样由工件自己的主题决定，
+不该被应用明暗牵着走。所以深色界面里工件预览仍是浅色卡片，这是有意的，不是漏改。
 
 ---
 

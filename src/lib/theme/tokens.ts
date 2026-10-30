@@ -247,8 +247,10 @@ export const APP_TOKENS: {
     "--accent": "226 50% 15%",
     "--accent-foreground": "220 14% 96%",
     "--surface-bar": "226 55% 8%",
-    /* --surface-highlight 不在深色里覆写：它是一条刻意不做彩色的高光，
-       两套模式共用 :root 里的同一个值。 */
+    /* 顶部高光**必须**在这里覆写：它在 :root 里是纯白，给浅色底充当
+       "光从上面来"的那一笔；深色下沿用就会在页面顶部平白出现一条白色渐变。
+       取比背景略亮一档的同色相值：保留"上面更亮"的层次，但不引入白色。 */
+    "--surface-highlight": "226 55% 12%",
 
     "--destructive": "0 72% 51%",
     "--destructive-foreground": "0 0% 100%",

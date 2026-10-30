@@ -6,6 +6,7 @@ import { PanelLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
 import { LogoMark } from "@/components/brand/Logo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import {
   conversationKey,
   fetchConversation,
@@ -368,6 +369,7 @@ function ChatPanelInner({
             ) : null}
             <ModelSwitcher value={model} onChange={setModel} />
             <UsageBadge usage={meta.totalUsage} />
+            <ThemeToggle />
           </div>
         </div>
       </header>

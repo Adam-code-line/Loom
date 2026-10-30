@@ -8,6 +8,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { LogoMark } from "@/components/brand/Logo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { arrowIcon as ArrowRight, landing } from "@/content/landing";
 import { registryStats } from "@/lib/extensions";
 
@@ -58,6 +59,7 @@ function Header() {
               {item.label}
             </Link>
           ))}
+          <ThemeToggle />
           <Button asChild size="sm">
             <Link href={cta.href}>
               {cta.label} <ArrowRight className="size-4" />

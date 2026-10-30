@@ -33,11 +33,14 @@ AI 的回复不是"一段文字"，而是**一串类型化块**——流式解�
 | 图标 | lucide-react | |
 | 校验 | Zod 3 | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生 |
 | LLM | Vercel AI SDK 3 + `@ai-sdk/{openai,anthropic,google}` | 另有自写的 OpenAI-兼容适配，覆盖任意网关 |
-| 数据 | Prisma 5 + SQLite | 7 张表；`DATABASE_URL` 缺省落到 `<根>/data/app.db` |
+| 数据 | Prisma 5 + PostgreSQL 18（本机） | 7 张表。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 
 **没有**的东西：没有状态管理库（用模块级缓存 + 订阅）、没有组件库依赖（shadcn 风格手写）、
 没有测试框架（回归靠 `verify/` 下的脚本）。
+
+> 2026-10-30 已从 SQLite 迁到本机 PostgreSQL（记录见 `docs/对话缓存方案.md` §12）。
+> 原 `data/app.db` 已停用，保留作备份。业务代码一行没改。
 
 ---
 
@@ -45,10 +48,22 @@ AI 的回复不是"一段文字"，而是**一串类型化块**——流式解�
 
 ```bash
 pnpm install                 # 安装
+
+# ---- 数据库（本机 PostgreSQL 18）----
+pnpm db:status               # 连通性 + 各表行数；排查问题先跑它
+pnpm db:studio               # Prisma Studio：浏览器里看/改数据
+pnpm db:psql                 # 进 psql（提示输密码）
 pnpm db:generate             # 生成 Prisma Client（改 schema 后必做，首次克隆也要）
-pnpm db:push                 # 同步表结构到 SQLite（开发期）
-pnpm db:migrate              # 建迁移（要留历史时用）
-cp .env.local.example .env.local   # 可选：填 Key；不填进演示模式
+pnpm db:migrate              # 建迁移并应用（改 schema 走这个）
+pnpm db:push                 # 直接同步表结构，不留迁移历史（开发期图快）
+pnpm db:reset                # 清空重建（有确认提示，别一路回车）
+pnpm db:up                   # 启动 Postgres 服务（需管理员终端）
+pnpm db:down                 # 停止 Postgres 服务
+
+# ---- 环境变量 ----
+# .env        必需：DATABASE_URL。放错文件会踩坑，见 §8.5
+# .env.local  可选：LLM 的 API Key；不填进演示模式
+cp .env.local.example .env.local   # 可选：填 Key
 
 pnpm dev                     # 开发（Turbopack），http://localhost:3000
 pnpm build                   # 生产构建
@@ -57,6 +72,10 @@ pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
 pnpm verify:blocks           # 唯一挂了 script 的回归脚本
 ```
+
+数据库是**独立的 Windows 服务**（`postgresql-x64-18`，开机自启），**不随 `pnpm dev` 启停**。
+Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/projects`（会查库）才算真验证过。
+连不上先跑 `pnpm db:status`，它会直接告诉你该执行哪条命令。
 
 回归脚本（都是 `npx tsx verify/<name>.ts`，只依赖 `src/lib/**`，不 import 组件、不发 HTTP）：
 
@@ -256,9 +275,13 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 `artifact` 不在布局区块顺序表里，`indexOf` 得 -1，直接排序会因为它最小而**排到第一位**。
 任何"按名单排序"的地方都要先处理 -1。
 
-**8.5 Prisma + SQLite 的路径**
-`DATABASE_URL` 缺省时 `lib/db.ts` 兜底成 `<cwd>/data/app.db` 绝对路径（相对路径在 Prisma 里会相对
-schema 文件解析，容易对不上）。生产一定配绝对路径。
+**8.5 `DATABASE_URL` 要放 `.env`，不能放 `.env.local`**
+Prisma CLI 只读 `.env`，不读 `.env.local`——后者是 Next 的约定，Prisma 不认。放错地方的表现是：
+`pnpm db:migrate` 报"环境变量找不到"，而 `pnpm dev` 却一切正常。同一个变量两边行为不一致，很查错方向。
+
+`src/lib/db.ts` 在变量缺失时兜底成 `postgresql://postgres@localhost:5432/loom`（**不含密码**），
+目的是让报错落在"认证失败"而不是"变量没配"上——后者会让人以为是代码有问题。
+真正的凭据请在 `.env` 里配完整连接串。两个文件都在 `.gitignore` 里，不会进版本库。
 
 **8.6 修改 `.next` 残留会骗过 tsc**
 删掉页面后 `.next/types` 里还有旧的类型文件，`tsc --noEmit` 会报"找不到模块"。
@@ -288,6 +311,7 @@ schema 文件解析，容易对不上）。生产一定配绝对路径。
 | `docs/任务5-成功率与扩展包.md` | 改提示词、示例、扩展包时 |
 | `docs/块匹配与增量解析机制.md` / `流式渲染性能优化.md` | 动解析器或渲染性能时 |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
+| `docs/对话缓存方案.md` | 动对话/消息缓存，或数据库要上云前；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |
 | `docs/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
 | `PLAN.md` | 里程碑进度 |

@@ -9,9 +9,15 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "verify:blocks": "tsx verify/blocks-parser-incremental.ts",
+    "db:status": "tsx scripts/db-status.ts",
+    "db:studio": "prisma studio",
+    "db:psql": "D:\\PostgreSQL\\18\\bin\\psql.exe -U postgres -d loom",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:push": "prisma db push"
+    "db:push": "prisma db push",
+    "db:reset": "prisma migrate reset",
+    "db:up": "net start postgresql-x64-18",
+    "db:down": "net stop postgresql-x64-18"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^1.0.9",

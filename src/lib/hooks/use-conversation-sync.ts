@@ -1,8 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import type { ChatMessage } from "@/lib/chat/types";
+import {
+  conversationKey,
+  type ConversationPayload,
+} from "@/lib/queries/conversation";
 
 /**
  * 把对话从"内存里的一段数组"变成"服务端有记录的一段对话"。
@@ -44,6 +49,8 @@ export function useConversationSync(options: {
   isStreaming: boolean;
 }): ConversationSyncState {
   const { conversationId, providerId, modelId, messages, isStreaming } = options;
+  // 落库成功后要把最新数据写回缓存，否则切换对话会读到旧内容（见 persist 内注释）。
+  const queryClient = useQueryClient();
 
   const [id, setId] = useState<string | null>(conversationId);
   const [title, setTitle] = useState<string | null>(null);
@@ -111,6 +118,29 @@ export function useConversationSync(options: {
           savedSignature.current = signature;
           // 标题由服务端在首条用户消息落库时生成，回传后同步到顶栏。
           if (data.title) setTitle(data.title);
+
+          // 落库成功后，把这份数据直接写进缓存。
+          //
+          // 为什么用 setQueryData 而不是 invalidateQueries：invalidate 只是把
+          // 条目标成 stale，下次读仍会**先返回旧数据**再后台刷新；而 ChatPanel
+          // 的消息状态是挂载那一刻从缓存初始化的，旧数据一旦进去就出不来——
+          // 切走再切回会看到编辑前的内容。
+          // 直接写最准：手上本来就有最新的 messages，还省掉一次往返。
+          queryClient.setQueryData<ConversationPayload>(
+            conversationKey(targetId),
+            (prev) => ({
+              conversation: {
+                id: targetId,
+                title: data.title ?? prev?.conversation.title ?? "新对话",
+                providerId,
+                modelId,
+                // 新建的会话没有 prev；补齐成"此刻"，让切回来时元信息是完整的。
+                createdAt: prev?.conversation.createdAt ?? Date.now(),
+                updatedAt: Date.now(),
+              },
+              messages,
+            }),
+          );
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -154,6 +184,11 @@ export function useConversationSync(options: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: [], replace: true }),
       });
+      // 服务端清了，缓存也要跟着清：否则切走再切回，旧消息又从缓存里回来了。
+      queryClient.setQueryData<ConversationPayload>(
+        conversationKey(id),
+        (prev) => (prev ? { ...prev, messages: [] } : prev),
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

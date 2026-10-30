@@ -7,6 +7,7 @@ import { ArtifactGrid } from "@/components/projects/ArtifactGrid";
 import { DeleteButton } from "@/components/projects/DeleteButton";
 import { prisma } from "@/lib/db";
 import { toArtifact } from "@/lib/db-mappers";
+import { conversationKey } from "@/lib/queries/conversation";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 
 /**
@@ -123,6 +124,8 @@ export default async function ProjectsPage() {
                       </div>
                       <DeleteButton
                         url={`/api/conversations/${conversation.id}`}
+                        // 对话是被缓存的资源，删完要把缓存里的那条一起清掉。
+                        queryKey={conversationKey(conversation.id)}
                         confirmText={`删除对话「${conversation.title}」？该操作不可撤销。`}
                         label=""
                       />

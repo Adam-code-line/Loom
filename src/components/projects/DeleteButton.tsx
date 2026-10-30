@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 
 /**
@@ -18,12 +19,21 @@ export function DeleteButton({
   url,
   confirmText,
   label = "删除",
+  queryKey,
 }: {
   url: string;
   confirmText: string;
   label?: string;
+  /**
+   * 删除成功后要从 Query 缓存里移除的条目。
+   *
+   * 对话是被缓存的资源：不移除的话，用浏览器后退回到它的页面会命中缓存，
+   * 显示一条其实已经不存在的记录。工件不走 Query，就不用传。
+   */
+  queryKey?: readonly unknown[];
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
 
   async function run() {
@@ -38,6 +48,7 @@ export function DeleteButton({
         console.error("[loom] 删除失败：", data.error ?? res.status);
         return;
       }
+      if (queryKey) queryClient.removeQueries({ queryKey });
       router.refresh();
     } catch (e) {
       // eslint-disable-next-line no-console

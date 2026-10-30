@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   FolderOpen,
   LayoutTemplate,
@@ -16,6 +17,7 @@ import {
 
 import { cn } from "@/lib/utils";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
+import { conversationKey } from "@/lib/queries/conversation";
 import type { ConversationSummary } from "@/lib/chat/types";
 import type { Artifact } from "@/lib/artifacts/types";
 
@@ -58,6 +60,7 @@ export function SidebarContent({
   onClose?: () => void;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
@@ -127,6 +130,9 @@ export function SidebarContent({
           throw new Error(data.error ?? `HTTP ${res.status}`);
         }
         setConversations((prev) => prev.filter((c) => c.id !== item.id));
+        // 缓存里这条也要删掉：否则浏览器后退、或侧边栏还没刷新的瞬间点进去，
+        // 会命中缓存并显示一段已经不存在的对话。
+        queryClient.removeQueries({ queryKey: conversationKey(item.id) });
         // 删的正是当前会话：跳回新对话，否则页面上的内容会"指向一条已消失的记录"。
         if (item.id === activeId) router.push("/c/new");
       } catch (e) {
@@ -135,7 +141,7 @@ export function SidebarContent({
         setDeletingId(null);
       }
     },
-    [activeId, router],
+    [activeId, router, queryClient],
   );
 
   return (

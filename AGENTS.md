@@ -226,7 +226,7 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 | --- | --- |
 | `src/lib/query-client.ts` | `makeQueryClient()`——**服务端每次请求新建**，单例会跨用户串数据。`staleTime` 5min / `gcTime` 30min / `CACHE_BUSTER` |
 | `src/lib/queries/conversation.ts` / `.server.ts` | 同一个取数**两份实现**：客户端 fetch、服务端查库（Prisma 在浏览器跑不了）。**改结构要一起改** |
-| `src/components/chat/ChatPanel.tsx` | 拆两层：外壳取数，**数据就绪才挂内层**——`useChatStream` 的消息状态只在挂载那一刻初始化一次，晚到的数据进不去 |
+| `src/components/chat/ChatPanel.tsx` | 三层：外壳取数，**数据就绪才挂内层**——`useChatStream` 的消息状态只在挂载那一刻初始化一次，晚到的数据进不去。`key` 只加在最内层的 `ChatStream` 上（见 §5.6） |
 | `src/components/providers/QueryProvider.tsx` | `persistQueryClient` 落 IndexedDB。没用官方器的 `<PersistQueryClientProvider>`（它在恢复完成前挂起子树，SSR 首屏会白一下） |
 
 **失效用 `setQueryData`，不要用 `invalidateQueries`**：后者只是把条目标成 stale，下次读仍会
@@ -246,16 +246,30 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 **保存成功后 invalidate**（在 `use-conversation-sync`）——和以前"saving 的下降沿 → `reloadKey`"
 是同一个时机，但改由数据侧驱动，不用再把信号从 ChatPanel 一层层传下去。
 
-### 5.6 会被 key 重挂的组件，不要自己 fetch
+### 5.6 `key` 的范围要收到最小
 
-`ChatPanel` 靠 `key={conversationId}` 强制重挂（消息状态只在挂载时初始化，切换对话必须重挂
-才能读到新消息）。**任何在这个子树里的组件都会跟着重挂**——侧边栏就在里面，于是每次切换对话
-都重新挂载一次，自己 `useState + fetch` 的结果就是：每次都 loading、每次都发请求。
+`useChatStream` 的消息状态只在挂载那一刻初始化，所以切换对话**必须**重挂——但**只有它需要**。
+以前 `key` 加在整个 `ChatPanel` 上，于是顶栏、侧边栏全跟着重建：搜索词清空、列表滚回顶部、
+每次切换都把列表重新拉一遍。
 
-走 Query 缓存之后，重挂时直接命中缓存，既不等也不请求。
+现在是三层，`key` 只加在最内层：
 
-教训：**凡是处在会被 `key` / 路由切换重挂的子树里，数据都要走缓存**，不能靠"挂载时拉一次"。
-（侧边栏的搜索词、滚动位置仍会随重挂丢失——那需要把它移出这个子树，是布局层面的改动，暂不做。）
+```
+ChatPanel（外壳）     取数；不重挂（queryKey 变了，useQuery 自己会换数据）
+└ ChatPanelInner      顶栏（模型选择）+ 侧边栏；**不重挂**
+  └ ChatStream        key={conversationId}；**唯一重挂的部分**
+```
+
+代价：顶栏要显示的值（标题 / 保存状态 / 用量）**产生在重挂的部分、消费在不重挂的部分**，
+所以 `ChatStream` 用 `onMetaChange` 把 `StreamMeta` 报给上层。切换对话时上层还要立即作废
+上一份上报值，否则顶栏会先闪一帧**上一个对话**的标题——用"渲染时调整 state"处理（会立即
+重渲染，不会把那帧旧内容提交到 DOM）。
+
+两条教训：
+
+1. **会被重挂的组件不要自己 fetch**：数据走缓存，重挂时直接命中，既不等也不请求。
+2. **`key` 只包真正需要重新初始化的那部分**，别顺手把 UI 状态（搜索词、展开状态、
+   滚动位置）也搭进去。
 
 **改了缓存里的数据结构就改 `CACHE_BUSTER`**（`src/lib/query-client.ts`）：给 `ChatMessage` 加字段、
 改 queryKey 结构、换序列化方式都要改。否则"有旧缓存的用户"会拿旧结构跑新代码——这类问题只在他们

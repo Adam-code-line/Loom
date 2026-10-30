@@ -65,10 +65,13 @@ export default async function ConversationPage({
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
       <ChatPanel
-        // key 不能少：/c/<id1> → /c/<id2> 是同一个动态路由的参数变化，
-        // React 默认会复用组件实例，于是上一段对话的消息会留在屏幕上。
-        // 加上 key 强制重挂，ChatPanel 才会按新 id 重新取数。
-        key={conversationId}
+        // 这里**不加 key**：/c/<id1> → /c/<id2> 是同一个动态路由的参数变化，
+        // React 会复用组件实例——这正是我们要的（侧边栏的搜索词、展开状态、
+        // 滚动位置因此跨对话保留）。取数靠 useQuery 的 queryKey，它会自己换数据。
+        //
+        // 真正需要重挂的只有消息流：`useChatStream` 的消息状态是
+        // `useState(() => initialMessages)`，只在挂载那一刻读一次。那个 key 加在
+        // ChatPanel 内部的 ChatStream 上——范围收在那里，别再放大到这里。
         title={conversation?.title ?? "新对话"}
         conversationId={conversation?.id ?? null}
         initialModel={

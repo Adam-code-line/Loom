@@ -29,58 +29,61 @@ import {
 } from "@/components/render/block-context";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import { patchBlockContent } from "@/lib/chat/block-patch";
-import type { PatchBlockFn } from "@/lib/chat/block-patch";
-import type { ChatMessage, ModelOption } from "@/lib/chat/types";
+import type { ChatMessage, ChatUsage, ModelOption } from "@/lib/chat/types";
 
 /** 桌面端侧边栏展开状态的本地存储键。 */
 const SIDEBAR_STORAGE_KEY = "loom:chat-sidebar-open";
 
 /**
- * 对话面板容器：组合顶部 navbar + 左侧历史侧边栏 + 中部消息流 + 底部输入栏。
+ * ChatStream 上报给外层的值。
  *
- *   - 顶部：侧边栏开关 + Logo + 会话名 + ModelSwitcher + UsageBadge
- *   - 左侧：ChatSidebar（历史对话 / 导航入口），桌面可折叠、窄屏走抽屉
- *   - 中部：空态时显示 EmptyState 与示例 prompt，否则显示 MessageList
- *   - 底部：InputBar（输入 / 发送 / 停止 / 清空）
- *
- * 模型状态在 ChatPanel 层持有；变更后 useChatStream 的依赖更新，下次发送走新模型。
+ * 顶栏的标题 / 保存状态 / 用量都来自消息流内部（sync 与 stream），但顶栏不在
+ * 重挂范围内——它必须在上层，否则侧边栏的搜索词和滚动位置都留不住。所以这些
+ * 值要向上报一层。
  */
-function ChatPanelInner({
-  title,
+type StreamMeta = {
+  /** 已落库的会话 id；/c/new 在首条消息保存前是 null。 */
+  conversationId: string | null;
+  /** 服务端生成的标题（首条消息落库时产生）。 */
+  title: string | null;
+  saving: boolean;
+  totalUsage: ChatUsage;
+};
+
+const EMPTY_META: StreamMeta = {
+  conversationId: null,
+  title: null,
+  saving: false,
+  totalUsage: { inputTokens: 0, outputTokens: 0 },
+};
+
+/**
+ * 消息流：持有 `useChatStream` 与 `useConversationSync`，渲染消息区与输入栏。
+ *
+ * **这是唯一需要靠 `key` 重挂的部分**——`useChatStream` 的消息状态是
+ * `useState(() => initialMessages ?? [])`，只在挂载那一刻读一次，切换对话时
+ * 不重挂就读不到新对话的消息。
+ *
+ * 反过来，**不在这个组件里的东西都不会重挂**：顶栏的模型选择、侧边栏的展开
+ * 状态与搜索词、列表的滚动位置，切换对话时全部保留（以前整个面板都挂着 key，
+ * 侧边栏每次都被重建，搜索词和滚动位置也就每次都丢）。
+ */
+function ChatStream({
   conversationId = null,
   initialMessages,
-  initialModel,
   initialPrompt,
+  model,
+  onMetaChange,
 }: {
-  title: string;
   /** 服务端已存在的会话 id；/c/new 时为 null，会在发出第一条消息时创建。 */
   conversationId?: string | null;
   /** 历史消息。由外壳从 Query 缓存取来（首屏那份来自 SSR 预取 + hydrate）。 */
   initialMessages?: ChatMessage[];
-  /** 该会话上次使用的模型；决定刷新后下拉框显示什么。 */
-  initialModel?: ModelOption | null;
   initialPrompt?: string;
+  model: ModelOption;
+  /** 把顶栏要显示的值报给上层。引用必须稳定（上层用 useCallback 保证）。 */
+  onMetaChange: (meta: StreamMeta) => void;
 }) {
-  const [model, setModel] = useState<ModelOption>(
-    () => initialModel ?? defaultModelOption(),
-  );
-
-  // 侧边栏展开状态：默认展开，之后跟随用户上一次的选择（只在挂载后读，
-  // 避免服务端渲染与客户端首帧不一致）。
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
-    if (stored !== null) setSidebarOpen(stored === "1");
-  }, []);
-
-  useEffect(() => {
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarOpen ? "1" : "0");
-  }, [sidebarOpen]);
-
-  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
-
   // 提示词里包含"当前注册了哪些区块"，必须等客户端 Registry 初始化完成后再取。
   // 做成函数而不是常量：系统提示词里的区块清单按**本轮输入**裁剪（任务 5a），
   // 第一轮问文案、第五轮问落地页，需要的清单不一样。
@@ -106,6 +109,23 @@ function ChatPanelInner({
     isStreaming: stream.isStreaming,
   });
 
+  // 顶栏在上一层，这里把要用到的值报上去。依赖都是基本值 / 稳定引用，
+  // 不会因为上报动作本身再次触发（setState 用的对象每次新建，但依赖没变）。
+  useEffect(() => {
+    onMetaChange({
+      conversationId: sync.conversationId ?? null,
+      title: sync.title ?? null,
+      saving: sync.saving,
+      totalUsage: stream.totalUsage,
+    });
+  }, [
+    onMetaChange,
+    sync.conversationId,
+    sync.title,
+    sync.saving,
+    stream.totalUsage,
+  ]);
+
   // 首次进入页面如果带了 initialPrompt（例如从首页表单跳转过来的），
   // 自动把 prompt 作为首条用户消息发起请求。
   useEffect(() => {
@@ -129,34 +149,8 @@ function ChatPanelInner({
     void sync.clear();
   }, [stream, sync]);
 
-  // 侧边栏列表的刷新不再由这里驱动：列表走 Query，保存成功后由
-  // use-conversation-sync 直接 invalidate(["conversations"])，见那里的注释。
-
-  // 当前打开的会话：优先用服务端已落库的 id（/c/new 在首条消息保存后才会拿到）。
-  const activeConversationId = sync.conversationId ?? conversationId;
-
-  // 标题优先用服务端生成的（首条消息落库时产生），否则用调用方给的名字。
-  const headerTitle = sync.title ?? title;
-
-  // 块的交互上下文：对话里的块（图表等）拿到它之后，就能"以用户身份"发起追问。
-  // sendMessage 在生成中本就会自己拒绝，这里再给 canAsk 是为了让渲染器
-  // 提前收起可点样式，避免出现"看着能点、点了没反应"。
-  const { sendMessage, isStreaming } = stream;
-  const blockCtx = useMemo<BlockContextValue>(
-    () => ({
-      ask: (prompt: string) => void sendMessage(prompt),
-      canAsk: !isStreaming,
-      patch: () => {},
-      canPatch: false,
-    }),
-    [sendMessage, isStreaming],
-  );
-
   /**
-   * 就地编辑一个块：取出它的消息原文 → 按偏移替换那一段 → 写回消息。
-   *
-   * patch 必须由"知道自己在哪条消息里"的那一层来绑定（MessageBubble 会用
-   * 自己的 messageId 再包一层 Provider），放在这里只能拿到 messageId 参数。
+   * 就地编辑一个块的 props：改的是消息 content 里那一段，其余保持原样。
    *
    * messages 走 ref 读取而不是进依赖数组：stream.messages 每来一个 delta
    * 就是一个新数组，若进依赖，patchBlock 每次渲染都是新引用，
@@ -183,6 +177,122 @@ function ChatPanelInner({
     // 只依赖稳定的 setter：messages 已从 ref 读，引用因此可以跨帧不变。
     [stream.editMessageContent],
   );
+
+  // 块的交互上下文：对话里的块（图表等）拿到它之后，就能"以用户身份"发起追问。
+  // sendMessage 在生成中本就会自己拒绝，这里再给 canAsk 是为了让渲染器
+  // 提前收起可点样式，避免出现"看着能点、点了没反应"。
+  const { sendMessage, isStreaming } = stream;
+  const blockCtx = useMemo<BlockContextValue>(
+    () => ({
+      ask: (prompt: string) => void sendMessage(prompt),
+      canAsk: !isStreaming,
+      patch: () => {},
+      canPatch: false,
+    }),
+    [sendMessage, isStreaming],
+  );
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      {/* 中部对话流（可滚动） */}
+      <main className="flex-1 overflow-y-auto px-4">
+        {stream.messages.length === 0 ? (
+          <EmptyState onPick={onPickPrompt} />
+        ) : (
+          <BlockContextProvider value={blockCtx}>
+            <MessageList
+              messages={stream.messages}
+              isStreaming={stream.isStreaming}
+              onPatchBlock={patchBlock}
+            />
+          </BlockContextProvider>
+        )}
+        {stream.error && (
+          <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-destructive/30 bg-destructive/[0.04] p-4 text-destructive">
+            <p className="text-sm font-medium">生成出错</p>
+            <p className="mt-1 text-xs text-destructive/80">{stream.error}</p>
+          </div>
+        )}
+        {sync.error && (
+          <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-warning/40 bg-warning/[0.06] p-4 text-foreground">
+            <p className="text-sm font-medium">对话未能保存</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {sync.error}（内容仍在页面上，可继续对话，稍后会自动重试保存）
+            </p>
+          </div>
+        )}
+      </main>
+
+      {/* 底部输入栏（fixed 视觉，flex 自然占据底部） */}
+      <InputBar
+        isStreaming={stream.isStreaming}
+        onSend={stream.sendMessage}
+        onStop={stream.stop}
+        onReset={onReset}
+      />
+    </div>
+  );
+}
+
+/**
+ * 对话面板内层：顶栏 + 侧边栏 + 消息流。
+ *
+ * 这一层**不随对话切换重挂**——重挂范围收在 `ChatStream` 上（见那里的注释）。
+ * 于是顶栏的模型选择、侧边栏的展开状态与搜索词、列表的滚动位置都能跨对话保留。
+ */
+function ChatPanelInner({
+  title,
+  conversationId = null,
+  initialMessages,
+  initialModel,
+  initialPrompt,
+}: {
+  title: string;
+  /** 服务端已存在的会话 id；/c/new 时为 null。 */
+  conversationId?: string | null;
+  /** 历史消息，来自 Query 缓存。 */
+  initialMessages?: ChatMessage[];
+  /** 该会话上次使用的模型；决定刷新后下拉框显示什么。 */
+  initialModel?: ModelOption | null;
+  initialPrompt?: string;
+}) {
+  const [model, setModel] = useState<ModelOption>(
+    () => initialModel ?? defaultModelOption(),
+  );
+
+  // 侧边栏展开状态：默认展开，之后跟随用户上一次的选择（只在挂载后读，
+  // 避免服务端渲染与客户端首帧不一致）。
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+    if (stored !== null) setSidebarOpen(stored === "1");
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarOpen ? "1" : "0");
+  }, [sidebarOpen]);
+
+  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+
+  // 消息流上报上来的值（标题 / 保存状态 / 用量）。
+  const [meta, setMeta] = useState<StreamMeta>(EMPTY_META);
+  const onMetaChange = useCallback((next: StreamMeta) => setMeta(next), []);
+
+  // 切换对话时立刻作废上一份上报值，否则顶栏会先显示一帧**上一个对话**的标题。
+  // 这是 React 认可的"渲染时调整 state"写法：会立即重渲染，不会把那帧旧内容
+  // 提交到 DOM。
+  const [metaOwner, setMetaOwner] = useState<string | null>(conversationId);
+  if (metaOwner !== conversationId) {
+    setMetaOwner(conversationId);
+    setMeta(EMPTY_META);
+  }
+
+  // 当前打开的会话：优先用服务端已落库的 id（/c/new 在首条消息保存后才会拿到）。
+  const activeConversationId = meta.conversationId ?? conversationId;
+  // 标题优先用服务端生成的（首条消息落库时产生），否则用调用方给的名字。
+  const headerTitle = meta.title ?? title;
 
   return (
     <div className="flex h-screen flex-col bg-transparent">
@@ -228,13 +338,13 @@ function ChatPanelInner({
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {/* 保存状态：只有落库的会话才需要提示，新建未落库时不显示，
                 避免"已保存"出现在其实还没有任何记录的时刻。 */}
-            {sync.conversationId ? (
+            {meta.conversationId ? (
               <span className="hidden text-[11px] text-muted-foreground sm:inline">
-                {sync.saving ? "保存中…" : "已保存"}
+                {meta.saving ? "保存中…" : "已保存"}
               </span>
             ) : null}
             <ModelSwitcher value={model} onChange={setModel} />
-            <UsageBadge usage={stream.totalUsage} />
+            <UsageBadge usage={meta.totalUsage} />
           </div>
         </div>
       </header>
@@ -250,46 +360,15 @@ function ChatPanelInner({
           onCloseMobile={closeMobileSidebar}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          {/* 中部对话流（可滚动） */}
-          <main className="flex-1 overflow-y-auto px-4">
-            {stream.messages.length === 0 ? (
-              <EmptyState onPick={onPickPrompt} />
-            ) : (
-              <BlockContextProvider value={blockCtx}>
-                <MessageList
-                  messages={stream.messages}
-                  isStreaming={stream.isStreaming}
-                  onPatchBlock={patchBlock}
-                />
-              </BlockContextProvider>
-            )}
-            {stream.error && (
-              <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-destructive/30 bg-destructive/[0.04] p-4 text-destructive">
-                <p className="text-sm font-medium">生成出错</p>
-                <p className="mt-1 text-xs text-destructive/80">
-                  {stream.error}
-                </p>
-              </div>
-            )}
-            {sync.error && (
-              <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-warning/40 bg-warning/[0.06] p-4 text-foreground">
-                <p className="text-sm font-medium">对话未能保存</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {sync.error}（内容仍在页面上，可继续对话，稍后会自动重试保存）
-                </p>
-              </div>
-            )}
-          </main>
-
-          {/* 底部输入栏（fixed 视觉，flex 自然占据底部） */}
-          <InputBar
-            isStreaming={stream.isStreaming}
-            onSend={stream.sendMessage}
-            onStop={stream.stop}
-            onReset={onReset}
-          />
-        </div>
+        {/* key 只加在消息流上：切换对话时只有它重挂，侧边栏和顶栏都原地不动。 */}
+        <ChatStream
+          key={conversationId ?? ""}
+          conversationId={conversationId}
+          initialMessages={initialMessages}
+          initialPrompt={initialPrompt}
+          model={model}
+          onMetaChange={onMetaChange}
+        />
       </div>
     </div>
   );
@@ -310,6 +389,9 @@ function ChatPanelInner({
  *
  * 顺带修掉一个隐患：以前 `initialPrompt` 的自动发送跑在挂载时，而那时
  * 消息可能还没到；现在内层挂载时数据必然就绪，不会误判成"空对话"。
+ *
+ * 注意 key 不在这里：切换对话时外壳不重挂（useQuery 的 queryKey 变了会自己
+ * 取新数据），重挂范围收在最内层的 ChatStream 上。
  */
 export function ChatPanel(props: {
   title: string;

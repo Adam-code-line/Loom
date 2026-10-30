@@ -31,7 +31,8 @@
 - **工具产出块**：`emit_chart` / `emit_table` / `emit_form`，模型只填参数；参数校验失败**回传错误让模型自愈**
 - **扩展包机制**：一组扩展 + 能力声明（`network` / `storage` / `tools` / `vision`），缺能力就在加载期降级并说明原因，不会"装了但静默失效"
 - **工件 = 块的仓库**：对话里点块上的「转工件」收进来，可改名、可移除块、可发布为只读快照 `/p/<shareId>`（重复发布链接不变）
-- **持久化**：SQLite（Prisma）七张表；消息按 id 幂等同步，块单独建索引行
+- **对话缓存**：消息走 TanStack Query —— 切换对话命中缓存不发请求，断网时从 IndexedDB 兜底；首屏由服务端预取，刷新不 loading
+- **持久化**：PostgreSQL（Prisma）七张表；消息按 id 幂等同步，块单独建索引行
 - **演示模式**：一个 API Key 都没配也有离线 Provider 播放全部能力；配好 Key 后自动消失
 
 ## 快速开始
@@ -45,7 +46,9 @@ pnpm dev                             # http://localhost:3000
 
 > 不配任何 Key 也能跑：进入"演示模式（无需 Key）"，
 > 可完整体验块协议 → 流式渲染 → 工具产块 → 收藏成工件的全链路。
-> 数据库未配置 `DATABASE_URL` 时自动落到 `<项目根>/data/app.db`。
+> 数据库是**本机 PostgreSQL**（开机自启的 Windows 服务，**不随 `pnpm dev` 启停**）。
+> 连不上先跑 `pnpm db:status` —— 它会直接告诉你该执行哪条命令。
+> 注意 `pnpm dev` 起成功不代表库通了：Prisma 是懒连接，打开 `/projects`（会查库）才算真验证过。
 
 ### 环境变量（`.env.local`，按需填写）
 
@@ -56,7 +59,7 @@ pnpm dev                             # http://localhost:3000
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Google Gemini（填任一即可） |
 | `DEEPSEEK_API_KEY` | DeepSeek |
 | `CUSTOM_OPENAI_BASE_URL` / `CUSTOM_OPENAI_API_KEY` / `CUSTOM_OPENAI_MODELS` | 任意 OpenAI-兼容网关（默认指向本机 Ollama） |
-| `DATABASE_URL` | SQLite 路径；缺省时用 `data/app.db`，生产建议配绝对路径 |
+| `DATABASE_URL` | PostgreSQL 连接串。**必须写在 `.env` 而不是 `.env.local`**（Prisma CLI 只读前者）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | `LOOM_CAPABILITIES` | 覆盖宿主能力，逗号分隔。默认 `network,storage,tools`；加 `vision` 可激活需要视觉的扩展包 |
 | `LOOM_DISABLE_PACKS` | 显式禁用某个扩展包（逗号分隔的 pack id） |
 
@@ -77,10 +80,13 @@ pnpm dev                             # http://localhost:3000
 │   │   ├── chat/                   # ChatPanel / MessageList / ChatBlock（就地编辑）/ ModelSwitcher…
 │   │   ├── render/                 # BlockScheduler + 各类块渲染器
 │   │   ├── blocks/                 # 工件白名单区块（hero / features / faq / cta / stats…）
-│   │   └── workspace/              # WorkspaceShell（块仓库）/ PublishControl / FieldControl
+│   │   ├── workspace/              # WorkspaceShell（块仓库）/ PublishControl / FieldControl
+│   │   └── providers/              # QueryProvider（Query + devtools + IndexedDB 持久化）
 │   ├── content/
 │   │   └── landing.ts              # 首页全部文案（改首页文字只改这里）
 │   ├── lib/
+│   │   ├── query-client.ts         # QueryClient 工厂（**服务端每次请求新建**）+ 持久化常量
+│   │   ├── queries/                # conversation.ts（客户端 fetch）/ .server.ts（服务端查库）
 │   │   ├── extensions/             # 运行时注册表 + 加载器（扩展机制核心）
 │   │   ├── llm/                    # Provider 接口、SSE 解析、各家适配与工厂
 │   │   ├── chat/                   # 块协议 schema / 增量解析器 / 系统提示词 / 目录注入 / 内置工具
@@ -165,6 +171,7 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
 | [`docs/故障-扩展入口的循环依赖.md`](./docs/故障-扩展入口的循环依赖.md) | 一次真实的启动崩溃与修复 |
 | [`docs/技术难点与踩坑记录.md`](./docs/技术难点与踩坑记录.md) | 注册表生命周期、SSE 适配、流式陷阱、持久化取舍 |
 | [`docs/未来可能的扩展（暂不做）.md`](./docs/未来可能的扩展（暂不做）.md) | 四项刻意不做的增量 + 触发条件 |
+| [`docs/对话缓存方案.md`](./docs/对话缓存方案.md) | 对话/消息缓存：为什么做、四层设计、五步实施记录（§13）。**动消息加载前先看它** |
 | [`PLAN.md`](./PLAN.md) | 实施计划与里程碑 |
 
 ## 当前进度
@@ -181,6 +188,10 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
 
 工件工作台已按计划**降级成"块的仓库 / 收藏夹"**（删掉 iframe 预览、检视器、区块库、台内对话），
 把重心收回到对话本身。
+
+**对话缓存（2026-10-30 完成）**：消息改走 TanStack Query —— 切换对话命中内存缓存不发请求，
+首屏由服务端预取（刷新不 loading），断网时从 IndexedDB 兜底。详见
+[`docs/对话缓存方案.md`](./docs/对话缓存方案.md)。
 
 刻意不做、等条件成熟再取的增量见
 [`docs/未来可能的扩展（暂不做）.md`](./docs/未来可能的扩展（暂不做）.md)。

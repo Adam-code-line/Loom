@@ -76,7 +76,7 @@ flowchart TB
     ExP[src/extensions/providers]
     ExT[src/extensions/themes]
   end
-  subgraph DB[(SQLite)]
+  subgraph DB[(PostgreSQL)]
     Tables[ModelConfig / Conversation / Message / Block / Artifact / Snapshot / Extension]
   end
 
@@ -102,7 +102,7 @@ D:\code\loom\
 ├── instrumentation.ts                       ← 启动钩子（注册表哨兵）
 ├── prisma/
 │   └── schema.prisma                        ← 七张表
-├── data/app.db                              ← SQLite（gitignored，缺省兜底路径）
+├── data/app.db                              ← 旧 SQLite 文件（2026-10-30 起停用，保留作备份；现在用本机 PostgreSQL）
 └── src/
     ├── app/
     │   ├── layout.tsx / page.tsx            ← 首页（展示注册表统计）
@@ -124,8 +124,11 @@ D:\code\loom\
     │   ├── render/                          ← BlockScheduler + Markdown/Chart/Canvas/Component/Artifact 五类渲染器
     │   ├── blocks/                          ← 工件白名单区块（hero/features/gallery/stats/testimonial/faq/cta/footer + registry）
     │   ├── workspace/                       ← WorkspaceShell / PreviewPane / Inspector / FieldControl / BlockLibrary / ArtifactChat / PublishControl / StatusBar
-    │   └── preview/PreviewFrame.tsx
+    │   ├── preview/PreviewFrame.tsx
+    │   └── providers/                       ← QueryProvider（Query + devtools + IndexedDB 持久化）
     ├── lib/
+    │   ├── query-client.ts                  ← QueryClient 工厂（**服务端 per-request**）+ 持久化常量
+    │   ├── queries/                         ← conversation.ts（客户端 fetch）/ conversation.server.ts（服务端查库）
     │   ├── extensions/                      ← types / registry / loader / builtins / reset / metadata（扩展机制核心）
     │   ├── llm/                             ← index / sse + providers/{openai, anthropic, google, deepseek, openai-compatible}
     │   ├── chat/                            ← blocks-schema / blocks-parser / system-prompt / block-catalog / builtin-blocks / markdown / types
@@ -199,6 +202,12 @@ D:\code\loom\
 
 ### 计划外完成
 
+- **对话缓存（2026-10-30）**：消息从 RSC props 改成 TanStack Query 客户端取数 ——
+  服务端预取 + `HydrationBoundary`（刷新不 loading）、切换对话命中内存缓存不发请求、
+  IndexedDB 持久化（断网兜底）、保存/删除后同步失效。新依赖：
+  `@tanstack/react-query` / `@tanstack/react-query-persist-client` /
+  `@tanstack/query-async-storage-persister` / `idb-keyval`（**全部 5.105.0 系，必须同版本**），
+  devtools 在 `devDependencies`。方案与五步实施记录见 `docs/对话缓存方案.md` §13
 - **离线演示 Provider**（`src/extensions/providers/demo.ts`）：无任何 Key 时注册，
   播放覆盖五类块的预置内容流——"克隆即演示"，配好 Key 自动消失
 - **分模块 git 历史**：10 批提交（骨架 → 扩展层 → 工件模型 → 块协议 → LLM 网关 →
@@ -280,6 +289,7 @@ export type Theme = {
 
 - **Milestone 1–6 已全部完成**（含演示模式、公开分享、扩展管理页）
 - **Milestone 7（待办）**：CloudStudio 部署 + 端到端验收 + 三份指南文档
+- **对话缓存已完成**（2026-10-30，计划外）：消息走 TanStack Query，详见上方"计划外完成"
 - **工程状态**：git 历史已按模块分 10 批提交（未推送）；
   `.env.local` 当前为空（走演示模式 + db 兜底路径）；
   无 `.gitattributes`（跨平台协作前建议补 `eol=lf`）

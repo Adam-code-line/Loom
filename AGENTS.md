@@ -13,13 +13,15 @@
 Loom 是一个 **AI 对话的富渲染、富交互平台**（Next.js 15）。
 AI 的回复不是"一段文字"，而是**一串类型化块**——流式解析、逐块渲染，块还能点、能改、能回问。
 
-最重要的三条规矩（违反了会出真故障）：
+最重要的四条规矩（违反了会出真故障）：
 
 1. 扩展文件**只能** `import { … } from "@/lib/extensions"`。写 `@/lib/extensions/loader` 会成环，
    表现为 `Cannot read properties of undefined (reading 'registerXxx')`。
 2. **改颜色只改 `src/lib/theme/tokens.ts`**。其它任何文件（含 `globals.css`）都不写颜色字面量。
 3. 改完跑 `npx tsc --noEmit` + 相关 `verify/*.ts`。构建通过不等于运行时对——涉及扩展加载的改动要
    真正起一次服务验证（那条循环依赖故障就是在打包后才暴露的）。
+4. 服务端的 QueryClient **必须每次请求新建**（`makeQueryClient()`）。Node 里模块级单例会被所有
+   请求共享，用户 A 的对话数据会被用户 B 读到（见 §5.5）。
 
 ---
 
@@ -35,9 +37,10 @@ AI 的回复不是"一段文字"，而是**一串类型化块**——流式解�
 | LLM | Vercel AI SDK 3 + `@ai-sdk/{openai,anthropic,google}` | 另有自写的 OpenAI-兼容适配，覆盖任意网关 |
 | 数据 | Prisma 5 + PostgreSQL 18（本机） | 7 张表。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
+| 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 
-**没有**的东西：没有状态管理库（用模块级缓存 + 订阅）、没有组件库依赖（shadcn 风格手写）、
-没有测试框架（回归靠 `verify/` 下的脚本）。
+**没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
+没有组件库依赖（shadcn 风格手写）、没有测试框架（回归靠 `verify/` 下的脚本）。
 
 > 2026-10-30 已从 SQLite 迁到本机 PostgreSQL（记录见 `docs/对话缓存方案.md` §12）。
 > 原 `data/app.db` 已停用，保留作备份。业务代码一行没改。
@@ -118,8 +121,11 @@ src/
 │   ├── chat/                                          ChatPanel / MessageList / ChatBlock（就地编辑入口）/ BlockActions（转工件）
 │   ├── render/                  BlockScheduler + 各类块渲染器
 │   ├── blocks/                  工件白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text）
-│   └── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
+│   ├── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
+│   └── providers/               QueryProvider（Query + devtools + IndexedDB 持久化）
 ├── lib/
+│   ├── query-client.ts          ★ QueryClient 工厂（**服务端 per-request**）+ 持久化常量
+│   ├── queries/                 conversation.ts（客户端 fetch）/ .server.ts（服务端直查库）
 │   ├── extensions/              ★ 扩展机制核心：registry / loader / builtins / types
 │   ├── llm/                     Provider 接口 + SSE 解析 + 各家适配 + 工厂
 │   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt /
@@ -188,6 +194,9 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 块从对话到工件的唯一通路：对话里块上的「转工件」/「整条转工件」（`BlockActions`）→
 `promote.ts` 折算 → `store.createAndSave` → 跳转 `/workspace/<id>`。
 
+历史消息的加载**不在这条链上**：`page.tsx` 服务端预取 → `dehydrate` → `HydrationBoundary`
+→ 客户端 `useQuery` 命中 → `ChatPanel` 内层才挂载（详见 §5.5）。
+
 ### 5.4 工件（不是页面编辑器）
 
 工件 = **一批块的收藏**。`/workspace/[id]` 只做：展示每块（用它自己的渲染器）、移除块、改名、
@@ -195,6 +204,43 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 改内容请在对话里让它重新产出一块。
 
 分享：`POST /api/publish` 生成冻结快照，`/p/<shareId>` 服务端渲染；重复发布复用同一 shareId，链接不变。
+
+### 5.5 对话缓存（TanStack Query）
+
+对话的**消息**不走 RSC props 了，走 Query。四条路径分别落在哪：
+
+```
+首屏（刷新 / 分享进入）   page.tsx 服务端预取（queryFn 直接查库，不发 HTTP）
+                        → dehydrate → HydrationBoundary → 客户端首帧命中，不 loading
+切换对话                 命中内存缓存 → 不发请求（staleTime 5 分钟）
+刷新                     走 SSR 预取；IndexedDB 里那份更旧，不会被采用
+断网时切换对话           IndexedDB 兜底 ← 这才是持久化的作用，不是"刷新更快"
+```
+
+> 别把"刷新秒开"算到 IndexedDB 头上：那是**服务端预取**做到的。刷新时服务端已经查库并把数据
+> 随 HTML 下发了，磁盘里那份反而更旧（合并时按 `dataUpdatedAt` 比较，不会覆盖新的）。
+
+**四个关键位置**：
+
+| 位置 | 要点 |
+| --- | --- |
+| `src/lib/query-client.ts` | `makeQueryClient()`——**服务端每次请求新建**，单例会跨用户串数据。`staleTime` 5min / `gcTime` 30min / `CACHE_BUSTER` |
+| `src/lib/queries/conversation.ts` / `.server.ts` | 同一个取数**两份实现**：客户端 fetch、服务端查库（Prisma 在浏览器跑不了）。**改结构要一起改** |
+| `src/components/chat/ChatPanel.tsx` | 拆两层：外壳取数，**数据就绪才挂内层**——`useChatStream` 的消息状态只在挂载那一刻初始化一次，晚到的数据进不去 |
+| `src/components/providers/QueryProvider.tsx` | `persistQueryClient` 落 IndexedDB。没用官方器的 `<PersistQueryClientProvider>`（它在恢复完成前挂起子树，SSR 首屏会白一下） |
+
+**失效用 `setQueryData`，不要用 `invalidateQueries`**：后者只是把条目标成 stale，下次读仍会
+**先返回旧数据**再后台刷新；而 `ChatPanel` 的消息状态在挂载那一刻就定了，旧数据一进去就出不来
+——表现为"切走再切回，看到编辑前的内容"。保存成功后直接把最新的 `messages` 写进去，最准且省一次
+往返（在 `use-conversation-sync` 里）。删除对话用 `removeQueries`——浏览器后退是真实场景，留着
+缓存会显示一条已经不存在的对话。
+
+**改了缓存里的数据结构就改 `CACHE_BUSTER`**（`src/lib/query-client.ts`）：给 `ChatMessage` 加字段、
+改 queryKey 结构、换序列化方式都要改。否则"有旧缓存的用户"会拿旧结构跑新代码——这类问题只在他们
+身上出现，很难复现。
+
+调试：`pnpm dev` 后左下角有 devtools 浮标，直接看 query 的 `fresh` / `stale` / `fetching` /
+`inactive` 标签，比去 Network 面板数请求快得多。生产不加载（dynamic import + `NODE_ENV` 判断）。
 
 ---
 
@@ -251,6 +297,10 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 8. **首页文案只在 `src/content/landing.ts` 改**，不要在 `page.tsx` 里写死；数量不写进数据文件
    （从 `registryStats()` 实时读，否则加一个扩展就过期一次）。
 9. **提交前**：`npx tsc --noEmit` + 相关 verify；涉及扩展加载的改动还要真起一次服务（见 §3）。
+10. **服务端 QueryClient 必须每次请求新建**（`makeQueryClient()`），绝不用模块级单例（§5.5）。
+11. **改了缓存里的数据结构就改 `CACHE_BUSTER`**（`src/lib/query-client.ts`）。
+12. **失效缓存用 `setQueryData` 写最新数据**，不要用 `invalidateQueries`；删除用 `removeQueries`（§5.5）。
+13. **取数函数有两份**（客户端 fetch / 服务端查库），改消息结构时两处一起改。
 
 ---
 
@@ -287,6 +337,17 @@ Prisma CLI 只读 `.env`，不读 `.env.local`——后者是 Next 的约定，P
 删掉页面后 `.next/types` 里还有旧的类型文件，`tsc --noEmit` 会报"找不到模块"。
 `Remove-Item -Recurse .next` 后重新 build 即可。
 
+**8.7 客户端缓存不更新 = 编辑看起来丢了（改成客户端取数后引入）**
+保存成功但缓存里还是旧数据时，切走再切回会看到**编辑前**的内容。更麻烦的是：即使缓存过期后台
+拉到了新数据，`ChatPanel` 已经挂载完毕，`useState` 不会再读——**显示不会自动修正**。所以保存
+成功后必须 `setQueryData` 直接写（`use-conversation-sync`）。走 RSC 时每次切回都重新查库，没有
+这个问题。详见 `docs/对话缓存方案.md` §13.6。
+
+**8.8 `prefetchQuery` 在 5.105.0 已弃用**
+`@tanstack/query-core@5.105.0` 把 `prefetchQuery` / `fetchQuery` 标了 `@deprecated`，替代是
+`queryClient.query(options)`（要忽略错误就 `.catch(noop)`），下个大版本移除。语义等价，换一下即可
+——IDE 会在调用处画删除线，但 `tsc` 不报错（它只是警告），容易漏掉。
+
 ---
 
 ## 9. 当前状态
@@ -297,6 +358,10 @@ Prisma CLI 只读 `.env`，不读 `.env.local`——后者是 Next 的约定，P
 **刻意不做**（有触发条件，别提前做，尤其"引用来源块"——没有检索时做引用等于教模型编出处）：
 接真实数据源 / 可运行代码预览块 / 引用来源块 / 事件回传 `emit`（等第二个消费者）。
 理由与触发条件见 `docs/未来可能的扩展（暂不做）.md`。
+
+**对话缓存（2026-10-30）**：方案五步**全部实施完** —— 取数接口（复用现有 `GET /api/conversations/[id]`）、
+客户端 `useQuery`、SSR 预取、IndexedDB 持久化、失效。消息现在走 Query 而不是 RSC props，改动这块
+前先看 §5.5 与 `docs/对话缓存方案.md` §13。
 
 ---
 
@@ -311,7 +376,7 @@ Prisma CLI 只读 `.env`，不读 `.env.local`——后者是 Next 的约定，P
 | `docs/任务5-成功率与扩展包.md` | 改提示词、示例、扩展包时 |
 | `docs/块匹配与增量解析机制.md` / `流式渲染性能优化.md` | 动解析器或渲染性能时 |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
-| `docs/对话缓存方案.md` | 动对话/消息缓存，或数据库要上云前；§12 是 SQLite→PostgreSQL 迁移记录 |
+| `docs/对话缓存方案.md` | 动对话/消息缓存（§13 是五步实施记录，已全部完成）；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |
 | `docs/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
 | `PLAN.md` | 里程碑进度 |

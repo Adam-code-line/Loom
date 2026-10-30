@@ -34,8 +34,26 @@ export function route<A extends unknown[]>(
       return await handler(...args);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
+      /**
+       * 除了 message 还要打 code / meta。
+       *
+       * Prisma 的错误把最关键的信息放在这两个字段里：P2002（唯一约束冲突）
+       * 的**冲突字段**在 meta.target，错误码在 code。而 message 常常只是一句
+       * "Unique constraint failed on the (not available)"——不知道是哪个表、
+       * 哪个约束，根本没法定位。
+       *
+       * 只打 message 的那版让我们在一次 P2002 上查了很久：翻遍并发、StrictMode、
+       * 残留唯一约束，全都靠猜，因为日志里就是没有那两个字段。
+       */
+      const { code, meta } = (e ?? {}) as { code?: string; meta?: unknown };
       // eslint-disable-next-line no-console
-      console.error("[loom] API 错误：", message);
+      console.error(
+        "[loom] API 错误：",
+        code ? `[${code}]` : "[无 code]",
+        meta ? JSON.stringify(meta) : "[无 meta]",
+        "\n",
+        message,
+      );
       return Response.json({ error: message }, { status: 500 });
     }
   };

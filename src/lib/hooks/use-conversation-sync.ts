@@ -54,14 +54,29 @@ export function useConversationSync(options: {
   const queryClient = useQueryClient();
 
   const [id, setId] = useState<string | null>(conversationId);
+  /**
+   * id 的 ref 副本：**persist 里一律读它，state 那份只用来渲染**。
+   *
+   * 为什么不能直接用 state 的 id：persist 会在内部 setId（/c/new 的第一次
+   * 保存要先创建会话），而 id 一旦进 effect 的依赖数组，setId 就会让 effect
+   * **立刻重跑**——那时第一次保存的 POST messages 还在途中、savedSignature
+   * 也还没写上，于是第二个请求带着同一批 message id 并发发出；服务端两边都
+   * 查不到这条消息、都走 create，后到的撞主键（P2002），表现就是"新对话
+   * 保存失败、侧边栏里也看不到它"。详见 `docs/技术难点与踩坑记录.md` §9.6。
+   */
+  const idRef = useRef<string | null>(conversationId);
   const [title, setTitle] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 保存途中内容又变了时，用它再触发一次同步（见 persist 的 finally）。 */
+  const [retryTick, setRetryTick] = useState(0);
 
   /** 上一次成功落库的内容签名，用来跳过重复同步。 */
   const savedSignature = useRef<string>("");
   /** 是否已经清空过：清空后本地消息为空，不应该再触发"创建会话"。 */
   const clearedRef = useRef(false);
+  /** 是否有请求正在途中。挡并发——同一个 message id 被两个请求同时 upsert 会撞主键。 */
+  const inFlightRef = useRef(false);
 
   /**
    * 内容签名：id + 长度 + 内容哈希。
@@ -72,19 +87,27 @@ export function useConversationSync(options: {
   const signature = messages
     .map((m) => `${m.id}:${m.content.length}:${hashText(m.content)}`)
     .join("|");
+  /** 最新签名的 ref：保存完成后要拿它比对"期间内容是否又变了"，闭包里的已过期。 */
+  const signatureRef = useRef(signature);
+  signatureRef.current = signature;
 
   useEffect(() => {
     if (isStreaming) return;
     if (messages.length === 0) return;
     if (signature === savedSignature.current) return;
+    // 上一个请求还在途中就别再发：同一批 message id 被两个请求同时 upsert
+    // 会撞主键（见 idRef 的注释）。这次要存的改动不会丢——保存成功后若发现
+    // 内容又变了，会由 retryTick 再补一次。
+    if (inFlightRef.current) return;
 
     let cancelled = false;
 
     async function persist() {
+      inFlightRef.current = true;
       setSaving(true);
       setError(null);
       try {
-        let targetId = id;
+        let targetId = idRef.current;
 
         if (!targetId) {
           const created = await fetch("/api/conversations", {
@@ -101,9 +124,14 @@ export function useConversationSync(options: {
           }
           targetId = data.conversation.id;
           if (cancelled) return;
+          idRef.current = targetId;
           setId(targetId);
           // 只改地址栏，不触发导航（见文件头说明）。
           window.history.replaceState(null, "", `/c/${targetId}`);
+          // 会话在这一刻已经存在了，列表就该在这里出现它——不要等消息保存完。
+          // 以前只挂在"整轮成功"之后，于是消息那步一失败，侧边栏里就看不到
+          // 这条其实已经建好的会话（库里却已经躺着一个没有消息的空会话）。
+          void queryClient.invalidateQueries({ queryKey: conversationsKey() });
         }
 
         const res = await fetch(`/api/conversations/${targetId}/messages`, {
@@ -143,14 +171,23 @@ export function useConversationSync(options: {
             }),
           );
 
-          // 侧边栏列表也该更新了：新建的会话、服务端生成的标题、最后一条消息
-          // 的预览都在这一刻变了。这是唯一合适的时机——保存进行中拉列表
-          // 只会拉到旧数据（以前用"saving 的下降沿"触发，现在直接在这里）。
+          // 整轮保存成功后还要再刷一次列表：服务端生成的标题、最后一条消息
+          // 的预览都在这一刻才定下来（创建会话那次刷新时它们还没有）。
           void queryClient.invalidateQueries({ queryKey: conversationsKey() });
+
+          // 保存期间内容又变了（例如用户在保存途中又编辑了一个块）：那次改动
+          // 被上面的 in-flight 检查挡掉了，这里补一次，否则它要等到下次内容
+          // 变化才落库。
+          //
+          // 只放在成功分支：失败时若也触发，就会"失败 → 重试 → 再失败"地
+          // 无限打下去。失败的内容会在用户下一次改动时随整批消息一起重发
+          // （接口是幂等的整批 upsert），那正是顶栏提示说的"稍后自动重试"。
+          if (signatureRef.current !== signature) setRetryTick((t) => t + 1);
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       } finally {
+        inFlightRef.current = false;
         if (!cancelled) setSaving(false);
       }
     }
@@ -160,8 +197,12 @@ export function useConversationSync(options: {
       cancelled = true;
     };
     // signature 已经编码了 messages 的内容，因此不必把 messages 本身放进依赖。
+    //
+    // id **刻意不在**依赖里：persist 会在内部创建会话并 setId，把 id 放进依赖
+    // 就等于让它自己把自己重跑一次，从而并发发出两个 POST messages（见 idRef
+    // 的注释）。persist 读的是 idRef.current。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, isStreaming, id, providerId, modelId]);
+  }, [signature, isStreaming, providerId, modelId, retryTick]);
 
   /** 切换模型时同步到会话上：让"这个会话用什么模型"在刷新后仍然成立。 */
   useEffect(() => {

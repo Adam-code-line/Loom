@@ -48,6 +48,14 @@ type StreamMeta = {
   title: string | null;
   saving: boolean;
   totalUsage: ChatUsage;
+  /**
+   * 侧边栏占位条目的预览文字。非 null 表示"这条对话是本页刚发起的、服务端
+   * 还没有它"，侧边栏据此显示一个 loading 的占位行。
+   *
+   * 取自**路由参数** conversationId 而不是 sync.conversationId：后者保存成功
+   * 就有值了，而那时列表可能还没刷新完，占位会先消失、留一帧空白。
+   */
+  pendingPreview: string | null;
 };
 
 const EMPTY_META: StreamMeta = {
@@ -55,6 +63,7 @@ const EMPTY_META: StreamMeta = {
   title: null,
   saving: false,
   totalUsage: { inputTokens: 0, outputTokens: 0 },
+  pendingPreview: null,
 };
 
 /**
@@ -109,6 +118,18 @@ function ChatStream({
     isStreaming: stream.isStreaming,
   });
 
+  /**
+   * 侧边栏占位条目的预览文字：首条消息已发出、但服务端还没有这条会话。
+   *
+   * 判据用**路由参数** `conversationId` 而不是 `sync.conversationId`：后者在
+   * 保存成功那一刻就有值了，而此时列表可能还没刷新完——占位会先撤掉、真实
+   * 条目还没来，中间空一帧。路由参数在 /c/new 期间恒为 null（`replaceState`
+   * 不会改 React 的 props），所以这个信号会一直保持到侧边栏自己看到真实条目。
+   */
+  const pendingPreview = conversationId
+    ? null
+    : (stream.messages.find((m) => m.role === "user")?.content ?? null);
+
   // 顶栏在上一层，这里把要用到的值报上去。依赖都是基本值 / 稳定引用，
   // 不会因为上报动作本身再次触发（setState 用的对象每次新建，但依赖没变）。
   useEffect(() => {
@@ -117,6 +138,7 @@ function ChatStream({
       title: sync.title ?? null,
       saving: sync.saving,
       totalUsage: stream.totalUsage,
+      pendingPreview,
     });
   }, [
     onMetaChange,
@@ -124,6 +146,7 @@ function ChatStream({
     sync.title,
     sync.saving,
     stream.totalUsage,
+    pendingPreview,
   ]);
 
   // 首次进入页面如果带了 initialPrompt（例如从首页表单跳转过来的），
@@ -357,6 +380,13 @@ function ChatPanelInner({
           open={sidebarOpen}
           mobileOpen={mobileSidebarOpen}
           activeId={activeConversationId}
+          // 侧边栏的占位条目：/c/new 首条消息已发出、服务端还没有这条会话时
+          // 先插一条 loading 行，等真实条目进列表再撤掉（见 SidebarContent）。
+          pending={
+            meta.pendingPreview
+              ? { preview: meta.pendingPreview, saving: meta.saving }
+              : null
+          }
           onCloseMobile={closeMobileSidebar}
         />
 

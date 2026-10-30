@@ -278,6 +278,28 @@ ChatPanel（外壳）     取数；不重挂（queryKey 变了，useQuery 自己
 调试：`pnpm dev` 后左下角有 devtools 浮标，直接看 query 的 `fresh` / `stale` / `fetching` /
 `inactive` 标签，比去 Network 面板数请求快得多。生产不加载（dynamic import + `NODE_ENV` 判断）。
 
+### 5.7 新对话的侧边栏占位条目
+
+新对话的第一条消息发出后，服务端要等**这轮回复结束**才建会话（接口是"整批消息 + 会话
+一起落库"）。在那之前侧边栏什么都不显示，用户会以为"发出去了但这轮没被记住"。所以插一条
+**客户端的假行**：长得像一条对话、带 loading 指示、**不可点**（服务端还没有它）。
+
+传递链（跨越"重挂的那层"和"不重挂的那层"，所以走 §5.6 那条上报通道）：
+
+```
+ChatStream（重挂）  StreamMeta.pendingPreview
+  → ChatPanelInner（不重挂）→ ChatSidebar → SidebarContent 的 PendingRow
+```
+
+两个容易写错的点，都跟"谁先到"有关：
+
+1. **判据用路由参数 `conversationId`，不要用 `sync.conversationId`**。后者在保存成功
+   那一刻就有值，而那时列表可能还没刷新完 → 占位先撤、真实条目还没到，中间空一帧。
+   路由参数在 `/c/new` 期间恒为 `null`（`replaceState` 不改 React 的 props），所以这个
+   信号会一直保持到侧边栏真的看到那条对话。
+2. **撤下的判据是"列表里有没有当前会话"**，不是"保存成功没有"——理由同上，中间有几百
+   毫秒。用前者，占位会一直显示到真实条目真的进列表，衔接是平滑的。
+
 ---
 
 ## 6. 主题色与样式约定（重要）

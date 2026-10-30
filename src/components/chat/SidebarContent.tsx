@@ -49,13 +49,33 @@ const RECENT_ARTIFACT_LIMIT = 5;
 
 const DAY = 24 * 60 * 60 * 1000;
 
+/**
+ * 列表顶部的占位条目。
+ *
+ * 新对话的第一条消息发出后，服务端要等这轮回复结束才建会话（接口是"整批
+ * 消息 + 会话一起落库"，见 use-conversation-sync）。在那之前侧边栏什么都不
+ * 显示，用户会以为"发是发出去了，但这轮对话好像没被记住"。
+ *
+ * 所以先插一条**客户端的假行**：它长得像一条对话，带 loading 指示，不可点
+ * （服务端还没有它，点了无处可去）。等真实条目进列表，它自动让位。
+ */
+export type PendingConversation = {
+  /** 预览文字（首条用户消息），由侧边栏自己截断。 */
+  preview: string;
+  /** 模型已回复完、正在落库——占位行据此换文案。 */
+  saving: boolean;
+};
+
 export function SidebarContent({
   activeId = null,
+  pending = null,
   onNavigate,
   onClose,
 }: {
   /** 当前打开的会话 id，用于高亮。 */
   activeId?: string | null;
+  /** 列表顶部的占位条目；null 表示没有正在发起的新对话。 */
+  pending?: PendingConversation | null;
   /** 点击链接后调用；移动抽屉用它来关闭自己。 */
   onNavigate?: () => void;
   /** 显示关闭按钮时（仅移动端抽屉）的回调。 */
@@ -106,6 +126,17 @@ export function SidebarContent({
   }, [conversations, query]);
 
   const groups = useMemo(() => groupByRecency(filtered), [filtered]);
+
+  /**
+   * 占位行该不该显示：会话已落库**并且**列表里已经有它，才撤掉。
+   *
+   * 判据是"列表里有没有当前会话"，不是"保存成功没有"——从保存成功到列表
+   * 刷新完有几百毫秒，用后者会先撤掉占位、真实条目又还没到，中间空一帧，
+   * 看起来像刚出现的对话又消失了。
+   */
+  const pendingVisible =
+    pending !== null &&
+    !(activeId !== null && conversations.some((item) => item.id === activeId));
 
   const onDelete = useCallback(
     async (item: ConversationSummary) => {
@@ -210,10 +241,17 @@ export function SidebarContent({
           </p>
         ) : null}
 
-        {!loading && filtered.length === 0 ? (
+        {!loading && filtered.length === 0 && !pendingVisible ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">
             {query.trim() ? "没有匹配的对话" : "还没有历史对话"}
           </p>
+        ) : null}
+
+        {/* 占位行插在列表最上面：它就是"最新的一条"，只是还没落库。 */}
+        {pendingVisible ? (
+          <ul className="mt-1 space-y-0.5">
+            <PendingRow pending={pending} />
+          </ul>
         ) : null}
 
         {groups.map((group) => (
@@ -369,6 +407,31 @@ function ConversationRow({
           )}
         </button>
       </span>
+    </li>
+  );
+}
+
+/**
+ * 占位行：长得像一条对话，但没有链接、右边是转圈。
+ *
+ * 高亮样式和真实行一致（它确实是当前对话），只是不可点——服务端还没有这条
+ * 记录，点了也无处可去。
+ */
+function PendingRow({ pending }: { pending: PendingConversation }) {
+  return (
+    <li className="flex items-start gap-2 rounded-lg bg-card px-2.5 py-2 text-foreground shadow-panel">
+      <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-brand" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-xs font-medium">
+          {markdownToPlainText(pending.preview, 40) || "新对话"}
+        </span>
+        <span className="mt-0.5 flex items-center gap-1 text-[11px] font-normal text-muted-foreground">
+          <Loader2 className="size-3 shrink-0 animate-spin" />
+          {pending.saving ? "保存中…" : "生成中…"}
+        </span>
+      </span>
+      {/* 与真实行对齐：右侧那一格平时是时间、悬停是删除。占位行两样都没有。 */}
+      <span className="block h-4 w-14 shrink-0" />
     </li>
   );
 }

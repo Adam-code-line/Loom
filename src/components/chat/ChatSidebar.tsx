@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 
 import { cn } from "@/lib/utils";
-import { SidebarContent } from "./SidebarContent";
+import { SidebarContent, type PendingConversation } from "./SidebarContent";
 
 /** 抽屉进出场时长，与下面的 duration-* 保持一致。 */
 const DRAWER_DURATION = 200;
@@ -26,6 +26,7 @@ export function ChatSidebar({
   open,
   mobileOpen,
   activeId = null,
+  pending = null,
   onCloseMobile,
 }: {
   /** 桌面端是否展开。 */
@@ -33,6 +34,8 @@ export function ChatSidebar({
   /** 移动端抽屉是否打开。 */
   mobileOpen: boolean;
   activeId?: string | null;
+  /** 列表顶部的占位条目：新对话首条消息已发出、服务端还没有它。 */
+  pending?: PendingConversation | null;
   onCloseMobile: () => void;
 }) {
   const pathname = usePathname();
@@ -84,7 +87,7 @@ export function ChatSidebar({
         )}
       >
         <div className="flex w-72 min-h-0 flex-1 flex-col">
-          <SidebarContent activeId={activeId} />
+          <SidebarContent activeId={activeId} pending={pending} />
         </div>
       </aside>
 
@@ -115,6 +118,7 @@ export function ChatSidebar({
           >
             <SidebarContent
               activeId={activeId}
+              pending={pending}
               onNavigate={close}
               onClose={close}
             />

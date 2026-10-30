@@ -1,8 +1,10 @@
-// Loom 持久化层（SQLite）。
+// Loom 持久化层（PostgreSQL）。
 //
 // 设计取舍：
-//  1. 用 SQLite 起步，但 schema 里不出现任何 SQLite 专有特性，
-//     之后换 Postgres 只需改 provider + DATABASE_URL。
+//  1. 早期用 SQLite 起步（本地单文件、零配置），2026-10-30 已迁到 PostgreSQL 18。
+//     迁移之所以只改了 provider + DATABASE_URL 就完成，靠的是下面第 2 条与
+//     第 3 条约束——schema 里不出现任何数据库专有特性。
+//     本地用 D:\PostgreSQL（Windows 服务 postgresql-x64-18），上云只改 DATABASE_URL。
 //  2. 复杂对象（区块数组、块负载）以 JSON 字符串列存放，而不是拆成关系表。
 //     原因：这些结构的形状由 Registry 里的 Zod schema 在运行时决定，
 //     一旦拆表，每新增一个扩展区块就要改数据库。但它们不是"不透明 blob"——
@@ -16,7 +18,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 

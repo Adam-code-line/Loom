@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
+import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { prisma } from "@/lib/db";
-import { toChatMessage } from "@/lib/db-mappers";
+import { makeQueryClient } from "@/lib/query-client";
+import { conversationKey } from "@/lib/queries/conversation";
+import { loadConversation } from "@/lib/queries/conversation.server";
 import { ensureExtensions } from "@/lib/extensions/loader";
 import { getProvider } from "@/lib/extensions/registry";
 import type { ModelOption } from "@/lib/chat/types";
@@ -31,33 +34,54 @@ export default async function ConversationPage({
 
   const isNew = conversationId === "new";
 
+  // 消息不在这里取了：改由客户端 useQuery 拿（服务端预取 + hydrate，见下）。
+  // 这里只回答两件事：会话在不在、标题与模型这类元信息是什么。
   const conversation = isNew
     ? null
     : await prisma.conversation.findUnique({
         where: { id: conversationId },
-        include: { messages: { orderBy: { createdAt: "asc" } } },
+        select: { id: true, title: true, providerId: true, modelId: true },
       });
 
   // 地址栏里是一个不存在的 id：直接 404，而不是悄悄开一段新对话。
   // 后者会让用户以为"我的历史丢了，被替换成了一段空白对话"，非常惊吓。
   if (!isNew && !conversation) notFound();
 
+  // SSR 预取：queryFn 直接查库（不产生网络请求），结果 dehydrate 后随 HTML
+  // 下发，客户端 useQuery 首帧就命中——刷新和分享进来都不用等。
+  const queryClient = makeQueryClient();
+  if (conversation) {
+    // 用 query() 而不是 prefetchQuery()：后者在 v5.105.0 已标记 @deprecated，
+    // 官方器给的替代就是 query() + 自己吞掉错误。
+    // 预取失败不该拦住渲染——客户端 useQuery 会自己重试，并有错误态兜底。
+    await queryClient
+      .query({
+        queryKey: conversationKey(conversation.id),
+        queryFn: () => loadConversation(conversation.id),
+      })
+      .catch(() => {});
+  }
+
   return (
-    <ChatPanel
-      // key 不能少：/c/<id1> → /c/<id2> 是同一个动态路由的参数变化，
-      // React 默认会复用组件实例，于是上一段对话的消息会留在屏幕上。
-      // 加上 key 强制重挂，ChatPanel 才能用新的 initialMessages 重新初始化。
-      key={conversationId}
-      title={conversation?.title ?? "新对话"}
-      conversationId={conversation?.id ?? null}
-      initialMessages={conversation?.messages.map(toChatMessage) ?? []}
-      initialModel={
-        conversation
-          ? await resolveModelOption(conversation.providerId, conversation.modelId)
-          : null
-      }
-      initialPrompt={q}
-    />
+    <HydrationBoundary state={dehydrate(queryClient)}>
+      <ChatPanel
+        // key 不能少：/c/<id1> → /c/<id2> 是同一个动态路由的参数变化，
+        // React 默认会复用组件实例，于是上一段对话的消息会留在屏幕上。
+        // 加上 key 强制重挂，ChatPanel 才会按新 id 重新取数。
+        key={conversationId}
+        title={conversation?.title ?? "新对话"}
+        conversationId={conversation?.id ?? null}
+        initialModel={
+          conversation
+            ? await resolveModelOption(
+                conversation.providerId,
+                conversation.modelId,
+              )
+            : null
+        }
+        initialPrompt={q}
+      />
+    </HydrationBoundary>
   );
 }
 

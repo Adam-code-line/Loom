@@ -3,8 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { PanelLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 
 import { LogoMark } from "@/components/brand/Logo";
+import {
+  conversationKey,
+  fetchConversation,
+} from "@/lib/queries/conversation";
 
 import { useChatStream } from "@/lib/hooks/use-chat-stream";
 import { useConversationSync } from "@/lib/hooks/use-conversation-sync";
@@ -40,7 +45,7 @@ const SIDEBAR_STORAGE_KEY = "loom:chat-sidebar-open";
  *
  * 模型状态在 ChatPanel 层持有；变更后 useChatStream 的依赖更新，下次发送走新模型。
  */
-export function ChatPanel({
+function ChatPanelInner({
   title,
   conversationId = null,
   initialMessages,
@@ -50,7 +55,7 @@ export function ChatPanel({
   title: string;
   /** 服务端已存在的会话 id；/c/new 时为 null，会在发出第一条消息时创建。 */
   conversationId?: string | null;
-  /** 服务端恢复的历史消息。 */
+  /** 历史消息。由外壳从 Query 缓存取来（首屏那份来自 SSR 预取 + hydrate）。 */
   initialMessages?: ChatMessage[];
   /** 该会话上次使用的模型；决定刷新后下拉框显示什么。 */
   initialModel?: ModelOption | null;
@@ -295,4 +300,65 @@ export function ChatPanel({
       </div>
     </div>
   );
+}
+
+/**
+ * 对话面板外壳：只负责取数，**数据就绪后才挂载内层**。
+ *
+ * 为什么要拆两层 —— `useChatStream` 里的消息状态是
+ * `useState(() => initialMessages ?? [])`，**只在挂载那一刻读一次**。
+ * 如果让内层先挂载、等 query 数据回来再补，那些数据根本进不到 stream 的
+ * 初始状态里，用户会看到一段空白对话。所以内层必须等到数据就绪。
+ *
+ * 三条路径分别落在哪：
+ *   - 首屏（刷新 / 分享进入）：SSR 预取已 hydrate 进缓存 → 同步命中 → 立刻挂载
+ *   - 切换对话：命中内存缓存 → 同步命中 → 立刻挂载；没命中 → 短暂 loading
+ *   - /c/new：conversationId 为 null，不查询 → 立刻挂载，消息为空
+ *
+ * 顺带修掉一个隐患：以前 `initialPrompt` 的自动发送跑在挂载时，而那时
+ * 消息可能还没到；现在内层挂载时数据必然就绪，不会误判成"空对话"。
+ */
+export function ChatPanel(props: {
+  title: string;
+  conversationId?: string | null;
+  initialModel?: ModelOption | null;
+  initialPrompt?: string;
+}) {
+  const conversationId = props.conversationId ?? null;
+
+  const { data, isPending, error } = useQuery({
+    queryKey: conversationKey(conversationId ?? ""),
+    queryFn: ({ signal }) => fetchConversation(conversationId ?? "", signal),
+    // /c/new 还没有 id，不用查。
+    enabled: Boolean(conversationId),
+  });
+
+  if (conversationId && isPending) {
+    return (
+      <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">
+        正在载入对话…
+      </div>
+    );
+  }
+
+  // 客户端重新取数时会话可能已被删除（首屏由服务端 notFound() 拦掉了，
+  // 走不到这里）。这种情况给一个能看懂的出口，而不是空白对话。
+  if (conversationId && error) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-2 px-6 text-center">
+        <p className="text-sm font-medium text-foreground">
+          这个对话没能载入
+        </p>
+        <p className="text-xs text-muted-foreground">{error.message}</p>
+        <Link
+          href="/projects"
+          className="mt-2 text-xs text-primary underline-offset-2 hover:underline"
+        >
+          回到项目列表
+        </Link>
+      </div>
+    );
+  }
+
+  return <ChatPanelInner {...props} initialMessages={data?.messages ?? []} />;
 }

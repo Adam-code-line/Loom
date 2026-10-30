@@ -26,7 +26,6 @@ export function ChatSidebar({
   open,
   mobileOpen,
   activeId = null,
-  reloadKey = 0,
   onCloseMobile,
 }: {
   /** 桌面端是否展开。 */
@@ -34,7 +33,6 @@ export function ChatSidebar({
   /** 移动端抽屉是否打开。 */
   mobileOpen: boolean;
   activeId?: string | null;
-  reloadKey?: number;
   onCloseMobile: () => void;
 }) {
   const pathname = usePathname();
@@ -86,7 +84,7 @@ export function ChatSidebar({
         )}
       >
         <div className="flex w-72 min-h-0 flex-1 flex-col">
-          <SidebarContent activeId={activeId} reloadKey={reloadKey} />
+          <SidebarContent activeId={activeId} />
         </div>
       </aside>
 
@@ -117,7 +115,6 @@ export function ChatSidebar({
           >
             <SidebarContent
               activeId={activeId}
-              reloadKey={reloadKey}
               onNavigate={close}
               onClose={close}
             />

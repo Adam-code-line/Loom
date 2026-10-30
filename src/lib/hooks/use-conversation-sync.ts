@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ChatMessage } from "@/lib/chat/types";
 import {
   conversationKey,
+  conversationsKey,
   type ConversationPayload,
 } from "@/lib/queries/conversation";
 
@@ -141,6 +142,11 @@ export function useConversationSync(options: {
               messages,
             }),
           );
+
+          // 侧边栏列表也该更新了：新建的会话、服务端生成的标题、最后一条消息
+          // 的预览都在这一刻变了。这是唯一合适的时机——保存进行中拉列表
+          // 只会拉到旧数据（以前用"saving 的下降沿"触发，现在直接在这里）。
+          void queryClient.invalidateQueries({ queryKey: conversationsKey() });
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -189,6 +195,8 @@ export function useConversationSync(options: {
         conversationKey(id),
         (prev) => (prev ? { ...prev, messages: [] } : prev),
       );
+      // 列表里的预览还写着清空前的最后一条消息，一起刷掉。
+      void queryClient.invalidateQueries({ queryKey: conversationsKey() });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

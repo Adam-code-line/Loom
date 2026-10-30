@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@/lib/chat/types";
+import type { ChatMessage, ConversationSummary } from "@/lib/chat/types";
 
 /**
  * 会话取数的 queryKey 与客户端取数函数。
@@ -44,4 +44,20 @@ export async function fetchConversation(
     throw new Error(`加载会话失败：HTTP ${res.status}`);
   }
   return (await res.json()) as ConversationPayload;
+}
+
+/** 侧边栏的对话列表。整份列表一个 key——列表不分页，也就不需要按页缓存。 */
+export function conversationsKey(): readonly ["conversations"] {
+  return ["conversations"] as const;
+}
+
+export async function fetchConversations(
+  signal?: AbortSignal,
+): Promise<ConversationSummary[]> {
+  const res = await fetch("/api/conversations", { signal });
+  if (!res.ok) {
+    throw new Error("历史对话加载失败");
+  }
+  const data = (await res.json()) as { conversations?: ConversationSummary[] };
+  return data.conversations ?? [];
 }

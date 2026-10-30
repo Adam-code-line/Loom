@@ -129,14 +129,8 @@ function ChatPanelInner({
     void sync.clear();
   }, [stream, sync]);
 
-  // 侧边栏列表的刷新时机：本轮保存"刚刚结束"的那一刻（saving 的下降沿）。
-  // 保存进行中就拉列表只会拉到旧数据，所以不能用 saving 本身做依赖。
-  const [historyKey, setHistoryKey] = useState(0);
-  const wasSaving = useRef(false);
-  useEffect(() => {
-    if (wasSaving.current && !sync.saving) setHistoryKey((k) => k + 1);
-    wasSaving.current = sync.saving;
-  }, [sync.saving]);
+  // 侧边栏列表的刷新不再由这里驱动：列表走 Query，保存成功后由
+  // use-conversation-sync 直接 invalidate(["conversations"])，见那里的注释。
 
   // 当前打开的会话：优先用服务端已落库的 id（/c/new 在首条消息保存后才会拿到）。
   const activeConversationId = sync.conversationId ?? conversationId;
@@ -253,7 +247,6 @@ function ChatPanelInner({
           open={sidebarOpen}
           mobileOpen={mobileSidebarOpen}
           activeId={activeConversationId}
-          reloadKey={historyKey}
           onCloseMobile={closeMobileSidebar}
         />
 

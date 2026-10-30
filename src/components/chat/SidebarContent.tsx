@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FolderOpen,
   LayoutTemplate,
@@ -17,7 +17,12 @@ import {
 
 import { cn } from "@/lib/utils";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
-import { conversationKey } from "@/lib/queries/conversation";
+import { artifactsKey, fetchArtifacts } from "@/lib/queries/artifacts";
+import {
+  conversationKey,
+  conversationsKey,
+  fetchConversations,
+} from "@/lib/queries/conversation";
 import type { ConversationSummary } from "@/lib/chat/types";
 import type { Artifact } from "@/lib/artifacts/types";
 
@@ -46,14 +51,11 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export function SidebarContent({
   activeId = null,
-  reloadKey = 0,
   onNavigate,
   onClose,
 }: {
   /** 当前打开的会话 id，用于高亮。 */
   activeId?: string | null;
-  /** 变化即触发一次重新取数（例如当前会话刚落库）。 */
-  reloadKey?: number;
   /** 点击链接后调用；移动抽屉用它来关闭自己。 */
   onNavigate?: () => void;
   /** 显示关闭按钮时（仅移动端抽屉）的回调。 */
@@ -62,46 +64,36 @@ export function SidebarContent({
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
-  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  /**
+   * 列表走 Query，而不是自己 useState + fetch。
+   *
+   * 为什么必须这样：ChatPanel 靠 `key={conversationId}` 强制重挂（消息状态
+   * 只在挂载时初始化，切换对话必须重挂才能读到新消息），侧边栏在它里面，
+   * 于是**每次切换对话都被重挂一次**。自己 fetch 的话就是：每次重挂都
+   * loading + 每次都发两个请求。走缓存之后重挂直接命中，既不等也不请求。
+   *
+   * 刷新时机改由"保存成功后 invalidate"驱动（见 use-conversation-sync）。
+   */
+  const conversationsQuery = useQuery({
+    queryKey: conversationsKey(),
+    queryFn: ({ signal }) => fetchConversations(signal),
+  });
+  // 工件是侧边栏的次要信息，取不到就当没有：不参与 loading / error 判定。
+  const artifactsQuery = useQuery({
+    queryKey: artifactsKey(),
+    queryFn: ({ signal }) => fetchArtifacts(signal),
+  });
+
+  const conversations = conversationsQuery.data ?? [];
+  const artifacts = (artifactsQuery.data ?? []).slice(0, RECENT_ARTIFACT_LIMIT);
+  const loading = conversationsQuery.isPending;
+  const error = conversationsQuery.error?.message ?? null;
+
   const [query, setQuery] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [conversationRes, artifactRes] = await Promise.all([
-        fetch("/api/conversations"),
-        fetch("/api/artifacts"),
-      ]);
-
-      if (conversationRes.ok) {
-        const data = (await conversationRes.json()) as {
-          conversations?: ConversationSummary[];
-        };
-        setConversations(data.conversations ?? []);
-      } else {
-        setError("历史对话加载失败");
-      }
-
-      // 工件只是侧边栏的次要信息，取不到就当没有，不值得为此报错。
-      if (artifactRes.ok) {
-        const data = (await artifactRes.json()) as { artifacts?: Artifact[] };
-        setArtifacts((data.artifacts ?? []).slice(0, RECENT_ARTIFACT_LIMIT));
-      }
-    } catch {
-      setError("历史对话加载失败");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load, reloadKey]);
+  // 删除失败是"用户刚点的那个操作"的反馈，和列表取数的 error 不是一回事，
+  // 单独存一份（后者现在来自 query 自身）。
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -129,14 +121,16 @@ export function SidebarContent({
           };
           throw new Error(data.error ?? `HTTP ${res.status}`);
         }
-        setConversations((prev) => prev.filter((c) => c.id !== item.id));
         // 缓存里这条也要删掉：否则浏览器后退、或侧边栏还没刷新的瞬间点进去，
         // 会命中缓存并显示一段已经不存在的对话。
         queryClient.removeQueries({ queryKey: conversationKey(item.id) });
+        // 列表让服务端重新给。invalidate 期间旧数据仍在（isPending 仍是
+        // false），所以列表不会闪一下空白再填上。
+        void queryClient.invalidateQueries({ queryKey: conversationsKey() });
         // 删的正是当前会话：跳回新对话，否则页面上的内容会"指向一条已消失的记录"。
         if (item.id === activeId) router.push("/c/new");
       } catch (e) {
-        setError(e instanceof Error ? e.message : "删除失败，请稍后重试");
+        setDeleteError(e instanceof Error ? e.message : "删除失败，请稍后重试");
       } finally {
         setDeletingId(null);
       }
@@ -210,9 +204,9 @@ export function SidebarContent({
           </p>
         ) : null}
 
-        {error ? (
+        {deleteError ?? error ? (
           <p className="mx-2 mt-1 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-[11px] text-destructive">
-            {error}
+            {deleteError ?? error}
           </p>
         ) : null}
 

@@ -235,6 +235,28 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 往返（在 `use-conversation-sync` 里）。删除对话用 `removeQueries`——浏览器后退是真实场景，留着
 缓存会显示一条已经不存在的对话。
 
+**这条规则有边界，区分依据是"数据被怎么读"**：
+
+| 读法 | 失效方式 | 例子 |
+| --- | --- | --- |
+| **挂载那一刻初始化一次**，之后不再读 | **必须** `setQueryData` 写最新值 | 对话消息（`useChatStream` 的 `useState`） |
+| **每次渲染都读**，React 会自然重渲染 | `invalidate` 即可（刷新期间旧数据仍在，不会闪一下空白） | 侧边栏的历史列表 `["conversations"]`、工件列表 `["artifacts"]` |
+
+侧边栏这两个列表也走缓存（`conversationsKey()` / `artifactsKey()`），刷新时机是
+**保存成功后 invalidate**（在 `use-conversation-sync`）——和以前"saving 的下降沿 → `reloadKey`"
+是同一个时机，但改由数据侧驱动，不用再把信号从 ChatPanel 一层层传下去。
+
+### 5.6 会被 key 重挂的组件，不要自己 fetch
+
+`ChatPanel` 靠 `key={conversationId}` 强制重挂（消息状态只在挂载时初始化，切换对话必须重挂
+才能读到新消息）。**任何在这个子树里的组件都会跟着重挂**——侧边栏就在里面，于是每次切换对话
+都重新挂载一次，自己 `useState + fetch` 的结果就是：每次都 loading、每次都发请求。
+
+走 Query 缓存之后，重挂时直接命中缓存，既不等也不请求。
+
+教训：**凡是处在会被 `key` / 路由切换重挂的子树里，数据都要走缓存**，不能靠"挂载时拉一次"。
+（侧边栏的搜索词、滚动位置仍会随重挂丢失——那需要把它移出这个子树，是布局层面的改动，暂不做。）
+
 **改了缓存里的数据结构就改 `CACHE_BUSTER`**（`src/lib/query-client.ts`）：给 `ChatMessage` 加字段、
 改 queryKey 结构、换序列化方式都要改。否则"有旧缓存的用户"会拿旧结构跑新代码——这类问题只在他们
 身上出现，很难复现。
@@ -299,7 +321,8 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 9. **提交前**：`npx tsc --noEmit` + 相关 verify；涉及扩展加载的改动还要真起一次服务（见 §3）。
 10. **服务端 QueryClient 必须每次请求新建**（`makeQueryClient()`），绝不用模块级单例（§5.5）。
 11. **改了缓存里的数据结构就改 `CACHE_BUSTER`**（`src/lib/query-client.ts`）。
-12. **失效缓存用 `setQueryData` 写最新数据**，不要用 `invalidateQueries`；删除用 `removeQueries`（§5.5）。
+12. **失效缓存：凡是"挂载时初始化一次"的状态（对话消息）必须 `setQueryData` 写最新值**，
+    不要用 `invalidateQueries`；每次渲染都读的列表可以 invalidate。删除一律 `removeQueries`（§5.5 / §5.6）。
 13. **取数函数有两份**（客户端 fetch / 服务端查库），改消息结构时两处一起改。
 
 ---
@@ -347,6 +370,14 @@ Prisma CLI 只读 `.env`，不读 `.env.local`——后者是 Next 的约定，P
 `@tanstack/query-core@5.105.0` 把 `prefetchQuery` / `fetchQuery` 标了 `@deprecated`，替代是
 `queryClient.query(options)`（要忽略错误就 `.catch(noop)`），下个大版本移除。语义等价，换一下即可
 ——IDE 会在调用处画删除线，但 `tsc` 不报错（它只是警告），容易漏掉。
+
+**8.9 被 `key` 重挂的组件不要自己 fetch（侧边栏每次切换都 loading）**
+切换对话时侧边栏闪一下"加载中"：它自己在 `useState` 里存列表、挂载时 fetch 一次，而它处在
+`ChatPanel` 的 `key={conversationId}` 子树里——**每次切换对话都被重挂一次**，于是每次都
+loading、每次都发两个请求。改成走 `useQuery` 缓存后，重挂直接命中，既不等也不请求（§5.6）。
+
+这类问题的特征是：**只在切换 / 导航时出现，刷新时反而正常**——刷新走的是 SSR 预取，
+跟重挂无关，所以刷新看着没事，很容易误判成"只是网络慢"。
 
 ---
 

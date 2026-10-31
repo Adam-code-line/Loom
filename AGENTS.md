@@ -128,8 +128,7 @@ src/
 │   ├── queries/                 conversation.ts（客户端 fetch）/ .server.ts（服务端直查库）
 │   ├── extensions/              ★ 扩展机制核心：registry / loader / builtins / types
 │   ├── llm/                     Provider 接口 + SSE 解析 + 各家适配 + 工厂
-│   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt /
-│   │                            block-catalog（清单按需注入）/ block-examples / builtin-tools（emit_*）
+│   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt（八节，按需拼装）/ block-catalog（页面积木 + 组件两级清单）/ block-examples（示例生成 + 意图规则） / builtin-tools（emit_*）
 │   ├── artifacts/               types / store（模块级缓存 + 400ms 防抖落库）/ promote（对话→工件）/ themes / normalize
 │   ├── schema/inspector-fields  Zod → 编辑表单字段（同时服务对话就地编辑与提示词目录）
 │   ├── theme/tokens.ts          ★ 全项目颜色唯一来源
@@ -300,6 +299,32 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 2. **撤下的判据是"列表里有没有当前会话"**，不是"保存成功没有"——理由同上，中间有几百
    毫秒。用前者，占位会一直显示到真实条目真的进列表，衔接是平滑的。
 
+### 5.8 按需注入（提示词 / 工具）
+
+**一句话：提示词按本轮输入裁剪，工具是全量注入。** 详见 `docs/按需注入-提示词与工具.md`。
+
+三道闸门，越早越硬（L0 没过则 L1/L2 连看都看不到）：
+
+| 层 | 位置 | 判据 |
+| --- | --- | --- |
+| L0 加载期门禁 | `registry.registerPack` | 缺能力 / `LOOM_DISABLE_PACKS` / `register()` 抛错 → 块与工具不进注册表 |
+| L1 模型 / 网关能力 | `/api/chat` 每次请求 | `supportsTools === true`；网关不认 `tools` 时去掉工具重试一次（只在启动阶段） |
+| L2 本轮输入 | `buildChatSystemPrompt(userText)` | `INTENT_RULES` / `PAGE_INTENT` 关键词 + 上限 6 |
+
+改动时最容易踩的三点：
+
+1. **`system-prompt.ts` 的第八节（整页提案）只有命中 `PAGE_INTENT` 才注入。**
+   不要把它挪回"总是注入"——Loom 现在的定位是富渲染 / 富交互对话，不是页面生成；
+   无条件出现就会把模型往"答什么都生成一张落地页"上带。
+2. **手写围栏那节删不掉。** 提示词在**客户端**生成，而"当前模型支不支持工具"只有服务端
+   知道（`ModelInfo.supportsTools` + 网关 400），所以工具优先与手写兜底两条路都必须教。
+3. **组件清单是两级的**：索引行（kind + label + `description`）永远全给，
+   props 签名只给命中意图的 kind（或注册表 ≤ `FULL_DETAIL_LIMIT=6` 时全给）。
+   这是"扩展块越来越多"不被提示词长度拖垮的关键，别改回全量签名。
+
+> `BlockSpec.description` 会被注入提示词，它不是注释。扩展作者写"什么时候用它"，
+> 比写"它是什么"有用。
+
 ---
 
 ## 6. 主题色与样式约定（重要）
@@ -381,7 +406,9 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 
 1. **扩展只从 `@/lib/extensions` 导入**（循环依赖，见 §8.1）。
 2. **新增扩展文件后，在 `src/extensions/index.ts` 加一行 import**，否则不会被加载。
-3. **新增块必须给 `example`**，且 example 必须通过自己的 schema（`verify/prompt-engineering.ts` 会查）。
+3. **新增块必须给 `example` 与 `description`**，且 example 必须通过自己的 schema
+   （`verify/prompt-engineering.ts` 会查）。两者都会被注入提示词——`description` 是
+   组件清单那一行的全部内容，写"什么时候用它"，不要写"它是什么"。
 4. **颜色只在 `tokens.ts` 改**（见 §6）。
 5. **块的 schema 是唯一事实来源**，不要另写一份"给表单用的"字段定义——用 `zodToFields` 派生。
 6. **流式渲染相关改动要验证增量解析**（`verify/blocks-parser-incremental.ts`）：块 id 必须跨帧稳定。
@@ -395,6 +422,9 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
     不要用 `invalidateQueries`；每次渲染都读的列表可以 invalidate。删除一律 `removeQueries`（§5.5 / §5.6）。
 13. **取数函数有两份**（客户端 fetch / 服务端查库），改消息结构时两处一起改。
 14. **不需要每次都跑完整构建**，只有在必要的时候（新增扩展、新增块、新增页面）。
+15. **不要把"产出整页"写回提示词主线**（§5.8）：整页提案那一节只在 `PAGE_INTENT` 命中时注入；
+    组件清单按"索引行全给 + 签名按需"两级输出。改 `system-prompt.ts` / `block-examples.ts` /
+    `block-catalog.ts` 后必须跑 `npx tsx verify/prompt-engineering.ts`。
 
 ---
 
@@ -465,6 +495,12 @@ loading、每次都发两个请求。改成走 `useQuery` 缓存后，重挂直�
 客户端 `useQuery`、SSR 预取、IndexedDB 持久化、失效。消息现在走 Query 而不是 RSC props，改动这块
 前先看 §5.5 与 `docs/对话缓存方案.md` §13。
 
+**提示词回到对话本体（2026-10-31）**：`system-prompt.ts` 重写 —— 主线改成
+**富渲染 / 富交互 / 可扩展对话**（新增"块是活的"一节、新增组件清单、示例全部来自 Registry），
+**"生成整页"降级为按需**：只有用户输入命中 `PAGE_INTENT` 才注入那一节。
+工具侧仍是全量注入（`listTools()` 不筛），触发条件到之前别加选择器。详见 §5.8 与
+`docs/按需注入-提示词与工具.md`。
+
 ---
 
 ## 10. 文档索引
@@ -477,8 +513,10 @@ loading、每次都发两个请求。改成走 `useQuery` 缓存后，重挂直�
 | `docs/任务3-块由工具产出.md` | 改 / 加"AI 可调用工具"时 |
 | `docs/任务5-成功率与扩展包.md` | 改提示词、示例、扩展包时 |
 | `docs/块匹配与增量解析机制.md` / `流式渲染性能优化.md` | 动解析器或渲染性能时 |
+| `docs/按需注入-提示词与工具.md` | 改系统提示词 / 块清单 / 工具清单，或问"按需注入怎么做的"时 |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
 | `docs/对话缓存方案.md` | 动对话/消息缓存（§13 是五步实施记录，已全部完成）；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |
+| `docs/AI如何决定渲染什么.md` | 模型视角：它只知道提示词里写的那点东西 |
 | `docs/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
 | `PLAN.md` | 里程碑进度 |

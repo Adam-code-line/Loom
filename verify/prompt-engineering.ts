@@ -74,10 +74,17 @@ for (const c of CASES) {
 
 const all = listBlocks().filter((s) => s.category === "layout").length;
 const plain = selectLayoutBlockKinds("今天天气怎么样");
+// 页面不再是主线：普通提问不该再拿到 hero / features / cta 这类页面积木，
+// （老行为是"什么都没命中也铺骨架"，那会把模型往"干脆生成一张页面"上带）。
 check(
-  "普通问答只注入最小集（不是全部）",
-  plain.length < all && plain.includes("hero") && plain.includes("cta"),
+  "普通问答不注入页面积木",
+  plain.length === 0,
   `${plain.length}/${all}：${plain.join(",")}`,
+);
+check(
+  "明确要做页面时才铺骨架",
+  selectLayoutBlockKinds("给我一个官网 landing page").length > 0,
+  selectLayoutBlockKinds("给我一个官网 landing page").join(","),
 );
 check(
   "注入数量有上限",
@@ -106,6 +113,36 @@ check(
 // 示例是否真的进了提示词（而不是走了兜底）
 const chartExample = blockExampleJson("chart")!;
 check("动态生成的示例进了提示词", prompt.includes(chartExample));
+
+const componentExample = blockExampleJson("component")!;
+check("component 示例进了提示词", prompt.includes(componentExample));
+
+// ── 5. 新定位：页面不再是主线，富交互与扩展块要写进提示词 ────────
+const plainPrompt = buildChatSystemPrompt("今天天气怎么样");
+check(
+  "普通提问时提示词里没有整页提案那一节",
+  !plainPrompt.includes("整页提案"),
+);
+check(
+  "明确要页面时才有整页提案那一节",
+  prompt.includes("整页提案"),
+);
+check(
+  "提示词讲清了块是能点能改的（富交互）",
+  plainPrompt.includes("就地编辑") && plainPrompt.includes("点某一行追问"),
+);
+check(
+  "注册过的扩展块进了组件清单",
+  plainPrompt.includes("已注册的组件") && plainPrompt.includes("pricing-card"),
+);
+
+// 组件清单按需注入：命中意图的那个给 props 签名，没命中的只留索引行
+const faqPrompt = buildChatSystemPrompt("页面里再加一个常见问题 FAQ");
+check(
+  "命中意图的组件才给完整 props 签名",
+  /- faq｜[^\n]*\n {2}props：/.test(faqPrompt) &&
+    !/- cta｜[^\n]*\n {2}props：/.test(faqPrompt),
+);
 
 // 体积对比
 const full = describeLayoutBlocks();

@@ -87,10 +87,10 @@ const INTENT_RULES: Array<{ test: RegExp; kinds: string[] }> = [
   { test: /按钮|引导|注册|联系我们|试用|行动号召|cta/i, kinds: ["cta"] },
 ];
 
-/** 明确的"要做一整页"信号。命中才把骨架区块（hero / text / features / cta）铺上。 */
-const PAGE_INTENT = /落地页|登陆页|官网|主页|首页|产品页|一整页|整个页面|landing|page|做个页|生成页面|宣传页/i;
+/** 明确的"要做一整页"信号。命中才需要页面积木（LAYOUT 清单 / artifact 示例）。 */
+export const PAGE_INTENT = /落地页|登陆页|官网|主页|首页|产品页|一整页|整个页面|landing|page|做个页|生成页面|宣传页/i;
 
-/** 落地页最小可用集：什么信号都没有时给这几个，够拼出一页。 */
+/** 命中上面那个信号时铺的骨架。 */
 const DEFAULT_PAGE_KINDS = ["hero", "text", "features", "cta"];
 
 /**
@@ -116,9 +116,13 @@ export function selectLayoutBlockKinds(userText: string, limit = 6): string[] {
     }
   }
 
-  // 明确要做页面 → 铺骨架；什么都没命中 → 也铺骨架（否则模型连 hero 都不敢用）。
+  // 只有明确要做整页时才铺骨架。
+  //
+  // 以前"什么都没命中也铺骨架"，那是页面时代的默认值：怕模型连 hero 都不敢用。
+  // 现在 Loom 的主线是回答这一段问题，用户问"天气怎么样"时给他
+  // hero / features / cta 的签名，只会把模型往"干脆生成一张页面"上带。
   const wantsPage = PAGE_INTENT.test(text);
-  const base = wantsPage || matched.length === 0 ? DEFAULT_PAGE_KINDS : [];
+  const base = wantsPage ? DEFAULT_PAGE_KINDS : [];
 
   const all = [...base, ...matched].filter(
     (kind, i, arr) => registered.has(kind) && arr.indexOf(kind) === i,

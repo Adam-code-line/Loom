@@ -1,5 +1,7 @@
+import MiniSearch from "minisearch";
 import { getBlock, listBlocks } from "@/lib/extensions/registry";
 import { LAYOUT_BLOCK_ORDER } from "@/components/blocks";
+import { listComponentBlockEntries } from "@/lib/chat/block-catalog";
 
 /**
  * 提示词的"示例"与"区块清单"都从 Registry 生成 —— 任务 5a（成功率工程）的地基。
@@ -138,4 +140,128 @@ export function selectLayoutBlockKinds(userText: string, limit = 6): string[] {
   all.sort((a, b) => rank(a) - rank(b));
 
   return all.slice(0, limit);
+}
+
+/* ------------------------- 组件签名：词法预取（BM25） ------------------------- */
+
+/**
+ * 中文分词器。
+ *
+ * MiniSearch 默认按"非单词字符"切分，对中文等于**整句当一个词**——
+ * "用户常问的问题" 和文档里的 "常见问题" 永远对不上。所以必须自己切。
+ * 浏览器原生 `Intl.Segmenter` 就够用（不用引分词库），退化时走 bigram。
+ */
+const SEGMENTER =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter("zh", { granularity: "word" })
+    : null;
+
+function tokenize(text: string): string[] {
+  const src = text.toLowerCase();
+  const out: string[] = [];
+
+  // 英文 / 数字：按连续段取，长度 1 的丢掉（"a" 这种噪声不参与打分）。
+  for (const m of src.matchAll(/[a-z0-9]+/g)) {
+    if (m[0].length >= 2) out.push(m[0]);
+  }
+
+  if (SEGMENTER) {
+    for (const part of SEGMENTER.segment(src)) {
+      const word = part.segment.trim();
+      // 单字也丢：中文里"的""了"这类字几乎出现在每个文档里，只会制造假命中。
+      if (word.length >= 2 && /[一-龥]/.test(word)) out.push(word);
+    }
+  } else {
+    // 退化：中文按 bigram 切，召回比整句好得多，代价是索引稍大。
+    for (const run of src.replace(/[^一-龥]/g, " ").split(/\s+/)) {
+      for (let i = 0; i + 2 <= run.length; i++) out.push(run.slice(i, i + 2));
+    }
+  }
+
+  return out;
+}
+
+interface ComponentDoc {
+  id: string;
+  kind: string;
+  label: string;
+  description: string;
+}
+
+let cachedIndex: { signature: string; index: MiniSearch<ComponentDoc> } | null =
+  null;
+
+/**
+ * 组件元数据的 BM25 索引。按**当前注册的 kind 列表**做缓存键：
+ * 扩展块注册/注销后索引自动重建，而常规路径上只建一次（几十条文档，毫秒级）。
+ */
+function componentIndex(): MiniSearch<ComponentDoc> {
+  const docs: ComponentDoc[] = listComponentBlockEntries().map((entry) => ({
+    id: entry.kind,
+    kind: entry.kind,
+    label: entry.label,
+    description: entry.description,
+  }));
+  const signature = docs.map((d) => d.id).join(",");
+
+  if (cachedIndex?.signature === signature) return cachedIndex.index;
+
+  const index = new MiniSearch<ComponentDoc>({
+    fields: ["kind", "label", "description"],
+    storeFields: ["kind"],
+    tokenize,
+    processTerm: (term) => term.toLowerCase(),
+  });
+  index.addAll(docs);
+  cachedIndex = { signature, index };
+  return index;
+}
+
+/**
+ * 相对分数门槛：只保留"分数不低于最高分这个比例"的命中。
+ *
+ * 为什么是相对的：BM25 的绝对分数随文档长度和 token 长短摆动很大，
+ * 但**真命中与噪声的比值**很稳定——实测"页面里再加一个常见问题 FAQ"里
+ * faq 拿了 60.04，而靠"一个"这种高频词蹭上的 features / cta 只有 2.20（不到 4%）。
+ * 相对门槛能把后者干净地切掉，且不随组件数量变化失效。
+ */
+const RELATIVE_FLOOR = 0.3;
+
+/**
+ * 用 BM25 挑"这次可能真的用得上"的组件 —— 补正则补不上的那一半。
+ *
+ * 正则（`INTENT_RULES`）表达的是**人工确认过的强关联**（"FAQ" → faq），精确但脆：
+ * 换个说法（"用户常问的那些"）、或者扩展作者忘了登记规则，它就不响。
+ * 词法检索不做理解，只做打分，靠的是**词形重叠**：只要用户输入里出现了
+ * kind / label / description 里的词，就能召回，因此覆盖面天然跟着注册表走。
+ *
+ * 两条路取并集（`system-prompt.ts` 里做）：正则命中是"保证"，词法是"补漏"。
+ *
+ * @returns 最多 `limit` 个 kind，按分数降序；无重叠 / 索引异常时返回空数组（静默降级）。
+ */
+export function lexicalComponentPicks(userText: string, limit = 3): string[] {
+  const text = (userText ?? "").trim();
+  if (!text) return [];
+
+  try {
+    const hits = componentIndex().search(text, {
+      prefix: true,
+      fuzzy: 0.2,
+      boost: { kind: 3, label: 2 },
+    });
+    if (hits.length === 0) return [];
+
+    // 分数是降序的，第一名的分数量级就代表了"这次真的有命中"。
+    const floor = hits[0].score * RELATIVE_FLOOR;
+    return hits
+      .filter((hit) => hit.score >= floor)
+      .slice(0, limit)
+      .map((hit) => String(hit.kind ?? hit.id))
+      .filter(Boolean);
+  } catch (e) {
+    // 预取是"锦上添花"，不是主路径：任何异常都退化成"只有正则命中"，
+    // 绝不让提示词生成失败。
+    console.error("[block-examples] 组件词法检索失败，回落到纯正则：", e);
+    return [];
+  }
 }

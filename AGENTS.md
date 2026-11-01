@@ -309,9 +309,9 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 | --- | --- | --- |
 | L0 加载期门禁 | `registry.registerPack` | 缺能力 / `LOOM_DISABLE_PACKS` / `register()` 抛错 → 块与工具不进注册表 |
 | L1 模型 / 网关能力 | `/api/chat` 每次请求 | `supportsTools === true`；网关不认 `tools` 时去掉工具重试一次（只在启动阶段） |
-| L2 本轮输入 | `buildChatSystemPrompt(userText)` | `INTENT_RULES` / `PAGE_INTENT` 关键词 + 上限 6 |
+| L2 本轮输入 | `buildChatSystemPrompt(userText)` | `INTENT_RULES` / `PAGE_INTENT` 关键词 **∪ BM25 词法检索**（`lexicalComponentPicks`）+ 签名上限 6 |
 
-改动时最容易踩的三点：
+改动时最容易踩的四点：
 
 1. **`system-prompt.ts` 的第八节（整页提案）只有命中 `PAGE_INTENT` 才注入。**
    不要把它挪回"总是注入"——Loom 现在的定位是富渲染 / 富交互对话，不是页面生成；
@@ -319,11 +319,19 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 2. **手写围栏那节删不掉。** 提示词在**客户端**生成，而"当前模型支不支持工具"只有服务端
    知道（`ModelInfo.supportsTools` + 网关 400），所以工具优先与手写兜底两条路都必须教。
 3. **组件清单是两级的**：索引行（kind + label + `description`）永远全给，
-   props 签名只给命中意图的 kind（或注册表 ≤ `FULL_DETAIL_LIMIT=6` 时全给）。
+   props 签名只给"预取命中"的 kind（或注册表 ≤ `FULL_DETAIL_LIMIT=6` 时全给）。
    这是"扩展块越来越多"不被提示词长度拖垮的关键，别改回全量签名。
+4. **签名预取是两条路取并集**：`INTENT_RULES` 正则（人工确认的强关联）
+   + `lexicalComponentPicks()`（MiniSearch BM25，补英文点名 / 错字 / 未登记规则的扩展块）。
+   词法那条路用**相对分数门槛**（≥ 最高分 × 0.3）切噪声——BM25 的绝对分没有稳定阈值可用。
+   它只是锦上添花：任何异常都 try/catch 兜住，退化成"只有正则命中"，不许影响提示词生成。
 
 > `BlockSpec.description` 会被注入提示词，它不是注释。扩展作者写"什么时候用它"，
-> 比写"它是什么"有用。
+> 比写"它是什么"有用——它同时也是 BM25 索引的检索字段，决定了块能不能被预取命中。
+
+> 组件签名的完整策略（含"没签名就禁用、降级 Markdown"的兜底，以及
+> `describe_component` / `emit_component` 两个自主检索工具）见
+> `docs/组件签名获取策略.md`。
 
 ---
 
@@ -501,6 +509,14 @@ loading、每次都发两个请求。改成走 `useQuery` 缓存后，重挂直�
 工具侧仍是全量注入（`listTools()` 不筛），触发条件到之前别加选择器。详见 §5.8 与
 `docs/按需注入-提示词与工具.md`。
 
+**组件签名获取策略（2026-11-01，Phase 0/1 已提交、Phase 2 已实施未提交）**：
+组件清单的索引行永远全给，**props 签名分两级供给** —— 预取（正则 ∪ MiniSearch BM25）
+命中才给；没命中的 kind **不许用**（Phase 0 的兜底条款，禁止凭名字猜 props）；
+有工具时模型可自主 `describe_component` 取签名 → `emit_component` 产出（服务端 Zod 校验），
+`MAX_TOOL_STEPS` 因此 3→4；没工具时降级 Markdown / 完整示例围栏。
+组件那一节与 TOOL_FIRST 按 `ModelInfo.supportsTools` 分两版措辞。
+改这块前先看 `docs/组件签名获取策略.md`。
+
 ---
 
 ## 10. 文档索引
@@ -514,6 +530,7 @@ loading、每次都发两个请求。改成走 `useQuery` 缓存后，重挂直�
 | `docs/任务5-成功率与扩展包.md` | 改提示词、示例、扩展包时 |
 | `docs/块匹配与增量解析机制.md` / `流式渲染性能优化.md` | 动解析器或渲染性能时 |
 | `docs/按需注入-提示词与工具.md` | 改系统提示词 / 块清单 / 工具清单，或问"按需注入怎么做的"时 |
+| `docs/组件签名获取策略.md` | 动组件清单 / `describe_component` / `emit_component` / 签名预取时 |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
 | `docs/对话缓存方案.md` | 动对话/消息缓存（§13 是五步实施记录，已全部完成）；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |

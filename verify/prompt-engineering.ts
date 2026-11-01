@@ -15,6 +15,7 @@ import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { describeLayoutBlocks } from "../src/lib/chat/block-catalog";
 import {
   blockExampleJson,
+  lexicalComponentPicks,
   selectLayoutBlockKinds,
   validateBlockExamples,
 } from "../src/lib/chat/block-examples";
@@ -181,6 +182,36 @@ check(
     plainPrompt.includes("不要用，更不要凭名字猜 props"),
 );
 
+// ── 7. 词法预取（BM25）：与正则取并集（策略 Phase 2）───────
+const englishNaming = "add a testimonial section";
+check(
+  "正则漏掉的英文点名，词法能补上",
+  selectLayoutBlockKinds(englishNaming).length === 0 &&
+    lexicalComponentPicks(englishNaming).includes("testimonial"),
+  `正则=[${selectLayoutBlockKinds(englishNaming).join(",")}] 词法=[${lexicalComponentPicks(englishNaming).join(",")}]`,
+);
+check(
+  "错字也能召回（fuzzy）",
+  lexicalComponentPicks("常见为题也整理一下").includes("faq"),
+);
+check(
+  "词法补到的签名真的进了提示词",
+  /- testimonial｜[^\n]*\n {2}props：/.test(buildChatSystemPrompt(englishNaming)),
+);
+
+const faqLexical = lexicalComponentPicks("页面里再加一个常见问题 FAQ");
+check(
+  "相对阈值切掉蹭词的噪声（不给 features / cta）",
+  faqLexical.includes("faq") &&
+    !faqLexical.includes("features") &&
+    !faqLexical.includes("cta"),
+  faqLexical.join(","),
+);
+check(
+  "无关输入不召回（BM25 没有重叠 token 就是空）",
+  lexicalComponentPicks("今天天气怎么样").length === 0,
+);
+
 // 体积对比
 const full = describeLayoutBlocks();
 const part = describeLayoutBlocks(selectLayoutBlockKinds("帮我做一个产品落地页"));
@@ -188,6 +219,21 @@ console.log(
   `\n区块清单体积：全量 ${full.length} 字 → 按需 ${part.length} 字（省 ${Math.round((1 - part.length / full.length) * 100)}%）`,
 );
 console.log(`提示词总长：${prompt.length} 字`);
+
+// 两路预取对比：词法到底补了什么（策略 Phase 2 的观察窗口）
+console.log("\n两路预取对比（正则 / 词法）：");
+for (const sample of [
+  "用户常问的那些整理一下",
+  "add a testimonial section",
+  "页面里再加一个常见问题 FAQ",
+  "今天天气怎么样",
+]) {
+  const byRule = selectLayoutBlockKinds(sample);
+  const byLexical = lexicalComponentPicks(sample);
+  console.log(
+    `  ${sample}\n    正则=[${byRule.join(",") || "-"}]  词法=[${byLexical.join(",") || "-"}]`,
+  );
+}
 
 console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
 process.exit(failed === 0 ? 0 : 1);

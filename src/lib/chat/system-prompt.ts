@@ -4,6 +4,7 @@ import {
   PAGE_INTENT,
   blockExampleJson,
   layoutBlockExampleJson,
+  lexicalComponentPicks,
   selectLayoutBlockKinds,
 } from "./block-examples";
 
@@ -54,6 +55,12 @@ const IDENTITY = `你是 Loom —— 一个富渲染、富交互的 AI 对话工
 - 用中文回答，默认使用 Markdown（标题 / 列表 / 表格 / 代码块）。
 - 简洁直接：先给结论，再给必要的细节，不写客套话和空泛的总结段。
 - **不要把块里已经有的内容在正文里复述一遍**：数据已经在表里了，正文就只说结论和下一步。`;
+
+/**
+ * 一轮最多给几个组件附完整 props 签名（正则命中 ∪ 词法命中的总量上限）。
+ * 签名是清单里最贵的部分（一行上百字），不封顶的话扩展一多提示词就跟着膨胀。
+ */
+const SIGNATURE_LIMIT = 6;
 
 /**
  * 【产出块：优先用工具】那一节。
@@ -185,9 +192,19 @@ ${blockExampleJson("component") ?? FALLBACK.component}
 - blockKind 只能取下面"已注册的组件"清单里的值，props 的形状照签名填。
 - 写错的 blockKind 不会被报错，用户只会看到一个"未注册的组件"占位框。`;
 
+  // 组件签名 = 正则命中 ∪ 词法命中（BM25）。
+  // 正则保证"人工确认过的强关联"一定给签名；词法补的是换了个说法的同一件事
+  // （"用户常问的那些" → faq）以及扩展作者忘了登记规则的块。
+  const componentDetail = [
+    ...picks,
+    ...lexicalComponentPicks(text).filter((kind) => !picks.includes(kind)),
+    // 签名是清单里最贵的部分（一行上百字），总量仍要封顶：
+    // 清单越长模型越容易挑错，也越费 token。
+  ].slice(0, SIGNATURE_LIMIT);
+
   const componentsSection = `【已注册的组件】
 下面这些块当前真的注册了（用户随时可能新增），可以用 component 围栏调用：
-${describeComponentBlocks(picks)}`;
+${describeComponentBlocks(componentDetail)}`;
 
   const parts = [
     IDENTITY,

@@ -11,6 +11,8 @@
     "verify:blocks": "tsx verify/blocks-parser-incremental.ts",
     "verify:prompt": "tsx verify/prompt-engineering.ts",
     "verify:observability": "tsx verify/observability.ts",
+    "verify:theme": "tsx verify/theme-tokens.ts",
+    "verify:code": "tsx --tsconfig verify/tsconfig.json verify/code-block.ts",
     "db:status": "tsx scripts/db-status.ts",
     "db:studio": "prisma studio",
     "db:psql": "D:\\PostgreSQL\\18\\bin\\psql.exe -U postgres -d loom",

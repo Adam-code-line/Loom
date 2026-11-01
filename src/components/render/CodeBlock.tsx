@@ -1,0 +1,222 @@
+"use client";
+
+import { Check, Copy, Download } from "lucide-react";
+import {
+  Children,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+
+/**
+ * 对话流里的代码块（Markdown 的 ``` 围栏）。
+ *
+ * Gemini / ChatGPT 那类产品的代码块有两个"理所当然"的能力，之前这里都没有：
+ *
+ *   - **一键复制**：模型给的代码第一件事就是被拿去用，让用户自己拖选等于没做；
+ *   - **下载**：长一点的代码（一整个文件、一份配置）用户要的是文件，不是剪贴板。
+ *
+ * 另外补了语言标签：以前围栏里的 `language-ts` 只变成一个没人看见的 className，
+ * 代码块因此"不像代码块"——现在它有了标题栏，形状才对得上用户对代码块的预期。
+ *
+ * 两个实现细节：
+ *   - 复制内容从**子元素递归提取**，而不是读 `node.position`：流式期间 react-markdown
+ *     每次重渲染的节点都是新的，按 offset 切原文在围栏未闭合时会切错；递归取文本最稳。
+ *   - 复制结果给**即时反馈**（图标换成对勾 + 文案），2 秒后回来。
+ *     剪贴板 API 在非 HTTPS / 无权限时会抛错，这里吞掉并保留原状，绝不让按钮变成"点了没反应"。
+ */
+
+/** 语言 → 文件后缀。下载的文件名要用，认不出的语言退回 txt。 */
+const EXTENSIONS: Record<string, string> = {
+  javascript: "js",
+  js: "js",
+  jsx: "jsx",
+  typescript: "ts",
+  ts: "ts",
+  tsx: "tsx",
+  python: "py",
+  py: "py",
+  bash: "sh",
+  sh: "sh",
+  shell: "sh",
+  zsh: "sh",
+  json: "json",
+  html: "html",
+  css: "css",
+  scss: "scss",
+  sql: "sql",
+  yaml: "yml",
+  yml: "yml",
+  toml: "toml",
+  markdown: "md",
+  md: "md",
+  go: "go",
+  rust: "rs",
+  rs: "rs",
+  java: "java",
+  kotlin: "kt",
+  swift: "swift",
+  c: "c",
+  cpp: "cpp",
+  "c++": "cpp",
+  csharp: "cs",
+  php: "php",
+  ruby: "rb",
+  xml: "xml",
+  dockerfile: "Dockerfile",
+};
+
+/** 语言标签要显示得好看一点（模型写的常常是 `ts` / `py` 这类缩写）。 */
+const LABELS: Record<string, string> = {
+  js: "JavaScript",
+  ts: "TypeScript",
+  tsx: "TSX",
+  jsx: "JSX",
+  py: "Python",
+  sh: "Shell",
+  yml: "YAML",
+  md: "Markdown",
+  rs: "Rust",
+  rb: "Ruby",
+  kt: "Kotlin",
+  cs: "C#",
+  php: "PHP",
+};
+
+/**
+ * 把 React 子元素递归摊平成纯文本（代码块里只有字符串，没有嵌套组件）。
+ * 复制与下载都用它取原文——**唯一一处**决定"用户拿走的代码是什么"。
+ */
+export function codeText(node: ReactNode): string {
+  if (node === null || node === undefined || typeof node === "boolean") {
+    return "";
+  }
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(codeText).join("");
+  if (isValidElement(node)) {
+    return codeText((node.props as { children?: ReactNode }).children);
+  }
+  return "";
+}
+
+export function CodeBlock({
+  children,
+  language,
+}: {
+  children?: ReactNode;
+  /** 围栏的 info string（`language-ts` 里的 ts）；没有标注语言时为 undefined。 */
+  language?: string;
+}) {
+  const code = codeText(children);
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 卸载 / 重渲染时清掉定时器，避免对已卸载组件 setState。
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const copy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // 非安全上下文（http）或用户拒权时会走到这里。
+      // 不做 alert / 不静默失败：把按钮留在原状，用户还能手动选中复制。
+    }
+  }, [code]);
+
+  const download = useCallback(() => {
+    const ext = EXTENSIONS[language ?? ""] ?? "txt";
+    const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `code.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [code, language]);
+
+  const label = language
+    ? (LABELS[language] ?? language.toUpperCase())
+    : "CODE";
+
+  return (
+    <figure className="group my-4 overflow-hidden rounded-xl border border-border bg-foreground/[0.03]">
+      <figcaption className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
+        <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+          {label}
+        </span>
+        <div className="flex items-center gap-0.5">
+          <CodeAction
+            onClick={copy}
+            label={copied ? "已复制" : "复制代码"}
+            done={copied}
+          >
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+          </CodeAction>
+          <CodeAction onClick={download} label="下载文件">
+            <Download size={13} />
+          </CodeAction>
+        </div>
+      </figcaption>
+      <pre className="overflow-x-auto p-4 text-[13px] leading-relaxed">
+        <code className="font-mono">{children}</code>
+      </pre>
+    </figure>
+  );
+}
+
+/**
+ * 标题栏上的小按钮。
+ *
+ * 刻意做成"图标 + 隐藏文字"：`title` 与 `aria-label` 保证可访问性与悬停提示，
+ * 视觉上只留图标（代码块本来就窄，两个带文字的按钮会把标题栏挤满）。
+ */
+function CodeAction({
+  onClick,
+  label,
+  done,
+  children,
+}: {
+  onClick: () => void;
+  label: string;
+  done?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors hover:bg-foreground/[0.06] ${
+        done ? "text-primary" : "text-muted-foreground hover:text-foreground"
+      }`}
+    >
+      {children}
+      <span className={done ? "inline" : "hidden sm:inline"}>{label}</span>
+    </button>
+  );
+}
+
+/**
+ * 从 react-markdown 传给 `pre` 的子元素里读出语言。
+ *
+ * `language-ts` 挂在里层 `code` 元素的 className 上，`pre` 自身没有，
+ * 所以要往子元素上看一层。
+ */
+export function codeLanguage(children: ReactNode): string | undefined {
+  const [first] = Children.toArray(children);
+  if (!isValidElement(first)) return undefined;
+  const className = (first.props as { className?: string }).className ?? "";
+  return /language-([\w+#-]+)/.exec(className)?.[1];
+}

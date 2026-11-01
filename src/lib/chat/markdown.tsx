@@ -4,6 +4,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ComponentPropsWithoutRef } from "react";
 
+import { CodeBlock, codeLanguage } from "@/components/render/CodeBlock";
+
 /**
  * 对话流里的 Markdown 渲染器。
  *
@@ -117,12 +119,10 @@ export function Markdown({ source }: { source: string }) {
               </code>
             );
           },
-          // 代码块：圆角浅灰底 + 横向滚动 + 行内空白保留。
-          pre: ({ node, ...props }) => (
-            <pre
-              {...props}
-              className="my-4 overflow-x-auto rounded-xl bg-foreground/[0.04] p-4 text-sm leading-relaxed"
-            />
+          // 代码块：交给 CodeBlock —— 带语言标签、复制、下载。
+          // （原来只有一个光秃秃的 pre：既看不出语言，也拿不走代码。）
+          pre: ({ node, children }) => (
+            <CodeBlock language={codeLanguage(children)}>{children}</CodeBlock>
           ),
           // 链接：黑色下划线，hover 才用主题色——克制使用。
           a: ({ node, ...props }) => (

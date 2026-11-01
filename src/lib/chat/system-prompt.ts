@@ -1,5 +1,10 @@
+import { logEvent } from "@/lib/observability";
 import { BRAND_HEX } from "@/lib/theme/tokens";
-import { describeComponentBlocks, describeLayoutBlocks } from "./block-catalog";
+import {
+  describeComponentBlocks,
+  describeLayoutBlocks,
+  listComponentBlockEntries,
+} from "./block-catalog";
 import {
   PAGE_INTENT,
   blockExampleJson,
@@ -106,6 +111,107 @@ const INTERACTION = `
 所以**顺手给出下一步**：写完一块，接一句"要不要把 X 也画出来 / 展开某一行讲讲"，
 比等用户自己组织语言重问一遍省力得多。`;
 
+/* ------------------------- 手写围栏示例（按需给） ------------------------- */
+
+/**
+ * 这 4 类是**有专用 info string 的内置块**（component 另算），
+ * 也就是"提示词第 4 节"里需要教写法的那些。
+ */
+const HAND_FENCE_KINDS = ["chart", "canvas", "table", "form"];
+
+interface FenceDoc {
+  kind: string;
+  title: string;
+  /** 没命中时给的一行摘要：让模型知道有这条路，但不给完整示例。 */
+  brief: string;
+  /** 命中时才给的写法约束（字段名、取值、坑）。 */
+  rules: string;
+}
+
+const FENCE_DOCS: FenceDoc[] = [
+  {
+    kind: "chart",
+    title: "图表",
+    brief: "趋势 / 少量数值的对比",
+    rules: `- chartType 取 line / bar / pie / radar。
+- 折线图、柱状图用 xKey + yKeys；饼图用 nameKey + valueKey；雷达图用 yKeys，且 data 条数 = 维度数。`,
+  },
+  {
+    kind: "canvas",
+    title: "自绘图",
+    brief: "流程 / 结构 / 示意图（**没有对应工具，只能手写**）",
+    rules: `- ops 支持 rect / circle / line / text / arrow；原点在左上角，单位 px，坐标不要超出 width / height。
+- 图元控制在 30 个以内，文字要短（不超过 8 个字）。
+- 颜色用 CSS 变量（如 var(--loom-accent)、${BRAND_HEX[500]} 只作参考），不要写死色值，这样能跟随主题换肤。`,
+  },
+  {
+    kind: "table",
+    title: "表格",
+    brief: "字段多、要逐行看明细",
+    rules: `- 字段超过 3 个、或需要逐行查看明细时用表格（图表看趋势，表格看明细）。
+- columns 可省略，省略时按 data 里的字段顺序展示。`,
+  },
+  {
+    kind: "form",
+    title: "表单",
+    brief: "需要用户提供结构化信息（让他选，而不是等他打字）",
+    rules: `- 需要**用户提供**结构化信息时用：让用户选，而不是反问一大段话等他打字。
+- 字段只支持 4 种 type：text / number / choice（choice 必须给 options）/ boolean。
+- 用户提交后，答案会作为一条消息回到对话里，你再接着往下做。`,
+  },
+  {
+    kind: "component",
+    title: "组件",
+    brief: "下面「已注册的组件」清单里有更贴切的一类",
+    rules: `- blockKind 只能取下面"已注册的组件"清单里的值，props 的形状照签名填。
+- 写错的 blockKind 不会被报错，用户只会看到一个"未注册的组件"占位框。`,
+  },
+];
+
+/**
+ * 本轮给哪些 kind 附完整围栏示例。
+ *
+ * 以前 5 类全给完整 JSON 示例（第 4 节占整个提示词的一半）。但模型一次回复里
+ * 最多写 2 个围栏（提示词里自己写的上限），其余四类的示例纯属 Background noise——
+ * 既费 token，又把"这次该用哪种"的判断稀释掉。
+ *
+ * 所以：**命中的给完整示例，没命中的只留一行摘要**（知道有这条路 + 通用格式照抄）。
+ *
+ * 两个例外必须留：
+ *   - **保底**：什么都没命中时至少留 table + chart（最常用、最容易写对的两类），
+ *     否则模型连围栏长什么样都没见过；
+ *   - **component**：只要命中了某个组件（hero / faq / pricing-card…），
+ *     就必须给 component 围栏的完整示例——不然它拿到了 props 签名，却不知道外层怎么包。
+ */
+function pickFenceKinds(picks: string[]): Set<string> {
+  const detail = new Set<string>(
+    picks.filter((kind) => HAND_FENCE_KINDS.includes(kind)),
+  );
+
+  const componentKinds = new Set(
+    listComponentBlockEntries().map((entry) => entry.kind),
+  );
+  if (picks.some((kind) => componentKinds.has(kind))) detail.add("component");
+
+  if (detail.size === 0) {
+    detail.add("table");
+    detail.add("chart");
+  }
+  return detail;
+}
+
+function renderFenceSection(detail: Set<string>): string {
+  return FENCE_DOCS.map((doc, i) => {
+    if (!detail.has(doc.kind)) {
+      return `${i + 1}) ${doc.title}（info string 写 ${doc.kind}）—— ${doc.brief}。本轮只给摘要，要用就照上面的通用格式写，不要自己编字段名。`;
+    }
+    const example =
+      blockExampleJson(doc.kind) ??
+      FALLBACK[doc.kind as keyof typeof FALLBACK];
+    return `${i + 1}) ${doc.title} —— info string 写 ${doc.kind}\n${example}\n${doc.rules}`;
+  }).join("\n\n");
+}
+
 const USAGE_RULES = `
 【什么时候用哪一种】
 按"好不好用"来选，不是按"好不好看"：
@@ -164,40 +270,17 @@ export function buildChatSystemPrompt(
   const text = userText ?? "";
   const picks = selectLayoutBlockKinds(text);
 
-  const fenceSection = `
-1) 图表 —— info string 写 chart
-${blockExampleJson("chart") ?? FALLBACK.chart}
-- chartType 取 line / bar / pie / radar。
-- 折线图、柱状图用 xKey + yKeys；饼图用 nameKey + valueKey；雷达图用 yKeys，且 data 条数 = 维度数。
-
-2) 自绘图 —— info string 写 canvas
-${blockExampleJson("canvas") ?? FALLBACK.canvas}
-- ops 支持 rect / circle / line / text / arrow；原点在左上角，单位 px，坐标不要超出 width / height。
-- 图元控制在 30 个以内，文字要短（不超过 8 个字）。
-- 颜色用 CSS 变量（如 var(--loom-accent)、${BRAND_HEX[500]} 只作参考），不要写死色值，这样能跟随主题换肤。
-
-3) 表格 —— info string 写 table
-${blockExampleJson("table") ?? FALLBACK.table}
-- 字段超过 3 个、或需要逐行查看明细时用表格（图表看趋势，表格看明细）。
-- columns 可省略，省略时按 data 里的字段顺序展示。
-
-4) 表单 —— info string 写 form
-${blockExampleJson("form") ?? FALLBACK.form}
-- 需要**用户提供**结构化信息时用：让用户选，而不是反问一大段话等他打字。
-- 字段只支持 4 种 type：text / number / choice（choice 必须给 options）/ boolean。
-- 用户提交后，答案会作为一条消息回到对话里，你再接着往下做。
-
-5) 组件 —— info string 写 component
-${blockExampleJson("component") ?? FALLBACK.component}
-- blockKind 只能取下面"已注册的组件"清单里的值，props 的形状照签名填。
-- 写错的 blockKind 不会被报错，用户只会看到一个"未注册的组件"占位框。`;
+  // 围栏示例按需给（见 fenceSection 的说明）
+  const fenceDetail = pickFenceKinds(picks);
+  const fenceSection = renderFenceSection(fenceDetail);
 
   // 组件签名 = 正则命中 ∪ 词法命中（BM25）。
   // 正则保证"人工确认过的强关联"一定给签名；词法补的是换了个说法的同一件事
   // （"用户常问的那些" → faq）以及扩展作者忘了登记规则的块。
+  const lexicalPicks = lexicalComponentPicks(text);
   const componentDetail = [
     ...picks,
-    ...lexicalComponentPicks(text).filter((kind) => !picks.includes(kind)),
+    ...lexicalPicks.filter((kind) => !picks.includes(kind)),
     // 签名是清单里最贵的部分（一行上百字），总量仍要封顶：
     // 清单越长模型越容易挑错，也越费 token。
   ].slice(0, SIGNATURE_LIMIT);
@@ -222,7 +305,20 @@ ${describeComponentBlocks(componentDetail)}`;
     parts.push(pageSection(picks));
   }
 
-  return parts.join("\n");
+  const result = parts.join("\n");
+
+  // 观测点：预取到底挑中了什么、以及这一轮提示词有多大。
+  // "组件块从没出现过"这类现象，先查这条就能区分是"模型不想用"还是"我们没喂进去"。
+  logEvent("prompt.picks", {
+    regex: picks.join(","),
+    lexical: lexicalPicks.join(","),
+    signature: componentDetail.join(","),
+    fence: [...fenceDetail].join(","),
+    toolsAvailable,
+    chars: result.length,
+  });
+
+  return result;
 }
 
 /** 整页提案那一节（按需注入）。 */

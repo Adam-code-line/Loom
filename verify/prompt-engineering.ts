@@ -111,12 +111,40 @@ check(
   ),
 );
 
-// 示例是否真的进了提示词（而不是走了兜底）
+// ── 4b. 第 4 节按需给示例（瘦身）──────────────────────────────
+// 以前 5 类围栏的完整 JSON 示例无条件全给（占提示词一半），现在只给命中的那几类。
 const chartExample = blockExampleJson("chart")!;
-check("动态生成的示例进了提示词", prompt.includes(chartExample));
+const formExample = blockExampleJson("form")!;
+const tableExample = blockExampleJson("table")!;
+const chartPrompt = buildChatSystemPrompt("画个图看看最近半年的趋势");
+
+check("命中 chart → 给完整示例", chartPrompt.includes(chartExample));
+check(
+  "没命中的 kind 只留一行摘要，不再给完整示例",
+  !chartPrompt.includes(formExample) && chartPrompt.includes("info string 写 form"),
+);
+check(
+  "没命中的 kind 摘要里点明了 info string（模型仍知道有这条路）",
+  chartPrompt.includes("（info string 写 form）"),
+);
+
+// 保底：什么都没命中时不能一个示例都没有，否则模型连围栏长什么样都没见过
+const idlePrompt = buildChatSystemPrompt("今天天气怎么样");
+check(
+  "保底：普通提问仍给 table + chart 的完整示例",
+  idlePrompt.includes(chartExample) && idlePrompt.includes(tableExample),
+);
+check(
+  "瘦身生效：明确要页面时提示词明显变短",
+  prompt.length < 4600,
+  `${prompt.length} 字`,
+);
 
 const componentExample = blockExampleJson("component")!;
-check("component 示例进了提示词", prompt.includes(componentExample));
+check(
+  "命中组件时 component 围栏的完整示例仍在",
+  prompt.includes(componentExample),
+);
 
 // ── 5. 新定位：页面不再是主线，富交互与扩展块要写进提示词 ────────
 const plainPrompt = buildChatSystemPrompt("今天天气怎么样");

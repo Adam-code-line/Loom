@@ -128,7 +128,8 @@ src/
 │   ├── queries/                 conversation.ts（客户端 fetch）/ .server.ts（服务端直查库）
 │   ├── extensions/              ★ 扩展机制核心：registry / loader / builtins / types
 │   ├── llm/                     Provider 接口 + SSE 解析 + 各家适配 + 工厂
-│   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt（八节，按需拼装）/ block-catalog（页面积木 + 组件两级清单）/ block-examples（示例生成 + 意图规则） / builtin-tools（emit_*）
+│   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt（八节，按需拼装）/ block-catalog（页面积木 + 组件两级清单）/ block-examples（示例生成 + 意图规则 + BM25 词法检索） / builtin-tools（emit_*）
+│   ├── observability.ts         ★ 结构化事件日志（logEvent / logEventOnce），排查静默失效的唯一抓手
 │   ├── artifacts/               types / store（模块级缓存 + 400ms 防抖落库）/ promote（对话→工件）/ themes / normalize
 │   ├── schema/inspector-fields  Zod → 编辑表单字段（同时服务对话就地编辑与提示词目录）
 │   ├── theme/tokens.ts          ★ 全项目颜色唯一来源
@@ -325,6 +326,12 @@ ChatStream（重挂）  StreamMeta.pendingPreview
    + `lexicalComponentPicks()`（MiniSearch BM25，补英文点名 / 错字 / 未登记规则的扩展块）。
    词法那条路用**相对分数门槛**（≥ 最高分 × 0.3）切噪声——BM25 的绝对分没有稳定阈值可用。
    它只是锦上添花：任何异常都 try/catch 兜住，退化成"只有正则命中"，不许影响提示词生成。
+5. **第 4 节的围栏示例也是按需的**（`pickFenceKinds`）：命中的 kind 给完整 JSON 示例 +
+   写法约束，没命中的只留一行摘要（仍点明 info string，模型知道有这条路）。
+   两条例外不许删：**保底**（什么都没命中时至少留 `table` + `chart`，否则模型连围栏
+   长什么样都没见过）、**component**（命中任一组件就必须给 component 围栏完整示例，
+   不然它拿到了 props 签名却不知道外层怎么包）。
+   实测：普通提问 4002 → 3193 字，明确要页面 5503 → 4480 字。
 
 > `BlockSpec.description` 会被注入提示词，它不是注释。扩展作者写"什么时候用它"，
 > 比写"它是什么"有用——它同时也是 BM25 索引的检索字段，决定了块能不能被预取命中。
@@ -332,6 +339,33 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 > 组件签名的完整策略（含"没签名就禁用、降级 Markdown"的兜底，以及
 > `describe_component` / `emit_component` 两个自主检索工具）见
 > `docs/组件签名获取策略.md`。
+
+### 5.9 可观测性（静默失效的唯一抓手）
+
+这套系统里有好几处**失败了但没人看得到**：围栏写坏退化成源码文本、组件签名没喂进去
+模型就不用那个块、`emit_component` props 写错被自愈掉了。所以所有静默路径都要打事件
+（`src/lib/observability.ts`，一行一条 JSON，前缀 `[loom]`，`grep "[loom]"` 即可读）。
+
+| 事件 | 打在哪 | 回答什么 |
+| --- | --- | --- |
+| `chat.tools` | `/api/chat` | 本轮到底带没带工具（`supportsTools` / `tools` 数）；`gateway_rejected_tools` = 网关不认 tools |
+| `tool.call` | `tool-runner` | 每次工具调用的结果：`block` / `text` / `invalid_args` / `unknown_tool` / `error` |
+| `component.describe` | `builtin-tools` | 模型查了哪些 kind、`unknown` 里哪些没注册（= 它在猜名字） |
+| `component.emit` | `builtin-tools` | 组件块成功率：`ok` / `invalid_props`（带原因）/ `unregistered` |
+| `block.degraded` | `blocks-parser` | 围栏写坏 → 静默降级。`json_parse_failed` / `bare_array` / `not_an_object` / `schema_invalid`（带字段路径） |
+| `prompt.picks` | `system-prompt` | 本轮预取挑中了什么（regex / lexical / signature / fence）+ 提示词长度 |
+
+三条硬规矩：
+
+1. **事件里只记结构与原因，不记内容**。不落用户正文、不落 props 的具体文案
+   （表格里可能有姓名和金额）。要定位就靠 `reason` + `issues`（字段路径 + 错误码）。
+2. **服务端常开，客户端只在开发模式打**（`observability.ts` 里的 `enabled()`）。
+   别把它改成生产环境也往用户控制台刷。
+3. **流式期间会被反复解析的路径用 `logEventOnce`**（一条坏围栏会被重解析几十次，
+   每次都打等于刷爆控制台）。
+
+> 想调提示词/清单之前先查这些事件：它们能区分"模型不想用"和"我们没喂进去"。
+> `npx tsx verify/observability.ts` 会断言每个事件都真的会打出来。
 
 ---
 
@@ -433,6 +467,9 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 15. **不要把"产出整页"写回提示词主线**（§5.8）：整页提案那一节只在 `PAGE_INTENT` 命中时注入；
     组件清单按"索引行全给 + 签名按需"两级输出。改 `system-prompt.ts` / `block-examples.ts` /
     `block-catalog.ts` 后必须跑 `npx tsx verify/prompt-engineering.ts`。
+16. **新增"会静默失败的路径"必须打事件**（§5.9）：凡是"失败了但用户只看到降级结果"的地方
+    （解析失败、校验失败、预取没命中），都要 `logEvent` / `logEventOnce`。
+    事件只记结构与原因，不记内容。改完跑 `npx tsx verify/observability.ts`。
 
 ---
 
@@ -531,6 +568,7 @@ loading、每次都发两个请求。改成走 `useQuery` 缓存后，重挂直�
 | `docs/块匹配与增量解析机制.md` / `流式渲染性能优化.md` | 动解析器或渲染性能时 |
 | `docs/按需注入-提示词与工具.md` | 改系统提示词 / 块清单 / 工具清单，或问"按需注入怎么做的"时 |
 | `docs/组件签名获取策略.md` | 动组件清单 / `describe_component` / `emit_component` / 签名预取时 |
+| `docs/可观测性方案.md` | 动 `src/lib/observability.ts`、加日志事件、或问"要不要上 pino / OTel"时 |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
 | `docs/对话缓存方案.md` | 动对话/消息缓存（§13 是五步实施记录，已全部完成）；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |

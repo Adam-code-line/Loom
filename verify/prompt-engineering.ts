@@ -143,6 +143,30 @@ check(
   /- faq｜[^\n]*\n {2}props：/.test(faqPrompt) &&
     !/- cta｜[^\n]*\n {2}props：/.test(faqPrompt),
 );
+// 索引行仍要在（否则模型会编造 kind），但没命中的那些不能带签名
+check(
+  "没命中的组件仍保留索引行、且没有签名",
+  /- cta｜[^\n]+/.test(faqPrompt) && !/- cta｜[^\n]*\n {2}props：/.test(faqPrompt),
+);
+
+// ── 6. 兜底条款：没给签名的 kind 不许用（设计文档 Phase 0）────────
+check(
+  "提示词里有「按签名完整性降级」那一节",
+  plainPrompt.includes("组件使用规则：按签名完整性降级"),
+);
+check(
+  "兜底条款三条路径都在：带签名可用 / 无签名禁用 / 清单外禁用",
+  plainPrompt.includes("不要凭名字猜 props") &&
+    plainPrompt.includes("未注册的组件"),
+);
+check(
+  "兜底条款点明了无签名时的降级去向（Markdown 或完整示例围栏）",
+  /没有 props 签名[\s\S]{0,200}改用 Markdown/.test(plainPrompt),
+);
+check(
+  "兜底条款写明了猜错的失效形态（静默退化成源码文本）",
+  plainPrompt.includes("退化成源码文本"),
+);
 
 // 体积对比
 const full = describeLayoutBlocks();

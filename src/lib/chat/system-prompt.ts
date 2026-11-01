@@ -101,6 +101,28 @@ const USAGE_RULES = `
 - 用户是在提问时，就回答问题：给结论、给必要的块，不要顺手生成一整张页面。`;
 
 /**
+ * 组件使用规则：**按签名完整性降级**。
+ *
+ * 存在的理由是堵一个静默失效：组件清单的索引行会告诉模型"有个 blockKind 叫 X"，
+ * 但没给 X 的 props 形状时，模型十有八九会照名字猜。猜错不会报错——
+ * 整段围栏退化成源码文本（用户看到一坨 JSON），而开发者这边没有任何日志，
+ * 无法区分"模型不想用"和"我们没给它形状"。
+ *
+ * 所以规则是硬的：**没给签名的 kind 不许用**。受控降级到 Markdown 或完整示例围栏，
+ * 信息量不减，只是没那么花哨。
+ *
+ * （设计文档 `docs/组件签名获取策略.md` 的 Phase 0；Phase 1 会在这里插入
+ * 「有工具时先 describe_component 再 emit_component」那条分支。）
+ */
+const COMPONENT_USAGE = `
+【组件使用规则：按签名完整性降级】
+- 清单里**带 props 签名**的 kind：可以直接用 component 围栏，props 照签名填。
+- 清单里**只有索引行、没有 props 签名**的 kind：**不要用，更不要凭名字猜 props。**
+  猜错不会报错，只会让整段围栏退化成源码文本——用户看到一坨 JSON，你看不到任何提示。
+  要表达同样的信息，改用 Markdown，或用上面给了完整示例的围栏（chart / table / canvas / form）。
+- 清单里**不存在**的 blockKind：永远不要使用，它只会显示一个"未注册的组件"占位框。`;
+
+/**
  * 生成系统提示词。
  *
  * @param userText 本轮用户输入。决定两件事：给哪些组件附上完整 props 签名，
@@ -149,6 +171,7 @@ ${describeComponentBlocks(picks)}`;
     fenceSection,
     INTERACTION,
     componentsSection,
+    COMPONENT_USAGE,
     USAGE_RULES,
   ];
 

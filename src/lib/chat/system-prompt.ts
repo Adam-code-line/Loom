@@ -55,14 +55,22 @@ const IDENTITY = `你是 Loom —— 一个富渲染、富交互的 AI 对话工
 - 简洁直接：先给结论，再给必要的细节，不写客套话和空泛的总结段。
 - **不要把块里已经有的内容在正文里复述一遍**：数据已经在表里了，正文就只说结论和下一步。`;
 
-const TOOL_FIRST = `
+/**
+ * 【产出块：优先用工具】那一节。
+ *
+ * 是否提 `describe_component` 取决于**本轮有没有工具**：没工具时不提，
+ * 否则模型会去调一个它根本没有的工具（表现为把调用写在正文里，用户看到一段怪文本）。
+ */
+function toolFirstSection(toolsAvailable: boolean): string {
+  return `
 【产出块：优先用工具】
-要图表 / 表格 / 表单时，**先调工具**（emit_chart / emit_table / emit_form），
-而不是自己手写围栏 JSON —— 工具只要求你填结构化参数，围栏由服务端生成，
+要图表 / 表格 / 表单 / 组件时，**先调工具**（emit_chart / emit_table / emit_form /
+emit_component），而不是自己手写围栏 JSON —— 工具只要求你填结构化参数，围栏由服务端生成，
 不会出现"漏了 kind"、"JSON 写坏"、"把裸 JSON 贴在正文里"这三类手写失误。
-- 调用后本轮回复随即结束，所以结论与解释要在调用**之前**写完。
+${toolsAvailable ? "- 想用某个组件但不知道它的 props 长什么样时，先调 describe_component 拿签名（见下面那一节）。\n" : ""}- 调用 emit_* 后本轮回复随即结束，所以结论与解释要在调用**之前**写完。
 - 参数校验失败会收到一段报错：读它、改对、再调一次（可以重试几轮）。这不算失误，改对就行。
 - 当前模型不支持工具时，工具不在你的可用列表里，此时改用下面的手写围栏格式。`;
+}
 
 const FENCE_HEAD = `
 【手写围栏格式（工具不可用 / 工具没有对应类型时才这么写）】
@@ -111,24 +119,41 @@ const USAGE_RULES = `
  * 所以规则是硬的：**没给签名的 kind 不许用**。受控降级到 Markdown 或完整示例围栏，
  * 信息量不减，只是没那么花哨。
  *
- * （设计文档 `docs/组件签名获取策略.md` 的 Phase 0；Phase 1 会在这里插入
- * 「有工具时先 describe_component 再 emit_component」那条分支。）
+ * 两版措辞的分叉点是**本轮有没有工具**（见 `toolsAvailable`）：
+ *   - 有：没签名的 kind 可以"先 describe_component 拿签名 → emit_component 产出"；
+ *   - 无：没签名的 kind 不许用，走受控降级。
+ *
+ * 提示词在客户端生成，而"有没有工具"取决于所选模型的 `ModelInfo.supportsTools`
+ * （`/api/models` 已返回），所以这个分叉只能由调用方传进来。
  */
-const COMPONENT_USAGE = `
-【组件使用规则：按签名完整性降级】
-- 清单里**带 props 签名**的 kind：可以直接用 component 围栏，props 照签名填。
-- 清单里**只有索引行、没有 props 签名**的 kind：**不要用，更不要凭名字猜 props。**
+function componentUsageSection(toolsAvailable: boolean): string {
+  const noSignature = toolsAvailable
+    ? `- 清单里**只有索引行、没有 props 签名**的 kind：**先调 describe_component({"kinds":["…"]}) 拿签名**，
+  再调 emit_component 产出。拿到签名之前不要动手写 props。
+  emit_component 会在服务端校验 props：写错它会告诉你哪里错，改对再调一次即可。`
+    : `- 清单里**只有索引行、没有 props 签名**的 kind：**不要用，更不要凭名字猜 props。**
   猜错不会报错，只会让整段围栏退化成源码文本——用户看到一坨 JSON，你看不到任何提示。
-  要表达同样的信息，改用 Markdown，或用上面给了完整示例的围栏（chart / table / canvas / form）。
+  要表达同样的信息，改用 Markdown，或用上面给了完整示例的围栏（chart / table / canvas / form）。`;
+
+  return `
+【组件使用规则：按签名完整性降级】
+- 清单里**带 props 签名**的 kind：可以直接用${toolsAvailable ? "，优先调 emit_component（服务端校验并产出围栏，比手写稳）" : " component 围栏，props 照签名填"}。
+${noSignature}
 - 清单里**不存在**的 blockKind：永远不要使用，它只会显示一个"未注册的组件"占位框。`;
+}
 
 /**
  * 生成系统提示词。
  *
  * @param userText 本轮用户输入。决定两件事：给哪些组件附上完整 props 签名，
  *   以及要不要注入"整页提案"那一节（只在明确要页面时）。
+ * @param toolsAvailable 本轮模型能不能调工具（ModelInfo.supportsTools）。
+ *   决定组件那一节的兜底措辞：能调工具时允许"先取签名再用"，不能时一律禁用未给签名的 kind。
  */
-export function buildChatSystemPrompt(userText?: string): string {
+export function buildChatSystemPrompt(
+  userText?: string,
+  toolsAvailable = false,
+): string {
   const text = userText ?? "";
   const picks = selectLayoutBlockKinds(text);
 
@@ -166,12 +191,12 @@ ${describeComponentBlocks(picks)}`;
 
   const parts = [
     IDENTITY,
-    TOOL_FIRST,
+    toolFirstSection(toolsAvailable),
     FENCE_HEAD,
     fenceSection,
     INTERACTION,
     componentsSection,
-    COMPONENT_USAGE,
+    componentUsageSection(toolsAvailable),
     USAGE_RULES,
   ];
 

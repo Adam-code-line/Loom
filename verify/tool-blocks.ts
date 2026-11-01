@@ -10,7 +10,7 @@
  *   4. 端到端：演示 Provider 模拟一次工具调用 → 执行 → 围栏 → 解析成表格块
  */
 import { ensureExtensions } from "../src/lib/extensions/loader";
-import { getTool, listTools } from "../src/lib/extensions/registry";
+import { getBlock, getTool, listTools } from "../src/lib/extensions/registry";
 import { zodToJsonSchema } from "../src/lib/schema/zod-json-schema";
 import { serializeBlockFence } from "../src/lib/chat/block-fence";
 import { runTool } from "../src/lib/chat/tool-runner";
@@ -88,6 +88,99 @@ async function main() {
 
   const missing = await runTool({ id: "c3", name: "emit_unknown", args: {} });
   check("未注册的工具 → 回传说明", "text" in missing);
+
+  // ── 2b. 组件块的两个新工具（策略 Phase 1）───────────────────
+  const componentTools = listTools().map((t) => t.name);
+  check(
+    "describe_component / emit_component 已注册",
+    ["describe_component", "emit_component"].every((n) =>
+      componentTools.includes(n),
+    ),
+    componentTools.join(","),
+  );
+
+  const describeSchema = zodToJsonSchema(
+    getTool("describe_component")!.parameters,
+  ) as { properties?: Record<string, { type?: string }>; required?: string[] };
+  check(
+    "describe_component 参数是对象且 kinds 是数组",
+    describeSchema.properties?.kinds?.type === "array",
+    JSON.stringify(describeSchema.required),
+  );
+
+  const doc = await runTool({
+    id: "d1",
+    name: "describe_component",
+    args: { kinds: ["faq"] },
+  });
+  check(
+    "describe_component 返回签名 + 能直接抄的示例",
+    "text" in doc &&
+      doc.text.includes("props：") &&
+      doc.text.includes('"blockKind":"faq"'),
+    "text" in doc ? doc.text.slice(0, 80) : "",
+  );
+
+  const docUnknown = await runTool({
+    id: "d2",
+    name: "describe_component",
+    args: { kinds: ["no-such-block"] },
+  });
+  check(
+    "describe_component 对未注册 kind 回传「未注册 + 清单」",
+    "text" in docUnknown && docUnknown.text.includes("未注册"),
+  );
+
+  const faqExample = getBlock("faq")?.example as
+    | Record<string, unknown>
+    | undefined;
+  const okComponent = await runTool({
+    id: "d3",
+    name: "emit_component",
+    args: { blockKind: "faq", props: faqExample ?? { items: [] } },
+  });
+  check(
+    "emit_component 参数正确 → 产出 component 块",
+    "block" in okComponent && okComponent.block.kind === "component",
+    "block" in okComponent ? JSON.stringify(okComponent.block.payload) : "",
+  );
+
+  const badProps = await runTool({
+    id: "d4",
+    name: "emit_component",
+    args: { blockKind: "faq", props: { items: "不是数组" } },
+  });
+  check(
+    "emit_component props 写错 → 回传校验失败（模型可自愈）",
+    "text" in badProps && badProps.text.includes("校验失败"),
+    "text" in badProps ? badProps.text.slice(0, 60) : "",
+  );
+
+  const badKind = await runTool({
+    id: "d5",
+    name: "emit_component",
+    args: { blockKind: "no-such-block", props: {} },
+  });
+  check(
+    "emit_component blockKind 未注册 → 回传未注册",
+    "text" in badKind && badKind.text.includes("未注册的组件"),
+  );
+
+  if ("block" in okComponent) {
+    const componentFence = serializeBlockFence(
+      okComponent.block.kind,
+      okComponent.block.payload,
+    );
+    const parsedComponent = parseBlocks(`前面一句话。${componentFence}`);
+    const component = parsedComponent.find((b) => b.kind === "component") as
+      | { blockKind?: string }
+      | undefined;
+    check(
+      "服务端产出的 component 围栏能解析成块，且 blockKind 正确",
+      component?.blockKind === "faq",
+      component?.blockKind,
+    );
+  }
 
   // ── 3. 围栏一定能被解析 ──────────────────────────────────────
   const fence = serializeBlockFence("table", {

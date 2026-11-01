@@ -1,5 +1,8 @@
-import { registerTool } from "@/lib/extensions/registry";
+import { z } from "zod";
+import { getBlock, registerTool } from "@/lib/extensions/registry";
 import type { ToolSpec } from "@/lib/extensions/types";
+import { describeComponentDoc, listComponentBlockEntries } from "./block-catalog";
+import { describeIssues } from "./tool-runner";
 import {
   ChartPayloadSchema,
   FormPayloadSchema,
@@ -65,8 +68,85 @@ const emitForm: ToolSpec<FormPayloadT> = {
   }),
 };
 
+/**
+ * 组件块的**检索**工具：按需取签名。
+ *
+ * 配套的是提示词里那句"只有索引行、没有签名的 kind 先调这个工具"。
+ * 没有它，模型遇到清单里"知道名字、不知道形状"的 kind 只能猜，而猜错是静默失效
+ * （围栏退化成源码文本，服务端没有日志）。
+ *
+ * 返回 `text` 而不是 `block`：文字型结果会作为工具消息回传、循环自动续轮，
+ * 模型下一步再调用 emit_component 产出。
+ */
+const describeComponent: ToolSpec<{ kinds: string[] }> = {
+  name: "describe_component",
+  description:
+    "查看组件块（component 围栏）的完整 props 签名与一个能直接抄的示例。" +
+    "当你想用某个组件、但组件清单里它只有索引行（没有 props：行）时，" +
+    "必须先调这个工具拿到签名，不要凭名字猜 props。一次最多查 3 个。",
+  parameters: z.object({
+    kinds: z
+      .array(z.string())
+      .min(1)
+      .max(3)
+      .describe("组件清单里的 blockKind，例如 faq、pricing-card"),
+  }),
+  execute: ({ kinds }) => ({ text: describeComponentDoc(kinds) }),
+};
+
+/**
+ * 组件块的**产出**工具：把 props 交服务端校验并生成围栏。
+ *
+ * 为什么光有 describe 不够：拿到签名后模型还是要手写 component 围栏，
+ * 抄错照样静默降级。走工具则进入与 emit_chart / emit_table 相同的可靠性等级——
+ * 服务端校验、写错回传原因（模型自愈）、围栏由服务端生成、id 自动补齐。
+ */
+const emitComponent: ToolSpec<{
+  blockKind: string;
+  props: Record<string, unknown>;
+}> = {
+  name: "emit_component",
+  description:
+    "产出一个组件块（component 围栏）。blockKind 取组件清单里的值，" +
+    "props 按 describe_component 返回的签名填。" +
+    "服务端会用该块自己的 schema 校验 props，写错会把原因告诉你，改对再调一次。" +
+    EMIT_TAIL,
+  parameters: z.object({
+    blockKind: z.string().describe("组件清单里的 blockKind"),
+    props: z
+      .record(z.string(), z.unknown())
+      .describe("按签名填的 props；字段名与类型必须与签名一致"),
+  }),
+  execute: ({ blockKind, props }) => {
+    const spec = getBlock(blockKind);
+    if (!spec) {
+      return {
+        text:
+          `未注册的组件：${blockKind}。` +
+          `当前已注册：${listComponentBlockEntries()
+            .map((entry) => entry.kind)
+            .join("、")}`,
+      };
+    }
+    const parsed = spec.schema.safeParse(props);
+    if (!parsed.success) {
+      return {
+        text: `${blockKind} 的 props 校验失败：${describeIssues(parsed.error)}。请修正后重新调用。`,
+      };
+    }
+    return {
+      block: {
+        kind: "component",
+        payload: { blockKind, props: parsed.data as Record<string, unknown> },
+      },
+    };
+  },
+};
+
 export function registerBuiltinTools(): void {
   registerTool(emitChart);
   registerTool(emitTable);
   registerTool(emitForm);
+  registerTool(describeComponent);
+  registerTool(emitComponent);
 }

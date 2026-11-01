@@ -30,7 +30,12 @@ import {
 } from "@/components/render/block-context";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import { patchBlockContent } from "@/lib/chat/block-patch";
-import type { ChatMessage, ChatUsage, ModelOption } from "@/lib/chat/types";
+import type {
+  ChatMessage,
+  ChatUsage,
+  ModelCatalog,
+  ModelOption,
+} from "@/lib/chat/types";
 
 /** 桌面端侧边栏展开状态的本地存储键。 */
 const SIDEBAR_STORAGE_KEY = "loom:chat-sidebar-open";
@@ -83,6 +88,8 @@ function ChatStream({
   initialMessages,
   initialPrompt,
   model,
+  /** 当前模型能否调工具；决定提示词里组件那一节的兜底措辞（见 buildChatSystemPrompt）。 */
+  supportsTools = false,
   onMetaChange,
 }: {
   /** 服务端已存在的会话 id；/c/new 时为 null，会在发出第一条消息时创建。 */
@@ -91,6 +98,7 @@ function ChatStream({
   initialMessages?: ChatMessage[];
   initialPrompt?: string;
   model: ModelOption;
+  supportsTools?: boolean;
   /** 把顶栏要显示的值报给上层。引用必须稳定（上层用 useCallback 保证）。 */
   onMetaChange: (meta: StreamMeta) => void;
 }) {
@@ -99,8 +107,9 @@ function ChatStream({
   // 第一轮问文案、第五轮问落地页，需要的清单不一样。
   // useCallback 固定引用，避免每次渲染都让 useChatStream 的 sendMessage 重建。
   const buildPrompt = useCallback(
-    (userText: string) => buildChatSystemPrompt(userText),
-    [],
+    (userText: string) => buildChatSystemPrompt(userText, supportsTools),
+    // 变了必须重建：提示词的兜底条款里有"能不能调工具"这一支。
+    [supportsTools],
   );
 
   const stream = useChatStream({
@@ -304,6 +313,25 @@ function ChatPanelInner({
   const [meta, setMeta] = useState<StreamMeta>(EMPTY_META);
   const onMetaChange = useCallback((next: StreamMeta) => setMeta(next), []);
 
+  /**
+   * 当前模型能不能调工具（ModelInfo.supportsTools，随 /api/models 一起下来）。
+   *
+   * 系统提示词是在**客户端**生成的，所以"本轮有没有工具"必须在这里就知道，
+   * 才能决定组件那一节的兜底措辞：有工具 → 允许"先 describe_component 取签名再用"；
+   * 没工具 → 未给签名的 kind 一律禁用（见 docs/组件签名获取策略.md §6.4）。
+   *
+   * 目录到达之前按"没有工具"处理：那几毫秒里发出消息的概率极低，
+   * 而保守措辞的最坏结果只是少用一个组件，不会出错。
+   */
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const supportsTools = useMemo(() => {
+    if (!catalog) return false;
+    const provider = catalog.providers.find((p) => p.id === model.providerId);
+    return (
+      provider?.models.find((m) => m.id === model.modelId)?.supportsTools === true
+    );
+  }, [catalog, model.providerId, model.modelId]);
+
   // 切换对话时立刻作废上一份上报值，否则顶栏会先显示一帧**上一个对话**的标题。
   // 这是 React 认可的"渲染时调整 state"写法：会立即重渲染，不会把那帧旧内容
   // 提交到 DOM。
@@ -367,7 +395,7 @@ function ChatPanelInner({
                 {meta.saving ? "保存中…" : "已保存"}
               </span>
             ) : null}
-            <ModelSwitcher value={model} onChange={setModel} />
+            <ModelSwitcher value={model} onChange={setModel} onCatalog={setCatalog} />
             <UsageBadge usage={meta.totalUsage} />
             <ThemeToggle />
           </div>
@@ -399,6 +427,7 @@ function ChatPanelInner({
           initialMessages={initialMessages}
           initialPrompt={initialPrompt}
           model={model}
+          supportsTools={supportsTools}
           onMetaChange={onMetaChange}
         />
       </div>

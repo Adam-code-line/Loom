@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Cpu, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ModelCatalog, ModelOption } from "@/lib/chat/types";
@@ -18,20 +18,33 @@ import type { ModelCatalog, ModelOption } from "@/lib/chat/types";
 export function ModelSwitcher({
   value,
   onChange,
+  onCatalog,
 }: {
   value: ModelOption;
   onChange: (next: ModelOption) => void;
+  /**
+   * 目录到达时通知父组件。ChatPanel 需要它来查"当前模型能不能调工具"——
+   * 那个字段（ModelInfo.supportsTools）只有服务端知道，而系统提示词是在客户端生成的
+   * （见 docs/组件签名获取策略.md §6.4）。
+   */
+  onCatalog?: (catalog: ModelCatalog) => void;
 }) {
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const onCatalogRef = useRef(onCatalog);
+  onCatalogRef.current = onCatalog;
 
   useEffect(() => {
     let cancelled = false;
     fetch("/api/models")
       .then((r) => r.json() as Promise<ModelCatalog>)
       .then((data) => {
-        if (!cancelled) setCatalog(data);
+        if (cancelled) return;
+        setCatalog(data);
+        // 引用必须稳定，否则这个 effect 会跟着父组件的重渲染反复拉取。
+        onCatalogRef.current?.(data);
       })
       .catch((e) => {
         console.error("[ModelSwitcher] 拉取模型列表失败：", e);

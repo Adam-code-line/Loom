@@ -1,4 +1,4 @@
-import { listBlocks } from "@/lib/extensions/registry";
+import { getBlock, listBlocks } from "@/lib/extensions/registry";
 import { zodToFields } from "@/lib/schema/inspector-fields";
 import type { FieldDef } from "@/lib/schema/inspector-fields";
 
@@ -141,6 +141,40 @@ export function describeComponentBlocks(detail: string[] = []): string {
       return fullDetail || detail.includes(entry.kind)
         ? `${head}\n  props：${entry.sketch}`
         : head;
+    })
+    .join("\n");
+}
+
+/**
+ * 单个组件的**完整文档**（签名 + 能直接抄的示例）——给 `describe_component` 工具返回。
+ *
+ * 刻意复用上面同一个渲染器：模型"在提示词里读到"和"从工具里取到"的是同一种形状。
+ * 如果这里另写一套（比如直接吐 JSON Schema），模型面前就有两套表述，
+ * 而它分不清哪套才是真的。
+ *
+ * 未注册的 kind 也要答话：报"未注册"并附上当前清单，模型才改得过来
+ * （与 emit_* 的"错误即工具结果"同一套自愈逻辑）。
+ */
+export function describeComponentDoc(kinds: string[]): string {
+  const registered = listComponentBlockEntries().map((entry) => entry.kind);
+
+  return kinds
+    .map((kind) => {
+      const [entry] = listComponentBlockEntries([kind]);
+      if (!entry) {
+        return `- ${kind}：未注册。当前已注册的组件：${registered.join("、")}`;
+      }
+      const example = getBlock(kind)?.example;
+      // 示例写成完整的 component 围栏负载：模型拿到就能直接抄，不用再拼 kind / id。
+      const exampleLine = example
+        ? `\n  示例：${JSON.stringify({
+            kind: "component",
+            id: `${kind}1`,
+            blockKind: kind,
+            props: example as Record<string, unknown>,
+          })}`
+        : "";
+      return `- ${entry.kind}｜${entry.label}：${entry.description}\n  props：${entry.sketch}${exampleLine}`;
     })
     .join("\n");
 }

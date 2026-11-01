@@ -168,6 +168,19 @@ check(
   plainPrompt.includes("退化成源码文本"),
 );
 
+// 同一份提示词按「本轮有没有工具」分两版（设计文档 Phase 1）
+const withTools = buildChatSystemPrompt("今天天气怎么样", true);
+check(
+  "有工具时：允许先 describe_component 取签名再 emit_component",
+  withTools.includes("先调 describe_component") &&
+    withTools.includes("emit_component 会在服务端校验"),
+);
+check(
+  "无工具时：同一节改成禁用 + 降级（不许提「先去取签名」这条路）",
+  !plainPrompt.includes("先调 describe_component") &&
+    plainPrompt.includes("不要用，更不要凭名字猜 props"),
+);
+
 // 体积对比
 const full = describeLayoutBlocks();
 const part = describeLayoutBlocks(selectLayoutBlockKinds("帮我做一个产品落地页"));

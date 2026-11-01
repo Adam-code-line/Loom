@@ -71,6 +71,12 @@ export interface ModelCatalog {
     models: Array<{
       id: string;
       displayName?: string;
+      /**
+       * 该模型是否支持工具调用（服务端判据是 ModelInfo.supportsTools）。
+       * 前端需要它来决定提示词的兜底措辞：能调工具时模型可以"先取签名再用"，
+       * 不能时只能走受控降级（见 docs/组件签名获取策略.md）。
+       */
+      supportsTools?: boolean;
     }>;
   }>;
 }

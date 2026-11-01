@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { logEvent } from "@/lib/observability";
 import { getBlock, registerTool } from "@/lib/extensions/registry";
 import type { ToolSpec } from "@/lib/extensions/types";
 import { describeComponentDoc, listComponentBlockEntries } from "./block-catalog";
@@ -91,7 +92,16 @@ const describeComponent: ToolSpec<{ kinds: string[] }> = {
       .max(3)
       .describe("组件清单里的 blockKind，例如 faq、pricing-card"),
   }),
-  execute: ({ kinds }) => ({ text: describeComponentDoc(kinds) }),
+  execute: ({ kinds }) => {
+    // 观测点：查不到的 kind 说明模型在猜名字，或清单里缺了某个块。
+    const unknown = kinds.filter((kind) => !getBlock(kind));
+    logEvent("component.describe", {
+      kinds: kinds.join(","),
+      unknown: unknown.join(","),
+      outcome: unknown.length === 0 ? "ok" : "has_unknown",
+    });
+    return { text: describeComponentDoc(kinds) };
+  },
 };
 
 /**
@@ -120,6 +130,7 @@ const emitComponent: ToolSpec<{
   execute: ({ blockKind, props }) => {
     const spec = getBlock(blockKind);
     if (!spec) {
+      logEvent("component.emit", { blockKind, outcome: "unregistered" });
       return {
         text:
           `未注册的组件：${blockKind}。` +
@@ -130,10 +141,17 @@ const emitComponent: ToolSpec<{
     }
     const parsed = spec.schema.safeParse(props);
     if (!parsed.success) {
+      // 这是"签名有没有讲清楚"的直接度量：失败多 = 签名或示例没教明白。
+      logEvent("component.emit", {
+        blockKind,
+        outcome: "invalid_props",
+        reason: describeIssues(parsed.error).slice(0, 120),
+      });
       return {
         text: `${blockKind} 的 props 校验失败：${describeIssues(parsed.error)}。请修正后重新调用。`,
       };
     }
+    logEvent("component.emit", { blockKind, outcome: "ok" });
     return {
       block: {
         kind: "component",

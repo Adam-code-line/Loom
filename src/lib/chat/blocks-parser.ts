@@ -1,3 +1,4 @@
+import { logEventOnce } from "@/lib/observability";
 import {
   BlockSchema,
   type Block,
@@ -337,14 +338,26 @@ function findUnclosedFence(
  * `at` 是该围栏在整段文本里的起始偏移，用来生成确定性 id。
  */
 function tryParseFence(body: string, kind: string, at: number): Block | null {
-  // 错误日志里附 body 片段（前 200 字），便于排查 AI 实际输出了什么
-  const bodySnippet = body.length > 200 ? body.slice(0, 200) + "…" : body;
+  // 下面每一处 return null 都是一次**静默降级**：块没了，用户看到一坨源码文本，
+  // 而服务端没有任何记录。所以每处都打一条事件——这是"围栏写得对不对"唯一的度量。
+  // 用 logEventOnce：流式期间同一个围栏会被重解析多次，只记第一次。
+  //
+  // 只记结构与原因，**不记 body 内容**：观测事件里不应该出现用户数据
+  // （表格里可能有姓名、金额）。排查靠 reason + issues（字段名 + 错误码）就够，
+  // 真要看原文再临时打开也来得及。
+  const degraded = (reason: string, extra: Record<string, unknown> = {}) =>
+    logEventOnce(`${kind}:${at}:${body.length}`, "block.degraded", {
+      kind,
+      reason,
+      chars: body.length,
+      ...extra,
+    });
 
   let json: unknown;
   try {
     json = JSON.parse(body.trim());
   } catch {
-    console.error(`[blocks-parser] ${kind} 围栏 JSON 解析失败:`, bodySnippet);
+    degraded("json_parse_failed");
     return null;
   }
 
@@ -357,15 +370,13 @@ function tryParseFence(body: string, kind: string, at: number): Block | null {
       );
       json = { ops: json };
     } else {
-      console.error(
-        `[blocks-parser] ${kind} 围栏 body 是裸数组（schema 要求对象）: ${bodySnippet}`,
-      );
+      degraded("bare_array");
       return null;
     }
   }
 
   if (!json || typeof json !== "object") {
-    console.error(`[blocks-parser] ${kind} 围栏 JSON 不是对象:`, bodySnippet);
+    degraded("not_an_object");
     return null;
   }
   // 强制 kind 与磁盘匹配：防 LLM 写错
@@ -385,12 +396,13 @@ function tryParseFence(body: string, kind: string, at: number): Block | null {
 
   const result = BlockSchema.safeParse(json);
   if (!result.success) {
-    console.error(
-      `[blocks-parser] ${kind} 围栏 schema 校验失败：`,
-      result.error.issues,
-      "\n原始 body:",
-      bodySnippet,
-    );
+    // 只记字段名与错误码，不记值 —— 事件里不落用户内容。
+    degraded("schema_invalid", {
+      issues: result.error.issues
+        .slice(0, 3)
+        .map((i) => `${i.path.join(".") || "root"}:${i.code}`)
+        .join(","),
+    });
     return null;
   }
   return result.data;

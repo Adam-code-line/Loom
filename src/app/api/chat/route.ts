@@ -4,6 +4,7 @@ import { ensureExtensions } from "@/lib/extensions/loader";
 import { getProvider, listTools } from "@/lib/extensions/registry";
 import { zodToJsonSchema } from "@/lib/schema/zod-json-schema";
 import { serializeBlockFence } from "@/lib/chat/block-fence";
+import { logEvent } from "@/lib/observability";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
 import type {
   ChatMessage,
@@ -88,6 +89,15 @@ export async function POST(req: NextRequest): Promise<Response> {
       }))
     : [];
 
+  // 观测点：本轮到底带没带工具。这是后面所有工具事件的分母——
+  // 没有它，就无法区分"模型不爱用工具"和"我们根本没给工具"。
+  logEvent("chat.tools", {
+    provider: params.providerId,
+    model: params.model,
+    supportsTools,
+    tools: toolDefs.length,
+  });
+
   try {
     // 把 ProviderSpec 的 AsyncIterable<StreamChunk> 转成前端友好的 NDJSON 字节流：
     // 每帧一行 JSON，字段名稳定（delta/done/usage/error），便于客户端按行 split。
@@ -120,6 +130,14 @@ export async function POST(req: NextRequest): Promise<Response> {
             } catch (e) {
               if (toolDefs.length === 0) throw e;
               toolDefs = []; // 后续步骤也不再带工具，否则每一步都会先撞一次 400
+              // 观测点：声明支持工具、实际却被网关拒绝。这是 supportsTools 标记不可信的
+              // 直接证据（自定义网关最常见），也是"模型手写围栏"的重新启用信号。
+              logEvent("chat.tools", {
+                provider: params.providerId,
+                model: params.model,
+                outcome: "gateway_rejected_tools",
+                tools: 0,
+              });
               return await provider.streamChat({
                 model: params.model!,
                 messages: msgs,

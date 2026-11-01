@@ -1,3 +1,4 @@
+import { logEvent } from "@/lib/observability";
 import { getTool } from "@/lib/extensions/registry";
 import type { ToolCallRequest, ToolResult } from "@/lib/extensions/types";
 import type { ZodError } from "zod";
@@ -34,23 +35,55 @@ export const MAX_TOOL_STEPS = 4;
 export async function runTool(call: ToolCallRequest): Promise<ToolResult> {
   const tool = getTool(call.name);
   if (!tool) {
+    logEvent("tool.call", { tool: call.name, outcome: "unknown_tool" });
     return { text: `没有名为 ${call.name} 的工具。可用工具请参照系统提示词。` };
   }
 
   const parsed = tool.parameters.safeParse(call.args);
   if (!parsed.success) {
+    // 参数写错是最有价值的观测点：它说明"提示词教的形状"和"模型的理解"还差多少。
+    logEvent("tool.call", {
+      tool: call.name,
+      outcome: "invalid_args",
+      reason: describeIssues(parsed.error).slice(0, 120),
+    });
     return {
       text: `${call.name} 的参数校验失败：${describeIssues(parsed.error)}。请修正参数后重新调用。`,
     };
   }
 
   try {
-    return await tool.execute(parsed.data);
+    const result = await tool.execute(parsed.data);
+    logEvent("tool.call", {
+      tool: call.name,
+      outcome: "block" in result ? "block" : "text",
+      ...blockFields(result),
+    });
+    return result;
   } catch (e) {
     // 工具自己炸了也不能带走整条流：把原因告诉模型，让它换个走法。
     const message = e instanceof Error ? e.message : String(e);
+    logEvent("tool.call", {
+      tool: call.name,
+      outcome: "error",
+      reason: message.slice(0, 120),
+    });
     return { text: `${call.name} 执行失败：${message}。可以换个方式继续回答。` };
   }
+}
+
+/**
+ * 从块结果里摘出可观测字段（只取类型，不取内容）。
+ * component 块额外带上 blockKind —— 它才是"哪个组件被用上了"的答案。
+ */
+function blockFields(result: ToolResult): Record<string, unknown> {
+  if (!("block" in result)) return {};
+  const fields: Record<string, unknown> = { kind: result.block.kind };
+  const payload = result.block.payload as { blockKind?: unknown } | null;
+  if (payload && typeof payload.blockKind === "string") {
+    fields.blockKind = payload.blockKind;
+  }
+  return fields;
 }
 
 /** 把 Zod 的报错压成一两句模型看得懂的话（字段名 + 原因，最多 4 条）。 */

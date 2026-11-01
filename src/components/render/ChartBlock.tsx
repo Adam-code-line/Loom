@@ -3,7 +3,6 @@
 import { useState } from "react";
 
 import type { ChartBlockT } from "@/lib/chat/blocks-schema";
-import { NEUTRAL_HEX } from "@/lib/theme/tokens";
 import { useBlockContext } from "./block-context";
 
 /**
@@ -20,20 +19,32 @@ import { useBlockContext } from "./block-context";
  *     工作台预览 / 分享页拿不到对话上下文，.ctx.canAsk 为 false，
  *     只有悬浮、没有点击——块自动退化成纯展示。
  *
- * 颜色策略：所有图表使用中性灰阶（slate-300 ~ slate-900），与品牌色**解耦**——
+ * 颜色策略：所有图表使用中性灰阶，与品牌色**解耦**——
  * 数据多系列时不同 yKey 用不同灰度区分，而不是上主题色；
  * 这样一来图表既不会跟界面的主 CTA 抢注意力，也不会因为换品牌色而需要重新调色。
- * 灰阶本身仍然只有一处定义：`lib/theme/tokens.ts` 的 `NEUTRAL_HEX`。
+ *
+ * 但"哪个灰"必须**跟着明暗模式翻转**（见 `lib/theme/tokens.ts` 的 `--chart-*`）：
+ * 浅色底上柱子是深灰，深色底上柱子要是浅灰。以前这里引用的是写死的灰阶常量，
+ * 于是深色模式下柱子是接近黑的深灰、压在近黑的卡片上基本看不见。
+ * 现在一律走 CSS 变量（用 style 而不是 SVG 属性——presentation attribute 对
+ * var() 的支持并不可靠，内联 style 才是稳的），回退值写成 HSL 分量。
  */
-const SLATE = [
-  NEUTRAL_HEX[900],
-  NEUTRAL_HEX[700],
-  NEUTRAL_HEX[500],
-  NEUTRAL_HEX[400],
-  NEUTRAL_HEX[300],
-];
-const GRID = NEUTRAL_HEX[200];
-const AXIS_LABEL = NEUTRAL_HEX[400];
+const SERIES = [
+  "--chart-1",
+  "--chart-2",
+  "--chart-3",
+  "--chart-4",
+  "--chart-5",
+] as const;
+
+/** 第 i 个数据系列的颜色。回退值必须是 HSL 分量，写成 hex 会让 hsl() 解析失败。 */
+function seriesColor(i: number): string {
+  return `hsl(var(${SERIES[i % SERIES.length]}, 222 47% 11%))`;
+}
+const GRID = "hsl(var(--chart-grid, 214 32% 91%))";
+const AXIS_LABEL = "hsl(var(--chart-axis, 215 20% 65%))";
+/** 悬浮高亮：以前写死 4% 黑，深色模式下等于没有，现在跟着前景色走。 */
+const HOVER_BAND = "hsl(var(--foreground, 222 47% 11%) / 0.06)";
 
 export function ChartBlock({ block }: { block: ChartBlockT }) {
   const { chartType, title, data } = block;
@@ -131,7 +142,7 @@ function LineChart({ block }: { block: ChartBlockT }) {
           x2={W - pad.r}
           y1={t.py}
           y2={t.py}
-          stroke={GRID}
+          style={{ stroke: GRID }}
           strokeDasharray="2 3"
         />
       ))}
@@ -144,7 +155,7 @@ function LineChart({ block }: { block: ChartBlockT }) {
           textAnchor="end"
           alignmentBaseline="middle"
           fontSize="10"
-          fill={AXIS_LABEL}
+          style={{ fill: AXIS_LABEL }}
         >
           {t.label}
         </text>
@@ -157,27 +168,32 @@ function LineChart({ block }: { block: ChartBlockT }) {
           y={H - 8}
           textAnchor="middle"
           fontSize="10"
-          fill={AXIS_LABEL}
+          style={{ fill: AXIS_LABEL }}
         >
           {t.label}
         </text>
       ))}
       {/* 数据线 + 圆点 */}
       {yKeys.map((k, ki) => {
-        const color = SLATE[ki % SLATE.length];
+        const color = seriesColor(ki);
         const path = data
           .map((d, i) => `${i === 0 ? "M" : "L"}${xAt(i)},${yAt(Number(d[k]))}`)
           .join(" ");
         return (
           <g key={k}>
-            <path d={path} stroke={color} strokeWidth="1.5" fill="none" />
+            <path
+              d={path}
+              style={{ stroke: color }}
+              strokeWidth="1.5"
+              fill="none"
+            />
             {data.map((d, i) => (
               <circle
                 key={`p${k}${i}`}
                 cx={xAt(i)}
                 cy={yAt(Number(d[k]))}
                 r={hover === i ? 4 : 2.5}
-                fill={color}
+                style={{ fill: color }}
               />
             ))}
           </g>
@@ -193,7 +209,7 @@ function LineChart({ block }: { block: ChartBlockT }) {
           y={pad.t}
           width={bandW}
           height={innerH}
-          fill={hover === i ? "rgba(0,0,0,0.04)" : "transparent"}
+          style={{ fill: hover === i ? HOVER_BAND : "transparent" }}
           className={ctx.canAsk ? "cursor-pointer" : undefined}
           onMouseEnter={() => setHover(i)}
           onMouseLeave={() => setHover(null)}
@@ -211,7 +227,7 @@ function LineChart({ block }: { block: ChartBlockT }) {
           rows={yKeys.map((k, ki) => ({
             key: k,
             value: formatNum(Number(data[hover][k])),
-            color: SLATE[ki % SLATE.length],
+            color: seriesColor(ki),
           }))}
         />
       ) : null}
@@ -288,7 +304,7 @@ function BarChart({ block }: { block: ChartBlockT }) {
             {yKeys.map((k, ki) => {
               const v = Number(d[k]);
               if (!Number.isFinite(v)) return null;
-              const color = SLATE[ki % SLATE.length];
+              const color = seriesColor(ki);
               const x = groupX + ki * barW;
               const top = yAt(v);
               return (
@@ -298,7 +314,7 @@ function BarChart({ block }: { block: ChartBlockT }) {
                   y={top}
                   width={Math.max(1, barW * 0.9)}
                   height={pad.t + innerH - top}
-                  fill={color}
+                  style={{ fill: color }}
                   rx={1}
                 />
               );
@@ -308,7 +324,7 @@ function BarChart({ block }: { block: ChartBlockT }) {
               y={H - 8}
               textAnchor="middle"
               fontSize="10"
-              fill={AXIS_LABEL}
+              style={{ fill: AXIS_LABEL }}
             >
               {String(d[xKey] ?? "")}
             </text>
@@ -324,7 +340,7 @@ function BarChart({ block }: { block: ChartBlockT }) {
           y={pad.t}
           width={groupW}
           height={innerH}
-          fill={hover === i ? "rgba(0,0,0,0.04)" : "transparent"}
+          style={{ fill: hover === i ? HOVER_BAND : "transparent" }}
           className={ctx.canAsk ? "cursor-pointer" : undefined}
           onMouseEnter={() => setHover(i)}
           onMouseLeave={() => setHover(null)}
@@ -342,7 +358,7 @@ function BarChart({ block }: { block: ChartBlockT }) {
           rows={yKeys.map((k, ki) => ({
             key: k,
             value: formatNum(Number(data[hover][k])),
-            color: SLATE[ki % SLATE.length],
+            color: seriesColor(ki),
           }))}
         />
       ) : null}
@@ -412,8 +428,12 @@ function ChartTooltip({
         width={w}
         height={h}
         rx="4"
-        style={{ fill: "var(--loom-surface, #ffffff)" }}
-        stroke={GRID}
+        style={{
+          // 以前用 --loom-surface（工件变量，深色模式下不翻转，气泡会是一块白），
+          // 改用应用自己的 popover / border —— 它们在两套模式下都跟着走。
+          fill: "hsl(var(--popover, 0 0% 100%))",
+          stroke: "hsl(var(--border, 220 14% 86%))",
+        }}
       />
       {lines.map((line, i) => (
         <text
@@ -422,7 +442,11 @@ function ChartTooltip({
           y={18 + i * 14}
           fontSize="10"
           fontWeight={i === 0 ? 600 : 400}
-          fill={i === 0 ? NEUTRAL_HEX[900] : AXIS_LABEL}
+          style={{
+            fill: i === 0
+              ? "hsl(var(--foreground, 222 47% 11%))"
+              : "hsl(var(--muted-foreground, 220 9% 42%))",
+          }}
         >
           {line}
         </text>
@@ -459,7 +483,7 @@ function PieChart({ block }: { block: ChartBlockT }) {
     return {
       label: String(d[nameKey] ?? ""),
       value: v,
-      color: SLATE[i % SLATE.length],
+      color: seriesColor(i),
       path: arcPath(cx, cy, r, start, end),
     };
   });
@@ -471,8 +495,11 @@ function PieChart({ block }: { block: ChartBlockT }) {
           <path
             key={`arc${i}`}
             d={a.path}
-            fill={a.color}
-            stroke={NEUTRAL_HEX[0]}
+            style={{
+              fill: a.color,
+              // 扇区之间的分隔线取卡片底色：以前写死白色，深色下会变成一圈亮边。
+              stroke: "hsl(var(--card, 222 40% 97.5%))",
+            }}
             strokeWidth="1"
           />
         ))}
@@ -549,7 +576,7 @@ function RadarChart({ block }: { block: ChartBlockT }) {
             key={`ring${i}`}
             points={ring.map((p) => p.join(",")).join(" ")}
             fill="none"
-            stroke={GRID}
+            style={{ stroke: GRID }}
           />
         ))}
         {Array.from({ length: N }, (_, i) => {
@@ -561,12 +588,12 @@ function RadarChart({ block }: { block: ChartBlockT }) {
               y1={cy}
               x2={cx + r * Math.cos(a)}
               y2={cy + r * Math.sin(a)}
-              stroke={GRID}
+              style={{ stroke: GRID }}
             />
           );
         })}
         {yKeys.map((k, ki) => {
-          const color = SLATE[ki % SLATE.length];
+          const color = seriesColor(ki);
           const points = data
             .map((d, i) => {
               const v = Number(d[k]);
@@ -580,9 +607,8 @@ function RadarChart({ block }: { block: ChartBlockT }) {
             <g key={k}>
               <polygon
                 points={points}
-                fill={color}
+                style={{ fill: color, stroke: color }}
                 fillOpacity={0.18}
-                stroke={color}
               />
             </g>
           );

@@ -119,7 +119,7 @@ src/
 │   └── landing.ts                  首页全部文案（改首页文字只改这里）
 ├── components/
 │   ├── chat/                                          ChatPanel / MessageList / ChatBlock（就地编辑入口）/ BlockActions（转工件）
-│   ├── render/                  BlockScheduler + 各类块渲染器
+│   ├── render/                  BlockScheduler + 各类块渲染器 + CodeBlock（Markdown 代码块：语言标签 / 复制 / 下载）
 │   ├── blocks/                  工件白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text）
 │   ├── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
 │   └── providers/               QueryProvider（Query + devtools + IndexedDB 持久化）
@@ -397,10 +397,25 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 | 装饰位置（卡片底、徽章、图标容器、图表数据系列） | 中性灰阶，**禁止用品牌色** |
 | 功能色（成功 / 警告 / 错误） | `APP_TOKENS` 里各自的独立值，不并入品牌色系 |
 | 工件内容区块（hero / features …） | 只引用 `--loom-*`，不要写死色值 |
-| SVG 属性、色卡、提示词示例色 | `BRAND_HEX` / `NEUTRAL_HEX`（这些位置喂不进 CSS 变量） |
+| **图表 / 画布**（ChartBlock / CanvasBlock） | `--chart-1..5` / `--chart-grid` / `--chart-axis`，**必须是变量**（见下） |
+| 色卡、提示词示例色 | `BRAND_HEX` / `NEUTRAL_HEX`（这些位置喂不进 CSS 变量） |
 
 **改主题色**：改 `tokens.ts` 一处，整套（应用 + 工件品牌主题 + 阴影）自动跟随。
 **新增颜色**：先归类（品牌 / 中性 / 功能），加到 `tokens.ts`，不要就地写字面量。
+
+**图表色必须是变量，不能是常量**（2026-11-01 修的 bug）：`ChartBlock` 以前直接引用
+`NEUTRAL_HEX`（slate 常量），深色模式下柱子是接近黑的深灰、压在近黑的卡片上基本看不见。
+"颜色只有一处定义"守住了，但"哪个灰要跟着明暗模式翻转"没人守。现在规则是：
+
+- 系列色用 `--chart-1..5`：**浅色模式从深到浅，深色模式从浅到深**（两套值必须不同）；
+  网格线 `--chart-grid`、轴标签 `--chart-axis` 同理。
+- SVG 里一律用 **内联 style**（`style={{ fill: "hsl(var(--chart-1, …))" }}`），
+  不用 presentation attribute —— 属性形式对 `var()` 的支持并不可靠。
+- `var()` 的**回退值要写 HSL 分量**（`222 47% 11%`）而不是 hex，
+  否则 `hsl(var(--chart-1, #0F172A))` 解析失败。
+- 悬浮高亮以前写死 4% 黑，深色下等于没有 → 改成 `hsl(var(--foreground) / 0.06)`。
+
+`npx tsx verify/theme-tokens.ts` 会守住这些（两套模式都有值、深浅真的翻转、渲染器不含硬编码色值）。
 
 **调底色是联动的，不是改一个数**：压暗 `--background` 会**同时**压低所有文字的对比度，
 而 `--muted-foreground` 是最先掉出 AA（4.5:1）的那一个（实测：背景从 98% 压到 95% 时，

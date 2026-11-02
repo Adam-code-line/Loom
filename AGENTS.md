@@ -44,7 +44,8 @@ AI 的回复不是"一段文字"，而是**一串类型化块**——流式解�
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
 
 **没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
-没有组件库依赖（shadcn 风格手写）、没有测试框架（回归靠 `verify/` 下的脚本）。
+没有组件库依赖（shadcn 风格手写）、没有测试框架（回归靠 `verify/` 下 15 个手写脚本，
+185 条断言，跑一遍 ~53s；要不要换 Vitest 见 `docs/测试体系方案.md`）。
 
 > 2026-10-30 已从 SQLite 迁到本机 PostgreSQL（记录见 `docs/对话缓存方案.md` §12）。
 > 原 `data/app.db` 已停用，保留作备份。业务代码一行没改。
@@ -570,6 +571,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/按需注入-提示词与工具.md` | 改系统提示词 / 块清单 / 工具清单，或问"按需注入怎么做的"时 |
 | `docs/组件签名获取策略.md` | 动组件清单 / `describe_component` / `emit_component` / 签名预取时 |
 | `docs/可观测性方案.md` | 动 `src/lib/observability.ts`、加日志事件、或问"要不要上 pino / OTel"时 |
+| `docs/测试体系方案.md` | 动 `verify/`、或问"要不要上 Vitest / 加测试框架"时（**方案未实施**，分期与触发条件在里面） |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
 | `docs/对话缓存方案.md` | 动对话/消息缓存（§13 五步实施记录、§14 侧边栏占位细节）；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |

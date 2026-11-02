@@ -24,8 +24,7 @@ export default defineConfig({
   oxc: { jsx: { runtime: "automatic" } },
   test: {
     // 只收 `*.test.ts`：于是非回归的脚本（`emit-stats.ts` 是工具、
-    // `blocks-parser-walkthrough.ts` 是演示、`conversation-save-race.ts` 要真库）
-    // 不会被当成测试跑。
+    // `conversation-save-race.ts` 要真库）不会被当成测试跑。
     include: ["verify/**/*.test.ts"],
     environment: "node",
     // 单个脚本要加载扩展注册表 + 打一堆提示词，比普通单测慢。

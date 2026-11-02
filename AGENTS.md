@@ -115,7 +115,7 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 
 **不是测试、不会被 `pnpm verify` 收进去**（所以保持 `.ts` 后缀）：
 `emit-stats.ts`（读日志汇总成功率，`npx tsx verify/emit-stats.ts <日志文件>`）、
-`blocks-parser-walkthrough.ts`（演示）、`conversation-save-race.ts`（要真实 PostgreSQL）。
+`conversation-save-race.ts`（要真实 PostgreSQL，是排查工具不是测试）。
 
 起服务验证扩展加载改动（关键，别省）：
 

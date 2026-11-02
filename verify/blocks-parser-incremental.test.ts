@@ -1,5 +1,5 @@
 /**
- * 验证 blocks-parser 的"增量解析"行为（无需浏览器，直接 `pnpm verify:blocks`）。
+ * 验证 blocks-parser 的"增量解析"行为（无需浏览器，`pnpm verify -- blocks`）。
  *
  * 检查三件事：
  *   1. 块 id 跨帧稳定（流式逐字符追加 300+ 帧，id 集合不应增长）

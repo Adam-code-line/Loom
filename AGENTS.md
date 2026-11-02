@@ -3,6 +3,9 @@
 > 给 AI 的项目速查。目标是**读完这一页就能动手**，不用再翻源码查结构。
 > 内容过期时请顺手更新这一页。
 >
+> **这一页只放结论、硬规矩与索引**：方案理由、实施过程、排查细节一律放 `docs/`
+> （分工与写法见 §11）。
+>
 > 语言：代码注释与文档一律**简体中文**；提交信息中文。
 > 包管理器：**pnpm**（不要用 npm / yarn，仓库锁的是 pnpm-lock.yaml）。
 
@@ -165,22 +168,20 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 
 要点：
 
-- **一个 Zod schema 三用**：校验渲染、派生编辑表单（`inspector-fields`）、生成提示词 few-shot 示例
-  （`BlockSpec.example`）。所以**新增块必须给 `example`**，否则提示词里没示例，模型更容易写错；
-  `verify/prompt-engineering.ts` 会断言这件事。
-- **块 id 必须在流式过程中保持稳定**，定型块复用同一对象引用 —— 这是渲染层 `React.memo` 的前提。
-- 解析失败**不抛错**，退化成源码文本。所以"模型写坏 JSON"表现为用户看到一坨 JSON，而不是报错。
+- **一个 Zod schema 三用**：校验渲染、派生编辑表单（`inspector-fields`）、生成提示词示例
+  （`BlockSpec.example`）。所以**新增块必须给 `example`**（`verify/prompt-engineering.ts` 会查）。
+- **块 id 必须在流式过程中保持稳定**，定型块复用同一对象引用 —— 渲染层 `React.memo` 的前提。
+- 解析失败**不抛错**，退化成源码文本：模型写坏 JSON 的表现是用户看到一坨 JSON，不是报错。
 
 ### 5.2 扩展注册表
 
 `src/lib/extensions/registry.ts` 是全局 Map 集合；注册顺序编排在 `loader.ts` 的 import 列表里
-（`reset → builtins → @/extensions`，后写者胜，因此**用户扩展可覆盖内置**）。
-
+（`reset → builtins → @/extensions`，后写者胜，**用户扩展可覆盖内置**）。
 注册函数：`registerBlock` / `registerProvider` / `registerTheme` / `registerTool` / `registerPack`。
 
 扩展包（`registerPack`）= 一组扩展 + 能力声明（`network` / `storage` / `tools` / `vision`）。
-**门禁在加载期**：缺能力则 `register()` 根本不被调用，包里的东西不会进提示词与工具清单。
-三种不激活都留原因（缺能力 / `LOOM_DISABLE_PACKS` / register 抛错），`GET /api/extensions` 一次答清。
+**门禁在加载期**：缺能力则 `register()` 根本不被调用。三种不激活都留原因（缺能力 /
+`LOOM_DISABLE_PACKS` / register 抛错），`GET /api/extensions` 一次答清。
 `vision` 默认**不给**——它取决于当前模型，加载期判断不了。
 
 ### 5.3 数据怎么流
@@ -202,105 +203,72 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 ### 5.4 工件（不是页面编辑器）
 
 工件 = **一批块的收藏**。`/workspace/[id]` 只做：展示每块（用它自己的渲染器）、移除块、改名、
-发布/删除工件。**没有** iframe 预览、检视器、区块库、台内对话（已按计划删除）。
+发布/删除。**没有** iframe 预览、检视器、区块库、台内对话（已按计划删除）。
 改内容请在对话里让它重新产出一块。
 
 分享：`POST /api/publish` 生成冻结快照，`/p/<shareId>` 服务端渲染；重复发布复用同一 shareId，链接不变。
 
 ### 5.5 对话缓存（TanStack Query）
 
-对话的**消息**不走 RSC props 了，走 Query。四条路径分别落在哪：
+对话的**消息**不走 RSC props，走 Query。四条路径分别落在哪：
 
-```
-首屏（刷新 / 分享进入）   page.tsx 服务端预取（queryFn 直接查库，不发 HTTP）
-                        → dehydrate → HydrationBoundary → 客户端首帧命中，不 loading
-切换对话                 命中内存缓存 → 不发请求（staleTime 5 分钟）
-刷新                     走 SSR 预取；IndexedDB 里那份更旧，不会被采用
-断网时切换对话           IndexedDB 兜底 ← 这才是持久化的作用，不是"刷新更快"
-```
-
-> 别把"刷新秒开"算到 IndexedDB 头上：那是**服务端预取**做到的。刷新时服务端已经查库并把数据
-> 随 HTML 下发了，磁盘里那份反而更旧（合并时按 `dataUpdatedAt` 比较，不会覆盖新的）。
-
-**四个关键位置**：
-
-| 位置 | 要点 |
+| 场景 | 走哪条路 |
 | --- | --- |
-| `src/lib/query-client.ts` | `makeQueryClient()`——**服务端每次请求新建**，单例会跨用户串数据。`staleTime` 5min / `gcTime` 30min / `CACHE_BUSTER` |
-| `src/lib/queries/conversation.ts` / `.server.ts` | 同一个取数**两份实现**：客户端 fetch、服务端查库（Prisma 在浏览器跑不了）。**改结构要一起改** |
-| `src/components/chat/ChatPanel.tsx` | 三层：外壳取数，**数据就绪才挂内层**——`useChatStream` 的消息状态只在挂载那一刻初始化一次，晚到的数据进不去。`key` 只加在最内层的 `ChatStream` 上（见 §5.6） |
-| `src/components/providers/QueryProvider.tsx` | `persistQueryClient` 落 IndexedDB。没用官方器的 `<PersistQueryClientProvider>`（它在恢复完成前挂起子树，SSR 首屏会白一下） |
+| 首屏（刷新 / 分享进入） | `page.tsx` 服务端预取（直查库）→ `dehydrate` → 客户端首帧命中，不 loading |
+| 切换对话 | 命中内存缓存，不发请求（staleTime 5min） |
+| 刷新 | 走 SSR 预取；IndexedDB 里那份更旧，不会被采用 |
+| 断网时切换对话 | IndexedDB 兜底 ← 这才是持久化的作用，不是"刷新更快" |
 
-**失效用 `setQueryData`，不要用 `invalidateQueries`**：后者只是把条目标成 stale，下次读仍会
-**先返回旧数据**再后台刷新；而 `ChatPanel` 的消息状态在挂载那一刻就定了，旧数据一进去就出不来
-——表现为"切走再切回，看到编辑前的内容"。保存成功后直接把最新的 `messages` 写进去，最准且省一次
-往返（在 `use-conversation-sync` 里）。删除对话用 `removeQueries`——浏览器后退是真实场景，留着
-缓存会显示一条已经不存在的对话。
+三条硬规矩：
 
-**这条规则有边界，区分依据是"数据被怎么读"**：
+1. **服务端 QueryClient 每次请求新建**（`makeQueryClient()`）：Node 里模块级单例会跨用户串数据。
+2. **失效方式按"数据被怎么读"分**：挂载那一刻初始化一次、之后不再读的（对话消息）
+   **必须** `setQueryData` 写最新值（invalidate 只是标 stale，旧数据一进去就出不来）；
+   每次渲染都读的列表（侧边栏 / 工件）`invalidate` 即可。删除一律 `removeQueries`
+   ——浏览器后退是真实场景，留着缓存会显示一条已删的对话。
+   **改了缓存里的数据结构就改 `CACHE_BUSTER`**（`src/lib/query-client.ts`）。
+3. **取数函数有两份**（`queries/conversation.ts` 客户端 fetch / `.server.ts` 服务端查库），
+   改消息结构时两处一起改。
 
-| 读法 | 失效方式 | 例子 |
-| --- | --- | --- |
-| **挂载那一刻初始化一次**，之后不再读 | **必须** `setQueryData` 写最新值 | 对话消息（`useChatStream` 的 `useState`） |
-| **每次渲染都读**，React 会自然重渲染 | `invalidate` 即可（刷新期间旧数据仍在，不会闪一下空白） | 侧边栏的历史列表 `["conversations"]`、工件列表 `["artifacts"]` |
-
-侧边栏这两个列表也走缓存（`conversationsKey()` / `artifactsKey()`），刷新时机是
-**保存成功后 invalidate**（在 `use-conversation-sync`）——和以前"saving 的下降沿 → `reloadKey`"
-是同一个时机，但改由数据侧驱动，不用再把信号从 ChatPanel 一层层传下去。
+> 别把"刷新秒开"算到 IndexedDB 头上：那是**服务端预取**做到的（磁盘那份反而更旧，
+> 合并时按 `dataUpdatedAt` 比较，不会覆盖新的）。
+> 完整方案、五步实施记录与侧边栏占位的细节见 `docs/对话缓存方案.md`（§13 / §14）。
 
 ### 5.6 `key` 的范围要收到最小
 
 `useChatStream` 的消息状态只在挂载那一刻初始化，所以切换对话**必须**重挂——但**只有它需要**。
-以前 `key` 加在整个 `ChatPanel` 上，于是顶栏、侧边栏全跟着重建：搜索词清空、列表滚回顶部、
-每次切换都把列表重新拉一遍。
-
+以前 `key` 加在整个 `ChatPanel` 上，顶栏、侧边栏全跟着重建：搜索词清空、列表滚回顶部。
 现在是三层，`key` 只加在最内层：
 
 ```
-ChatPanel（外壳）     取数；不重挂（queryKey 变了，useQuery 自己会换数据）
-└ ChatPanelInner      顶栏（模型选择）+ 侧边栏；**不重挂**
-  └ ChatStream        key={conversationId}；**唯一重挂的部分**
+ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己会换数据）
+└ ChatPanelInner   顶栏（模型选择）+ 侧边栏；不重挂
+  └ ChatStream     key={conversationId}；唯一重挂的部分
 ```
 
-代价：顶栏要显示的值（标题 / 保存状态 / 用量）**产生在重挂的部分、消费在不重挂的部分**，
-所以 `ChatStream` 用 `onMetaChange` 把 `StreamMeta` 报给上层。切换对话时上层还要立即作废
-上一份上报值，否则顶栏会先闪一帧**上一个对话**的标题——用"渲染时调整 state"处理（会立即
-重渲染，不会把那帧旧内容提交到 DOM）。
+代价与两条教训：
 
-两条教训：
+- 顶栏要显示的值（标题 / 保存状态 / 用量）**产生在重挂的部分、消费在不重挂的部分**，
+  所以 `ChatStream` 用 `onMetaChange` 上报 `StreamMeta`；切换对话时上层还要立即作废上一份，
+  否则顶栏会闪一帧**上一个对话**的标题（用"渲染时调整 state"处理）。
+- **会被重挂的组件不要自己 fetch**：走缓存，重挂直接命中，既不等也不请求（见 §8.9）。
+- **`key` 只包真正需要重新初始化的那部分**，别顺手把 UI 状态（搜索词、展开、滚动位置）搭进去。
 
-1. **会被重挂的组件不要自己 fetch**：数据走缓存，重挂时直接命中，既不等也不请求。
-2. **`key` 只包真正需要重新初始化的那部分**，别顺手把 UI 状态（搜索词、展开状态、
-   滚动位置）也搭进去。
-
-**改了缓存里的数据结构就改 `CACHE_BUSTER`**（`src/lib/query-client.ts`）：给 `ChatMessage` 加字段、
-改 queryKey 结构、换序列化方式都要改。否则"有旧缓存的用户"会拿旧结构跑新代码——这类问题只在他们
-身上出现，很难复现。
-
-调试：`pnpm dev` 后左下角有 devtools 浮标，直接看 query 的 `fresh` / `stale` / `fetching` /
-`inactive` 标签，比去 Network 面板数请求快得多。生产不加载（dynamic import + `NODE_ENV` 判断）。
+调试：`pnpm dev` 后左下角有 devtools 浮标，看 query 的 `fresh` / `stale` / `fetching` 标签
+比数请求快（生产不加载）。
 
 ### 5.7 新对话的侧边栏占位条目
 
-新对话的第一条消息发出后，服务端要等**这轮回复结束**才建会话（接口是"整批消息 + 会话
-一起落库"）。在那之前侧边栏什么都不显示，用户会以为"发出去了但这轮没被记住"。所以插一条
-**客户端的假行**：长得像一条对话、带 loading 指示、**不可点**（服务端还没有它）。
-
-传递链（跨越"重挂的那层"和"不重挂的那层"，所以走 §5.6 那条上报通道）：
-
-```
-ChatStream（重挂）  StreamMeta.pendingPreview
-  → ChatPanelInner（不重挂）→ ChatSidebar → SidebarContent 的 PendingRow
-```
+第一条消息发出后，服务端要等**这轮回复结束**才建会话，在那之前侧边栏插一条**客户端假行**
+（像一条对话、带 loading、**不可点**），走 §5.6 的上报通道 `StreamMeta.pendingPreview`。
 
 两个容易写错的点，都跟"谁先到"有关：
 
-1. **判据用路由参数 `conversationId`，不要用 `sync.conversationId`**。后者在保存成功
-   那一刻就有值，而那时列表可能还没刷新完 → 占位先撤、真实条目还没到，中间空一帧。
-   路由参数在 `/c/new` 期间恒为 `null`（`replaceState` 不改 React 的 props），所以这个
-   信号会一直保持到侧边栏真的看到那条对话。
-2. **撤下的判据是"列表里有没有当前会话"**，不是"保存成功没有"——理由同上，中间有几百
-   毫秒。用前者，占位会一直显示到真实条目真的进列表，衔接是平滑的。
+1. **判据用路由参数 `conversationId`，不要用 `sync.conversationId`**（后者保存成功那一刻
+   就有值，而列表可能还没刷新完 → 中间空一帧；路由参数在 `/c/new` 期间恒为 `null`）。
+2. **撤下的判据是"列表里有没有当前会话"**，不是"保存成功没有"（理由同上，差几百毫秒）。
+
+> 为什么这么做、传递链与验收见 `docs/对话缓存方案.md` §14。
 
 ### 5.8 按需注入（提示词 / 工具）
 
@@ -314,33 +282,22 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 | L1 模型 / 网关能力 | `/api/chat` 每次请求 | `supportsTools === true`；网关不认 `tools` 时去掉工具重试一次（只在启动阶段） |
 | L2 本轮输入 | `buildChatSystemPrompt(userText)` | `INTENT_RULES` / `PAGE_INTENT` 关键词 **∪ BM25 词法检索**（`lexicalComponentPicks`）+ 签名上限 6 |
 
-改动时最容易踩的四点：
+改动时最容易踩的五点（理由与实测数据见 `docs/按需注入-提示词与工具.md`）：
 
-1. **`system-prompt.ts` 的第八节（整页提案）只有命中 `PAGE_INTENT` 才注入。**
-   不要把它挪回"总是注入"——Loom 现在的定位是富渲染 / 富交互对话，不是页面生成；
-   无条件出现就会把模型往"答什么都生成一张落地页"上带。
-2. **手写围栏那节删不掉。** 提示词在**客户端**生成，而"当前模型支不支持工具"只有服务端
-   知道（`ModelInfo.supportsTools` + 网关 400），所以工具优先与手写兜底两条路都必须教。
-3. **组件清单是两级的**：索引行（kind + label + `description`）永远全给，
-   props 签名只给"预取命中"的 kind（或注册表 ≤ `FULL_DETAIL_LIMIT=6` 时全给）。
-   这是"扩展块越来越多"不被提示词长度拖垮的关键，别改回全量签名。
-4. **签名预取是两条路取并集**：`INTENT_RULES` 正则（人工确认的强关联）
-   + `lexicalComponentPicks()`（MiniSearch BM25，补英文点名 / 错字 / 未登记规则的扩展块）。
-   词法那条路用**相对分数门槛**（≥ 最高分 × 0.3）切噪声——BM25 的绝对分没有稳定阈值可用。
-   它只是锦上添花：任何异常都 try/catch 兜住，退化成"只有正则命中"，不许影响提示词生成。
-5. **第 4 节的围栏示例也是按需的**（`pickFenceKinds`）：命中的 kind 给完整 JSON 示例 +
-   写法约束，没命中的只留一行摘要（仍点明 info string，模型知道有这条路）。
-   两条例外不许删：**保底**（什么都没命中时至少留 `table` + `chart`，否则模型连围栏
-   长什么样都没见过）、**component**（命中任一组件就必须给 component 围栏完整示例，
-   不然它拿到了 props 签名却不知道外层怎么包）。
-   实测：普通提问 4002 → 3193 字，明确要页面 5503 → 4480 字。
+1. **第八节（整页提案）只有命中 `PAGE_INTENT` 才注入**——挪回"总是注入"会把模型往
+   "答什么都生成一张落地页"上带。
+2. **手写围栏那节删不掉**：提示词在客户端生成，而"支不支持工具"只有服务端知道，
+   所以工具优先与手写兜底两条路都得教。
+3. **组件清单是两级的**：索引行永远全给，props 签名只给预取命中的 kind
+   （或注册表 ≤ `FULL_DETAIL_LIMIT=6` 时全给）。别改回全量签名。
+4. **签名预取是两条路取并集**：`INTENT_RULES` 正则 ∪ `lexicalComponentPicks()`
+   （MiniSearch BM25，门槛是"最高分 × 0.3"的相对值）。词法那条路只是锦上添花，
+   异常一律 try/catch 兜住，退化成只有正则命中。
+5. **围栏示例也按需**（`pickFenceKinds`）：两条例外不许删——**保底**（什么都没命中时
+   至少留 `table` + `chart`）、**component**（命中任一组件就必须给完整围栏示例）。
 
-> `BlockSpec.description` 会被注入提示词，它不是注释。扩展作者写"什么时候用它"，
-> 比写"它是什么"有用——它同时也是 BM25 索引的检索字段，决定了块能不能被预取命中。
-
-> 组件签名的完整策略（含"没签名就禁用、降级 Markdown"的兜底，以及
-> `describe_component` / `emit_component` 两个自主检索工具）见
-> `docs/组件签名获取策略.md`。
+> `BlockSpec.description` 会被注入提示词，它不是注释：写"什么时候用它"比"它是什么"有用，
+> 它同时是 BM25 的检索字段。组件签名的完整策略见 `docs/组件签名获取策略.md`。
 
 ### 5.9 可观测性（静默失效的唯一抓手）
 
@@ -348,43 +305,36 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 模型就不用那个块、`emit_component` props 写错被自愈掉了。所以所有静默路径都要打事件
 （`src/lib/observability.ts`，一行一条 JSON，前缀 `[loom]`，`grep "[loom]"` 即可读）。
 
-分层（完整选型与分期见 `docs/可观测性方案.md`，**P0 已实施**）：
+分层（完整选型与分期见 `docs/可观测性方案.md`，**P0 + P1 已实施**）：
 
 ```
 调用点 logEvent("x", {...})   ← 不变
 语义层 事件清单 + 字段约定      ← 不变，这个项目的资产
 门面层 observability.ts        ← 级别 / schema / turn 上下文 / sink 分发（零依赖）
-输出层 默认 console | 服务端 pino(P1) | 测试内存 sink   ← 靠 installSink() 换
+输出层 默认 console | 服务端 pino | 测试内存 sink   ← 靠 installSink() 换
 ```
 
 - **turn 上下文**：`/api/chat` 把整轮包进 `withTurnContext({ turnId, providerId, model })`，
-  ALS 沿异步链传播，于是 `tool.call` / `component.emit` 自动带 `turnId`
-  ——`grep '"turnId":"xxx"'` 就是"这一轮发生了什么"。ALS 在
-  `observability-node.ts`（**服务端专用**：门面层会被打进客户端 bundle，
-  不能静态 import `node:async_hooks`）。
+  ALS 沿异步链传播，于是 `tool.call` / `component.emit` 自动带 `turnId`。
+  `ctx` 里还有 `conversationId`（前端回传，串**整段对话**；`/c/new` 第一轮没有它）。
 - **级别**：正常路径 debug、偏差 warn、工具自己炸了 error；`component.emit ok` 是 info
-  （成功率的分母）。不传就按 `defaultLevel()` 的映射来，调用点可以不写。
-  `LOOM_LOG_LEVEL=warn` 可把门槛抬起来。
-- **schema**：每条事件带 `v`（当前 1）+ `level` + `event` + `ctx?` + 字段。
-  字段**只留标量**（非标量会被 `pickScalars` 换成类型标记）。
-- **服务端输出层是 pino**（`src/lib/observability-pino.ts`），由 `instrumentation.ts`
-  一处装配；门面层与调用点都不知道下游是谁。环境变量：
+  （成功率的分母）。调用点不传就按 `defaultLevel()` 的映射来。
+- **schema**：每条事件带 `v`（当前 1）+ `level` + `event` + `ctx?` + 字段，
+  字段**只留标量**（非标量被 `pickScalars` 换成类型标记）。
+- **服务端输出层是 pino**（`observability-pino.ts`），由 `instrumentation.ts` 一处装配，
+  门面层与调用点都不知道下游是谁。sink 与 ALS 都挂在 **globalThis** 上：
+  `instrumentation.ts` 与 Route Handler **不共享模块实例**，装在模块变量里等于没装。
 
-  | 变量 | 默认 | 作用 |
-  | --- | --- | --- |
-  | `LOOM_LOG_LEVEL` | 门面层 `debug` / pino `info` | 级别门槛（两条闸门叠加 → 生产默认只留 info+） |
-  | `LOOM_LOG_FILE` | 空（走 stdout） | 落盘，自动建目录、追加写 |
-  | `LOOM_LOG_PRETTY` | 关 | `1` = pino-pretty（彩色、字段折叠，走 worker 线程，仅开发）；`plain` = 零依赖的一行（不起 worker，适合没装 devDependencies 的环境） |
-  | `LOOM_LOG` | 开 | `0` = 全关 |
+环境变量（细节见 `docs/可观测性方案.md` §5.2）：
 
-  sink 与 ALS 都挂在 **globalThis** 上：`instrumentation.ts` 与 Route Handler
-  **不共享模块实例**，装在模块变量里会"装了等于没装"。
+| 变量 | 默认 | 作用 |
+| --- | --- | --- |
+| `LOOM_LOG_LEVEL` | 门面层 `debug` / pino `info` | 级别门槛（叠加后生产默认只留 info+） |
+| `LOOM_LOG_FILE` | 空（stdout） | 落盘，自动建目录、追加写 |
+| `LOOM_LOG_PRETTY` | 关 | `1` = pino-pretty（仅开发，走 worker）；`plain` = 零依赖一行 |
+| `LOOM_LOG` | 开 | `0` = 全关 |
 
-`ctx` 里除了 `turnId`（串**单轮**）还有 `conversationId`（串**整段对话**）——
-后者由前端在 `/api/chat` 请求体里回传（`useChatStream` 的 `conversationId`）。
-`/c/new` 的**第一轮**没有它（会话"用到才建"，那时还没 id），那一轮只能靠
-turnId + 时间相邻关联；会话建好后由 `ChatPanel` 用 `setConversationId` 补进
-stream（路由参数在 `replaceState` 下不会更新，必须这样补），之后每一轮都带上。
+**事件清单**（语义稳定，改名要连 `verify/observability.ts` 一起改）：
 
 | 事件 | 打在哪 | 回答什么 |
 | --- | --- | --- |
@@ -395,32 +345,23 @@ stream（路由参数在 `replaceState` 下不会更新，必须这样补），�
 | `block.degraded` | `blocks-parser` | 围栏写坏 → 静默降级。`json_parse_failed` / `bare_array` / `not_an_object` / `schema_invalid`（带字段路径） |
 | `prompt.picks` | `system-prompt` | 本轮预取挑中了什么（regex / lexical / signature / fence）+ 提示词长度 |
 
-三条硬规矩：
+四条硬规矩：
 
-1. **事件里只记结构与原因，不记内容**。不落用户正文、不落 props 的具体文案
-   （表格里可能有姓名和金额）。要定位就靠 `reason` + `issues`（字段路径 + 错误码）。
-2. **服务端常开，客户端只在开发模式打**（`observability.ts` 里的 `enabled()`）。
-   别把它改成生产环境也往用户控制台刷。
-3. **流式期间会被反复解析的路径用 `logEventOnce`**（一条坏围栏会被重解析几十次，
-   每次都打等于刷爆控制台）。
-4. **想换日志后端只改 sink**（`installSink()`），别去改调用点——这就是门面层存在的理由。
-   换 pino / 接 OTLP / 接 Loki 的改动都只落在 `instrumentation.ts` 一个文件里。
-
-常用查询：
+1. **只记结构与原因，不记内容**（不落正文、不落 props 文案）。要定位靠 `reason` + `issues`。
+2. **服务端常开，客户端只在开发模式打**（`observability.ts` 的 `enabled()`）。
+3. **流式中被反复解析的路径用 `logEventOnce`**（一条坏围栏会被重解析几十次）。
+4. **换日志后端只改 sink**（`installSink()`），别改调用点——换 pino / 接 OTLP 都只落在
+   `instrumentation.ts` 一个文件里。
 
 ```
-grep '"turnId":"xxx"'                                  # 某一轮发生了什么
-grep '"conversationId":"xxx"'                          # 整段对话发生了什么
-grep '"event":"component.emit"' | grep -c '"outcome":"ok"'   # 组件块成功数
-LOOM_LOG_LEVEL=warn pnpm dev                           # 只看异常，正常路径不刷
-LOOM_LOG_FILE=./logs/loom.log pnpm start               # 落盘（默认走 stdout）
-LOOM_LOG_PRETTY=1 pnpm dev                             # 行内人类可读格式
+grep '"turnId":"xxx"'          # 某一轮发生了什么
+grep '"conversationId":"xxx"'  # 整段对话发生了什么
+LOOM_LOG_LEVEL=warn pnpm dev   # 只看异常
 ```
 
 > 想调提示词/清单之前先查这些事件：它们能区分"模型不想用"和"我们没喂进去"。
-> `npx tsx verify/observability.ts`（37 项）会断言每个事件都真的会打出来，
-> 并守住级别映射、schema 版本、turn 上下文、"换 sink 不改调用点"，
-> 以及 pino 那条路（落盘、redact、级别过滤、环境变量装配）。
+> `npx tsx verify/observability.ts`（39 项）守住级别映射、schema 版本、turn 上下文、
+> "换 sink 不改调用点"与 pino 那条路（落盘、redact、级别过滤、环境变量装配）。
 
 ---
 
@@ -458,31 +399,26 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 **改主题色**：改 `tokens.ts` 一处，整套（应用 + 工件品牌主题 + 阴影）自动跟随。
 **新增颜色**：先归类（品牌 / 中性 / 功能），加到 `tokens.ts`，不要就地写字面量。
 
-**图表色必须是变量，不能是常量**（2026-11-01 修的 bug）：`ChartBlock` 以前直接引用
-`NEUTRAL_HEX`（slate 常量），深色模式下柱子是接近黑的深灰、压在近黑的卡片上基本看不见。
-"颜色只有一处定义"守住了，但"哪个灰要跟着明暗模式翻转"没人守。现在规则是：
+**图表色必须是变量，不能是常量**（2026-11-01 修的 bug）。`ChartBlock` 以前直接引用
+`NEUTRAL_HEX`（slate 常量），深色模式下柱子接近黑、压在近黑卡片上基本看不见——
+"颜色只有一处定义"守住了，但"哪个灰要跟着明暗模式翻转"没人守。现在：
 
-- 系列色用 `--chart-1..5`：**浅色模式从深到浅，深色模式从浅到深**（两套值必须不同）；
-  网格线 `--chart-grid`、轴标签 `--chart-axis` 同理。
-- SVG 里一律用 **内联 style**（`style={{ fill: "hsl(var(--chart-1, …))" }}`），
-  不用 presentation attribute —— 属性形式对 `var()` 的支持并不可靠。
-- `var()` 的**回退值要写 HSL 分量**（`222 47% 11%`）而不是 hex，
-  否则 `hsl(var(--chart-1, #0F172A))` 解析失败。
-- 悬浮高亮以前写死 4% 黑，深色下等于没有 → 改成 `hsl(var(--foreground) / 0.06)`。
+- 系列色用 `--chart-1..5`：**浅色模式从深到浅，深色模式从浅到深**（两套值必须不同），
+  网格线 / 轴标签同理。
+- SVG 里一律用**内联 style**（`style={{ fill: "hsl(var(--chart-1, …))" }}`），
+  不用 presentation attribute（对 `var()` 支持不可靠）。
+- `var()` 的**回退值写 HSL 分量**（`222 47% 11%`）而不是 hex，否则解析失败。
 
-`npx tsx verify/theme-tokens.ts` 会守住这些（两套模式都有值、深浅真的翻转、渲染器不含硬编码色值）。
+`npx tsx verify/theme-tokens.ts` 会守住这些（两套模式都有值、深浅真的翻转、无硬编码色值）。
 
-**调底色是联动的，不是改一个数**：压暗 `--background` 会**同时**压低所有文字的对比度，
-而 `--muted-foreground` 是最先掉出 AA（4.5:1）的那一个（实测：背景从 98% 压到 95% 时，
-它留在 46% 就只剩约 4.3:1，必须跟着压到 42%）。同理 `--border` 要跟着压一档，否则会被
-新底"吃掉"。改完至少重算两组：`正文 / 背景`、`次要文本 / 背景`。
+**调底色是联动的，不是改一个数**：压暗 `--background` 会同时压低所有文字对比度，
+`--muted-foreground` 最先掉出 AA（4.5:1），`--border` 也要跟着压一档否则被新底"吃掉"。
+改完至少重算两组：`正文 / 背景`、`次要文本 / 背景`。
 
-工件主题切换是"换一组 `--loom-*` 变量"（`src/lib/artifacts/themes.ts`，4 套：中性灰 / 品牌蓝灰 /
-暖调 / 深色）。`.dark` **不**覆盖 `--loom-*`——工件长什么样由工件主题决定，与应用明暗模式无关。
+工件主题 = 换一组 `--loom-*`（`artifacts/themes.ts`，4 套）；`.dark` 不覆盖它（见 §6.1）。
 
-**首页背景层**：`globals.css` 里的 `.cosmic-field`（星云 + 星点 + 细网格）与 `.cosmic-drift`
-（30s 极慢漂浮，`prefers-reduced-motion` 时自动关闭）。纯 CSS 渐变合成，**不引图片、不用 canvas**。
-颜色只引用 `--brand`，所以换主题色时背景自动跟随。要改背景请改这里，不要在组件里叠内联渐变。
+**首页背景层**：`globals.css` 的 `.cosmic-field` / `.cosmic-drift`，纯 CSS 渐变合成
+（不引图片、不用 canvas），颜色只引用 `--brand`。要改背景改这里，别在组件里叠内联渐变。
 
 ### 6.1 明暗模式：真相在 DOM，不在 React
 
@@ -492,19 +428,15 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 机制（`src/lib/theme/mode.ts` + `src/lib/hooks/use-theme.ts`）：
 
 1. **首屏脚本内联在 `layout.tsx` 的 `<head>`**，同步执行（读 localStorage → 挂 class）。
-   它必须在首次绘制**之前**跑：放到 React 里做，深色用户每次刷新都会先闪一帧浅色。
-   它改了 `<html>` 的 class，所以服务端渲染结果与客户端 DOM 不同——
-   `suppressHydrationWarning` 是为这个存在的，别删。
-2. **真相是 DOM class + localStorage。** `useTheme()` 只做两件事：把用户的选择写进去、
-   把"当前实际是什么外观"报给组件（用来画图标）。**不要**再用 store 存一份"当前主题"——
-   那会变成第二份真相，还要写同步代码；而首屏那次无论如何得靠脚本（§6.1 的教训和
-   §5.6 里 sync 那个是同一类：真相在 React 之外时，往 React 里搬只会多一份要同步的状态）。
-3. **`mounted` 标记必须有**：服务端渲染时不知道用户选了什么，首帧只能给占位值。
-   组件在 mounted 之前不要渲染依赖主题的东西，否则图标会在 hydration 后跳一下。
+   必须在首次绘制**之前**跑，否则深色用户每次刷新先闪一帧浅色。它改了 `<html>` 的 class，
+   所以 SSR 结果与客户端 DOM 不同——`suppressHydrationWarning` 是为这个存在的，别删。
+2. **真相是 DOM class + localStorage**，不要再往 React 里存一份"当前主题"
+   （真相在 React 之外时，搬进来只会多一份要同步的状态，与 §5.6 是同一类教训）。
+   `useTheme()` 只做：写入选择 + 把当前外观报给组件（画图标用）。
+3. **`mounted` 标记必须有**：SSR 时不知道用户选了什么，首帧只能给占位值。
 
-三态 `system / light / dark`：`system` 时监听 `matchMedia` 的 change（系统切到深色要跟着变），
-另外监听 `storage` 事件做跨标签页同步。切换按钮是**一个按钮循环**（不加下拉依赖），
-图标显示当前模式、tooltip 说明点击后变成什么。
+三态 `system / light / dark`：`system` 时监听 `matchMedia` change，另监听 `storage` 做跨标签页
+同步。切换是**一个按钮循环**（不加下拉依赖），图标显示当前模式、tooltip 说明点了变成什么。
 
 **`color-scheme` 要和 class 一起设**：它决定原生控件的颜色（滚动条、下拉框、日期选择器），
 只切 class 的话深色界面上会留一条白滚动条。
@@ -516,84 +448,72 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 
 ## 7. 硬规矩
 
-1. **扩展只从 `@/lib/extensions` 导入**（循环依赖，见 §8.1）。
-2. **新增扩展文件后，在 `src/extensions/index.ts` 加一行 import**，否则不会被加载。
-3. **新增块必须给 `example` 与 `description`**，且 example 必须通过自己的 schema
-   （`verify/prompt-engineering.ts` 会查）。两者都会被注入提示词——`description` 是
-   组件清单那一行的全部内容，写"什么时候用它"，不要写"它是什么"。
-4. **颜色只在 `tokens.ts` 改**（见 §6）。
-5. **块的 schema 是唯一事实来源**，不要另写一份"给表单用的"字段定义——用 `zodToFields` 派生。
-6. **流式渲染相关改动要验证增量解析**（`verify/blocks-parser-incremental.ts`）：块 id 必须跨帧稳定。
-7. **不要往工作台加回编辑能力**。它是仓库，不是编辑器；"能编辑"的职责在对话里（任务 2 的既定结论）。
-8. **首页文案只在 `src/content/landing.ts` 改**，不要在 `page.tsx` 里写死；数量不写进数据文件
-   （从 `registryStats()` 实时读，否则加一个扩展就过期一次）。
-9. **提交前**：`npx tsc --noEmit` + 相关 verify；涉及扩展加载的改动还要真起一次服务（见 §3）。
-10. **服务端 QueryClient 必须每次请求新建**（`makeQueryClient()`），绝不用模块级单例（§5.5）。
-11. **改了缓存里的数据结构就改 `CACHE_BUSTER`**（`src/lib/query-client.ts`）。
-12. **失效缓存：凡是"挂载时初始化一次"的状态（对话消息）必须 `setQueryData` 写最新值**，
-    不要用 `invalidateQueries`；每次渲染都读的列表可以 invalidate。删除一律 `removeQueries`（§5.5 / §5.6）。
-13. **取数函数有两份**（客户端 fetch / 服务端查库），改消息结构时两处一起改。
-14. **不需要每次都跑完整构建**，只有在必要的时候（新增扩展、新增块、新增页面）。
-15. **不要把"产出整页"写回提示词主线**（§5.8）：整页提案那一节只在 `PAGE_INTENT` 命中时注入；
-    组件清单按"索引行全给 + 签名按需"两级输出。改 `system-prompt.ts` / `block-examples.ts` /
-    `block-catalog.ts` 后必须跑 `npx tsx verify/prompt-engineering.ts`。
-16. **新增"会静默失败的路径"必须打事件**（§5.9）：凡是"失败了但用户只看到降级结果"的地方
-    （解析失败、校验失败、预取没命中），都要 `logEvent` / `logEventOnce`。
-    事件只记结构与原因，不记内容。改完跑 `npx tsx verify/observability.ts`。
+1. **扩展只从 `@/lib/extensions` 导入**（§8.1）；新增扩展文件后在 `src/extensions/index.ts`
+   加一行 import，否则不会被加载。
+2. **新增块必须给 `example` 与 `description`**，example 必须通过自己的 schema。
+   两者都进提示词：`description` 写"什么时候用它"，不要写"它是什么"（§5.8）。
+3. **颜色只在 `tokens.ts` 改**（§6）；**块的 schema 是唯一事实来源**，表单字段用 `zodToFields` 派生。
+4. **流式渲染改动要验证增量解析**（`verify/blocks-parser-incremental.ts`）：块 id 跨帧稳定。
+5. **不要往工作台加回编辑能力**——它是仓库不是编辑器，"能编辑"的职责在对话里。
+6. **首页文案只在 `src/content/landing.ts` 改**；数量从 `registryStats()` 实时读，别写死。
+7. **服务端 QueryClient 必须每次请求新建**（`makeQueryClient()`），绝不用模块级单例（§5.5）。
+8. **改了缓存数据结构就改 `CACHE_BUSTER`**；失效时"挂载时初始化一次"的状态（对话消息）
+   必须 `setQueryData` 写最新值，列表可 invalidate，删除一律 `removeQueries`（§5.5）。
+9. **取数函数有两份**（客户端 fetch / 服务端查库），改消息结构时两处一起改。
+10. **提交前**：`npx tsc --noEmit` + 相关 verify；涉及扩展加载的还要真起一次服务（§3）。
+    不需要每次都跑完整构建（只在新增扩展 / 块 / 页面时）。
+11. **改 `system-prompt.ts` / `block-examples.ts` / `block-catalog.ts` 后必跑**
+    `npx tsx verify/prompt-engineering.ts`；不要把"产出整页"写回提示词主线（§5.8）。
+12. **新增"会静默失败的路径"必须打事件**（§5.9）：解析失败、校验失败、预取没命中都要
+    `logEvent`，且只记结构与原因。改完跑 `npx tsx verify/observability.ts`。
 
 ---
 
 ## 8. 已经踩过的坑
 
 **8.1 扩展入口的循环依赖（真实线上故障）**
-`src/lib/extensions/index.ts` 是 barrel，曾经还 `export * from "./loader"`；而 `loader.ts` 顶层
-`import "@/extensions"`（为了注册顺序）。扩展文件再 `import "@/lib/extensions"` 就成环，环回 loader 时
-它还没求值完 → `registerPack === undefined`。
-修法：barrel 只导出无副作用的 `types` / `registry`；框架内部用 `@/lib/extensions/loader`，扩展作者用
-`@/lib/extensions`。`verify/packs.ts` 里加了三条守卫（含静态扫描 `src/extensions` 下禁止 import loader），
-有人改回去会立刻红。详见 `docs/故障-扩展入口的循环依赖.md`。
+barrel（`lib/extensions/index.ts`）曾经还 `export * from "./loader"`，而 `loader.ts` 顶层
+`import "@/extensions"`；扩展文件再 `import "@/lib/extensions"` 就成环 → `registerPack === undefined`。
+修法：barrel 只导出无副作用的 `types` / `registry`；框架内部用 `@/lib/extensions/loader`，
+扩展作者用 `@/lib/extensions`。`verify/packs.ts` 有三条守卫，改回去会立刻红。
+详见 `docs/故障-扩展入口的循环依赖.md`。
 
 **8.2 消息同步必须幂等**
-消息按 id upsert 同步（不是 append）。否则重发、刷新、快速连发会产出重复消息或丢块索引。
+按 id upsert（不是 append）。否则重发 / 刷新 / 快速连发会产出重复消息或丢块索引。
 
 **8.3 网关不认 `tools`**
-部分 OpenAI-兼容网关收到 `tools` 字段直接 400。`/api/chat` 会在启动阶段去掉工具重试一次
-（此时还没吐给前端一个字节）。不要只靠 `supportsTools` 标记去猜。
+部分 OpenAI-兼容网关收到 `tools` 直接 400。`/api/chat` 在启动阶段去掉工具重试一次
+（此时还没吐出一个字节）。不要只靠 `supportsTools` 标记去猜。
 
 **8.4 排序里的 `indexOf` 返回 -1**
-`artifact` 不在布局区块顺序表里，`indexOf` 得 -1，直接排序会因为它最小而**排到第一位**。
+`artifact` 不在布局区块顺序表里，直接排序会因 -1 最小而**排到第一位**。
 任何"按名单排序"的地方都要先处理 -1。
 
 **8.5 `DATABASE_URL` 要放 `.env`，不能放 `.env.local`**
-Prisma CLI 只读 `.env`，不读 `.env.local`——后者是 Next 的约定，Prisma 不认。放错地方的表现是：
-`pnpm db:migrate` 报"环境变量找不到"，而 `pnpm dev` 却一切正常。同一个变量两边行为不一致，很查错方向。
+Prisma CLI 只读 `.env`，不读 `.env.local`（那是 Next 的约定）。放错的表现是：
+`pnpm db:migrate` 报"环境变量找不到"，而 `pnpm dev` 一切正常——两边行为不一致，很查错方向。
+`src/lib/db.ts` 在缺失时兜底成不含密码的 localhost 串，让报错落在"认证失败"而不是"变量没配"。
 
-`src/lib/db.ts` 在变量缺失时兜底成 `postgresql://postgres@localhost:5432/loom`（**不含密码**），
-目的是让报错落在"认证失败"而不是"变量没配"上——后者会让人以为是代码有问题。
-真正的凭据请在 `.env` 里配完整连接串。两个文件都在 `.gitignore` 里，不会进版本库。
-
-**8.6 修改 `.next` 残留会骗过 tsc**
-删掉页面后 `.next/types` 里还有旧的类型文件，`tsc --noEmit` 会报"找不到模块"。
+**8.6 `.next` 残留会骗过 tsc**
+删掉页面后 `.next/types` 里还有旧类型文件，`tsc --noEmit` 报"找不到模块"。
 `Remove-Item -Recurse .next` 后重新 build 即可。
 
-**8.7 客户端缓存不更新 = 编辑看起来丢了（改成客户端取数后引入）**
-保存成功但缓存里还是旧数据时，切走再切回会看到**编辑前**的内容。更麻烦的是：即使缓存过期后台
-拉到了新数据，`ChatPanel` 已经挂载完毕，`useState` 不会再读——**显示不会自动修正**。所以保存
-成功后必须 `setQueryData` 直接写（`use-conversation-sync`）。走 RSC 时每次切回都重新查库，没有
-这个问题。详见 `docs/对话缓存方案.md` §13.6。
+**8.7 客户端缓存不更新 = 编辑看起来丢了**
+保存成功但缓存还是旧数据时，切走再切回会看到**编辑前**的内容；即使后台拉到新数据，
+`ChatPanel` 已挂载完、`useState` 不会再读，**显示不会自动修正**。所以保存后必须
+`setQueryData` 直接写（§5.5）。详见 `docs/对话缓存方案.md` §13.6。
 
 **8.8 `prefetchQuery` 在 5.105.0 已弃用**
 `@tanstack/query-core@5.105.0` 把 `prefetchQuery` / `fetchQuery` 标了 `@deprecated`，替代是
 `queryClient.query(options)`（要忽略错误就 `.catch(noop)`），下个大版本移除。语义等价，换一下即可
 ——IDE 会在调用处画删除线，但 `tsc` 不报错（它只是警告），容易漏掉。
 
-**8.9 被 `key` 重挂的组件不要自己 fetch（侧边栏每次切换都 loading）**
-切换对话时侧边栏闪一下"加载中"：它自己在 `useState` 里存列表、挂载时 fetch 一次，而它处在
-`ChatPanel` 的 `key={conversationId}` 子树里——**每次切换对话都被重挂一次**，于是每次都
-loading、每次都发两个请求。改成走 `useQuery` 缓存后，重挂直接命中，既不等也不请求（§5.6）。
+**8.9 被 `key` 重挂的组件不要自己 fetch**
+侧边栏自己 `useState` 存列表、挂载时 fetch，而它在 `key={conversationId}` 子树里
+→ 每次切换都被重挂 → 每次都 loading、都发两个请求。改成走 `useQuery` 后重挂直接命中（§5.6）。
 
-这类问题的特征是：**只在切换 / 导航时出现，刷新时反而正常**——刷新走的是 SSR 预取，
-跟重挂无关，所以刷新看着没事，很容易误判成"只是网络慢"。
+这类问题的特征是：**只在切换 / 导航时出现，刷新时反而正常**（刷新走 SSR 预取，与重挂无关），
+容易误判成"只是网络慢"。
 
 ---
 
@@ -606,23 +526,20 @@ loading、每次都发两个请求。改成走 `useQuery` 缓存后，重挂直�
 接真实数据源 / 可运行代码预览块 / 引用来源块 / 事件回传 `emit`（等第二个消费者）。
 理由与触发条件见 `docs/未来可能的扩展（暂不做）.md`。
 
-**对话缓存（2026-10-30）**：方案五步**全部实施完** —— 取数接口（复用现有 `GET /api/conversations/[id]`）、
-客户端 `useQuery`、SSR 预取、IndexedDB 持久化、失效。消息现在走 Query 而不是 RSC props，改动这块
-前先看 §5.5 与 `docs/对话缓存方案.md` §13。
+**对话缓存（2026-10-30）**：方案五步全部实施完（取数接口、客户端 `useQuery`、SSR 预取、
+IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这块前看 §5.5 与
+`docs/对话缓存方案.md` §13。
 
-**提示词回到对话本体（2026-10-31）**：`system-prompt.ts` 重写 —— 主线改成
-**富渲染 / 富交互 / 可扩展对话**（新增"块是活的"一节、新增组件清单、示例全部来自 Registry），
-**"生成整页"降级为按需**：只有用户输入命中 `PAGE_INTENT` 才注入那一节。
-工具侧仍是全量注入（`listTools()` 不筛），触发条件到之前别加选择器。详见 §5.8 与
-`docs/按需注入-提示词与工具.md`。
+**提示词回到对话本体（2026-10-31）**：`system-prompt.ts` 主线改成**富渲染 / 富交互 / 可扩展对话**，
+"生成整页"降级为按需（命中 `PAGE_INTENT` 才注入）。工具侧仍全量注入，别提前加选择器（§5.8）。
 
-**组件签名获取策略（2026-11-01，Phase 0/1 已提交、Phase 2 已实施未提交）**：
-组件清单的索引行永远全给，**props 签名分两级供给** —— 预取（正则 ∪ MiniSearch BM25）
-命中才给；没命中的 kind **不许用**（Phase 0 的兜底条款，禁止凭名字猜 props）；
-有工具时模型可自主 `describe_component` 取签名 → `emit_component` 产出（服务端 Zod 校验），
-`MAX_TOOL_STEPS` 因此 3→4；没工具时降级 Markdown / 完整示例围栏。
-组件那一节与 TOOL_FIRST 按 `ModelInfo.supportsTools` 分两版措辞。
-改这块前先看 `docs/组件签名获取策略.md`。
+**组件签名获取策略（2026-11-01，Phase 0/1/2 已实施）**：索引行永远全给，**props 签名分两级**——
+预取（正则 ∪ BM25）命中才给，没命中的 kind **不许用**（禁止凭名字猜 props）；
+有工具时模型可 `describe_component` → `emit_component`（服务端 Zod 校验），
+没工具时降级 Markdown / 完整示例围栏。详见 `docs/组件签名获取策略.md`。
+
+**可观测性 P0 + P1（2026-11-02 已提交）**：门面层加级别 / schema 版本 / turn 上下文 / sink 抽象，
+服务端输出层换成 pino（装配点只在 `instrumentation.ts`）。详见 §5.9 与 `docs/可观测性方案.md`。
 
 ---
 
@@ -640,8 +557,34 @@ loading、每次都发两个请求。改成走 `useQuery` 缓存后，重挂直�
 | `docs/组件签名获取策略.md` | 动组件清单 / `describe_component` / `emit_component` / 签名预取时 |
 | `docs/可观测性方案.md` | 动 `src/lib/observability.ts`、加日志事件、或问"要不要上 pino / OTel"时 |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
-| `docs/对话缓存方案.md` | 动对话/消息缓存（§13 是五步实施记录，已全部完成）；§12 是 SQLite→PostgreSQL 迁移记录 |
+| `docs/对话缓存方案.md` | 动对话/消息缓存（§13 五步实施记录、§14 侧边栏占位细节）；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |
 | `docs/AI如何决定渲染什么.md` | 模型视角：它只知道提示词里写的那点东西 |
 | `docs/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
 | `PLAN.md` | 里程碑进度 |
+
+---
+
+## 11. 文档规范（写文档前先看这里）
+
+**分工一句话：`docs/` 记"为什么"，AGENTS 记"现在必须照做的是什么"。**
+
+| 该放哪 | 内容类型 |
+| --- | --- |
+| **AGENTS.md** | 结论、硬规矩、速查表、索引链接。**读完能动手**就够了 |
+| **`docs/*.md`** | 方案对比与选型理由、实施过程、踩坑排错、验收清单、实测数据 |
+
+判断标准：一段话是在解释**"为什么这么做 / 当时怎么排查出来的"** → 放 `docs/`；
+是在说明**"现在必须遵守什么"** → 才留在 AGENTS。
+
+几条具体规则：
+
+1. **不复制**。同一件事只在一个地方详细写，另一处留一句结论 + 索引链接。
+   AGENTS 里出现"详见 `docs/xxx.md`"之后，不要再展开论证。
+2. **新增大块内容先看 `docs/` 有没有对应文档**：有 → 加索引；没有 → 先写进 `docs/`，
+   AGENTS 只留链接与结论。
+3. **叙事压缩成结论**。踩坑记录保留"`症状 → 原因 → 规则`"三件套即可，
+   排查过程和试错路径属于 `docs/技术难点与踩坑记录.md`。
+4. **表格优于段落**（速查页的定位），一条规则写一行，别写成长段落。
+5. **改了行为就顺手改这一页**。文档过期比没有文档更糟——它会被当成对的。
+6. 语言一律**简体中文**；代码注释与提交信息同样。

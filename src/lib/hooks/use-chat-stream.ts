@@ -18,6 +18,17 @@ export function useChatStream(options: {
   providerId: string;
   model: string;
   /**
+   * 会话 id（**可观测性用**，不影响对话内容）。
+   *
+   * 服务端拿到它之后，这一轮所有事件都会带上 `ctx.conversationId`，
+   * 于是 `grep '"conversationId":"xxx"'` 能捞出**整段对话**发生了什么，
+   * 而不只是某一轮（turnId 只能串单轮）。
+   *
+   * /c/new 的第一轮是 null —— 那时会话还没建（见 useConversationSync 的
+   * "用到才建"），那一轮只能靠 turnId + 时间相邻来关联。
+   */
+  conversationId?: string | null;
+  /**
    * 可选的系统提示词。工作台用它把"当前工件的 JSON + 可用区块清单"注入对话，
    * 让模型知道自己在改一页具体的落地页，而不是在闲聊。
    * 放在 options 里而不是 UI 层拼接，是为了避免它被当成用户消息显示。
@@ -54,6 +65,27 @@ export function useChatStream(options: {
 
   // 当前进行中的请求控制器；外部调用 stop() 时用它 abort 上游 fetch。
   const abortRef = useRef<AbortController | null>(null);
+
+  /**
+   * conversationId 的 ref 副本：发请求时**一律读它**。
+   *
+   * 它会在会话创建成功后才有值（/c/new 的第一轮是 null），而 sendMessage 的依赖
+   * 里刻意没有这一项（否则每次它变化都要重建回调），直接读 options 会拿到
+   * 挂载那一刻的旧值 —— 于是"第一轮之后的所有轮次"都白传一个 null。
+   */
+  const conversationIdRef = useRef<string | null>(options.conversationId ?? null);
+  conversationIdRef.current = options.conversationId ?? null;
+
+  /**
+   * 会话建好之后补上 id。
+   *
+   * /c/new 的那条路：`replaceState` 只改地址栏、不会改 React 的 props，
+   * 所以外层那个 `conversationId` 恒为 null —— 只有 sync 建完会话才知道真实 id，
+   * 得由它回头告诉这里（外层用 effect 调本函数）。引用稳定，可安全进依赖。
+   */
+  const setConversationId = useCallback((id: string | null) => {
+    conversationIdRef.current = id;
+  }, []);
 
   const sendMessage = useCallback(
     async (text: string) => {
@@ -100,6 +132,10 @@ export function useChatStream(options: {
           body: JSON.stringify({
             providerId: options.providerId,
             model: options.model,
+            // 只为让服务端日志能串起整段对话；后端不拿它做别的。
+            ...(conversationIdRef.current
+              ? { conversationId: conversationIdRef.current }
+              : {}),
             // 只把"用户原始输入 + 助手原始输出"交给后端，不传 usage/id 等 UI 字段。
             messages: [
               ...(systemPrompt
@@ -236,6 +272,7 @@ export function useChatStream(options: {
 
   return {
     messages,
+    setConversationId,
     sendMessage,
     stop,
     reset,

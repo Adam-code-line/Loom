@@ -7,6 +7,7 @@
  *
  * 跑法：npx tsx verify/observability.ts
  */
+import { closeSync, openSync } from "node:fs";
 import { readFile, unlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -28,6 +29,7 @@ import {
 import { ensureTurnStore } from "../src/lib/observability-node";
 import {
   createPinoSink,
+  createPrettySink,
   prettySink,
   pinoSinkFromEnv,
 } from "../src/lib/observability-pino";
@@ -402,8 +404,31 @@ async function main() {
   check("LOOM_LOG=0 时全关（而不是退回 console 刷屏）", off.length === 0);
 
   process.env.LOOM_LOG = "1";
+  process.env.LOOM_LOG_PRETTY = "plain";
+  check("LOOM_LOG_PRETTY=plain 时装的是零依赖行内格式", envs() === prettySink);
+
+  // pino-pretty 那条路：走 worker 线程，用 fd 把输出接到临时文件上验证。
   process.env.LOOM_LOG_PRETTY = "1";
-  check("LOOM_LOG_PRETTY=1 时装的是 dev 行内格式", envs() === prettySink);
+  const prettyLog = path.join(os.tmpdir(), `loom-pretty-${Date.now()}.log`);
+  const fd = openSync(prettyLog, "w");
+  installSink(createPrettySink({ destination: fd }));
+  withTurnContext({ turnId: "pretty-turn" }, () => {
+    logEvent("component.emit", { blockKind: "faq", outcome: "ok" });
+    logEvent("block.degraded", { kind: "chart", reason: "json_parse_failed" });
+  });
+  resetSink();
+  // pino-pretty 走 worker 线程，启动 + 写回要比落盘那条路慢，多给它一点时间。
+  await new Promise((r) => setTimeout(r, 800));
+  closeSync(fd);
+  const prettyOut = await readFile(prettyLog, "utf8");
+  await unlink(prettyLog).catch(() => {});
+  check(
+    "LOOM_LOG_PRETTY=1（pino-pretty）：事件名当标题、字段折叠、turn 仍在",
+    prettyOut.includes("component.emit") &&
+      prettyOut.includes("pretty-turn") &&
+      prettyOut.includes("block.degraded"),
+    prettyOut.replace(/\[\d+m/g, "").split("\n")[1] ?? "(空)",
+  );
 
   delete process.env.LOOM_LOG_PRETTY;
   delete process.env.LOOM_LOG_FILE;

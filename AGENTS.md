@@ -374,11 +374,17 @@ ChatStream（重挂）  StreamMeta.pendingPreview
   | --- | --- | --- |
   | `LOOM_LOG_LEVEL` | 门面层 `debug` / pino `info` | 级别门槛（两条闸门叠加 → 生产默认只留 info+） |
   | `LOOM_LOG_FILE` | 空（走 stdout） | 落盘，自动建目录、追加写 |
-  | `LOOM_LOG_PRETTY` | 关 | `1` = dev 的行内人类可读格式（零依赖，未用 pino-pretty） |
+  | `LOOM_LOG_PRETTY` | 关 | `1` = pino-pretty（彩色、字段折叠，走 worker 线程，仅开发）；`plain` = 零依赖的一行（不起 worker，适合没装 devDependencies 的环境） |
   | `LOOM_LOG` | 开 | `0` = 全关 |
 
   sink 与 ALS 都挂在 **globalThis** 上：`instrumentation.ts` 与 Route Handler
   **不共享模块实例**，装在模块变量里会"装了等于没装"。
+
+`ctx` 里除了 `turnId`（串**单轮**）还有 `conversationId`（串**整段对话**）——
+后者由前端在 `/api/chat` 请求体里回传（`useChatStream` 的 `conversationId`）。
+`/c/new` 的**第一轮**没有它（会话"用到才建"，那时还没 id），那一轮只能靠
+turnId + 时间相邻关联；会话建好后由 `ChatPanel` 用 `setConversationId` 补进
+stream（路由参数在 `replaceState` 下不会更新，必须这样补），之后每一轮都带上。
 
 | 事件 | 打在哪 | 回答什么 |
 | --- | --- | --- |
@@ -404,6 +410,7 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 
 ```
 grep '"turnId":"xxx"'                                  # 某一轮发生了什么
+grep '"conversationId":"xxx"'                          # 整段对话发生了什么
 grep '"event":"component.emit"' | grep -c '"outcome":"ok"'   # 组件块成功数
 LOOM_LOG_LEVEL=warn pnpm dev                           # 只看异常，正常路径不刷
 LOOM_LOG_FILE=./logs/loom.log pnpm start               # 落盘（默认走 stdout）

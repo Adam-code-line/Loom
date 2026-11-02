@@ -115,6 +115,8 @@ function ChatStream({
   const stream = useChatStream({
     providerId: model.providerId,
     model: model.modelId,
+    // 只给服务端日志用：让它能把同一段对话的事件串起来（见 hook 内注释）。
+    conversationId,
     systemPrompt: buildPrompt,
     initialMessages,
   });
@@ -127,6 +129,18 @@ function ChatStream({
     messages: stream.messages,
     isStreaming: stream.isStreaming,
   });
+
+  /**
+   * 会话 id 一旦出现就补进 stream（/c/new 的第一轮结束时由 sync 创建出来）。
+   *
+   * 补这一步是因为 `replaceState` 只改地址栏、不会改 props（见下面 pendingPreview
+   * 的注释），光靠路由参数这里永远拿不到新建会话的 id —— 不补的话，
+   * 之后每一轮的请求都还带着 null，服务端日志就只能串单轮、串不起整段对话。
+   */
+  const { setConversationId } = stream;
+  useEffect(() => {
+    setConversationId(sync.conversationId ?? null);
+  }, [setConversationId, sync.conversationId]);
 
   /**
    * 侧边栏占位条目的预览文字：首条消息已发出、但服务端还没有这条会话。

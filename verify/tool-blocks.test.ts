@@ -26,7 +26,7 @@ import { getProvider } from "../src/lib/extensions/registry";
 // 演示 Provider 只在"没配真实 Key"时注册；import 一下确保它在。
 import "../src/extensions/providers/demo";
 
-import { check } from "./_harness";
+import { check, withEnv } from "./_harness";
 
 ensureExtensions();
 
@@ -253,18 +253,22 @@ async function main() {
   // 自定义网关背后是谁我们探测不到（内置厂家的能力写在 defaultModels 里），
   // 所以"支不支持工具"由用户声明：CUSTOM_OPENAI_SUPPORTS_TOOLS=1 才给 emit_*。
   const custom = getProvider("custom-openai-compatible");
-  process.env.CUSTOM_OPENAI_MODELS = "qwen-max,glm-4";
+  // 每次读清单都显式带上"这是自定义清单 + 开关是什么"这两个前提，
+  // 环境由 withEnv 恢复，不会漏给后面的断言。
+  const listCustom = (supportsTools?: string) =>
+    withEnv(
+      { CUSTOM_OPENAI_MODELS: "qwen-max,glm-4", CUSTOM_OPENAI_SUPPORTS_TOOLS: supportsTools },
+      async () => (await custom?.listModels()) ?? [],
+    );
 
-  delete process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS;
-  const noDeclare = (await custom?.listModels()) ?? [];
+  const noDeclare = await listCustom(); // 不声明 → 一律不带工具
   check(
     "自定义网关默认**不带**工具（宁可让模型手写围栏）",
     noDeclare.length > 0 && noDeclare.every((m) => m.supportsTools !== true),
     JSON.stringify(noDeclare[0]),
   );
 
-  process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS = "1";
-  const declared = (await custom?.listModels()) ?? [];
+  const declared = await listCustom("1");
   check(
     "CUSTOM_OPENAI_SUPPORTS_TOOLS=1 → 自定义模型声明 supportsTools",
     declared.length > 0 && declared.every((m) => m.supportsTools === true),
@@ -285,10 +289,8 @@ async function main() {
       ),
     );
 
-  const withSwitchOn = await builtinFlags();
-  delete process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS;
-  const withSwitchOff = await builtinFlags();
-  process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS = "1";
+  const withSwitchOn = await withEnv({ CUSTOM_OPENAI_SUPPORTS_TOOLS: "1" }, builtinFlags);
+  const withSwitchOff = await withEnv({ CUSTOM_OPENAI_SUPPORTS_TOOLS: undefined }, builtinFlags);
   check(
     "内置模型的 supportsTools 不受这个开关影响（开 / 关完全一致）",
     withSwitchOn === withSwitchOff && withSwitchOn.includes("true"),
@@ -316,9 +318,6 @@ async function main() {
     !isToolsRejected("custom-openai-compatible", "glm-4"),
   );
   resetToolsRejected();
-  delete process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS;
-  delete process.env.CUSTOM_OPENAI_MODELS;
-
   }
 
 await main();

@@ -34,7 +34,7 @@ import {
   pinoSinkFromEnv,
 } from "../src/lib/observability-pino";
 
-import { check } from "./_harness";
+import { check, withEnv } from "./_harness";
 
 ensureExtensions();
 
@@ -317,13 +317,14 @@ async function main() {
   );
 
   // ── 10. 级别门槛：LOOM_LOG_LEVEL 能抬起来 ────────────────────
-  const before = process.env.LOOM_LOG_LEVEL;
-  process.env.LOOM_LOG_LEVEL = "warn";
-  const filtered = await capture(() => {
-    logEvent("prompt.picks", { regex: "faq" }); // debug，应被丢掉
-    logEvent("block.degraded", { kind: "chart", reason: "x" }); // warn，应保留
-  });
-  process.env.LOOM_LOG_LEVEL = before;
+  // 原来这里手写 `const before = process.env.X` 再写回——`before` 为 undefined 时
+  // 会被 Node 强转成字符串 "undefined"（真值），"没配"就变成了"配了个垃圾值"。
+  const filtered = await withEnv({ LOOM_LOG_LEVEL: "warn" }, () =>
+    capture(() => {
+      logEvent("prompt.picks", { regex: "faq" }); // debug，应被丢掉
+      logEvent("block.degraded", { kind: "chart", reason: "x" }); // warn，应保留
+    }),
+  );
   check(
     "LOOM_LOG_LEVEL=warn 时 debug 事件被过滤、warn 保留",
     filtered.length === 1 && filtered[0].event === "block.degraded",
@@ -390,34 +391,36 @@ async function main() {
   );
 
   // ── 13. 环境变量装配（instrumentation 里用的就是它）────────────
-  const envBackup = { ...process.env };
   const envs = (): LogSink => pinoSinkFromEnv();
 
-  process.env.LOOM_LOG = "0";
-  installSink(pinoSinkFromEnv());
-  const off = await capture(() => logEvent("tool.call", { outcome: "text" }));
-  resetSink();
+  const off = await withEnv({ LOOM_LOG: "0" }, async () => {
+    installSink(pinoSinkFromEnv());
+    const events = await capture(() => logEvent("tool.call", { outcome: "text" }));
+    resetSink();
+    return events;
+  });
   check("LOOM_LOG=0 时全关（而不是退回 console 刷屏）", off.length === 0);
 
-  process.env.LOOM_LOG = "1";
-  process.env.LOOM_LOG_PRETTY = "plain";
-  check("LOOM_LOG_PRETTY=plain 时装的是零依赖行内格式", envs() === prettySink);
+  const plain = withEnv({ LOOM_LOG: "1", LOOM_LOG_PRETTY: "plain" }, envs);
+  check("LOOM_LOG_PRETTY=plain 时装的是零依赖行内格式", plain === prettySink);
 
   // pino-pretty 那条路：走 worker 线程，用 fd 把输出接到临时文件上验证。
-  process.env.LOOM_LOG_PRETTY = "1";
-  const prettyLog = path.join(os.tmpdir(), `loom-pretty-${Date.now()}.log`);
-  const fd = openSync(prettyLog, "w");
-  installSink(createPrettySink({ destination: fd }));
-  withTurnContext({ turnId: "pretty-turn" }, () => {
-    logEvent("component.emit", { blockKind: "faq", outcome: "ok" });
-    logEvent("block.degraded", { kind: "chart", reason: "json_parse_failed" });
+  const prettyOut = await withEnv({ LOOM_LOG: "1", LOOM_LOG_PRETTY: "1" }, async () => {
+    const log = path.join(os.tmpdir(), `loom-pretty-${Date.now()}.log`);
+    const fd = openSync(log, "w");
+    installSink(createPrettySink({ destination: fd }));
+    withTurnContext({ turnId: "pretty-turn" }, () => {
+      logEvent("component.emit", { blockKind: "faq", outcome: "ok" });
+      logEvent("block.degraded", { kind: "chart", reason: "json_parse_failed" });
+    });
+    resetSink();
+    // pino-pretty 走 worker 线程，启动 + 写回要比落盘那条路慢，多给它一点时间。
+    await new Promise((r) => setTimeout(r, 800));
+    closeSync(fd);
+    const out = await readFile(log, "utf8");
+    await unlink(log).catch(() => {});
+    return out;
   });
-  resetSink();
-  // pino-pretty 走 worker 线程，启动 + 写回要比落盘那条路慢，多给它一点时间。
-  await new Promise((r) => setTimeout(r, 800));
-  closeSync(fd);
-  const prettyOut = await readFile(prettyLog, "utf8");
-  await unlink(prettyLog).catch(() => {});
   check(
     "LOOM_LOG_PRETTY=1（pino-pretty）：事件名当标题、字段折叠、turn 仍在",
     prettyOut.includes("component.emit") &&
@@ -426,11 +429,9 @@ async function main() {
     prettyOut.replace(/\[\d+m/g, "").split("\n")[1] ?? "(空)",
   );
 
-  delete process.env.LOOM_LOG_PRETTY;
-  delete process.env.LOOM_LOG_FILE;
-  const fromEnv = envs();
+  // 没配 LOOM_LOG_*：两个变量都必须是"不存在"（而不是空串），所以传 undefined。
+  const fromEnv = withEnv({ LOOM_LOG_PRETTY: undefined, LOOM_LOG_FILE: undefined }, envs);
   check("没配 LOOM_LOG_* 时装的是 pino sink（默认 info）", fromEnv !== prettySink);
-  process.env = envBackup;
 
   // dev 行内格式：一行人能扫懂（级别 / 事件 / 字段 / 哪一轮），不是 JSON
   const written: string[] = [];

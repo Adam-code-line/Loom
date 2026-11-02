@@ -91,7 +91,12 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 
 回归脚本在 `verify/` 下，是 **Vitest 测试**（`*.test.ts`，跑法见 §3；断言入口是
 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**）。都只依赖 `src/lib/**`
-（`code-block` 例外：它要渲染真实组件，所以 Vite 配了 JSX 自动运行时）：
+（`code-block` 例外：它要渲染真实组件，所以 Vite 配了 JSX 自动运行时）。
+
+**改环境变量一律走 `withEnv()`**（同一个文件里）。手写清理有两个坑，都出过：
+清理写在最后一行时中途抛错就漏；写回 `process.env.X = before` 而 `before` 是
+`undefined` 时，Node 会强转成**字符串 `"undefined"`**（真值），"没配"变成"配了垃圾值"。
+`withEnv` 用 `try/finally` + `undefined → delete`，同步异步都恢复。
 
 | 脚本 | 验证什么 |
 | --- | --- |

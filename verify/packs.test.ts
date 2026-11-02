@@ -30,7 +30,7 @@ import type { ExtensionPack } from "../src/lib/extensions/types";
 // 详见 docs/故障-扩展入口的循环依赖.md。
 import * as barrel from "../src/lib/extensions";
 
-import { check } from "./_harness";
+import { check, withEnv } from "./_harness";
 
 ensureExtensions();
 
@@ -87,14 +87,12 @@ const on = registerPack(probe);
 check("能力补齐时：激活，且 register 被调用", on.active === true && registered === 1);
 
 // ── 5. 禁用与注册抛错也各自留原因 ───────────────────────────────
-process.env.LOOM_DISABLE_PACKS = "probe-pack";
-const banned = registerPack(probe);
+const banned = withEnv({ LOOM_DISABLE_PACKS: "probe-pack" }, () => registerPack(probe));
 check(
   "显式禁用的包：不激活并说明是被禁用的",
   banned.active === false && (banned.reason ?? "").includes("禁用"),
   banned.reason,
 );
-delete process.env.LOOM_DISABLE_PACKS;
 
 const boom = registerPack({
   id: "boom-pack",

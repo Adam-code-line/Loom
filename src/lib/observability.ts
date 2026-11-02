@@ -111,21 +111,36 @@ export const consoleSink: LogSink = ({ v, t, level, event, ctx, fields }) => {
   );
 };
 
-let sink: LogSink = consoleSink;
+/**
+ * sink 存在 **globalThis** 上，而不是模块内的一个变量。
+ *
+ * 原因：`instrumentation.ts` 与 Route Handler **不共享模块实例**（这个项目里已经
+ * 踩过一次，见 loader 那边的注释）。如果 sink 只是模块变量，那么 instrumentation
+ * 装好的 pino 只有它自己那一份能看到，route handler 里的 `logEvent` 仍然走默认
+ * console sink —— 装了等于没装。走 globalThis 才是"进程内一处安装、到处生效"。
+ */
+declare global {
+  // eslint-disable-next-line no-var
+  var __loomSink: LogSink | undefined;
+}
+
+function currentSink(): LogSink {
+  return globalThis.__loomSink ?? consoleSink;
+}
 
 /**
  * 换掉输出层。
  *
- * P1 会在 `instrumentation.ts` 里装 pino sink；测试里可以装一个内存 sink
+ * `instrumentation.ts` 在服务端启动时装 pino sink；测试里可以装一个内存 sink
  * 直接断言事件内容，不用再去抓 console。
  */
 export function installSink(next: LogSink): void {
-  sink = next;
+  globalThis.__loomSink = next;
 }
 
 /** 恢复默认输出（测试用）。 */
 export function resetSink(): void {
-  sink = consoleSink;
+  globalThis.__loomSink = undefined;
 }
 
 /* ------------------------------ 上下文层 ------------------------------ */
@@ -292,7 +307,7 @@ export function logEvent(
   if (ctx) record.ctx = ctx;
 
   try {
-    sink(record);
+    currentSink()(record);
   } catch {
     // 日志写不出来（比如 sink 自己炸了）也不能拖累主流程。
   }

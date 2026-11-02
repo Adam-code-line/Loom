@@ -129,7 +129,9 @@ src/
 │   ├── extensions/              ★ 扩展机制核心：registry / loader / builtins / types
 │   ├── llm/                     Provider 接口 + SSE 解析 + 各家适配 + 工厂
 │   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt（八节，按需拼装）/ block-catalog（页面积木 + 组件两级清单）/ block-examples（示例生成 + 意图规则 + BM25 词法检索） / builtin-tools（emit_*）
-│   ├── observability.ts         ★ 结构化事件日志（logEvent / logEventOnce），排查静默失效的唯一抓手
+│   ├── observability.ts         ★ 结构化事件日志门面层（logEvent / logEventOnce / installSink），排查静默失效的唯一抓手
+│   ├── observability-node.ts    服务端：把 AsyncLocalStorage 注册进门面层（turn 上下文）
+│   ├── observability-pino.ts    服务端输出层：pino + redact + 落盘（只在 instrumentation 里 import）
 │   ├── artifacts/               types / store（模块级缓存 + 400ms 防抖落库）/ promote（对话→工件）/ themes / normalize
 │   ├── schema/inspector-fields  Zod → 编辑表单字段（同时服务对话就地编辑与提示词目录）
 │   ├── theme/tokens.ts          ★ 全项目颜色唯一来源
@@ -365,6 +367,18 @@ ChatStream（重挂）  StreamMeta.pendingPreview
   `LOOM_LOG_LEVEL=warn` 可把门槛抬起来。
 - **schema**：每条事件带 `v`（当前 1）+ `level` + `event` + `ctx?` + 字段。
   字段**只留标量**（非标量会被 `pickScalars` 换成类型标记）。
+- **服务端输出层是 pino**（`src/lib/observability-pino.ts`），由 `instrumentation.ts`
+  一处装配；门面层与调用点都不知道下游是谁。环境变量：
+
+  | 变量 | 默认 | 作用 |
+  | --- | --- | --- |
+  | `LOOM_LOG_LEVEL` | 门面层 `debug` / pino `info` | 级别门槛（两条闸门叠加 → 生产默认只留 info+） |
+  | `LOOM_LOG_FILE` | 空（走 stdout） | 落盘，自动建目录、追加写 |
+  | `LOOM_LOG_PRETTY` | 关 | `1` = dev 的行内人类可读格式（零依赖，未用 pino-pretty） |
+  | `LOOM_LOG` | 开 | `0` = 全关 |
+
+  sink 与 ALS 都挂在 **globalThis** 上：`instrumentation.ts` 与 Route Handler
+  **不共享模块实例**，装在模块变量里会"装了等于没装"。
 
 | 事件 | 打在哪 | 回答什么 |
 | --- | --- | --- |
@@ -384,7 +398,7 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 3. **流式期间会被反复解析的路径用 `logEventOnce`**（一条坏围栏会被重解析几十次，
    每次都打等于刷爆控制台）。
 4. **想换日志后端只改 sink**（`installSink()`），别去改调用点——这就是门面层存在的理由。
-   P1 接 pino 时，改动会落在 `instrumentation.ts` 一个文件里。
+   换 pino / 接 OTLP / 接 Loki 的改动都只落在 `instrumentation.ts` 一个文件里。
 
 常用查询：
 
@@ -392,11 +406,14 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 grep '"turnId":"xxx"'                                  # 某一轮发生了什么
 grep '"event":"component.emit"' | grep -c '"outcome":"ok"'   # 组件块成功数
 LOOM_LOG_LEVEL=warn pnpm dev                           # 只看异常，正常路径不刷
+LOOM_LOG_FILE=./logs/loom.log pnpm start               # 落盘（默认走 stdout）
+LOOM_LOG_PRETTY=1 pnpm dev                             # 行内人类可读格式
 ```
 
 > 想调提示词/清单之前先查这些事件：它们能区分"模型不想用"和"我们没喂进去"。
-> `npx tsx verify/observability.ts`（26 项）会断言每个事件都真的会打出来，
-> 并守住级别映射、schema 版本、turn 上下文与"换 sink 不改调用点"。
+> `npx tsx verify/observability.ts`（37 项）会断言每个事件都真的会打出来，
+> 并守住级别映射、schema 版本、turn 上下文、"换 sink 不改调用点"，
+> 以及 pino 那条路（落盘、redact、级别过滤、环境变量装配）。
 
 ---
 

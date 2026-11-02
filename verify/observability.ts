@@ -7,6 +7,10 @@
  *
  * 跑法：npx tsx verify/observability.ts
  */
+import { readFile, unlink } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
 import { ensureExtensions } from "../src/lib/extensions/loader";
 import { getBlock, listTools } from "../src/lib/extensions/registry";
 import { runTool } from "../src/lib/chat/tool-runner";
@@ -19,8 +23,14 @@ import {
   resetSink,
   withTurnContext,
   type EventRecord,
+  type LogSink,
 } from "../src/lib/observability";
 import { ensureTurnStore } from "../src/lib/observability-node";
+import {
+  createPinoSink,
+  prettySink,
+  pinoSinkFromEnv,
+} from "../src/lib/observability-pino";
 
 ensureExtensions();
 
@@ -331,6 +341,112 @@ async function main() {
     names.includes("emit_component") && names.includes("describe_component"),
     names.join(","),
   );
+
+  // ── 12. P1：服务端 pino 输出层 ───────────────────────────────
+  // pino 落盘是异步的（sonic-boom 带缓冲），读之前给它一点时间。
+  const flush = () => new Promise((r) => setTimeout(r, 200));
+  const tmpLog = path.join(os.tmpdir(), `loom-verify-${Date.now()}.log`);
+
+  installSink(createPinoSink({ file: tmpLog, level: "debug" }));
+  withTurnContext({ turnId: "pino-turn" }, () => {
+    logEvent("component.emit", { blockKind: "faq", outcome: "ok" });
+    // text 是被 redact 的路径之一：就算有人手滑塞了内容，落盘前也要被挡住。
+    logEvent("tool.call", { tool: "x", outcome: "error", text: "用户的私密内容" });
+  });
+  resetSink();
+  await flush();
+  const lines = (await readFile(tmpLog, "utf8")).trim().split("\n").filter(Boolean);
+  await unlink(tmpLog).catch(() => {});
+
+  const parsed = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+  check(
+    "pino sink 一条一行 JSON，且 schema 与 console sink 一致（t / v / event）",
+    parsed.length === 2 &&
+      parsed.every((r) => typeof r.t === "string" && r.v === 1 && typeof r.event === "string"),
+    `${parsed.length} 行`,
+  );
+  check(
+    "pino 输出里 turn 上下文仍在（换后端不影响排查方式）",
+    parsed.some((r) => (r.ctx as { turnId?: string })?.turnId === "pino-turn"),
+  );
+  check(
+    "pino redact 兜住了内容：text 被抹掉，原文不在日志里",
+    parsed.some((r) => r.text === "[Redacted]") &&
+      !lines.some((l) => l.includes("用户的私密内容")),
+    lines[1]?.slice(0, 120),
+  );
+
+  // 级别过滤交给 pino：默认 info 时 debug 事件不该落盘
+  const warnLog = path.join(os.tmpdir(), `loom-verify-warn-${Date.now()}.log`);
+  installSink(createPinoSink({ file: warnLog, level: "warn" }));
+  logEvent("prompt.picks", { regex: "faq" }); // debug，应被 pino 丢掉
+  logEvent("block.degraded", { kind: "chart", reason: "bad" }); // warn，应留下
+  resetSink();
+  await flush();
+  const warnLines = (await readFile(warnLog, "utf8")).trim().split("\n").filter(Boolean);
+  await unlink(warnLog).catch(() => {});
+  check(
+    "pino 的级别过滤生效：level=warn 时只剩 warn 事件",
+    warnLines.length === 1 && warnLines[0].includes("block.degraded"),
+    warnLines.join(" | "),
+  );
+
+  // ── 13. 环境变量装配（instrumentation 里用的就是它）────────────
+  const envBackup = { ...process.env };
+  const envs = (): LogSink => pinoSinkFromEnv();
+
+  process.env.LOOM_LOG = "0";
+  installSink(pinoSinkFromEnv());
+  const off = await capture(() => logEvent("tool.call", { outcome: "text" }));
+  resetSink();
+  check("LOOM_LOG=0 时全关（而不是退回 console 刷屏）", off.length === 0);
+
+  process.env.LOOM_LOG = "1";
+  process.env.LOOM_LOG_PRETTY = "1";
+  check("LOOM_LOG_PRETTY=1 时装的是 dev 行内格式", envs() === prettySink);
+
+  delete process.env.LOOM_LOG_PRETTY;
+  delete process.env.LOOM_LOG_FILE;
+  const fromEnv = envs();
+  check("没配 LOOM_LOG_* 时装的是 pino sink（默认 info）", fromEnv !== prettySink);
+  process.env = envBackup;
+
+  // dev 行内格式：一行人能扫懂（级别 / 事件 / 字段 / 哪一轮），不是 JSON
+  const written: string[] = [];
+  const origWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((s: string) => {
+    written.push(s);
+    return true;
+  }) as typeof process.stdout.write;
+  prettySink({
+    v: 1,
+    t: new Date().toISOString(),
+    level: "warn",
+    event: "block.degraded",
+    ctx: { turnId: "abc123" },
+    fields: { kind: "chart", reason: "json_parse_failed" },
+  });
+  process.stdout.write = origWrite;
+  const prettyLine = written.join("");
+  check(
+    "dev 行内格式：一句人话，带级别 / 事件 / 字段 / turn",
+    prettyLine.includes("WARN") &&
+      prettyLine.includes("block.degraded") &&
+      prettyLine.includes("reason=json_parse_failed") &&
+      prettyLine.includes("turn=abc123") &&
+      !prettyLine.trim().startsWith("{"),
+    prettyLine.trim().slice(0, 100),
+  );
+
+  // sink 必须装在 globalThis 上：instrumentation 与 route handler 不共享模块实例，
+  // 装在模块变量里会"装了等于没装"。
+  const probe: LogSink = () => {};
+  installSink(probe);
+  check(
+    "sink 装在 globalThis 上（跨模块实例可见，instrumentation 装了才真的生效）",
+    (globalThis as { __loomSink?: LogSink }).__loomSink === probe,
+  );
+  resetSink();
 
   console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
   process.exit(failed === 0 ? 0 : 1);

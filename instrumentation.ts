@@ -16,4 +16,17 @@ export async function register() {
     // eslint-disable-next-line no-console
     console.error("[loom] failed to load extensions:", err);
   }
+
+  // 装上服务端的事件输出层（pino / dev 行内格式 / 全关，取决于环境变量）。
+  // 这里是**唯一的装配点**：调用点与事件语义一概不知下游是谁。
+  // （sink 存在 globalThis 上，所以这份模块实例的"不共享"不影响它生效。）
+  try {
+    const { installSink } = await import("./src/lib/observability");
+    const { pinoSinkFromEnv } = await import("./src/lib/observability-pino");
+    installSink(pinoSinkFromEnv());
+  } catch (err) {
+    // 装不上就退回默认 console sink —— 观测失败不能拖累启动。
+    // eslint-disable-next-line no-console
+    console.error("[loom] failed to install log sink:", err);
+  }
 }

@@ -13,6 +13,11 @@ import {
 // 服务端那一半：把 AsyncLocalStorage 装进门面层（不能 import 进客户端 bundle）。
 import { ensureTurnStore } from "@/lib/observability-node";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
+import {
+  isGatewayRejection,
+  isToolsRejected,
+  rememberToolsRejected,
+} from "@/lib/chat/tool-gate";
 import type {
   ChatMessage,
   ChatOptions,
@@ -89,8 +94,12 @@ export async function POST(req: NextRequest): Promise<Response> {
   // 也不要整条对话起不来。
   // listModels 允许是异步的（扩展可以动态拉取模型清单），所以要 await。
   const models = (await provider.listModels()) ?? [];
-  const supportsTools =
+  const declared =
     models.find((m) => m.id === params.model)?.supportsTools === true;
+  // 声明之外还有一层"试出来的结论"：这一对之前被网关 4xx 拒过就别再带了，
+  // 否则每个请求都要先白撞一次 400（记忆在 lib/chat/tool-gate.ts）。
+  const remembered = isToolsRejected(params.providerId, params.model);
+  const supportsTools = declared && !remembered;
   // 用 let 而不是 const：一旦某个网关因为不认 tools 字段而拒绝请求，
   // 本轮后续步骤会把它清空（见下面的 startStream）。
   let toolDefs: ToolDefinition[] = supportsTools
@@ -118,7 +127,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     logEvent("chat.tools", {
       provider: params.providerId,
       model: params.model,
-      supportsTools,
+      supportsTools, // 本轮实际带不带（下面两个字段解释"为什么"）
+      declared, // 模型清单里的声明
+      remembered, // 本进程内之前被 4xx 拒过
       tools: toolDefs.length,
     });
 
@@ -154,12 +165,19 @@ export async function POST(req: NextRequest): Promise<Response> {
               } catch (e) {
                 if (toolDefs.length === 0) throw e;
                 toolDefs = []; // 后续步骤也不再带工具，否则每一步都会先撞一次 400
+                // 4xx 才记：它是"网关不接受这个请求形状"，结论稳定，值得记住；
+                // 5xx / 网络错误是暂时的，不能因为抖一下就把工具永久关掉。
+                const rejection = isGatewayRejection(e);
+                if (rejection) {
+                  rememberToolsRejected(params.providerId, params.model);
+                }
                 // 观测点：声明支持工具、实际却被网关拒绝。这是 supportsTools 标记不可信的
                 // 直接证据（自定义网关最常见），也是"模型手写围栏"的重新启用信号。
                 logEvent("chat.tools", {
                   provider: params.providerId,
                   model: params.model,
                   outcome: "gateway_rejected_tools",
+                  remembered: rejection, // 记下了 → 之后的请求不会再白撞一次
                   tools: 0,
                 });
                 return await provider.streamChat({

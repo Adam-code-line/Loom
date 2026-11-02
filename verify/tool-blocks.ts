@@ -14,6 +14,12 @@ import { getBlock, getTool, listTools } from "../src/lib/extensions/registry";
 import { zodToJsonSchema } from "../src/lib/schema/zod-json-schema";
 import { serializeBlockFence } from "../src/lib/chat/block-fence";
 import { runTool } from "../src/lib/chat/tool-runner";
+import {
+  isGatewayRejection,
+  isToolsRejected,
+  rememberToolsRejected,
+  resetToolsRejected,
+} from "../src/lib/chat/tool-gate";
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { getProvider } from "../src/lib/extensions/registry";
 
@@ -246,6 +252,52 @@ async function main() {
       );
     }
   }
+
+  // ── 5. 自定义网关：工具开关 + "被拒过就别再撞一次"的记忆 ──────
+  // 自定义网关背后是谁我们探测不到（内置厂家的能力写在 defaultModels 里），
+  // 所以"支不支持工具"由用户声明：CUSTOM_OPENAI_SUPPORTS_TOOLS=1 才给 emit_*。
+  const custom = getProvider("custom-openai-compatible");
+  process.env.CUSTOM_OPENAI_MODELS = "qwen-max,glm-4";
+
+  delete process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS;
+  const noDeclare = (await custom?.listModels()) ?? [];
+  check(
+    "自定义网关默认**不带**工具（宁可让模型手写围栏）",
+    noDeclare.length > 0 && noDeclare.every((m) => m.supportsTools !== true),
+    JSON.stringify(noDeclare[0]),
+  );
+
+  process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS = "1";
+  const declared = (await custom?.listModels()) ?? [];
+  check(
+    "CUSTOM_OPENAI_SUPPORTS_TOOLS=1 → 自定义模型声明 supportsTools",
+    declared.length > 0 && declared.every((m) => m.supportsTools === true),
+    JSON.stringify(declared[0]),
+  );
+
+  resetToolsRejected();
+  check("没被拒过时，按声明带工具", !isToolsRejected("custom-openai-compatible", "qwen-max"));
+  check(
+    "400 = 网关不接受请求形状，值得记住",
+    isGatewayRejection(new Error("[x] 聊天流请求失败：HTTP 400 ...")),
+  );
+  check(
+    "500 / 网络错误不算（不能因为抖一下就永久关掉工具）",
+    !isGatewayRejection(new Error("[x] 聊天流请求失败：HTTP 503 ...")),
+  );
+
+  rememberToolsRejected("custom-openai-compatible", "qwen-max");
+  check(
+    "拒过一次之后记住了：下一个请求不再白撞一次 400",
+    isToolsRejected("custom-openai-compatible", "qwen-max"),
+  );
+  check(
+    "记忆按 provider + model 分开（别的模型不受连坐）",
+    !isToolsRejected("custom-openai-compatible", "glm-4"),
+  );
+  resetToolsRejected();
+  delete process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS;
+  delete process.env.CUSTOM_OPENAI_MODELS;
 
   console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
   process.exit(failed === 0 ? 0 : 1);

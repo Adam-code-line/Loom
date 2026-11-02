@@ -41,6 +41,7 @@ AI 的回复不是"一段文字"，而是**一串类型化块**——流式解�
 | 数据 | Prisma 5 + PostgreSQL 18（本机） | 7 张表。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
+| 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
 
 **没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
 没有组件库依赖（shadcn 风格手写）、没有测试框架（回归靠 `verify/` 下的脚本）。
@@ -70,6 +71,8 @@ pnpm db:down                 # 停止 Postgres 服务
 # .env        必需：DATABASE_URL。放错文件会踩坑，见 §8.5
 # .env.local  可选：LLM 的 API Key；不填进演示模式
 cp .env.local.example .env.local   # 可选：填 Key
+# 用自定义 OpenAI-兼容网关（CUSTOM_OPENAI_*）时，模型能不能调工具要**自己声明**：
+# 默认关（模型手写围栏）；确认网关认 tools 字段再开 CUSTOM_OPENAI_SUPPORTS_TOOLS=1
 
 pnpm dev                     # 开发（Turbopack），http://localhost:3000
 pnpm build                   # 生产构建
@@ -93,7 +96,8 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 | `block-patch.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
 | `block-to-artifact.ts` | 对话块 → 工件的折算 |
 | `table-form-blocks.ts` | 表格块 / 表单块：解析、编辑、转工件 |
-| `tool-blocks.ts` | 工具产块：注册、参数 → JSON Schema、服务端围栏一定能解析 |
+| `tool-blocks.ts` | 工具产块：注册、参数 → JSON Schema、服务端围栏一定能解析、自定义网关的工具开关与回落记忆 |
+| `emit-stats.ts` | **不是回归**：读日志汇总组件块成功率（`verify/emit-stats.ts <日志文件>`，不传则读 stdin） |
 | `prompt-engineering.ts` | 每个块的 example 必须通过自己的 schema；清单按需注入 |
 | `packs.ts` | 扩展包：能力降级、显式禁用、barrel 无循环依赖 |
 
@@ -131,7 +135,7 @@ src/
 │   ├── queries/                 conversation.ts（客户端 fetch）/ .server.ts（服务端直查库）
 │   ├── extensions/              ★ 扩展机制核心：registry / loader / builtins / types
 │   ├── llm/                     Provider 接口 + SSE 解析 + 各家适配 + 工厂
-│   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt（八节，按需拼装）/ block-catalog（页面积木 + 组件两级清单）/ block-examples（示例生成 + 意图规则 + BM25 词法检索） / builtin-tools（emit_*）
+│   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt（八节，按需拼装）/ block-catalog（页面积木 + 组件两级清单）/ block-examples（示例生成 + 意图规则 + BM25 词法检索） / builtin-tools（emit_*）/ tool-gate（网关不认 tools 的进程内记忆）
 │   ├── observability.ts         ★ 结构化事件日志门面层（logEvent / logEventOnce / installSink），排查静默失效的唯一抓手
 │   ├── observability-node.ts    服务端：把 AsyncLocalStorage 注册进门面层（turn 上下文）
 │   ├── observability-pino.ts    服务端输出层：pino + redact + 落盘（只在 instrumentation 里 import）
@@ -279,7 +283,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 | 层 | 位置 | 判据 |
 | --- | --- | --- |
 | L0 加载期门禁 | `registry.registerPack` | 缺能力 / `LOOM_DISABLE_PACKS` / `register()` 抛错 → 块与工具不进注册表 |
-| L1 模型 / 网关能力 | `/api/chat` 每次请求 | `supportsTools === true`；网关不认 `tools` 时去掉工具重试一次（只在启动阶段） |
+| L1 模型 / 网关能力 | `/api/chat` 每次请求 | `supportsTools === true`；网关不认 `tools` 时去掉工具重试一次（只在启动阶段），**并记住结论**（`lib/chat/tool-gate.ts`，下次不再白撞 400） |
 | L2 本轮输入 | `buildChatSystemPrompt(userText)` | `INTENT_RULES` / `PAGE_INTENT` 关键词 **∪ BM25 词法检索**（`lexicalComponentPicks`）+ 签名上限 6 |
 
 改动时最容易踩的五点（理由与实测数据见 `docs/按需注入-提示词与工具.md`）：
@@ -358,6 +362,16 @@ grep '"turnId":"xxx"'          # 某一轮发生了什么
 grep '"conversationId":"xxx"'  # 整段对话发生了什么
 LOOM_LOG_LEVEL=warn pnpm dev   # 只看异常
 ```
+
+组件块成功率（不接指标系统，直接读日志）：
+
+```bash
+LOOM_LOG_FILE=./logs/loom.log pnpm start
+npx tsx verify/emit-stats.ts logs/loom.log   # 或 cat logs/loom.log | npx tsx verify/emit-stats.ts
+```
+
+输出 `component.emit` 的 `ok` / `invalid_props` / `unregistered` 计数与成功率、
+按 blockKind 的分解、最常见的失败原因。
 
 > 想调提示词/清单之前先查这些事件：它们能区分"模型不想用"和"我们没喂进去"。
 > `npx tsx verify/observability.ts`（39 项）守住级别映射、schema 版本、turn 上下文、

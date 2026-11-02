@@ -33,6 +33,16 @@ export interface OpenAICompatibleFactoryOptions {
   defaultModels: ModelInfo[];
   /** 可选：自定义模型列表（逗号分隔），覆盖 defaultModels。 */
   modelEnv?: string;
+  /**
+   * 可选：环境变量名。配了它，且该变量为 `"1"` 时，`modelEnv` 列出的模型会带上
+   * `supportsTools: true`。
+   *
+   * 只给自定义网关用：内置厂家的模型能力是已知的，写死在 `defaultModels` 里；
+   * 而自定义网关背后到底是谁我们探测不到，只能让用户自己声明。
+   * 声明错了也不会坏——网关不认 `tools` 会 400，`/api/chat` 自动去掉工具重试
+   * 并记住结论（见 `lib/chat/tool-gate.ts`）。
+   */
+  modelSupportsToolsEnv?: string;
 }
 
 /** 按声明顺序找到第一个已配置的 API Key；全都没配则返回 undefined。 */
@@ -75,11 +85,16 @@ export function createOpenAICompatibleProvider(
       if (opts.modelEnv) {
         const custom = process.env[opts.modelEnv];
         if (custom) {
+          // 自定义清单里的模型"支不支持工具"只能问用户（见 modelSupportsToolsEnv 的注释）；
+          // 不声明就当不支持——宁可让模型手写围栏，也不要给网关发它不认的字段。
+          const supportsTools = opts.modelSupportsToolsEnv
+            ? process.env[opts.modelSupportsToolsEnv] === "1"
+            : undefined;
           return custom
             .split(",")
             .map((s) => s.trim())
             .filter(Boolean)
-            .map((id) => ({ id, displayName: id }));
+            .map((id) => ({ id, displayName: id, supportsTools }));
         }
       }
       return opts.defaultModels;

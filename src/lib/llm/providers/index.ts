@@ -26,6 +26,11 @@ const customProvider = createOpenAICompatibleProvider({
   baseUrl: process.env.CUSTOM_OPENAI_BASE_URL || "http://localhost:11434/v1",
   apiKeyEnv: "CUSTOM_OPENAI_API_KEY",
   modelEnv: "CUSTOM_OPENAI_MODELS",
+  // 自定义网关的模型支不支持工具，我们探测不到（内置厂家能写死在 defaultModels 里），
+  // 所以交给用户声明：`CUSTOM_OPENAI_SUPPORTS_TOOLS=1` 才给 emit_* / describe_component。
+  // 默认关 = 保持"模型手写围栏"那条路。声明错了也不会坏：网关不认 tools 会 400，
+  // /api/chat 去掉工具重试一次并记住结论（见 lib/chat/tool-gate.ts）。
+  modelSupportsToolsEnv: "CUSTOM_OPENAI_SUPPORTS_TOOLS",
   defaultModels: [], // 用户没配模型时为空，让 ModelSwitcher 提示"未配置"
 });
 

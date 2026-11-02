@@ -322,76 +322,35 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 ### 5.9 可观测性（静默失效的唯一抓手）
 
 这套系统里有好几处**失败了但没人看得到**：围栏写坏退化成源码文本、组件签名没喂进去
-模型就不用那个块、`emit_component` props 写错被自愈掉了。所以所有静默路径都要打事件
-（`src/lib/observability.ts`，一行一条 JSON，前缀 `[loom]`，`grep "[loom]"` 即可读）。
+模型就不用那个块、`emit_component` props 写错被自愈掉了。所以所有静默路径都要打事件：
+`src/lib/observability.ts`，一行一条 JSON、前缀 `[loom]`，`grep "[loom]"` 即可读。
 
-分层（完整选型与分期见 `docs/可观测性方案.md`，**P0 + P1 已实施**）：
+**分层、级别、schema、turn 上下文、环境变量全在 `docs/可观测性方案.md`**（P0 + P1 已实施）。
 
-```
-调用点 logEvent("x", {...})   ← 不变
-语义层 事件清单 + 字段约定      ← 不变，这个项目的资产
-门面层 observability.ts        ← 级别 / schema / turn 上下文 / sink 分发（零依赖）
-输出层 默认 console | 服务端 pino | 测试内存 sink   ← 靠 installSink() 换
-```
+事件清单（语义稳定，改名要连 `verify/observability.test.ts` 一起改）：
 
-- **turn 上下文**：`/api/chat` 把整轮包进 `withTurnContext({ turnId, providerId, model })`，
-  ALS 沿异步链传播，于是 `tool.call` / `component.emit` 自动带 `turnId`。
-  `ctx` 里还有 `conversationId`（前端回传，串**整段对话**；`/c/new` 第一轮没有它）。
-- **级别**：正常路径 debug、偏差 warn、工具自己炸了 error；`component.emit ok` 是 info
-  （成功率的分母）。调用点不传就按 `defaultLevel()` 的映射来。
-- **schema**：每条事件带 `v`（当前 1）+ `level` + `event` + `ctx?` + 字段，
-  字段**只留标量**（非标量被 `pickScalars` 换成类型标记）。
-- **服务端输出层是 pino**（`observability-pino.ts`），由 `instrumentation.ts` 一处装配，
-  门面层与调用点都不知道下游是谁。sink 与 ALS 都挂在 **globalThis** 上：
-  `instrumentation.ts` 与 Route Handler **不共享模块实例**，装在模块变量里等于没装。
-
-环境变量（细节见 `docs/可观测性方案.md` §5.2）：
-
-| 变量 | 默认 | 作用 |
-| --- | --- | --- |
-| `LOOM_LOG_LEVEL` | 门面层 `debug` / pino `info` | 级别门槛（叠加后生产默认只留 info+） |
-| `LOOM_LOG_FILE` | 空（stdout） | 落盘，自动建目录、追加写 |
-| `LOOM_LOG_PRETTY` | 关 | `1` = pino-pretty（仅开发，走 worker）；`plain` = 零依赖一行 |
-| `LOOM_LOG` | 开 | `0` = 全关 |
-
-**事件清单**（语义稳定，改名要连 `verify/observability.ts` 一起改）：
-
-| 事件 | 打在哪 | 回答什么 |
-| --- | --- | --- |
-| `chat.tools` | `/api/chat` | 本轮到底带没带工具（`supportsTools` / `tools` 数）；`gateway_rejected_tools` = 网关不认 tools |
-| `tool.call` | `tool-runner` | 每次工具调用的结果：`block` / `text` / `invalid_args` / `unknown_tool` / `error` |
-| `component.describe` | `builtin-tools` | 模型查了哪些 kind、`unknown` 里哪些没注册（= 它在猜名字） |
-| `component.emit` | `builtin-tools` | 组件块成功率：`ok` / `invalid_props`（带原因）/ `unregistered` |
-| `block.degraded` | `blocks-parser` | 围栏写坏 → 静默降级。`json_parse_failed` / `bare_array` / `not_an_object` / `schema_invalid`（带字段路径） |
-| `prompt.picks` | `system-prompt` | 本轮预取挑中了什么（regex / lexical / signature / fence）+ 提示词长度 |
+| 事件 | 回答什么 |
+| --- | --- |
+| `chat.tools` | 本轮带没带工具（`gateway_rejected_tools` = 网关不认 tools） |
+| `tool.call` | 每次工具调用的结果：block / invalid_args / unknown_tool / error |
+| `component.describe` | 模型在猜哪些 kind（`unknown` 里是没注册的） |
+| `component.emit` | 组件块成功率：ok / invalid_props（带原因）/ unregistered |
+| `block.degraded` | **静默降级的唯一信号**（围栏写坏，带原因与字段路径） |
+| `prompt.picks` | 本轮预取挑中了什么 + 提示词长度 |
 
 四条硬规矩：
 
 1. **只记结构与原因，不记内容**（不落正文、不落 props 文案）。要定位靠 `reason` + `issues`。
 2. **服务端常开，客户端只在开发模式打**（`observability.ts` 的 `enabled()`）。
 3. **流式中被反复解析的路径用 `logEventOnce`**（一条坏围栏会被重解析几十次）。
-4. **换日志后端只改 sink**（`installSink()`），别改调用点——换 pino / 接 OTLP 都只落在
-   `instrumentation.ts` 一个文件里。
+4. **换日志后端只改 sink**（`installSink()`），别改调用点。
 
-```
-grep '"turnId":"xxx"'          # 某一轮发生了什么
-grep '"conversationId":"xxx"'  # 整段对话发生了什么
-LOOM_LOG_LEVEL=warn pnpm dev   # 只看异常
-```
-
-组件块成功率（不接指标系统，直接读日志）：
-
-```bash
-LOOM_LOG_FILE=./logs/loom.log pnpm start
-npx tsx verify/emit-stats.ts logs/loom.log   # 或 cat logs/loom.log | npx tsx verify/emit-stats.ts
-```
-
-输出 `component.emit` 的 `ok` / `invalid_props` / `unregistered` 计数与成功率、
-按 blockKind 的分解、最常见的失败原因。
+常用：`grep '"turnId":"xxx"'`（某一轮）/ `'"conversationId":"xxx"'`（整段对话）/
+`LOOM_LOG_LEVEL=warn pnpm dev`（只看异常）；成功率汇总
+`npx tsx verify/emit-stats.ts <日志>`（不传参数读 stdin）。
 
 > 想调提示词/清单之前先查这些事件：它们能区分"模型不想用"和"我们没喂进去"。
-> `npx vitest run verify/observability.test.ts` 守住级别映射、schema 版本、turn 上下文、
-> "换 sink 不改调用点"与 pino 那条路（落盘、redact、级别过滤、环境变量装配）。
+> 回归：`npx vitest run verify/observability.test.ts`。
 
 ---
 
@@ -401,78 +360,46 @@ npx tsx verify/emit-stats.ts logs/loom.log   # 或 cat logs/loom.log | npx tsx v
 明暗模式的存储与切换（配色不在这里，它只决定"什么时候挂上 `.dark`"）。
 不要在任何其它地方写颜色字面量——包括 `globals.css`、组件内联 `style`、SVG 属性。
 
-派生关系（都在 `tokens.ts` 里）：
-
-```
-BRAND_HUE(214) → BRAND_HSL[50..900] → BRAND_HEX（同一份推导，不会失配）
-                                    → APP_TOKENS.light/dark（--primary / --brand / --ring …）
-                                    → PREVIEW_TOKEN_DEFAULTS（--loom-* 工件变量默认值）
-NEUTRAL_HEX → 灰阶（背景 / 卡片 / 文字 / 图表数据系列）
-SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色模式阴影会发光）
-```
-
-落地方式：`tailwind.config.ts` 用 `addBase(baseCssVars())` 把它写进 `:root` / `.dark`，
-并把 `brand` 加进配色表（`bg-brand` / `text-brand-foreground`）。
-
-规则：
-
 | 场景 | 用什么 |
 | --- | --- |
-| 按钮底 / 聚焦环 | `--primary`（宇宙蓝 `#2C61DD`，600 步进，白字 5.44:1） |
-| Logo / 渐变 / 光晕 / 星点 | `--brand`（更亮的 `#3E69EA`）——**不承载正文**，所以可以比 `--primary` 亮 |
+| 按钮底 / 聚焦环 | `--primary`（宇宙蓝，600 步进，白字 5.44:1） |
+| Logo / 渐变 / 光晕 / 星点 | `--brand`（更亮）——**不承载正文** |
 | 装饰位置（卡片底、徽章、图标容器、图表数据系列） | 中性灰阶，**禁止用品牌色** |
-| 功能色（成功 / 警告 / 错误） | `APP_TOKENS` 里各自的独立值，不并入品牌色系 |
+| 功能色（成功 / 警告 / 错误） | 各自独立值，不并入品牌色系 |
 | 工件内容区块（hero / features …） | 只引用 `--loom-*`，不要写死色值 |
-| **图表 / 画布**（ChartBlock / CanvasBlock） | `--chart-1..5` / `--chart-grid` / `--chart-axis`，**必须是变量**（见下） |
+| **图表 / 画布**（ChartBlock / CanvasBlock） | `--chart-1..5` / `--chart-grid` / `--chart-axis`，**必须是变量** |
 | 色卡、提示词示例色 | `BRAND_HEX` / `NEUTRAL_HEX`（这些位置喂不进 CSS 变量） |
 
-**改主题色**：改 `tokens.ts` 一处，整套（应用 + 工件品牌主题 + 阴影）自动跟随。
-**新增颜色**：先归类（品牌 / 中性 / 功能），加到 `tokens.ts`，不要就地写字面量。
+四条硬规矩：
 
-**图表色必须是变量，不能是常量**（2026-11-01 修的 bug）。`ChartBlock` 以前直接引用
-`NEUTRAL_HEX`（slate 常量），深色模式下柱子接近黑、压在近黑卡片上基本看不见——
-"颜色只有一处定义"守住了，但"哪个灰要跟着明暗模式翻转"没人守。现在：
+1. **改主题色改 `tokens.ts` 一处**，整套（应用 + 工件品牌主题 + 阴影）自动跟随；
+   新增颜色先归类（品牌 / 中性 / 功能）再加进去，不要就地写字面量。
+2. **图表色不能是常量**（2026-11-01 的 bug：`NEUTRAL_HEX` 在深色下接近黑、压在近黑
+   卡片上看不见）。系列色用 `--chart-1..5` 且**两套模式必须不同**；SVG 里用**内联 style**
+   （attribute 对 `var()` 支持不可靠），回退值写 HSL 分量而不是 hex。
+3. **调底色是联动的**：压暗 `--background` 会把文字对比度一起压下去，
+   `--muted-foreground` 最先掉出 AA（4.5:1），`--border` 要跟一档。
+4. **工件主题 = 换一组 `--loom-*`**（`artifacts/themes.ts`，4 套），`.dark` 不覆盖它（见 §6.1）。
 
-- 系列色用 `--chart-1..5`：**浅色模式从深到浅，深色模式从浅到深**（两套值必须不同），
-  网格线 / 轴标签同理。
-- SVG 里一律用**内联 style**（`style={{ fill: "hsl(var(--chart-1, …))" }}`），
-  不用 presentation attribute（对 `var()` 支持不可靠）。
-- `var()` 的**回退值写 HSL 分量**（`222 47% 11%`）而不是 hex，否则解析失败。
-
-`npx vitest run verify/theme-tokens.test.ts` 会守住这些（两套模式都有值、深浅真的翻转、无硬编码色值）。
-
-**调底色是联动的，不是改一个数**：压暗 `--background` 会同时压低所有文字对比度，
-`--muted-foreground` 最先掉出 AA（4.5:1），`--border` 也要跟着压一档否则被新底"吃掉"。
-改完至少重算两组：`正文 / 背景`、`次要文本 / 背景`。
-
-工件主题 = 换一组 `--loom-*`（`artifacts/themes.ts`，4 套）；`.dark` 不覆盖它（见 §6.1）。
-
-**首页背景层**：`globals.css` 的 `.cosmic-field` / `.cosmic-drift`，纯 CSS 渐变合成
-（不引图片、不用 canvas），颜色只引用 `--brand`。要改背景改这里，别在组件里叠内联渐变。
+派生关系、Tailwind 落地、首页背景层（`.cosmic-field`）的细节见
+`docs/主题色与明暗模式.md`。守着这些的是 `npx vitest run verify/theme-tokens.test.ts`。
 
 ### 6.1 明暗模式：真相在 DOM，不在 React
 
-深色配色写在 `tokens.ts` 的 `APP_TOKENS.dark`，由 Tailwind 写进 `.dark`（`darkMode: ["class"]`）。
-所以做暗色模式剩下的唯一一件事是：**决定什么时候给 `<html>` 挂上 `dark` 这个类**。
+深色配色写在 `APP_TOKENS.dark`、由 Tailwind 写进 `.dark`（`darkMode: ["class"]`），
+所以剩下唯一的事是**决定什么时候给 `<html>` 挂上 `dark`**（`mode.ts` + `use-theme.ts`）：
 
-机制（`src/lib/theme/mode.ts` + `src/lib/hooks/use-theme.ts`）：
+1. **首屏脚本内联在 `layout.tsx` 的 `<head>`**，同步跑（读 localStorage → 挂 class），
+   必须在首次绘制**之前**——否则深色用户每次刷新先闪一帧浅色。它改了 `<html>` class，
+   所以 SSR 与客户端 DOM 不同：`suppressHydrationWarning` 是为这个存在的，**别删**。
+2. **真相是 DOM class + localStorage**，别再往 React 里存一份"当前主题"
+   （与 §5.6 是同一类教训）。`useTheme()` 只做写入 + 把当前外观报给组件（画图标用），
+   `mounted` 标记必须有。
+3. **`color-scheme` 要和 class 一起设**（否则深色界面上留一条白滚动条）。
+4. **`.dark` 不覆盖 `--loom-*`**：工件是"内容"，深色下工件预览仍是浅色卡片，是有意的。
 
-1. **首屏脚本内联在 `layout.tsx` 的 `<head>`**，同步执行（读 localStorage → 挂 class）。
-   必须在首次绘制**之前**跑，否则深色用户每次刷新先闪一帧浅色。它改了 `<html>` 的 class，
-   所以 SSR 结果与客户端 DOM 不同——`suppressHydrationWarning` 是为这个存在的，别删。
-2. **真相是 DOM class + localStorage**，不要再往 React 里存一份"当前主题"
-   （真相在 React 之外时，搬进来只会多一份要同步的状态，与 §5.6 是同一类教训）。
-   `useTheme()` 只做：写入选择 + 把当前外观报给组件（画图标用）。
-3. **`mounted` 标记必须有**：SSR 时不知道用户选了什么，首帧只能给占位值。
-
-三态 `system / light / dark`：`system` 时监听 `matchMedia` change，另监听 `storage` 做跨标签页
-同步。切换是**一个按钮循环**（不加下拉依赖），图标显示当前模式、tooltip 说明点了变成什么。
-
-**`color-scheme` 要和 class 一起设**：它决定原生控件的颜色（滚动条、下拉框、日期选择器），
-只切 class 的话深色界面上会留一条白滚动条。
-
-**`.dark` 不覆盖 `--loom-*`（工件变量）**——工件是"内容"，长什么样由工件自己的主题决定，
-不该被应用明暗牵着走。所以深色界面里工件预览仍是浅色卡片，这是有意的，不是漏改。
+三态 `system / light / dark`：`system` 时监听 `matchMedia`，另监听 `storage` 做跨标签页同步；
+切换是**一个按钮循环**，图标显示当前模式、tooltip 说明点了变成什么。
 
 ---
 
@@ -586,8 +513,9 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/块匹配与增量解析机制.md` / `流式渲染性能优化.md` | 动解析器或渲染性能时 |
 | `docs/按需注入-提示词与工具.md` | 改系统提示词 / 块清单 / 工具清单，或问"按需注入怎么做的"时 |
 | `docs/组件签名获取策略.md` | 动组件清单 / `describe_component` / `emit_component` / 签名预取时 |
-| `docs/可观测性方案.md` | 动 `src/lib/observability.ts`、加日志事件、或问"要不要上 pino / OTel"时 |
-| `docs/测试体系方案.md` | 动 `verify/`、或问"要不要上 Vitest / 加测试框架"时（**方案未实施**，分期与触发条件在里面） |
+| `docs/可观测性方案.md` | 动 `src/lib/observability.ts`、加日志事件、查环境变量、或问"要不要上 pino / OTel"时 |
+| `docs/主题色与明暗模式.md` | 动 `src/lib/theme/*`、改配色、改图表 / SVG 颜色、或碰明暗模式机制时 |
+| `docs/测试体系方案.md` | 动 `verify/`、或问"要不要加测试框架"时（P1 已实施：§10 是实施记录，§11 是待定提案） |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
 | `docs/对话缓存方案.md` | 动对话/消息缓存（§13 五步实施记录、§14 侧边栏占位细节）；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |

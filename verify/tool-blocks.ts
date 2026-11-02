@@ -275,6 +275,30 @@ async function main() {
     JSON.stringify(declared[0]),
   );
 
+  // 开关只该影响自定义网关。内置厂家的能力**写死在 defaultModels 里**、
+  // 而且不配 modelEnv（所以压根走不到读开关的那条分支）——这里是守这个隔离：
+  // 哪天有人给内置 provider 也加了 modelEnv，这条会立刻红。
+  const builtinIds = ["openai", "deepseek", "google", "anthropic"];
+  const builtinFlags = async () =>
+    JSON.stringify(
+      await Promise.all(
+        builtinIds.map(async (id) => [
+          id,
+          ((await getProvider(id)?.listModels()) ?? []).map((m) => m.supportsTools),
+        ]),
+      ),
+    );
+
+  const withSwitchOn = await builtinFlags();
+  delete process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS;
+  const withSwitchOff = await builtinFlags();
+  process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS = "1";
+  check(
+    "内置模型的 supportsTools 不受这个开关影响（开 / 关完全一致）",
+    withSwitchOn === withSwitchOff && withSwitchOn.includes("true"),
+    withSwitchOn === withSwitchOff ? "一致" : `${withSwitchOn} vs ${withSwitchOff}`,
+  );
+
   resetToolsRejected();
   check("没被拒过时，按声明带工具", !isToolsRejected("custom-openai-compatible", "qwen-max"));
   check(

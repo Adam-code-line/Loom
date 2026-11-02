@@ -346,6 +346,26 @@ ChatStream（重挂）  StreamMeta.pendingPreview
 模型就不用那个块、`emit_component` props 写错被自愈掉了。所以所有静默路径都要打事件
 （`src/lib/observability.ts`，一行一条 JSON，前缀 `[loom]`，`grep "[loom]"` 即可读）。
 
+分层（完整选型与分期见 `docs/可观测性方案.md`，**P0 已实施**）：
+
+```
+调用点 logEvent("x", {...})   ← 不变
+语义层 事件清单 + 字段约定      ← 不变，这个项目的资产
+门面层 observability.ts        ← 级别 / schema / turn 上下文 / sink 分发（零依赖）
+输出层 默认 console | 服务端 pino(P1) | 测试内存 sink   ← 靠 installSink() 换
+```
+
+- **turn 上下文**：`/api/chat` 把整轮包进 `withTurnContext({ turnId, providerId, model })`，
+  ALS 沿异步链传播，于是 `tool.call` / `component.emit` 自动带 `turnId`
+  ——`grep '"turnId":"xxx"'` 就是"这一轮发生了什么"。ALS 在
+  `observability-node.ts`（**服务端专用**：门面层会被打进客户端 bundle，
+  不能静态 import `node:async_hooks`）。
+- **级别**：正常路径 debug、偏差 warn、工具自己炸了 error；`component.emit ok` 是 info
+  （成功率的分母）。不传就按 `defaultLevel()` 的映射来，调用点可以不写。
+  `LOOM_LOG_LEVEL=warn` 可把门槛抬起来。
+- **schema**：每条事件带 `v`（当前 1）+ `level` + `event` + `ctx?` + 字段。
+  字段**只留标量**（非标量会被 `pickScalars` 换成类型标记）。
+
 | 事件 | 打在哪 | 回答什么 |
 | --- | --- | --- |
 | `chat.tools` | `/api/chat` | 本轮到底带没带工具（`supportsTools` / `tools` 数）；`gateway_rejected_tools` = 网关不认 tools |
@@ -363,9 +383,20 @@ ChatStream（重挂）  StreamMeta.pendingPreview
    别把它改成生产环境也往用户控制台刷。
 3. **流式期间会被反复解析的路径用 `logEventOnce`**（一条坏围栏会被重解析几十次，
    每次都打等于刷爆控制台）。
+4. **想换日志后端只改 sink**（`installSink()`），别去改调用点——这就是门面层存在的理由。
+   P1 接 pino 时，改动会落在 `instrumentation.ts` 一个文件里。
+
+常用查询：
+
+```
+grep '"turnId":"xxx"'                                  # 某一轮发生了什么
+grep '"event":"component.emit"' | grep -c '"outcome":"ok"'   # 组件块成功数
+LOOM_LOG_LEVEL=warn pnpm dev                           # 只看异常，正常路径不刷
+```
 
 > 想调提示词/清单之前先查这些事件：它们能区分"模型不想用"和"我们没喂进去"。
-> `npx tsx verify/observability.ts` 会断言每个事件都真的会打出来。
+> `npx tsx verify/observability.ts`（26 项）会断言每个事件都真的会打出来，
+> 并守住级别映射、schema 版本、turn 上下文与"换 sink 不改调用点"。
 
 ---
 

@@ -1,5 +1,5 @@
 /**
- * 结构化事件日志 —— 可观测性的最小实现。
+ * 结构化事件日志 —— 门面层（isomorphic，零依赖）。
  *
  * 为什么需要它：这套系统里有好几处**静默失效**，开发者这边看不到任何痕迹：
  *
@@ -11,12 +11,29 @@
  * 没有这些事件，"要不要给组件加 keywords"、"提示词该不该再瘦身"这类判断
  * 就只能靠拍脑袋。所以先有事件，再谈调优。
  *
+ * 分层（见 `docs/可观测性方案.md`）：
+ *
+ *   调用点（logEvent("x", {...})）
+ *     ↓
+ *   语义层：事件清单 + 字段约定 + "只记结构不记内容"   ← 这个项目的资产
+ *     ↓
+ *   **门面层（本文件）**：级别 / schema / 上下文 / sink 分发
+ *     ↓
+ *   输出层：默认 console | 服务端 pino（P1）| 测试内存 sink
+ *
+ * 门面层**刻意零依赖**：客户端 bundle 因此不会拖进任何日志库（system-prompt 在
+ * 浏览器里也走这里），输出方式靠 `installSink()` 换，调用点一行都不用动。
+ *
  * 约定：
  *
  *   - 一行一条 JSON，前缀 `[loom]`，便于 `grep "[loom]" | jq`；
  *   - **只记结构与原因，不记内容**：不落用户正文、不落 props 的具体文案；
+ *     这一条现在是**机制**（非标量字段会被丢弃），不只是口头约定；
  *   - 日志失败绝不影响主流程（全部包 try/catch）。
  */
+
+/** schema 版本。将来改字段靠它兼容，先看这个数字再决定怎么解析。 */
+export const EVENT_SCHEMA_VERSION = 1;
 
 export type LoomEvent =
   /** 本轮有没有带工具、带了几个（含"网关不认 tools 而回落"）。 */
@@ -32,9 +49,195 @@ export type LoomEvent =
   /** 提示词预取挑中了哪些 kind（客户端，仅开发模式）。 */
   | "prompt.picks";
 
+export type LogLevel = "debug" | "info" | "warn" | "error";
+
+/**
+ * 一轮回答的上下文。
+ *
+ * `turnId` 是这里最重要的一个字段：以前 `tool.call` 事件里只有 provider / model，
+ * 一条事件**归属不到某一轮**——出问题时只能靠时间戳猜。现在同一轮里所有事件
+ * 都自动带上同一个 turnId，`grep '"turnId":"xxx"'` 就能把这一轮捞出来。
+ */
+export interface TurnContext {
+  turnId: string;
+  conversationId?: string;
+  providerId?: string;
+  model?: string;
+}
+
+export interface EventRecord {
+  /** schema 版本，见 `EVENT_SCHEMA_VERSION`。 */
+  v: number;
+  /** ISO 时间戳。 */
+  t: string;
+  level: LogLevel;
+  event: LoomEvent;
+  /** 本轮上下文（由 ALS 自动填，客户端为 undefined）。 */
+  ctx?: TurnContext;
+  /** 事件自有字段，只含标量（见 `pickScalars`）。 */
+  fields: Record<string, unknown>;
+}
+
+/**
+ * 输出层接口。
+ *
+ * 换日志后端 = 换这个函数：P1 接 pino、测试接内存数组、客户端接 console，
+ * 调用点与事件语义都不动。
+ */
+export type LogSink = (record: EventRecord) => void;
+
+const LEVEL_RANK: Record<LogLevel, number> = {
+  debug: 10,
+  info: 20,
+  warn: 30,
+  error: 40,
+};
+
 /** 只输出一次的 key 集合：流式期间同一条坏围栏会被反复解析，不能每帧都打。 */
 const SEEN = new Set<string>();
 const SEEN_MAX = 1000;
+
+/* ------------------------------ 输出层 ------------------------------ */
+
+/**
+ * 默认 sink：一行一条 JSON 打到 console。
+ *
+ * 它是"没装别的 sink 时"的兜底（客户端、verify 脚本都走它），
+ * 所以**行为必须保持跟改造前一致**，否则 verify/observability.ts 会突然抓不到事件。
+ */
+export const consoleSink: LogSink = ({ v, t, level, event, ctx, fields }) => {
+  console.info(
+    `[loom] ${JSON.stringify({ t, v, level, event, ...(ctx ? { ctx } : {}), ...fields })}`,
+  );
+};
+
+let sink: LogSink = consoleSink;
+
+/**
+ * 换掉输出层。
+ *
+ * P1 会在 `instrumentation.ts` 里装 pino sink；测试里可以装一个内存 sink
+ * 直接断言事件内容，不用再去抓 console。
+ */
+export function installSink(next: LogSink): void {
+  sink = next;
+}
+
+/** 恢复默认输出（测试用）。 */
+export function resetSink(): void {
+  sink = consoleSink;
+}
+
+/* ------------------------------ 上下文层 ------------------------------ */
+
+/**
+ * 异步上下文存储（ALS）的抽象。
+ *
+ * 这里只声明接口、不 import `node:async_hooks`：那个模块是**服务端专用**，
+ * 而本文件会被打进客户端 bundle（system-prompt 在浏览器里也打事件），
+ * 静态引用 node: 内置模块会让客户端构建失败或引入 polyfill。
+ * 真正的实现由 `observability-node.ts` 通过 `installTurnStore()` 注册进来。
+ */
+export interface TurnStore {
+  run<T>(store: TurnContext, fn: () => T): T;
+  getStore(): TurnContext | undefined;
+}
+
+let turnStore: TurnStore | null = null;
+
+/** 服务端启动时调用一次（见 `observability-node.ts`）。客户端不调用 → 没有上下文。 */
+export function installTurnStore(store: TurnStore | null): void {
+  turnStore = store;
+}
+
+export function currentTurnContext(): TurnContext | undefined {
+  try {
+    return turnStore?.getStore();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 把一段执行包进"本轮"上下文。
+ *
+ * ALS 的上下文会沿异步延续传播：ReadableStream 的 start() 在 run 内执行，
+ * 后面 `await runTool(...)` 自然带着同一个 turnId，于是 tool.call /
+ * component.emit 不用手传任何参数就自动归属到这一轮。
+ *
+ * 没有装 store 时（客户端 / 没初始化）退化成直接执行 fn —— 不抛错、不影响主流程。
+ */
+export function withTurnContext<T>(ctx: TurnContext, fn: () => T): T {
+  const store = turnStore;
+  return store ? store.run(ctx, fn) : fn();
+}
+
+/** 生成一轮回答的 id。短一点够 grep 用就行（不追求全局唯一）。 */
+export function newTurnId(): string {
+  const c = typeof crypto !== "undefined" ? crypto : undefined;
+  if (c && typeof c.randomUUID === "function") return c.randomUUID().slice(0, 8);
+  return Math.random().toString(36).slice(2, 10);
+}
+
+/* ------------------------------ 级别与 schema ------------------------------ */
+
+/**
+ * 事件的默认级别。
+ *
+ * 级别的意义是"这条值不值得在正常运行时看见"：
+ * 正常路径（block / text / ok）是 debug——量大、只在排查时看；
+ * 出了偏差（invalid_args / has_unknown / degraded）是 warn；
+ * 工具自己炸了才是 error。调用点可以显式传 level 覆盖。
+ */
+function defaultLevel(
+  event: LoomEvent,
+  fields: Record<string, unknown>,
+): LogLevel {
+  const outcome = typeof fields.outcome === "string" ? fields.outcome : "";
+  switch (event) {
+    case "prompt.picks":
+      return "debug";
+    case "chat.tools":
+      // 声明支持工具却被网关拒：supportsTools 不可信的直接证据，值得看见。
+      return outcome === "gateway_rejected_tools" ? "warn" : "debug";
+    case "tool.call":
+      if (outcome === "error") return "error";
+      if (outcome === "invalid_args" || outcome === "unknown_tool") return "warn";
+      return "debug";
+    case "component.describe":
+      return outcome === "has_unknown" ? "warn" : "debug";
+    case "component.emit":
+      // 成功了也留 info：它是"组件块成功率"这个核心指标的分母。
+      if (outcome === "invalid_props" || outcome === "unregistered") return "warn";
+      return "info";
+    case "block.degraded":
+      // 静默失效的唯一信号，必须是 warn。
+      return "warn";
+    default:
+      return "info";
+  }
+}
+
+/**
+ * 字段清洗：**只留标量**。
+ *
+ * 这是"事件里不落用户内容"这条规矩的机制化：以前只靠写的人自觉，
+ * 现在就算有人手滑传了对象/数组，也只留下一个类型标记，不会把 props 的
+ * 具体文案写进日志。（P1 的 pino redact 是第二道防线。）
+ */
+function pickScalars(fields: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+      out[k] = v;
+    } else if (v === null || v === undefined) {
+      out[k] = v ?? null;
+    } else {
+      out[k] = `<${Array.isArray(v) ? "array" : typeof v}>`;
+    }
+  }
+  return out;
+}
 
 /**
  * 是否输出。
@@ -46,22 +249,52 @@ function enabled(): boolean {
   return typeof window === "undefined" || process.env.NODE_ENV !== "production";
 }
 
-function write(event: LoomEvent, fields: Record<string, unknown>): void {
-  console.info(
-    `[loom] ${JSON.stringify({ t: new Date().toISOString(), event, ...fields })}`,
-  );
+/**
+ * 级别门槛，来自 `LOOM_LOG_LEVEL`（默认 debug = 全给，跟改造前一致）。
+ *
+ * 注意门槛设在**门面层**而不是 sink 里：这样不管后面换成 pino 还是别的后端，
+ * 级别过滤的语义都一样（P1 的 pino 只是多一道它自己的过滤）。
+ */
+function minLevel(): LogLevel {
+  const raw = process.env.LOOM_LOG_LEVEL?.toLowerCase();
+  return raw === "debug" ||
+    raw === "info" ||
+    raw === "warn" ||
+    raw === "error"
+    ? raw
+    : "debug";
 }
 
-/** 打一条事件。 */
+/* ------------------------------ 对外 API ------------------------------ */
+
+/**
+ * 打一条事件。
+ *
+ * 级别不传时按 `defaultLevel` 的映射来（正常路径 debug、偏差 warn、炸了 error）。
+ */
 export function logEvent(
   event: LoomEvent,
   fields: Record<string, unknown> = {},
+  level?: LogLevel,
 ): void {
   if (!enabled()) return;
+  const resolved = level ?? defaultLevel(event, fields);
+  if (LEVEL_RANK[resolved] < LEVEL_RANK[minLevel()]) return;
+
+  const record: EventRecord = {
+    v: EVENT_SCHEMA_VERSION,
+    t: new Date().toISOString(),
+    level: resolved,
+    event,
+    fields: pickScalars(fields),
+  };
+  const ctx = currentTurnContext();
+  if (ctx) record.ctx = ctx;
+
   try {
-    write(event, fields);
+    sink(record);
   } catch {
-    // 日志写不出来（比如字段里有循环引用）也不能拖累主流程。
+    // 日志写不出来（比如 sink 自己炸了）也不能拖累主流程。
   }
 }
 
@@ -75,10 +308,11 @@ export function logEventOnce(
   key: string,
   event: LoomEvent,
   fields: Record<string, unknown> = {},
+  level?: LogLevel,
 ): void {
   if (SEEN.has(key)) return;
   // 兜底：长期运行的进程里 key 会无限增长，超了就整体丢弃重新计数。
   if (SEEN.size >= SEEN_MAX) SEEN.clear();
   SEEN.add(key);
-  logEvent(event, fields);
+  logEvent(event, fields, level);
 }

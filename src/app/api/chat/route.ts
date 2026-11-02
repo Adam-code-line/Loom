@@ -4,7 +4,14 @@ import { ensureExtensions } from "@/lib/extensions/loader";
 import { getProvider, listTools } from "@/lib/extensions/registry";
 import { zodToJsonSchema } from "@/lib/schema/zod-json-schema";
 import { serializeBlockFence } from "@/lib/chat/block-fence";
-import { logEvent } from "@/lib/observability";
+import {
+  logEvent,
+  newTurnId,
+  withTurnContext,
+  type TurnContext,
+} from "@/lib/observability";
+// 服务端那一半：把 AsyncLocalStorage 装进门面层（不能 import 进客户端 bundle）。
+import { ensureTurnStore } from "@/lib/observability-node";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
 import type {
   ChatMessage,
@@ -52,6 +59,11 @@ export async function POST(req: NextRequest): Promise<Response> {
     messages: ChatMessage[];
     temperature: number;
     maxTokens: number;
+    /**
+     * 可选：对话 id。客户端传了它，这一轮的事件就能跟某段对话串起来
+     * （否则只能按 turnId 串单轮）。前端还没传，先留着口子。
+     */
+    conversationId: string;
   }>;
   if (!params.providerId || !params.model || !Array.isArray(params.messages)) {
     return Response.json(
@@ -89,141 +101,154 @@ export async function POST(req: NextRequest): Promise<Response> {
       }))
     : [];
 
-  // 观测点：本轮到底带没带工具。这是后面所有工具事件的分母——
-  // 没有它，就无法区分"模型不爱用工具"和"我们根本没给工具"。
-  logEvent("chat.tools", {
-    provider: params.providerId,
+  // 观测上下文：本轮所有事件自动带上 turnId / provider / model，
+  // 不用在每个调用点手传——ALS 会沿异步延续传播，start() 里的 runTool
+  // 与它内部的 emit_component 都在同一条链上。
+  ensureTurnStore();
+  const turn: TurnContext = {
+    turnId: newTurnId(),
+    conversationId: params.conversationId,
+    providerId: params.providerId,
     model: params.model,
-    supportsTools,
-    tools: toolDefs.length,
-  });
+  };
 
-  try {
-    // 把 ProviderSpec 的 AsyncIterable<StreamChunk> 转成前端友好的 NDJSON 字节流：
-    // 每帧一行 JSON，字段名稳定（delta/done/usage/error），便于客户端按行 split。
-    const encoder = new TextEncoder();
-    const stream = new ReadableStream<Uint8Array>({
-      async start(controller) {
-        const write = (frame: unknown) =>
-          controller.enqueue(encoder.encode(JSON.stringify(frame) + "\n"));
+  return withTurnContext(turn, () => {
+    // 观测点：本轮到底带没带工具。这是后面所有工具事件的分母——
+    // 没有它，就无法区分"模型不爱用工具"和"我们根本没给工具"。
+    logEvent("chat.tools", {
+      provider: params.providerId,
+      model: params.model,
+      supportsTools,
+      tools: toolDefs.length,
+    });
 
-        const usage = { inputTokens: 0, outputTokens: 0 };
-        let messages: ChatMessage[] = [...params.messages!];
+    try {
+      // 把 ProviderSpec 的 AsyncIterable<StreamChunk> 转成前端友好的 NDJSON 字节流：
+      // 每帧一行 JSON，字段名稳定（delta/done/usage/error），便于客户端按行 split。
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const write = (frame: unknown) =>
+            controller.enqueue(encoder.encode(JSON.stringify(frame) + "\n"));
 
-        try {
-          // 工具循环：模型可能"调工具 → 拿到结果 → 继续说"，所以最多跑几步。
-          // 步数上限是防呆：模型万一陷入反复调用，不能无限烧 token。
-          // 带 tools 的请求被网关拒绝时（不少 OpenAI-兼容网关不认这个字段，直接 400），
-          // 自动去掉工具重试一次。这是任务 5a 里"失败自愈"最实际的一处：
-          // 与其靠 supportsTools 标记猜，不如让请求自己证明，失败了就退回手写围栏。
-          // 只在**启动阶段**重试——此时一个字节都还没吐给前端，重来不会重复输出。
-          const startStream = async (msgs: ChatMessage[]) => {
-            try {
-              return await provider.streamChat({
-                model: params.model!,
-                messages: msgs,
-                temperature: params.temperature,
-                maxTokens: params.maxTokens,
-                tools: toolDefs,
-                signal: req.signal,
-              } satisfies ChatOptions);
-            } catch (e) {
-              if (toolDefs.length === 0) throw e;
-              toolDefs = []; // 后续步骤也不再带工具，否则每一步都会先撞一次 400
-              // 观测点：声明支持工具、实际却被网关拒绝。这是 supportsTools 标记不可信的
-              // 直接证据（自定义网关最常见），也是"模型手写围栏"的重新启用信号。
-              logEvent("chat.tools", {
-                provider: params.providerId,
-                model: params.model,
-                outcome: "gateway_rejected_tools",
-                tools: 0,
-              });
-              return await provider.streamChat({
-                model: params.model!,
-                messages: msgs,
-                temperature: params.temperature,
-                maxTokens: params.maxTokens,
-                signal: req.signal,
-              } satisfies ChatOptions);
-            }
-          };
+          const usage = { inputTokens: 0, outputTokens: 0 };
+          let messages: ChatMessage[] = [...params.messages!];
 
-          for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
-            const chunkStream = await startStream(messages);
-
-            let text = "";
-            const calls: ToolCallRequest[] = [];
-            /** 需要回传给模型的工具结果（文字型工具才有）。 */
-            const toolMessages: ChatMessage[] = [];
-            let producedBlock = false;
-
-            for await (const chunk of chunkStream) {
-              if (chunk.delta) {
-                text += chunk.delta;
-                write({ delta: chunk.delta });
+          try {
+            // 工具循环：模型可能"调工具 → 拿到结果 → 继续说"，所以最多跑几步。
+            // 步数上限是防呆：模型万一陷入反复调用，不能无限烧 token。
+            // 带 tools 的请求被网关拒绝时（不少 OpenAI-兼容网关不认这个字段，直接 400），
+            // 自动去掉工具重试一次。这是任务 5a 里"失败自愈"最实际的一处：
+            // 与其靠 supportsTools 标记猜，不如让请求自己证明，失败了就退回手写围栏。
+            // 只在**启动阶段**重试——此时一个字节都还没吐给前端，重来不会重复输出。
+            const startStream = async (msgs: ChatMessage[]) => {
+              try {
+                return await provider.streamChat({
+                  model: params.model!,
+                  messages: msgs,
+                  temperature: params.temperature,
+                  maxTokens: params.maxTokens,
+                  tools: toolDefs,
+                  signal: req.signal,
+                } satisfies ChatOptions);
+              } catch (e) {
+                if (toolDefs.length === 0) throw e;
+                toolDefs = []; // 后续步骤也不再带工具，否则每一步都会先撞一次 400
+                // 观测点：声明支持工具、实际却被网关拒绝。这是 supportsTools 标记不可信的
+                // 直接证据（自定义网关最常见），也是"模型手写围栏"的重新启用信号。
+                logEvent("chat.tools", {
+                  provider: params.providerId,
+                  model: params.model,
+                  outcome: "gateway_rejected_tools",
+                  tools: 0,
+                });
+                return await provider.streamChat({
+                  model: params.model!,
+                  messages: msgs,
+                  temperature: params.temperature,
+                  maxTokens: params.maxTokens,
+                  signal: req.signal,
+                } satisfies ChatOptions);
               }
-              if (chunk.usage) {
-                usage.inputTokens += chunk.usage.inputTokens ?? 0;
-                usage.outputTokens += chunk.usage.outputTokens ?? 0;
-              }
+            };
 
-              if (chunk.toolCall) {
-                calls.push(chunk.toolCall);
-                const result = await runTool(chunk.toolCall);
-                if ("block" in result) {
-                  // 块直接以围栏文本写进回复流——客户端按块协议照常解析，
-                  // 它并不需要知道这个块是工具产出的还是模型手写的。
-                  write({
-                    delta: serializeBlockFence(
-                      result.block.kind,
-                      result.block.payload,
-                    ),
-                  });
-                  producedBlock = true;
-                } else {
-                  toolMessages.push({
-                    role: "tool",
-                    content: result.text,
-                    toolCallId: chunk.toolCall.id,
-                  });
+            for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
+              const chunkStream = await startStream(messages);
+
+              let text = "";
+              const calls: ToolCallRequest[] = [];
+              /** 需要回传给模型的工具结果（文字型工具才有）。 */
+              const toolMessages: ChatMessage[] = [];
+              let producedBlock = false;
+
+              for await (const chunk of chunkStream) {
+                if (chunk.delta) {
+                  text += chunk.delta;
+                  write({ delta: chunk.delta });
+                }
+                if (chunk.usage) {
+                  usage.inputTokens += chunk.usage.inputTokens ?? 0;
+                  usage.outputTokens += chunk.usage.outputTokens ?? 0;
+                }
+
+                if (chunk.toolCall) {
+                  calls.push(chunk.toolCall);
+                  const result = await runTool(chunk.toolCall);
+                  if ("block" in result) {
+                    // 块直接以围栏文本写进回复流——客户端按块协议照常解析，
+                    // 它并不需要知道这个块是工具产出的还是模型手写的。
+                    write({
+                      delta: serializeBlockFence(
+                        result.block.kind,
+                        result.block.payload,
+                      ),
+                    });
+                    producedBlock = true;
+                  } else {
+                    toolMessages.push({
+                      role: "tool",
+                      content: result.text,
+                      toolCallId: chunk.toolCall.id,
+                    });
+                  }
                 }
               }
+
+              // 产出过块就收工：块本身就是这一轮要给的东西，再续一轮只是多烧一次请求。
+              // 模型想在块后面补话，应该在调用工具之前说完（提示词里会讲明）。
+              if (producedBlock || toolMessages.length === 0) break;
+
+              // 没产出块：把"我调了什么"和"工具回了什么"补进上下文，让模型接着说。
+              messages = [
+                ...messages,
+                { role: "assistant", content: text, toolCalls: calls },
+                ...toolMessages,
+              ];
             }
 
-            // 产出过块就收工：块本身就是这一轮要给的东西，再续一轮只是多烧一次请求。
-            // 模型想在块后面补话，应该在调用工具之前说完（提示词里会讲明）。
-            if (producedBlock || toolMessages.length === 0) break;
-
-            // 没产出块：把"我调了什么"和"工具回了什么"补进上下文，让模型接着说。
-            messages = [
-              ...messages,
-              { role: "assistant", content: text, toolCalls: calls },
-              ...toolMessages,
-            ];
+            write({ done: true, usage });
+            controller.close();
+          } catch (e) {
+            // 单帧错误不会让前端拿不到已经吐出的内容；只把错误作为尾帧。
+            const message = e instanceof Error ? e.message : String(e);
+            write({ error: message });
+            controller.close();
           }
+        },
+      });
 
-          write({ done: true, usage });
-          controller.close();
-        } catch (e) {
-          // 单帧错误不会让前端拿不到已经吐出的内容；只把错误作为尾帧。
-          const message = e instanceof Error ? e.message : String(e);
-          write({ error: message });
-          controller.close();
-        }
-      },
-    });
-
-    return new Response(stream, {
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        // 关闭 nginx 这类反代的缓冲，让首字节尽快到达浏览器。
-        "Cache-Control": "no-cache, no-transform",
-        "X-Accel-Buffering": "no",
-      },
-    });
-  } catch (e) {
-    // 启动阶段就失败（鉴权错误、参数错误等）走常规 JSON 错误。
-    const message = e instanceof Error ? e.message : String(e);
-    return Response.json({ error: message }, { status: 500 });
-  }
+      return new Response(stream, {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          // 关闭 nginx 这类反代的缓冲，让首字节尽快到达浏览器。
+          "Cache-Control": "no-cache, no-transform",
+          "X-Accel-Buffering": "no",
+        },
+      });
+    } catch (e) {
+      // 启动阶段就失败（鉴权错误、参数错误等）走常规 JSON 错误。
+      const message = e instanceof Error ? e.message : String(e);
+      return Response.json({ error: message }, { status: 500 });
+    }
+  });
 }

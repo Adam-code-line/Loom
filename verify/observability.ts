@@ -12,6 +12,15 @@ import { getBlock, listTools } from "../src/lib/extensions/registry";
 import { runTool } from "../src/lib/chat/tool-runner";
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { buildChatSystemPrompt } from "../src/lib/chat/system-prompt";
+import {
+  installSink,
+  installTurnStore,
+  logEvent,
+  resetSink,
+  withTurnContext,
+  type EventRecord,
+} from "../src/lib/observability";
+import { ensureTurnStore } from "../src/lib/observability-node";
 
 ensureExtensions();
 
@@ -195,7 +204,125 @@ async function main() {
     JSON.stringify(pickEvent),
   );
 
-  // ── 6. 服务端才有的事件：工具清单 ────────────────────────────
+  // ── 6. turn 上下文：一条事件要能归属到某一轮 ─────────────────
+  // 以前 tool.call 里只有 provider / model，出问题时只能靠时间戳猜是哪一轮。
+  // 现在 /api/chat 把整轮包进 withTurnContext，同一轮的事件自动带同一个 turnId。
+  ensureTurnStore();
+  const turnId = "turn-abc";
+  const ctxEvents = await capture(() =>
+    withTurnContext(
+      { turnId, providerId: "openai", model: "gpt-4o" },
+      () =>
+        runTool({
+          id: "t7",
+          name: "emit_component",
+          args: { blockKind: "faq", props: getBlock("faq")!.example },
+        }),
+    ),
+  );
+  const toolCall = of(ctxEvents, "tool.call")[0];
+  check(
+    "turn 上下文里的事件自动带 turnId（不用每个调用点手传）",
+    (toolCall?.ctx as { turnId?: string })?.turnId === turnId,
+    JSON.stringify(toolCall?.ctx ?? null),
+  );
+  check(
+    "上下文里嵌套更深的工具事件（component.emit）也在同一轮",
+    of(ctxEvents, "component.emit").every(
+      (e) => (e.ctx as { turnId?: string })?.turnId === turnId,
+    ),
+  );
+
+  // 客户端那条路：压根没有 ALS，withTurnContext 要退化成"直接执行"，不能炸。
+  installTurnStore(null);
+  const clientish = await capture(() =>
+    withTurnContext({ turnId: "ignored" }, () =>
+      logEvent("tool.call", { outcome: "text" }),
+    ),
+  );
+  ensureTurnStore(); // 装回去，后面的断言还要用
+  check(
+    "没装 store 时 withTurnContext 退化成直接执行（客户端路径不炸）",
+    clientish.length === 1 && !("ctx" in (clientish[0] ?? {})),
+    JSON.stringify(clientish[0] ?? null),
+  );
+
+  // 没装上下文时（客户端 / 未初始化）不能炸，事件照打、只是没有 ctx
+  const noCtx = await capture(() =>
+    runTool({ id: "t8", name: "emit_nothing", args: {} }),
+  );
+  check(
+    "没有 turn 上下文时事件照打（不抛错，只是没有 ctx）",
+    of(noCtx, "tool.call").length === 1 && !("ctx" in (of(noCtx, "tool.call")[0] ?? {})),
+  );
+
+  // ── 7. 级别：正常路径 debug、偏差 warn、炸了 error ────────────
+  check(
+    "component.emit 成功 = info（核心成功率指标要留着）",
+    of(okEmit, "component.emit")[0]?.level === "info",
+    String(of(okEmit, "component.emit")[0]?.level),
+  );
+  check(
+    "block.degraded = warn（静默失效的唯一信号）",
+    of(degraded, "block.degraded").every((e) => e.level === "warn"),
+  );
+  check(
+    "tool.call 参数写错 = warn",
+    of(badArgs, "tool.call")[0]?.level === "warn",
+    String(of(badArgs, "tool.call")[0]?.level),
+  );
+  check(
+    "prompt.picks = debug（量大，只在排查时看）",
+    pickEvent?.level === "debug",
+    String(pickEvent?.level),
+  );
+
+  // ── 8. schema 版本 ───────────────────────────────────────────
+  check(
+    "事件带 schema 版本 v:1（将来改字段靠它兼容）",
+    okEmit.every((e) => e.v === 1),
+    String(okEmit[0]?.v),
+  );
+
+  // ── 9. 换 sink：不动调用点就能换后端（P1 接 pino 的前提）──────
+  const records: EventRecord[] = [];
+  installSink((r) => records.push(r));
+  const sinkEvents = await capture(() =>
+    runTool({
+      id: "t9",
+      name: "emit_component",
+      args: { blockKind: "faq", props: getBlock("faq")!.example },
+    }),
+  );
+  resetSink();
+  check(
+    "装了 sink 之后事件走它（控制台不再刷）",
+    sinkEvents.length === 0 && records.length >= 2,
+    `console=${sinkEvents.length} sink=${records.length}`,
+  );
+  check(
+    "sink 拿到的是结构化记录（level / event / fields 分开）",
+    records.some(
+      (r) => r.event === "component.emit" && r.level === "info" && r.fields.outcome === "ok",
+    ),
+    JSON.stringify(records[0] ?? null),
+  );
+
+  // ── 10. 级别门槛：LOOM_LOG_LEVEL 能抬起来 ────────────────────
+  const before = process.env.LOOM_LOG_LEVEL;
+  process.env.LOOM_LOG_LEVEL = "warn";
+  const filtered = await capture(() => {
+    logEvent("prompt.picks", { regex: "faq" }); // debug，应被丢掉
+    logEvent("block.degraded", { kind: "chart", reason: "x" }); // warn，应保留
+  });
+  process.env.LOOM_LOG_LEVEL = before;
+  check(
+    "LOOM_LOG_LEVEL=warn 时 debug 事件被过滤、warn 保留",
+    filtered.length === 1 && filtered[0].event === "block.degraded",
+    filtered.map((e) => e.event).join(","),
+  );
+
+  // ── 11. 服务端才有的事件：工具清单 ────────────────────────────
   // chat.tools 打在 /api/chat 里（要 provider 上下文），这里只确认工具确实注册了，
   // 否则那个事件永远是 tools: 0，观测就没意义了。
   const names = listTools().map((t) => t.name);

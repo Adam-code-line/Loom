@@ -1,7 +1,7 @@
 /**
  * 任务 3（块由工具产出）自检：纯逻辑，不需要真实 API Key。
  *
- *   npx tsx verify/tool-blocks.ts
+ *   npx vitest run verify/tool-blocks.test.ts
  *
  * 覆盖：
  *   1. 工具已注册，且参数能转成给模型的 JSON Schema
@@ -26,13 +26,9 @@ import { getProvider } from "../src/lib/extensions/registry";
 // 演示 Provider 只在"没配真实 Key"时注册；import 一下确保它在。
 import "../src/extensions/providers/demo";
 
-ensureExtensions();
+import { check } from "./_harness";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+ensureExtensions();
 
 // ── 1. 工具注册 + JSON Schema ──────────────────────────────────
 const names = listTools().map((t) => t.name);
@@ -323,8 +319,6 @@ async function main() {
   delete process.env.CUSTOM_OPENAI_SUPPORTS_TOOLS;
   delete process.env.CUSTOM_OPENAI_MODELS;
 
-  console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-  process.exit(failed === 0 ? 0 : 1);
-}
+  }
 
-void main();
+await main();

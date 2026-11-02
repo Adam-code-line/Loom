@@ -1,7 +1,7 @@
 /**
  * 表格块 + 表单块的自检（纯函数，不需要浏览器 / 数据库）。
  *
- *   npx tsx verify/table-form-blocks.ts
+ *   npx vitest run verify/table-form-blocks.test.ts
  *
  * 覆盖：
  *   1. ```table / ```form 围栏能被解析成对应块（协议层 id 被重写成偏移 id）
@@ -19,13 +19,9 @@ import { zodToFields } from "../src/lib/schema/inspector-fields";
 import { buildChatSystemPrompt } from "../src/lib/chat/system-prompt";
 import { ensureExtensions } from "../src/lib/extensions/loader";
 
-ensureExtensions();
+import { check } from "./_harness";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+ensureExtensions();
 
 const tableSrc = [
   "先看明细：",
@@ -178,6 +174,3 @@ for (const kind of ["table", "form", "chart"]) {
       .join("、")}`,
   );
 }
-
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

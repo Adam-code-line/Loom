@@ -1,7 +1,7 @@
 /**
  * 就地编辑回写的逻辑自检（纯函数，不需要浏览器 / 数据库）。
  *
- *   npx tsx verify/block-patch.ts
+ *   npx vitest run verify/block-patch.test.ts
  *
  * 覆盖：
  *   1. markdown 块改正文：只换那一段，前后空行与其它块不受影响
@@ -16,14 +16,9 @@ import { getBlock } from "../src/lib/extensions/registry";
 import { zodToFields } from "../src/lib/schema/inspector-fields";
 import { ensureExtensions } from "../src/lib/extensions/loader";
 
-ensureExtensions();
+import { check } from "./_harness";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  const tag = ok ? "PASS" : "FAIL";
-  console.log(`${tag}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+ensureExtensions();
 
 const CHART = {
   kind: "chart",
@@ -130,6 +125,3 @@ check(
   mdSpecFields.length === 1 && mdSpecFields[0] === "source",
   mdSpecFields.join(","),
 );
-
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

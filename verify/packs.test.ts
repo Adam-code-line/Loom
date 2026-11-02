@@ -1,7 +1,7 @@
 /**
  * 任务 5b（扩展包机制）自检：纯逻辑，不需要 API Key。
  *
- *   npx tsx verify/packs.ts
+ *   npx vitest run verify/packs.test.ts
  *
  * 覆盖：
  *   1. 内置包已声明且生效
@@ -30,13 +30,9 @@ import type { ExtensionPack } from "../src/lib/extensions/types";
 // 详见 docs/故障-扩展入口的循环依赖.md。
 import * as barrel from "../src/lib/extensions";
 
-ensureExtensions();
+import { check } from "./_harness";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+ensureExtensions();
 
 // ── 1. 内置包 ──────────────────────────────────────────────────
 const core = getPack("loom-core");
@@ -140,5 +136,3 @@ const offending = walk(join(__dirname, "..", "src", "extensions"))
 check("src/extensions 下没有文件导入 loader", offending.length === 0, offending.join(","));
 
 console.log(`\n包列表：${listPacks().map((p) => `${p.id}${p.active ? "" : `(${p.reason})`}`).join("、")}`);
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

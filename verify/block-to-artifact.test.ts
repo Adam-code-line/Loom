@@ -19,13 +19,9 @@ import {
   draftFromBlocks,
 } from "../src/lib/artifacts/promote";
 
-ensureExtensions();
+import { check } from "./_harness";
 
-let failed = 0;
-function check(label: string, ok: boolean, extra = "") {
-  if (!ok) failed++;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${label}${extra ? `  ${extra}` : ""}`);
-}
+ensureExtensions();
 
 // ── 1. 区块可用性 ──────────────────────────────────────────────
 const textSpec = getBlock("text");
@@ -91,6 +87,3 @@ check(
     frameClass.includes("max-w-[40rem]"),
   frameClass,
 );
-
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

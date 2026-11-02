@@ -9,17 +9,13 @@
  *   1. `--chart-*` 在 light / dark 两套表里都存在，且**值确实不同**（同值等于没翻转）；
  *   2. 渲染器里不再出现硬编码色值（既不能有 NEUTRAL_HEX，也不能有 #rrggbb）。
  *
- * 跑法：npx tsx verify/theme-tokens.ts
+ * 跑法：npx vitest run verify/theme-tokens.test.ts
  */
 import { readFileSync } from "node:fs";
 
 import { APP_TOKENS } from "../src/lib/theme/tokens";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+import { check } from "./_harness";
 
 const CHART_TOKENS = [
   "--chart-1",
@@ -71,6 +67,3 @@ for (const file of [
   check(`${file} 不含硬编码 hex 颜色`, hex === null, hex?.[0] ?? "");
   check(`${file} 的颜色走 CSS 变量`, src.includes("var(--chart-"));
 }
-
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

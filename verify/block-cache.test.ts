@@ -1,7 +1,7 @@
 /**
  * 块解析缓存的行为自检（纯函数，不需要浏览器 / 数据库）。
  *
- *   npx tsx verify/block-cache.ts
+ *   npx vitest run verify/block-cache.test.ts
  *
  * 覆盖：
  *   1. 按消息分桶：解析别的消息不会挤掉本条已定型的块
@@ -16,12 +16,7 @@
  */
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  const tag = ok ? "PASS" : "FAIL";
-  console.log(`${tag}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+import { check } from "./_harness";
 
 const fence = (title: string) =>
   `\`\`\`chart\n{"kind":"chart","id":"ignored","chartType":"line","title":"${title}","data":[{"m":"1月","v":10}],"xKey":"m","yKeys":["v"]}\n\`\`\``;
@@ -59,6 +54,3 @@ check(
   "触顶后刚写入的条目仍在（clear 全清会让它 miss）",
   again[again.length - 1] === saved,
 );
-
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

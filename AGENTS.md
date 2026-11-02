@@ -42,10 +42,10 @@ AI 的回复不是"一段文字"，而是**一串类型化块**——流式解�
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
+| 回归测试 | Vitest 5 | `verify/*.test.ts`（199 条断言，`pnpm verify` 约 12s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts` |
 
 **没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
-没有组件库依赖（shadcn 风格手写）、没有测试框架（回归靠 `verify/` 下 15 个手写脚本，
-185 条断言，跑一遍 ~53s；要不要换 Vitest 见 `docs/测试体系方案.md`）。
+没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 
 > 2026-10-30 已从 SQLite 迁到本机 PostgreSQL（记录见 `docs/对话缓存方案.md` §12）。
 > 原 `data/app.db` 已停用，保留作备份。业务代码一行没改。
@@ -80,27 +80,37 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify:blocks           # 唯一挂了 script 的回归脚本
+pnpm verify                  # 跑全部回归（Vitest，约 11s，199 条断言）
+pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
+pnpm verify:watch            # watch 模式
 ```
 
 数据库是**独立的 Windows 服务**（`postgresql-x64-18`，开机自启），**不随 `pnpm dev` 启停**。
 Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/projects`（会查库）才算真验证过。
 连不上先跑 `pnpm db:status`，它会直接告诉你该执行哪条命令。
 
-回归脚本（都是 `npx tsx verify/<name>.ts`，只依赖 `src/lib/**`，不 import 组件、不发 HTTP）：
+回归脚本在 `verify/` 下，是 **Vitest 测试**（`*.test.ts`，跑法见 §3；断言入口是
+`verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**）。都只依赖 `src/lib/**`
+（`code-block` 例外：它要渲染真实组件，所以 Vite 配了 JSX 自动运行时）：
 
 | 脚本 | 验证什么 |
 | --- | --- |
-| `landing.ts` | 首页数据：展示的块 kind 都已注册、文案无空值、链接是站内路由、**数量没被写死** |
-| `blocks-parser-incremental.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
-| `block-cache.ts` | 块解析缓存：按消息分桶、淘汰最旧而非全清（机制见 `docs/block-cache.md`） |
-| `block-patch.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
-| `block-to-artifact.ts` | 对话块 → 工件的折算 |
-| `table-form-blocks.ts` | 表格块 / 表单块：解析、编辑、转工件 |
-| `tool-blocks.ts` | 工具产块：注册、参数 → JSON Schema、服务端围栏一定能解析、自定义网关的工具开关与回落记忆 |
-| `emit-stats.ts` | **不是回归**：读日志汇总组件块成功率（`verify/emit-stats.ts <日志文件>`，不传则读 stdin） |
-| `prompt-engineering.ts` | 每个块的 example 必须通过自己的 schema；清单按需注入 |
-| `packs.ts` | 扩展包：能力降级、显式禁用、barrel 无循环依赖 |
+| `landing.test.ts` | 首页数据：展示的块 kind 都已注册、文案无空值、链接是站内路由、**数量没被写死** |
+| `blocks-parser-incremental.test.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
+| `block-cache.test.ts` | 块解析缓存：按消息分桶、淘汰最旧而非全清（机制见 `docs/block-cache.md`） |
+| `block-patch.test.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
+| `block-to-artifact.test.ts` | 对话块 → 工件的折算 |
+| `table-form-blocks.test.ts` | 表格块 / 表单块：解析、编辑、转工件 |
+| `tool-blocks.test.ts` | 工具产块：注册、参数 → JSON Schema、服务端围栏一定能解析、自定义网关的工具开关与回落记忆 |
+| `prompt-engineering.test.ts` | 每个块的 example 必须通过自己的 schema；清单按需注入 |
+| `packs.test.ts` | 扩展包：能力降级、显式禁用、barrel 无循环依赖 |
+| `observability.test.ts` | 事件真的会打出来（级别映射 / schema / turn 上下文 / pino 那条路） |
+| `theme-tokens.test.ts` | 两套模式的 `--chart-*` 都有值且真的翻转、渲染器无硬编码色值 |
+| `code-block.test.ts` | 代码围栏渲染成 CodeBlock（不是裸 `pre`）、复制/下载拿到的是原文 |
+
+**不是测试、不会被 `pnpm verify` 收进去**（所以保持 `.ts` 后缀）：
+`emit-stats.ts`（读日志汇总成功率，`npx tsx verify/emit-stats.ts <日志文件>`）、
+`blocks-parser-walkthrough.ts`（演示）、`conversation-save-race.ts`（要真实 PostgreSQL）。
 
 起服务验证扩展加载改动（关键，别省）：
 
@@ -375,7 +385,7 @@ npx tsx verify/emit-stats.ts logs/loom.log   # 或 cat logs/loom.log | npx tsx v
 按 blockKind 的分解、最常见的失败原因。
 
 > 想调提示词/清单之前先查这些事件：它们能区分"模型不想用"和"我们没喂进去"。
-> `npx tsx verify/observability.ts`（39 项）守住级别映射、schema 版本、turn 上下文、
+> `npx vitest run verify/observability.test.ts` 守住级别映射、schema 版本、turn 上下文、
 > "换 sink 不改调用点"与 pino 那条路（落盘、redact、级别过滤、环境变量装配）。
 
 ---
@@ -424,7 +434,7 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
   不用 presentation attribute（对 `var()` 支持不可靠）。
 - `var()` 的**回退值写 HSL 分量**（`222 47% 11%`）而不是 hex，否则解析失败。
 
-`npx tsx verify/theme-tokens.ts` 会守住这些（两套模式都有值、深浅真的翻转、无硬编码色值）。
+`npx vitest run verify/theme-tokens.test.ts` 会守住这些（两套模式都有值、深浅真的翻转、无硬编码色值）。
 
 **调底色是联动的，不是改一个数**：压暗 `--background` 会同时压低所有文字对比度，
 `--muted-foreground` 最先掉出 AA（4.5:1），`--border` 也要跟着压一档否则被新底"吃掉"。
@@ -475,12 +485,13 @@ SHADOW_INK  → 阴影（独立常量，不跟 --foreground 走，否则深色�
 8. **改了缓存数据结构就改 `CACHE_BUSTER`**；失效时"挂载时初始化一次"的状态（对话消息）
    必须 `setQueryData` 写最新值，列表可 invalidate，删除一律 `removeQueries`（§5.5）。
 9. **取数函数有两份**（客户端 fetch / 服务端查库），改消息结构时两处一起改。
-10. **提交前**：`npx tsc --noEmit` + 相关 verify；涉及扩展加载的还要真起一次服务（§3）。
+10. **提交前**：`npx tsc --noEmit` + `pnpm verify`（或 `pnpm verify -- 名字` 只跑相关的）；
+    涉及扩展加载的还要真起一次服务（§3）。
     不需要每次都跑完整构建（只在新增扩展 / 块 / 页面时）。
 11. **改 `system-prompt.ts` / `block-examples.ts` / `block-catalog.ts` 后必跑**
-    `npx tsx verify/prompt-engineering.ts`；不要把"产出整页"写回提示词主线（§5.8）。
+    `npx vitest run verify/prompt-engineering.test.ts`；不要把"产出整页"写回提示词主线（§5.8）。
 12. **新增"会静默失败的路径"必须打事件**（§5.9）：解析失败、校验失败、预取没命中都要
-    `logEvent`，且只记结构与原因。改完跑 `npx tsx verify/observability.ts`。
+    `logEvent`，且只记结构与原因。改完跑 `npx vitest run verify/observability.test.ts`。
 
 ---
 

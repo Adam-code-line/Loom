@@ -5,7 +5,7 @@
  * 围栏写坏会退化成源码文本、组件签名没给模型就不用那个块、props 写错被自愈掉了。
  * 一旦哪天有人把日志删了或改坏了，这个脚本会先红。
  *
- * 跑法：npx tsx verify/observability.ts
+ * 跑法：npx vitest run verify/observability.test.ts
  */
 import { closeSync, openSync } from "node:fs";
 import { readFile, unlink } from "node:fs/promises";
@@ -34,13 +34,9 @@ import {
   pinoSinkFromEnv,
 } from "../src/lib/observability-pino";
 
-ensureExtensions();
+import { check } from "./_harness";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+ensureExtensions();
 
 interface Event {
   event: string;
@@ -67,8 +63,8 @@ async function capture(fn: () => unknown | Promise<unknown>): Promise<Event[]> {
     try {
       events.push(JSON.parse(line.slice("[loom] ".length)) as Event);
     } catch {
-      failed += 1;
-      console.log(`FAIL  事件不是合法 JSON：${line.slice(0, 80)}`);
+      // 原来这里自己维护 failed 计数；现在交给 check —— 每条不合法的行都是一条断言。
+      check("事件是合法 JSON", false, line.slice(0, 80));
     }
   }
   return events;
@@ -473,8 +469,6 @@ async function main() {
   );
   resetSink();
 
-  console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-  process.exit(failed === 0 ? 0 : 1);
-}
+  }
 
-void main();
+await main();

@@ -1,7 +1,7 @@
 /**
  * 任务 5a（成功率工程）自检：纯逻辑，不需要 API Key。
  *
- *   npx tsx verify/prompt-engineering.ts
+ *   npx vitest run verify/prompt-engineering.test.ts
  *
  * 覆盖：
  *   1. 每个块的 example 必须能通过它自己的 schema（示例不能骗模型）
@@ -21,13 +21,9 @@ import {
 } from "../src/lib/chat/block-examples";
 import { buildChatSystemPrompt } from "../src/lib/chat/system-prompt";
 
-ensureExtensions();
+import { check } from "./_harness";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+ensureExtensions();
 
 // ── 1. 示例必须通过自己的 schema ────────────────────────────────
 const validated = validateBlockExamples();
@@ -262,6 +258,3 @@ for (const sample of [
     `  ${sample}\n    正则=[${byRule.join(",") || "-"}]  词法=[${byLexical.join(",") || "-"}]`,
   );
 }
-
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

@@ -6,7 +6,7 @@
  *   2. 复制与下载用的文本 == 代码原文（递归提取，不能多出 / 少掉字符）；
  *   3. 语言识别正确（决定标题栏标签与下载后缀）。
  *
- * 跑法：npx tsx verify/code-block.ts
+ * 跑法：npx vitest run verify/code-block.test.ts
  */
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -14,11 +14,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Markdown } from "../src/lib/chat/markdown";
 import { codeLanguage, codeText } from "../src/components/render/CodeBlock";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+import { check } from "./_harness";
 
 const CODE = "const a = 1;\nconsole.log(a);";
 
@@ -70,6 +66,3 @@ check(
   codeLanguage(createElement("code", {})) === undefined &&
     codeLanguage("纯文本") === undefined,
 );
-
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

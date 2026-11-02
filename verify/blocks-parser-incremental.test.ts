@@ -13,6 +13,8 @@
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { BlockSchema } from "../src/lib/chat/blocks-schema";
 
+import { check } from "./_harness";
+
 const fence = (t: string) =>
   `\`\`\`chart\n{"kind":"chart","id":"ignored","chartType":"line","title":"${t}","data":[{"m":"1月","v":10},{"m":"2月","v":20}],"xKey":"m","yKeys":["v"]}\n\`\`\``;
 const full = `开头说明。\n${fence("图一")}\n中间说明\n${fence("图二")}\n结尾说明`;
@@ -23,12 +25,6 @@ const frames: string[] = [];
 for (const ch of full) {
   acc += ch;
   frames.push(acc);
-}
-
-let failed = 0;
-function check(label: string, ok: boolean, extra = "") {
-  if (!ok) failed++;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${label}${extra ? `  ${extra}` : ""}`);
 }
 
 // ── 1. id 跨帧稳定 ──────────────────────────────────────────────
@@ -77,6 +73,3 @@ console.log(
     `每帧重解析 ≈ ${(perParse * frames.length * fenceCount).toFixed(1)} ms，` +
     `走缓存 ≈ ${(perParse * fenceCount).toFixed(2)} ms`,
 );
-
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

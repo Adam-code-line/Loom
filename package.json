@@ -8,12 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "verify:blocks": "tsx verify/blocks-parser-incremental.ts",
-    "verify:prompt": "tsx verify/prompt-engineering.ts",
-    "verify:observability": "tsx verify/observability.ts",
-    "verify:theme": "tsx verify/theme-tokens.ts",
-    "verify:code": "tsx --tsconfig verify/tsconfig.json verify/code-block.ts",
-    "verify:tools": "tsx verify/tool-blocks.ts",
+    "verify": "vitest run",
+    "verify:watch": "vitest",
     "log:emit-stats": "tsx verify/emit-stats.ts",
     "db:status": "tsx scripts/db-status.ts",
     "db:studio": "prisma studio",
@@ -63,7 +59,8 @@
     "prisma": "^5.22.0",
     "tailwindcss": "3.4.17",
     "tsx": "^4.19.2",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vitest": "^5.0.5"
   },
   "packageManager": "pnpm@9.10.0",
   "engines": {

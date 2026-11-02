@@ -1,7 +1,0 @@
-{
-  "//": "给 tsx 用的：根 tsconfig 的 jsx 是 preserve（Next 要求），esbuild 在 preserve 下会退化成经典 JSX（React.createElement），于是 tsx 里渲染组件会报 React is not defined。verify 脚本要渲染真实组件，所以这里单独开成自动 runtime。根 tsconfig 不动。",
-  "extends": "../tsconfig.json",
-  "compilerOptions": {
-    "jsx": "react-jsx"
-  }
-}

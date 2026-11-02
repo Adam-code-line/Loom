@@ -1,7 +1,7 @@
 /**
  * 首页（Landing）数据自检：纯逻辑，不需要 API Key。
  *
- *   npx tsx verify/landing.ts
+ *   npx vitest run verify/landing.test.ts
  *
  * 覆盖：
  *   1. 数据文件里展示的每一个块 kind，都在 Registry 里真实注册过
@@ -17,13 +17,9 @@ import { ensureExtensions } from "../src/lib/extensions/loader";
 import { listBlocks } from "../src/lib/extensions/registry";
 import { landing } from "../src/content/landing";
 
-ensureExtensions();
+import { check } from "./_harness";
 
-let failed = 0;
-function check(name: string, ok: boolean, detail?: string): void {
-  if (!ok) failed += 1;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`);
-}
+ensureExtensions();
 
 // ── 1. 块 kind 必须真实存在 ────────────────────────────────────
 const registered = new Set(listBlocks().map((b) => b.kind));
@@ -108,5 +104,3 @@ check(
 
 console.log(`\n已注册块：${[...registered].join("、")}`);
 console.log(`首页展示：${showcase.map((b) => b.kind).join("、")}`);
-console.log(failed === 0 ? "\n全部通过" : `\n${failed} 项失败`);
-process.exit(failed === 0 ? 0 : 1);

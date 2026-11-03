@@ -126,6 +126,76 @@ model Snapshot {
   @@index([createdAt])
 }
 
+/// 文档：一份可以继续写的稿子。
+///
+/// 与 Artifact 的分工：工件是"一批块的收藏"（blocks 是拍平的 JSON 节点，没有原文），
+/// 文档是"一篇稿子"（content 是 markdown 原文，blocks 只是派生索引）。
+/// 两者共用渲染器、编辑原语与发布快照机制，但**事实来源不同**，所以不合并
+/// （理由见 docs/文档系统方案.md §4.1）。
+///
+/// content 是唯一事实来源：块就是正文里的 ```fence```，与 Message.content 同构。
+/// blocks 是派生索引（用途见 Block 的注释），解析规则升级后重建一次即可对齐。
+///
+/// sourceConversationId / sourceMessageIds 刻意**不是外键**：定稿即断开，
+/// 删掉会话不该连带删掉用户存下来的文档。
+model Document {
+  id      String  @id @default(cuid())
+  title   String  @default("未命名文档")
+  content String  @default("")
+  /// 派生索引：ParsedBlock[] 的 JSON。
+  blocks  String  @default("[]")
+  /// 目录：null = 根。层级由 UI 限制（3 层），这里不限制。
+  folderId String?
+  folder   Folder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  pinned   Boolean @default(false)
+  /// 草稿区：同一会话最多一份（应用侧保证），不进 /docs 的主列表。
+  inbox    Boolean @default(false)
+  /// 标签用 JSON 字符串而不是 String[]：遵守本文件开头的约束 #2（不用数据库专有类型）。
+  tags     String  @default("[]")
+  /// 溯源：来自哪个会话的哪几条消息（JSON 字符串数组）。定稿后只读展示。
+  sourceConversationId String?
+  sourceMessageIds     String  @default("[]")
+  /// 发布：与 Artifact 同一套（冻结快照 + shareId），P2 才接。
+  shareId     String?   @unique
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  revisions   DocumentRevision[]
+
+  @@index([updatedAt])
+  @@index([folderId])
+}
+
+/// 文档修订：整份快照，只在"定稿 / 手动快照 / 发布 / 导入"时写一行。
+///
+/// 不做逐键版本：文档是长文本，逐键版本会爆炸且没有语义
+/// （前端的防抖保存已经把 400ms 内的改动合并了）。
+model DocumentRevision {
+  id         String   @id @default(cuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  content    String
+  blocks     String   @default("[]")
+  /// "定稿" / "手动快照" / "发布" / "导入"
+  note       String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([documentId, createdAt])
+}
+
+/// 文档目录树。3 层够用（个人文档规模），不做无限嵌套拖拽。
+model Folder {
+  id       String   @id @default(cuid())
+  name     String
+  parentId String?
+  parent   Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children Folder[] @relation("FolderTree")
+  order    Int      @default(0)
+  docs     Document[]
+
+  @@index([parentId, order])
+}
+
 /// 扩展元数据：把 Registry 里扫描到的扩展持久化一份，
 /// 用于「扩展管理」页展示来源（内置 / 用户）与启用状态。
 /// 注意：Registry 才是扩展是否"真的存在"的事实来源，

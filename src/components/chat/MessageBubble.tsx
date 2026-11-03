@@ -5,7 +5,7 @@ import { User2 } from "lucide-react";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import { ThinkingIndicator } from "./ThinkingIndicator";
-import { MessageToArtifactButton } from "./BlockActions";
+import { MessageToArtifactButton, MessageToDocButton } from "./BlockActions";
 import { ChatBlock, MessageBlockContext } from "./ChatBlock";
 import type { ChatMessage } from "@/lib/chat/types";
 
@@ -121,7 +121,14 @@ function AssistantBody({
             {!message.done && (
               <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
             )}
-            <MessageToArtifactButton blocks={blocks} />
+            {/* 两个出口并列：存成文档（原文，可搜索/导出）与转工件（块，可发布）。
+                只有回答定型后才给——流式途中存下来的是半句话。 */}
+            {message.done ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <MessageToDocButton messageId={message.id} />
+                <MessageToArtifactButton blocks={blocks} />
+              </div>
+            ) : null}
           </>
         )}
       </MessageBlockContext>

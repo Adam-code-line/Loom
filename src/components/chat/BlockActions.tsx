@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, Loader2, Pencil, X } from "lucide-react";
+import { ArrowUpRight, FilePlus2, Loader2, Pencil, X } from "lucide-react";
 
 import { createAndSave } from "@/lib/artifacts/store";
 import { draftFromBlock, draftFromBlocks } from "@/lib/artifacts/promote";
@@ -111,6 +111,73 @@ export function BlockActions({
 }
 
 /**
+ * 整条回答 → 文档（P0 的核心入口）。
+ *
+ * 与「转工件」的分工：
+ *   - 转工件 = 把块收进一个**页面**（带主题、可发布、逐块精修）；
+ *   - 存为文档 = 把这条回答的**原文**存成一篇稿子（markdown + 围栏，可搜索、可导出）。
+ *
+ * 第一次点会建一份**本会话的草稿**（inbox），之后在同一会话里再点会**追加**进那份
+ * （服务端按 messageId 去重，重复点不会灌两遍）。草稿在 /docs 里单独一组，
+ * 觉得可以了就点「移出草稿」正式化（决策 #1：隐式收集篮 + 显式定稿）。
+ *
+ * 为什么跳转：与「转工件」保持一致，用户点完要能看到结果；留在对话里
+ * 只能弹一句"已保存"，还得自己去列表里找。
+ */
+export function MessageToDocButton({ messageId }: { messageId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageId, inbox: true }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { document?: { id?: string } };
+      if (!data.document?.id) throw new Error("服务端没有返回文档 id");
+      router.push(`/docs/${data.document.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "保存失败");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => void save()}
+        disabled={busy}
+        title="把这条回答存成文档（进本会话草稿，可在文档页移出草稿正式化）"
+        className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+      >
+        {busy ? (
+          <Loader2 className="size-3 animate-spin" />
+        ) : (
+          <FilePlus2 className="size-3" />
+        )}
+        存为文档
+      </button>
+      {error ? (
+        <span className="mt-2 max-w-40 truncate text-[11px] text-destructive" title={error}>
+          {error}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
  * 整条消息 → 一个工件（多个块）。
  *
  * 文字变 text 区块、图表变 chart 区块，按对话里的顺序拼起来，
@@ -131,7 +198,7 @@ export function MessageToArtifactButton({ blocks }: { blocks: ParsedBlock[] }) {
       onClick={() => void promote(draft)}
       disabled={busy}
       title="把这条回复里的文字与图表按原顺序收集成工件，可在工作台里逐块编辑"
-      className="mt-2 inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+      className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
     >
       {busy ? (
         <Loader2 className="size-3 animate-spin" />

@@ -1,0 +1,123 @@
+import Link from "next/link";
+import { ArrowLeft, FileText } from "lucide-react";
+
+import { DocActions } from "@/components/docs/DocActions";
+import { DocTitle } from "@/components/docs/DocTitle";
+import { DocumentBody } from "@/components/docs/DocumentBody";
+import { prisma } from "@/lib/db";
+import { toDoc, toDocSummary } from "@/lib/db-mappers";
+import { formatRelativeTime } from "@/lib/format";
+
+/**
+ * 文档阅读页 /docs/[id]
+ *
+ * RSC 直查一条记录（阅读页没有实时性要求）：首屏 HTML 里就带正文，
+ * 不先闪一帧骨架屏。正文交给客户端的 `DocumentBody` 解析：
+ * 块渲染器依赖扩展注册表，且要跟着 Registry 变化，放在客户端更稳。
+ *
+ * 查不到时给一个能看懂的出口而不是 404：用户常在"删掉后按后退"时撞上这一页。
+ */
+export const dynamic = "force-dynamic";
+
+export default async function DocPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const row = await prisma.document.findUnique({ where: { id } });
+
+  if (!row) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center">
+        <FileText className="size-5 text-muted-foreground" />
+        <p className="text-sm text-muted-foreground">
+          没有找到这份文档，它可能已经被删除。
+        </p>
+        <Link
+          href="/docs"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition hover:opacity-90"
+        >
+          <ArrowLeft className="size-3.5" />
+          回到文档列表
+        </Link>
+      </div>
+    );
+  }
+
+  const doc = toDoc(row);
+  const { blockCount } = toDocSummary(row);
+
+  // 来源会话只用来显示一个标题：sourceConversationId 不是外键，
+  // 会话被删了这条链接指向的页面会自己给"会话不存在"，这里不做额外判断。
+  const source = doc.sourceConversationId
+    ? await prisma.conversation.findUnique({
+        where: { id: doc.sourceConversationId },
+        select: { id: true, title: true },
+      })
+    : null;
+
+  return (
+    <div className="min-h-screen bg-transparent">
+      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link
+              href="/docs"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-foreground/12 bg-card text-muted-foreground transition hover:text-foreground"
+              title="回到文档列表"
+            >
+              <ArrowLeft className="size-3.5" />
+            </Link>
+            <span className="truncate text-sm font-medium text-foreground">文档</span>
+            {doc.inbox ? (
+              <span className="shrink-0 rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                草稿
+              </span>
+            ) : null}
+            {doc.pinned ? (
+              <span className="shrink-0 text-[10px] text-brand">置顶</span>
+            ) : null}
+          </div>
+
+          <DocActions id={doc.id} inbox={doc.inbox} title={doc.title} />
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-3xl px-4 py-10">
+        <DocTitle id={doc.id} title={doc.title} />
+
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+          <span>{blockCount} 块</span>
+          <span aria-hidden>·</span>
+          <span>更新于 {formatRelativeTime(doc.updatedAt)}</span>
+          {doc.tags.length > 0 ? (
+            <>
+              <span aria-hidden>·</span>
+              <span>{doc.tags.map((tag) => `#${tag}`).join(" ")}</span>
+            </>
+          ) : null}
+          {doc.sourceConversationId ? (
+            <>
+              <span aria-hidden>·</span>
+              <span>
+                来源：
+                <Link
+                  href={`/c/${doc.sourceConversationId}`}
+                  className="underline decoration-foreground/25 underline-offset-4 transition hover:text-foreground"
+                  title="回到来源对话（内容已断开，之后的改动不会同步）"
+                >
+                  {source?.title ?? "一段对话"}
+                </Link>
+              </span>
+            </>
+          ) : null}
+        </div>
+
+        <div className="mt-8">
+          <DocumentBody docId={doc.id} content={doc.content} />
+        </div>
+      </main>
+    </div>
+  );
+}

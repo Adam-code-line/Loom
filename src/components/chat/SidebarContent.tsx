@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  FileText,
   FolderOpen,
   LayoutTemplate,
   Loader2,
@@ -39,7 +40,8 @@ import type { Artifact } from "@/lib/artifacts/types";
 /** 侧边栏里的固定导航：对话之外的几条主路径。 */
 const NAV_ITEMS = [
   // 没有"新建工件"入口：工件只能从对话里收藏（对话中块上的「转工件」），
-  // 空手建一个空仓库没有意义。
+  // 空手建一个空仓库没有意义。文档同理：只能由回答定稿而来。
+  { href: "/docs", label: "文档", icon: FileText },
   { href: "/projects", label: "我的项目", icon: FolderOpen },
   { href: "/settings/extensions", label: "扩展管理", icon: Puzzle },
 ] as const;

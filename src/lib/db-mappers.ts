@@ -1,6 +1,8 @@
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import type { ChatMessage } from "@/lib/chat/types";
 import type { Artifact, ArtifactBlockNode } from "@/lib/artifacts/types";
+import type { Doc, DocSummary } from "@/lib/documents/types";
+import { markdownToPlainText } from "@/lib/format";
 
 /**
  * 数据库行 ↔ 应用对象的翻译层。
@@ -131,6 +133,100 @@ export function deriveBlockRows(
     payload: JSON.stringify(block),
     ordinal,
   }));
+}
+
+/* ----------------------------- 文档 ----------------------------- */
+
+export interface DocumentRow {
+  id: string;
+  title: string;
+  content: string;
+  blocks: string;
+  inbox: boolean;
+  pinned: boolean;
+  tags: string;
+  folderId: string | null;
+  sourceConversationId: string | null;
+  sourceMessageIds: string;
+  shareId: string | null;
+  publishedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** 解析 JSON 字符串数组（tags / sourceMessageIds）；任何损坏都退化为空数组。 */
+export function parseStringArray(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function toDoc(row: DocumentRow): Doc {
+  return {
+    id: row.id,
+    title: row.title,
+    content: row.content,
+    inbox: row.inbox,
+    pinned: row.pinned,
+    tags: parseStringArray(row.tags),
+    folderId: row.folderId ?? undefined,
+    sourceConversationId: row.sourceConversationId ?? undefined,
+    sourceMessageIds: parseStringArray(row.sourceMessageIds),
+    createdAt: row.createdAt.getTime(),
+    updatedAt: row.updatedAt.getTime(),
+    publishedAt: row.publishedAt ? row.publishedAt.getTime() : undefined,
+    shareId: row.shareId ?? undefined,
+  };
+}
+
+/** 列表形态：不带正文（正文可能有几十 KB），只给摘要与块数。 */
+export function toDocSummary(row: DocumentRow): DocSummary {
+  let blockCount = 0;
+  try {
+    const parsed: unknown = JSON.parse(row.blocks);
+    if (Array.isArray(parsed)) blockCount = parsed.length;
+  } catch {
+    // 索引坏了不影响列表：块数退化成 0，摘要仍从 content 算。
+  }
+
+  return {
+    id: row.id,
+    title: row.title,
+    inbox: row.inbox,
+    pinned: row.pinned,
+    tags: parseStringArray(row.tags),
+    folderId: row.folderId ?? undefined,
+    sourceConversationId: row.sourceConversationId ?? undefined,
+    createdAt: row.createdAt.getTime(),
+    updatedAt: row.updatedAt.getTime(),
+    excerpt: markdownToPlainText(row.content, 140),
+    blockCount,
+  };
+}
+
+export function docWriteData(doc: Doc) {
+  return {
+    id: doc.id,
+    title: doc.title,
+    content: doc.content,
+    blocks: deriveDocumentBlocks(doc.content),
+    inbox: doc.inbox,
+    pinned: doc.pinned,
+    tags: JSON.stringify(doc.tags),
+    folderId: doc.folderId ?? null,
+    sourceConversationId: doc.sourceConversationId ?? null,
+    sourceMessageIds: JSON.stringify(doc.sourceMessageIds),
+  };
+}
+
+/** content 的派生索引（与 deriveBlockRows 同构：坏的围栏就是不会成为块）。 */
+export function deriveDocumentBlocks(content: string): string {
+  return JSON.stringify(parseBlocks(content));
 }
 
 /* ----------------------------- 杂项 ----------------------------- */

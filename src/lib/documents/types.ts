@@ -1,0 +1,70 @@
+/**
+ * 文档（Document）—— 一份可以继续写的稿子。
+ *
+ * 关键约定（与 Artifact 的分工，见 docs/文档系统方案.md §4.1）：
+ *   - `content` 是**唯一事实来源**：markdown 原文，块就是正文里的 ```fence```。
+ *   - `blocks` 不进这个接口：它是服务端派生索引，客户端永远重新解析 content。
+ *   - 没有 themeId：文档不带主题（决策 #4），阅读态统一用应用主题。
+ *
+ * 与消息同构的好处：`parseBlocks(content)` 直接就能渲染，
+ * 导出 md 就是 content 本身，diff 就是文本 diff。
+ */
+
+export interface Doc {
+  id: string;
+  title: string;
+  /** markdown 原文。 */
+  content: string;
+  /** 草稿区：同一会话最多一份，不进 /docs 主列表。 */
+  inbox: boolean;
+  pinned: boolean;
+  tags: string[];
+  folderId?: string;
+  /** 溯源：来自哪个会话（定稿后只读展示，删会话不影响文档）。 */
+  sourceConversationId?: string;
+  /** 已经收进来的消息 id（重复「存为文档」据此去重）。 */
+  sourceMessageIds: string[];
+  createdAt: number;
+  updatedAt: number;
+  publishedAt?: number;
+  shareId?: string;
+}
+
+/**
+ * 列表用的轻量形态：**不带 content**。
+ *
+ * 文档正文可能几 KB 到几十 KB，列表只要摘要；把正文一起下发会让
+ * `/docs` 的首屏载荷随文档数线性膨胀。搜索（P0 的服务端 contains）也不需要它。
+ */
+export interface DocSummary {
+  id: string;
+  title: string;
+  inbox: boolean;
+  pinned: boolean;
+  tags: string[];
+  folderId?: string;
+  sourceConversationId?: string;
+  createdAt: number;
+  updatedAt: number;
+  /** 正文摘要（`markdownToPlainText` 的结果）。 */
+  excerpt: string;
+  /** 块数量，用来在列表上给出"这一份有多少内容"的量感。 */
+  blockCount: number;
+}
+
+export function createDoc(partial?: Partial<Doc>): Doc {
+  const now = Date.now();
+  return {
+    id: partial?.id ?? `doc_${Math.random().toString(36).slice(2, 10)}`,
+    title: partial?.title ?? "未命名文档",
+    content: partial?.content ?? "",
+    inbox: partial?.inbox ?? false,
+    pinned: partial?.pinned ?? false,
+    tags: partial?.tags ?? [],
+    folderId: partial?.folderId,
+    sourceConversationId: partial?.sourceConversationId,
+    sourceMessageIds: partial?.sourceMessageIds ?? [],
+    createdAt: partial?.createdAt ?? now,
+    updatedAt: partial?.updatedAt ?? now,
+  };
+}

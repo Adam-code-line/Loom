@@ -3,6 +3,7 @@ import type { ChatMessage } from "@/lib/chat/types";
 import type { Artifact, ArtifactBlockNode } from "@/lib/artifacts/types";
 import type { Doc, DocSummary } from "@/lib/documents/types";
 import { markdownToPlainText } from "@/lib/format";
+import { buildSearchText } from "@/lib/search/tokenize";
 
 /**
  * 数据库行 ↔ 应用对象的翻译层。
@@ -215,6 +216,8 @@ export function docWriteData(doc: Doc) {
     title: doc.title,
     content: doc.content,
     blocks: deriveDocumentBlocks(doc.content),
+    // 检索列跟着正文一起写：它是派生数据，单独漏更新就会出现"改了却搜不到"。
+    searchText: buildSearchText({ title: doc.title, content: doc.content, tags: doc.tags }),
     inbox: doc.inbox,
     pinned: doc.pinned,
     tags: JSON.stringify(doc.tags),

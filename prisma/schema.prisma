@@ -144,6 +144,9 @@ model Document {
   content String  @default("")
   /// 派生索引：ParsedBlock[] 的 JSON。
   blocks  String  @default("[]")
+  /// 检索列：应用侧用 `lib/search/tokenize` 切好、空格分隔（PG 自带分词不切中文）。
+  /// 索引是手写 SQL 建的表达式 GIN —— Prisma schema 不支持表达式索引，见 prisma/sql/。
+  searchText String @default("")
   /// 目录：null = 根。层级由 UI 限制（3 层），这里不限制。
   folderId String?
   folder   Folder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
@@ -161,9 +164,29 @@ model Document {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   revisions   DocumentRevision[]
+  snapshots   DocSnapshot[]
 
   @@index([updatedAt])
   @@index([folderId])
+}
+
+/// 文档的公开分享快照：发布瞬间把 content 冻结一份。
+///
+/// 为什么不复用 `Snapshot`：那张表的 `artifactId` 是非空外键，还带 `themeId`
+/// （文档没有主题，决策 #4）。硬塞成"二选一"会让两张表的字段互相污染，
+/// 分享页也要在两套字段间猜。多一张小表，语义干净得多（方案 §7 问题 5）。
+model DocSnapshot {
+  id         String   @id @default(cuid())
+  shareId    String   @unique
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  title      String
+  content    String
+  blocks     String   @default("[]")
+  views      Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([documentId, createdAt])
 }
 
 /// 文档修订：整份快照，只在"定稿 / 手动快照 / 发布 / 导入"时写一行。

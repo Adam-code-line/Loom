@@ -2,6 +2,8 @@ import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
 import { docWriteData, toDoc, toDocSummary } from "@/lib/db-mappers";
 import { composeDraft, mergeIntoDoc } from "@/lib/documents/compose";
+import { snapshotDocument } from "@/lib/documents/revisions";
+import { searchDocumentIds } from "@/lib/documents/search";
 import { createDoc } from "@/lib/documents/types";
 import type { Doc } from "@/lib/documents/types";
 
@@ -25,23 +27,38 @@ const LIST_LIMIT = 200;
 export const GET = route(async (req: Request): Promise<Response> => {
   const url = new URL(req.url);
   const keyword = (url.searchParams.get("q") ?? "").trim();
+  const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
+  const skip = (page - 1) * LIST_LIMIT;
 
-  const rows = await prisma.document.findMany({
-    // 搜索先走服务端 contains（P0 不建索引）：文档没过百时这是最省事的正确做法。
-    // tsvector / MiniSearch 见 docs/文档系统方案.md §4.3。
-    where: keyword
-      ? {
-          OR: [
-            { title: { contains: keyword, mode: "insensitive" } },
-            { content: { contains: keyword, mode: "insensitive" } },
-          ],
-        }
-      : undefined,
-    orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
-    take: LIST_LIMIT,
-  });
+  if (keyword) {
+    // 有查询词就走分词检索：先拿有序的 id，再按 id 取行（顺序不能丢，那是相关度）。
+    const found = await searchDocumentIds(
+      keyword,
+      {},
+      { skip, take: LIST_LIMIT, sort: url.searchParams.get("sort") === "relevance" ? "relevance" : "recent" },
+    );
+    const rows = await prisma.document.findMany({ where: { id: { in: found.ids } } });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const ordered = found.ids
+      .map((id) => byId.get(id))
+      .filter((row): row is (typeof rows)[number] => Boolean(row));
+    return Response.json({
+      documents: ordered.map(toDocSummary),
+      total: found.total,
+      page,
+    });
+  }
 
-  return Response.json({ documents: rows.map(toDocSummary) });
+  const [rows, total] = await Promise.all([
+    prisma.document.findMany({
+      orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
+      skip,
+      take: LIST_LIMIT,
+    }),
+    prisma.document.count(),
+  ]);
+
+  return Response.json({ documents: rows.map(toDocSummary), total, page });
 });
 
 export const POST = route(async (req: Request): Promise<Response> => {
@@ -112,12 +129,15 @@ export const POST = route(async (req: Request): Promise<Response> => {
         content: merged.content,
         sourceMessageIds: merged.sourceMessageIds,
       };
+      const write = docWriteData(next);
       const row = await prisma.document.update({
         where: { id: existing.id },
         data: {
-          content: next.content,
-          blocks: docWriteData(next).blocks,
-          sourceMessageIds: docWriteData(next).sourceMessageIds,
+          content: write.content,
+          blocks: write.blocks,
+          // 正文追加了，检索列必须跟着重算，否则新内容搜不到。
+          searchText: write.searchText,
+          sourceMessageIds: write.sourceMessageIds,
         },
       });
       return Response.json({ document: toDoc(row), appended: true }, { status: 201 });
@@ -133,5 +153,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
   });
 
   const row = await prisma.document.create({ data: docWriteData(doc) });
+  // 定稿这一刻存一条版本：之后无论怎么改，"最初从对话里定下来的样子"都能找回来。
+  await snapshotDocument(row.id, "定稿");
   return Response.json({ document: toDoc(row) }, { status: 201 });
 });

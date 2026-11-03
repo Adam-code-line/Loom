@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
-import { deriveDocumentBlocks, toDoc } from "@/lib/db-mappers";
+import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
+import { buildSearchText } from "@/lib/search/tokenize";
 
 /**
  * /api/documents/[id]
@@ -68,9 +69,21 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     return jsonError("没有可更新的字段（title / content / pinned / inbox / tags / folderId）");
   }
 
-  if (typeof body?.baseUpdatedAt === "number") {
-    const current = await prisma.document.findUnique({ where: { id } });
-    if (!current) return jsonError(`文档不存在：${id}`, 404);
+  /**
+   * 需要读当前行的两种情况，合并成一次查询：
+   *   1. 乐观锁要比对 `updatedAt`；
+   *   2. 标题 / 正文 / 标签变了，检索列要按**合并后的**值重算
+   *      （只改了标题时，正文得从库里取）。
+   */
+  const touchesSearch =
+    typeof body?.title === "string" ||
+    typeof body?.content === "string" ||
+    Array.isArray(body?.tags);
+  const needsCurrent = typeof body?.baseUpdatedAt === "number" || touchesSearch;
+  const current = needsCurrent ? await prisma.document.findUnique({ where: { id } }) : null;
+  if (needsCurrent && !current) return jsonError(`文档不存在：${id}`, 404);
+
+  if (current && typeof body?.baseUpdatedAt === "number") {
     if (current.updatedAt.getTime() !== body.baseUpdatedAt) {
       // 409 带当前文档：前端可以直接把最新内容摆到用户面前，而不是只说"失败了"。
       return Response.json(
@@ -78,6 +91,16 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
         { status: 409 },
       );
     }
+  }
+
+  if (current && touchesSearch) {
+    data.searchText = buildSearchText({
+      title: typeof data.title === "string" ? data.title : current.title,
+      content: typeof data.content === "string" ? data.content : current.content,
+      tags: Array.isArray(body?.tags)
+        ? body.tags.filter((tag): tag is string => typeof tag === "string")
+        : parseStringArray(current.tags),
+    });
   }
 
   try {

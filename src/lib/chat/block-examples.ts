@@ -2,6 +2,9 @@ import MiniSearch from "minisearch";
 import { getBlock, listBlocks } from "@/lib/extensions/registry";
 import { LAYOUT_BLOCK_ORDER } from "@/components/blocks";
 import { listComponentBlockEntries } from "@/lib/chat/block-catalog";
+// 分词器在 P2 抽到了 `lib/search/tokenize.ts`：文档检索用同一套切法，
+// 两处各写一份迟早会出现"提示词能匹配、搜索匹配不上"。
+import { tokenize } from "@/lib/search/tokenize";
 
 /**
  * 提示词的"示例"与"区块清单"都从 Registry 生成 —— 任务 5a（成功率工程）的地基。
@@ -143,43 +146,6 @@ export function selectLayoutBlockKinds(userText: string, limit = 6): string[] {
 }
 
 /* ------------------------- 组件签名：词法预取（BM25） ------------------------- */
-
-/**
- * 中文分词器。
- *
- * MiniSearch 默认按"非单词字符"切分，对中文等于**整句当一个词**——
- * "用户常问的问题" 和文档里的 "常见问题" 永远对不上。所以必须自己切。
- * 浏览器原生 `Intl.Segmenter` 就够用（不用引分词库），退化时走 bigram。
- */
-const SEGMENTER =
-  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
-    ? new Intl.Segmenter("zh", { granularity: "word" })
-    : null;
-
-function tokenize(text: string): string[] {
-  const src = text.toLowerCase();
-  const out: string[] = [];
-
-  // 英文 / 数字：按连续段取，长度 1 的丢掉（"a" 这种噪声不参与打分）。
-  for (const m of src.matchAll(/[a-z0-9]+/g)) {
-    if (m[0].length >= 2) out.push(m[0]);
-  }
-
-  if (SEGMENTER) {
-    for (const part of SEGMENTER.segment(src)) {
-      const word = part.segment.trim();
-      // 单字也丢：中文里"的""了"这类字几乎出现在每个文档里，只会制造假命中。
-      if (word.length >= 2 && /[一-龥]/.test(word)) out.push(word);
-    }
-  } else {
-    // 退化：中文按 bigram 切，召回比整句好得多，代价是索引稍大。
-    for (const run of src.replace(/[^一-龥]/g, " ").split(/\s+/)) {
-      for (let i = 0; i + 2 <= run.length; i++) out.push(run.slice(i, i + 2));
-    }
-  }
-
-  return out;
-}
 
 interface ComponentDoc {
   id: string;

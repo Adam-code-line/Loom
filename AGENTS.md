@@ -38,11 +38,11 @@ AI 的回复不是"一段文字"，而是**一串类型化块**——流式解�
 | 图标 | lucide-react | |
 | 校验 | Zod 3 | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生 |
 | LLM | Vercel AI SDK 3 + `@ai-sdk/{openai,anthropic,google}` | 另有自写的 OpenAI-兼容适配，覆盖任意网关 |
-| 数据 | Prisma 5 + PostgreSQL 18（本机） | 10 张表（含 `Document` / `DocumentRevision` / `Folder`）。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
+| 数据 | Prisma 5 + PostgreSQL 18（本机） | 11 张表（含 `Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/*.test.ts`（255 条断言，`pnpm verify` 约 15s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts` |
+| 回归测试 | Vitest 5 | `verify/*.test.ts`（301 条断言，`pnpm verify` 约 17s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts` |
 
 **没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
 没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
@@ -80,7 +80,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 15s，255 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 17s，301 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
@@ -113,6 +113,8 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 | `theme-tokens.test.ts` | 两套模式的 `--chart-*` 都有值且真的翻转、渲染器无硬编码色值 |
 | `documents.test.ts` | 定稿：标题推断、带不带提问、**提问里的围栏被转义**、块序列不丢、坏围栏原样保留、Inbox 去重、摘要/块数 |
 | `document-edits.test.ts` | 写路径：删/移/插入、边界不吞块、未知字段与坏围栏不丢、插入骨架必须解析成真块、菜单不含页面积木 |
+| `folders.test.ts` | 目录树：排序与层深、父缺失/成环不丢节点、子孙集合、三种移动拒绝、面包屑、order |
+| `diff-search.test.ts` | 版本 diff（增/删/改/移动/超大降级）与切词（中文词 + bigram 兜底、标题加权、标签进索引） |
 | `code-block.test.ts` | 代码围栏渲染成 CodeBlock（不是裸 `pre`）、复制/下载拿到的是原文 |
 
 **不是测试、不会被 `pnpm verify` 收进去**（所以保持 `.ts` 后缀）：
@@ -136,11 +138,11 @@ src/
 ├── app/
 │   ├── c/[conversationId]/      对话主页（/c/new 新建）——产品主入口
 │   ├── workspace/[id]/          工件 = 块的仓库 / 收藏夹（只读浏览 + 移除 + 发布）
-│   ├── docs/                    文档 = 会话定稿出来的稿子（列表 + 阅读页，正文只读）
-│   ├── projects/                对话列表 + 工件列表
-│   ├── p/[shareId]/             公开分享（服务端组件，读快照，不依赖工作台）
+│   ├── docs/                    文档 = 会话定稿出来的稿子（目录树 + 标签筛选 + 分页 + 可写阅读页）
+│   ├── projects/                对话列表 + 文档区 + 工件列表
+│   ├── p/[shareId]/             公开分享（服务端组件，读快照；工件与文档共用一条路由）
 │   ├── settings/extensions/     扩展管理
-│   └── api/                     chat / models / conversations(+messages) / documents / artifacts / publish / extensions
+│   └── api/                     chat / models / conversations(+messages) / documents(+revisions/publish/export) / folders / artifacts / publish / extensions
 ├── content/
 │   └── landing.ts                  首页全部文案（改首页文字只改这里）
 ├── components/
@@ -148,7 +150,7 @@ src/
 │   ├── render/                  BlockScheduler + 各类块渲染器 + CodeBlock（语言标签 / 复制 / 下载）+ BlockEditPanel（Zod 表单，对话与文档共用）
 │   ├── blocks/                  工件白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text）
 │   ├── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
-│   ├── docs/                    DocEditor（写视图：插入块 / 源码模式 / 自动保存）/ DocBlock（块操作条）/ useDocumentEditor（防抖 + 冲突）/ DocList / DocTitle / DocActions
+│   ├── docs/                    DocEditor（写视图：插入块 / 源码模式 / 自动保存 / 删块撤销）/ DocBlock / useDocumentEditor（防抖 + 冲突 + reset）/ DocHistory（版本抽屉 + diff）/ DocShare（发布 + 复制链接）/ FolderTree / TagEditor / DocRowActions（置顶 + 移动）/ DocList / DocTitle / DocActions
 │   └── providers/               QueryProvider（Query + devtools + IndexedDB 持久化）
 ├── lib/
 │   ├── query-client.ts          ★ QueryClient 工厂（**服务端 per-request**）+ 持久化常量
@@ -160,7 +162,8 @@ src/
 │   ├── observability-node.ts    服务端：把 AsyncLocalStorage 注册进门面层（turn 上下文）
 │   ├── observability-pino.ts    服务端输出层：pino + redact + 落盘（只在 instrumentation 里 import）
 │   ├── artifacts/               types / store（模块级缓存 + 400ms 防抖落库）/ promote（对话→工件）/ themes / normalize
-│   ├── documents/               types / compose（消息→文档：标题、要不要带提问、Inbox 去重）/ serialize（删·移·插入·新块骨架）
+│   ├── documents/               types / compose（消息→文档：标题、带不带提问、Inbox 去重）/ serialize（删·移·插入·骨架）/ folders（树·层深·能否移动）/ search（ts_rank 原生 SQL）/ revisions（快照与保留策略）/ diff（行级 LCS）
+│   ├── search/tokenize.ts       ★ 全项目唯一分词：中文词 + bigram 双份（词典外的词靠 bigram 召回）
 │   ├── schema/inspector-fields  Zod → 编辑表单字段（同时服务对话就地编辑与提示词目录）
 │   ├── theme/tokens.ts          ★ 全项目颜色唯一来源
 │   ├── hooks/                   use-chat-stream（SSE 消费）/ use-conversation-sync（消息幂等同步）
@@ -272,6 +275,22 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 
 通路：回答上的「存为文档」→ `POST /api/documents`（查消息 → `compose.ts` 拼装 → 落库）→ 跳 `/docs/<id>`；
 文档页的改动 → `useDocumentEditor`（400ms 防抖）→ `PATCH` 整份 content → 服务端重算 blocks。
+
+### 5.4c 文档的整理 / 检索 / 版本 / 交付（P2）
+
+| 能力 | 落地方式 | 硬规矩 |
+| --- | --- | --- |
+| 目录 | `Folder` 扁平行 + `lib/documents/folders.ts` | 最多 3 层；删目录**级联删子目录、文档回根**（文档永不删）；移动必须过 `canMoveFolder`（防环 / 防超深），UI 拦不住直接发请求 |
+| 标签 | `tags` JSON 字符串，写前统一小写 + 去重 | 筛选必须 `tags contains "\"tag\""`（带引号），否则 `a` 会命中 `ab` |
+| 置顶 | `pinned` + `PATCH` | 列表行与阅读页都能改（整理是扫列表的动作） |
+| 检索 | `searchText` 列 + GIN 表达式索引 + `lib/documents/search.ts` | 切词只认 `lib/search/tokenize.ts`（中文词 + bigram 双份，词典外的词靠 bigram 召回）；SQL 里的 `'simple'::regconfig` 必须与 `prisma/sql/doc-search-index.sql` **逐字一致**，否则不走索引；默认按最近修改，`?sort=relevance` 才按 `ts_rank` |
+| 版本 | `DocumentRevision` + `lib/documents/revisions.ts` | 只在**手动 / 回滚前 / 发布 / 定稿**写；自动版本留 30 条，**手动版永久**；回滚前先存一条（回滚本身可撤回） |
+| 撤销 | `DocEditor` 的 5 秒 toast | 只做"删块可撤销"，不做整篇 undo（与自动保存、多标签页天然冲突） |
+| 导出 | `/api/documents/[id]/export?format=md` + 打印样式 | 导出必须与 `content` **逐字相等**（一旦拼装就说明正文混了东西）；打印靠 `print:hidden` + `break-inside-avoid` |
+| 分享 | `DocSnapshot` + `/p/[shareId]` | 快照冻结（改稿不影响已发链接）；重复发布复用同一 `shareId`；分享页不包 Provider（`INERT`） |
+
+两条一并遵守：**派生数据在写入点一起算**（`blocks` / `searchText` 随 content 更新，`docWriteData` 与 `PATCH` 两处）；
+历史文档的 `searchText` 用 `npx tsx scripts/backfill-doc-search.ts` 回填（幂等）。
 
 ### 5.5 对话缓存（TanStack Query）
 
@@ -563,6 +582,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/测试体系方案.md` | 动 `verify/`、或问"要不要加测试框架"时（P1 已实施：§10 是实施记录，§11 是待定提案） |
 | `docs/文档系统方案.md` | 动 `src/lib/documents/*` / `/api/documents` / `/docs` 时，或想推进 P2 目录与检索（**P0 + P1 已实施**：§12 定稿、§13 写路径；含开源编辑器选型与五条已定决策） |
 | `docs/文档写路径实施说明.md` | 改文档写入（`serialize` / `patchBlockContent` / 自动保存 / 乐观锁）前必读：三条写路径各自的算法、不变量、代价 |
+| `docs/文档系统P2方案.md` | 动目录 / 标签 / 检索 / 版本 / 分享时（**P2 已实施**，§9 是实施记录：六处实现时才想清楚的取舍） |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
 | `docs/对话缓存方案.md` | 动对话/消息缓存（§13 五步实施记录、§14 侧边栏占位细节）；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |

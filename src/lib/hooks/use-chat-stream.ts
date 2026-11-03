@@ -12,10 +12,12 @@ import type { ChatMessage, ChatUsage } from "@/lib/chat/types";
  * 一帧内到达多个 delta 只提交一次，且不会在标签页隐藏时继续空转
  * （隐藏页 rAF 会暂停——文本攒在缓冲里，`done` / `abort` 时强制 flush，不丢字）。
  *
- * 服务端渲染 / 测试环境没有 rAF，退化成 16ms 的定时器（约 60fps 的等价节奏）。
+ * 判断"有没有帧调度器"要看 `requestAnimationFrame` 本身，而不是 `window`：
+ * jsdom 默认有 window 却没有 rAF（要开 `pretendToBeVisual`），按 window 判会漏，
+ * 下一行照样 `ReferenceError`。没有就降级成 16ms 定时器（约 60fps 的等价节奏）。
  */
 function scheduleFrame(run: () => void): () => void {
-  if (typeof window === "undefined") {
+  if (typeof requestAnimationFrame !== "function") {
     const timer = setTimeout(run, 16);
     return () => clearTimeout(timer);
   }

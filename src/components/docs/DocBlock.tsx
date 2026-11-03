@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 
 import { BlockScheduler } from "@/components/render/BlockScheduler";
@@ -16,8 +16,8 @@ import type { ParsedBlock } from "@/lib/chat/blocks-parser";
  *   - 文档里的操作条多了"上移 / 下移"，那是"重排"需求的入口。
  * 编辑面板本身是共用的 `render/BlockEditPanel`，所以两边的表单永远一致。
  *
- * 删除用原生 confirm：P1 还没有版本历史（P2），删掉一块就真没了。
- * 等 §12.5 的"版本 + diff"落地后，这里应该换成"删了还能撤回"的提示。
+ * 删除不再 confirm：P2 给了 5 秒撤销（`DocEditor` 底部的 toast），
+ * 弹确认框问一次、点掉之后仍然不可恢复，是两头都不讨好。
  */
 export function DocBlock({
   block,
@@ -38,10 +38,10 @@ export function DocBlock({
   const canEdit = editableProps(block) !== null;
 
   return (
-    <div className="group/docblock relative">
+    <div className="group/docblock relative break-inside-avoid">
       <BlockScheduler block={block} />
 
-      <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-0.5 rounded-md border border-foreground/12 bg-card/95 p-0.5 opacity-0 shadow-panel backdrop-blur-sm transition group-hover/docblock:pointer-events-auto group-hover/docblock:opacity-100 group-focus-within/docblock:pointer-events-auto group-focus-within/docblock:opacity-100">
+      <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-0.5 rounded-md border border-foreground/12 bg-card/95 p-0.5 opacity-0 shadow-panel backdrop-blur-sm transition group-hover/docblock:pointer-events-auto group-hover/docblock:opacity-100 group-focus-within/docblock:pointer-events-auto group-focus-within/docblock:opacity-100 print:hidden">
         {canEdit ? (
           <ToolButton
             label={editing ? "收起编辑" : "编辑这个块"}
@@ -57,14 +57,7 @@ export function DocBlock({
         <ToolButton label="下移" onClick={() => onMove(1)} disabled={!canMoveDown}>
           <ArrowDown className="size-3" />
         </ToolButton>
-        <ToolButton
-          label="删除这一块"
-          danger
-          onClick={() => {
-            // 删除会改原文，给一次确认：P1 没有版本历史可以回滚。
-            if (window.confirm("删除这一块？删掉的内容不会保留。")) onDelete();
-          }}
-        >
+        <ToolButton label="删除这一块" danger onClick={onDelete}>
           <Trash2 className="size-3" />
         </ToolButton>
       </div>
@@ -93,7 +86,7 @@ function ToolButton({
   disabled?: boolean;
   active?: boolean;
   danger?: boolean;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <button

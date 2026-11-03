@@ -29,10 +29,14 @@ export interface DocumentEditorState {
   content: string;
   status: SaveStatus;
   error: string | null;
+  /** 服务端认可的最新 `updatedAt`：回滚 / 历史要比对它。 */
+  updatedAt: number;
   /** 冲突时服务端的那一份（给"以服务端为准"用）；没有冲突时为 null。 */
   conflictDoc: Doc | null;
   /** 写入新内容并排一次保存。 */
   update: (next: string) => void;
+  /** 直接替换内容且**不触发保存**（回滚之后用：服务端已经写好了）。 */
+  reset: (next: string, nextUpdatedAt: number) => void;
   /** 立刻保存（跳转/发布前用）。 */
   flush: () => void;
   /** 冲突后接受服务端版本，丢弃本地改动。 */
@@ -54,6 +58,7 @@ export function useDocumentEditor({
   const [status, setStatus] = useState<SaveStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [conflictDoc, setConflictDoc] = useState<Doc | null>(null);
+  const [updatedAt, setUpdatedAt] = useState(initialUpdatedAt);
 
   const contentRef = useRef(initialContent);
   /** 最后成功落库的内容：与它相同就不必发请求（重复保存 = 白写一次库）。 */
@@ -93,7 +98,10 @@ export function useDocumentEditor({
       }
 
       const data = (await res.json()) as { document?: Doc };
-      if (data.document) baseRef.current = data.document.updatedAt;
+      if (data.document) {
+        baseRef.current = data.document.updatedAt;
+        setUpdatedAt(data.document.updatedAt);
+      }
       savedRef.current = next;
       if (unmountedRef.current) return;
       setStatus("saved");
@@ -146,10 +154,27 @@ export function useDocumentEditor({
     savedRef.current = doc.content;
     baseRef.current = doc.updatedAt;
     setContent(doc.content);
+    setUpdatedAt(doc.updatedAt);
     setConflictDoc(null);
     setStatus("saved");
     setError(null);
   }, [conflictDoc]);
+
+  const reset = useCallback((next: string, nextUpdatedAt: number) => {
+    // 服务端已经写好了（回滚），这里只对齐内存：不排保存，否则会把刚回滚的内容再写一遍。
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    contentRef.current = next;
+    savedRef.current = next;
+    baseRef.current = nextUpdatedAt;
+    setContent(next);
+    setUpdatedAt(nextUpdatedAt);
+    setStatus("saved");
+    setError(null);
+    setConflictDoc(null);
+  }, []);
 
   const overwrite = useCallback(() => {
     const doc = conflictDoc;
@@ -185,5 +210,16 @@ export function useDocumentEditor({
     return () => window.removeEventListener("beforeunload", handler);
   }, []);
 
-  return { content, status, error, conflictDoc, update, flush, takeServer, overwrite };
+  return {
+    content,
+    status,
+    error,
+    updatedAt,
+    conflictDoc,
+    update,
+    reset,
+    flush,
+    takeServer,
+    overwrite,
+  };
 }

@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, Code2, Loader2, Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Check, ChevronDown, Code2, Loader2, Plus, RotateCcw } from "lucide-react";
 
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
@@ -14,6 +14,7 @@ import {
 } from "@/lib/documents/serialize";
 
 import { DocBlock } from "./DocBlock";
+import { DocHistory } from "./DocHistory";
 import { useDocumentEditor } from "./useDocumentEditor";
 
 /**
@@ -40,11 +41,37 @@ export function DocEditor({
   initialContent: string;
   initialUpdatedAt: number;
 }) {
-  const { content, status, error, conflictDoc, update, takeServer, overwrite } =
-    useDocumentEditor({ docId, initialContent, initialUpdatedAt });
+  const {
+    content,
+    status,
+    error,
+    updatedAt,
+    conflictDoc,
+    update,
+    reset,
+    takeServer,
+    overwrite,
+  } = useDocumentEditor({ docId, initialContent, initialUpdatedAt });
 
   const [sourceMode, setSourceMode] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  /** 删块后的 5 秒撤销：只保留"删之前的整份内容"，不依赖版本表。 */
+  const [undo, setUndo] = useState<{ prev: string; label: string } | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    };
+  }, []);
+
+  function removeBlock(blockId: string, label: string) {
+    const prev = content;
+    update(deleteBlock(content, blockId));
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setUndo({ prev, label });
+    undoTimerRef.current = setTimeout(() => setUndo(null), 5000);
+  }
 
   const blocks = useMemo(() => parseBlocks(content, { messageId: docId }), [content, docId]);
 
@@ -68,7 +95,7 @@ export function DocEditor({
   return (
     <div>
       {/* 工具条：左边是"加东西"，右边是"存到哪了" */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-2 print:hidden">
         <div className="flex items-center gap-1.5">
           <div className="relative">
             <button
@@ -132,6 +159,12 @@ export function DocEditor({
           {!sourceMode ? (
             <span className="text-[11px] text-muted-foreground">{blocks.length} 块</span>
           ) : null}
+          <DocHistory
+            docId={docId}
+            content={content}
+            updatedAt={updatedAt}
+            onRestored={(doc) => reset(doc.content, doc.updatedAt)}
+          />
           <SaveIndicator status={status} error={error} conflict={Boolean(conflictDoc)} />
         </div>
       </div>
@@ -200,7 +233,7 @@ export function DocEditor({
                 canMoveUp={index > 0}
                 canMoveDown={index < blocks.length - 1}
                 onMove={(direction) => update(moveBlock(content, block.id, direction))}
-                onDelete={() => update(deleteBlock(content, block.id))}
+                onDelete={() => removeBlock(block.id, `${index + 1} 块（${block.kind}）`)}
                 onPatch={(blockId, props) => {
                   const target = blocks.find((item) => item.id === blockId);
                   if (!target) return;
@@ -211,6 +244,26 @@ export function DocEditor({
           </div>
         </BlockContextProvider>
       )}
+
+      {/* 删块的撤销：P1 只能 confirm，删掉就真没了。这里给 5 秒后悔期，
+          不引入整篇 undo（那与自动保存、多标签页天然冲突）。 */}
+      {undo ? (
+        <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-foreground/12 bg-foreground px-3 py-2 text-[11px] text-background shadow-panel-lg print:hidden">
+          <span>已删除{undo.label}</span>
+          <button
+            type="button"
+            onClick={() => {
+              update(undo.prev);
+              setUndo(null);
+              if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+            }}
+            className="inline-flex items-center gap-1 rounded-full bg-background/15 px-2 py-0.5 font-medium transition hover:bg-background/25"
+          >
+            <RotateCcw className="size-3" />
+            撤销
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
 import { DocBlock } from "./DocBlock";
 import { DocHistory } from "./DocHistory";
 import { InsertBlockMenu } from "./InsertBlockMenu";
+import { MarkdownSourceEditor } from "./MarkdownSourceEditor";
 import { useDocumentEditor } from "./useDocumentEditor";
 
 /**
@@ -203,15 +204,11 @@ export function DocEditor({
       ) : null}
 
       {sourceMode ? (
-        <div className="mt-4">
-          <textarea
-            value={content}
-            onChange={(event) => update(event.target.value)}
-            spellCheck={false}
-            className="min-h-[480px] w-full resize-y rounded-xl border border-foreground/12 bg-card p-4 font-mono text-[13px] leading-relaxed text-foreground outline-none transition focus:border-primary/50"
-          />
+        <div>
+          <MarkdownSourceEditor value={content} onChange={update} />
           <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
             改的是事实来源：围栏写坏了不会被清洗，预览里会退化成源码文本（和对话里的降级行为一致）。
+            Tab / Shift+Tab 缩进，Ctrl/⌘+F 查找。
           </p>
         </div>
       ) : blocks.length === 0 ? (

@@ -65,10 +65,13 @@ function BlockEditor({ block, onClose }: { block: ParsedBlock; onClose: () => vo
 export function MessageBlockContext({
   messageId,
   onPatchBlock,
+  streaming,
   children,
 }: {
   messageId: string;
   onPatchBlock?: PatchBlockFn;
+  /** 这条消息是否还在生成。缺省继承面板级状态。 */
+  streaming?: boolean;
   children: React.ReactNode;
 }) {
   const parent = useBlockContext();
@@ -77,8 +80,9 @@ export function MessageBlockContext({
       ...parent,
       patch: (blockId, props) => onPatchBlock?.(messageId, blockId, props),
       canPatch: Boolean(onPatchBlock),
+      streaming: streaming ?? parent.streaming,
     }),
-    [parent, onPatchBlock, messageId],
+    [parent, onPatchBlock, messageId, streaming],
   );
   return <BlockContextProvider value={value}>{children}</BlockContextProvider>;
 }

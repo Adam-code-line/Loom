@@ -225,6 +225,9 @@ function ChatStream({
     [stream.editMessageContent],
   );
 
+  /** 消息区滚动容器：滚动跟随要直接读它的尺寸。 */
+  const mainRef = useRef<HTMLElement | null>(null);
+
   // 块的交互上下文：对话里的块（图表等）拿到它之后，就能"以用户身份"发起追问。
   // sendMessage 在生成中本就会自己拒绝，这里再给 canAsk 是为了让渲染器
   // 提前收起可点样式，避免出现"看着能点、点了没反应"。
@@ -235,14 +238,18 @@ function ChatStream({
       canAsk: !isStreaming,
       patch: () => {},
       canPatch: false,
+      // 面板级兜底：气泡会用自己的 message.done 覆盖它，这里只是给
+      // 不在消息里的块（预览 / 分享）一个明确语义。
+      streaming: isStreaming,
     }),
     [sendMessage, isStreaming],
   );
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      {/* 中部对话流（可滚动） */}
-      <main className="flex-1 overflow-y-auto px-4">
+      {/* 中部对话流（可滚动）。ref 交给 MessageList：跟随滚动需要读
+          scrollHeight / clientHeight，而滚动容器是这里，不是列表本身。 */}
+      <main ref={mainRef} className="flex-1 overflow-y-auto px-4">
         {stream.messages.length === 0 ? (
           <EmptyState onPick={onPickPrompt} />
         ) : (
@@ -251,6 +258,7 @@ function ChatStream({
               messages={stream.messages}
               isStreaming={stream.isStreaming}
               onPatchBlock={patchBlock}
+              scrollRef={mainRef}
             />
           </BlockContextProvider>
         )}

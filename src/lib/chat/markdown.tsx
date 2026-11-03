@@ -1,24 +1,41 @@
 "use client";
 
+import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { CodeBlock, codeLanguage } from "@/components/render/CodeBlock";
+import { findSegmentBoundary } from "@/lib/chat/stream-split";
 
 /**
  * 对话流里的 Markdown 渲染器。
  *
  *   - 基于 `react-markdown`（AST 驱动）+ `remark-gfm`（GFM 语法）。
- *   - 自写 parser 覆盖语法有限（无表格、删除线、任务列表、自动链接、代码高亮），
- *     而 AST 输出天然适配 Milestone 4 的 BlockSpec（每个 HTML 元素都能映射成 Block）。
- *   - 安全：react-markdown 默认不渲染原始 HTML（HTML 在文本里会被转义），无需
- *     配 rehype-raw，因此不存在 XSS 注入风险。
- *   - 自定义 components 把"行内代码 / 代码块 / 链接 / 标题"等元素落到 Tailwind 类名，
- *     保持主题色克制：仅链接 hover 用主题色，其它文本一律黑/灰。
- *   - 流式文本下，react-markdown 走 unified 完整 parse，成本可控（每帧 100ms 内
- *     完成）；但对超长 delta 仍做防御性跳过：长度 > 8000 字符时只渲染"已接收 N 字"，
- *     避免每帧都跑完整解析。
+ *   - 安全：react-markdown 默认不渲染原始 HTML，无需 rehype-raw，不存在 XSS。
+ *   - 自定义 components 把元素落到 Tailwind 类名，主题色克制
+ *     （仅链接 hover 用主题色）。
+ *
+ * ## 流式期间为什么要"切两段"
+ *
+ * `react-markdown` 每次拿到新 source 都走一遍完整的 unified 解析
+ * （micromark 扫字符 → mdast → hast → React elements）。流式时 source 每帧都在长，
+ * 于是这段解析每秒要跑 60 遍，而其中**绝大多数内容是不变的已完成段**。
+ *
+ * 做法（B 方案）：在最后一个"安全空行"处切成 head / tail——
+ *   - head 交给 `memo` 的 `MarkdownHead`：内容不变时 React 直接跳过整棵子树，
+ *     连解析都不跑（只有跨过段落边界时才解析一次）；
+ *   - tail 做**纯文本**渲染（`whitespace-pre-wrap`），每帧只改一个文本节点。
+ *
+ * 代价：生成过程中，最后一段里的 `**加粗**`、表格、列表会显示成原文，
+ * `done` 之后整体切回完整渲染才变漂亮。这是有意的取舍——流式的观感是
+ * "字在长"，不是"排版在跳"。
+ *
+ * ## 与 RENDER_BUDGET 的关系
+ *
+ * 8000 字的预算保护现在只在"流式中且找不到安全切点"时生效（比如开头是一大段
+ * 没有空行的文字）。定稿后一律完整渲染——旧实现在这里有个 bug：超过 8000 字
+ * 的**已定稿**回答会永远显示"正在展开 N 字…"，正文再也出不来。
  */
 
 // Markdown 块的 props 类型（react-markdown 把 HTML 元素 props 直接传过来）。
@@ -33,20 +50,16 @@ const H_SIZES: Record<number, string> = {
   6: "text-xs",
 };
 
-/** 长度阈值：超过该长度的 delta 暂不渲染，避免每帧重复解析整个消息体。 */
+/** 长度阈值：流式且无法切段时，超过该长度就只显示进度，避免每帧全量解析。 */
 const RENDER_BUDGET = 8000;
 
-export function Markdown({ source }: { source: string }) {
-  if (!source) return null;
-  if (source.length > RENDER_BUDGET) {
-    // 流式中累积到一定长度后再渲染：前端用户体验是"先生成脚手架 + 后续展开"。
-    return (
-      <p className="my-2 text-xs text-muted-foreground">
-        正在展开 {source.length.toLocaleString()} 字…
-      </p>
-    );
-  }
-
+/**
+ * 完整渲染一段 markdown。
+ *
+ * 单独抽出来是为了能包 `memo`：流式期间已完成段的 source 不变，
+ * React 比较字符串后直接跳过，整棵子树（含 unified 解析）都不重跑。
+ */
+function MarkdownBody({ source }: { source: string }) {
   return (
     <div className="markdown-body space-y-3 text-sm leading-relaxed text-foreground">
       <ReactMarkdown
@@ -206,4 +219,59 @@ export function Markdown({ source }: { source: string }) {
       </ReactMarkdown>
     </div>
   );
+}
+
+/** 已完成段：source 不变就整棵复用。 */
+const MarkdownHead = memo(MarkdownBody);
+
+/**
+ * 流式尾段：**故意不解析 markdown**。
+ *
+ * 每帧只改这里的一个文本节点，成本与内容长度无关（浏览器直接换 text）。
+ * 用 `whitespace-pre-wrap` 保住换行，让"正在写"的样子接近最终排版。
+ */
+function StreamingTail({ text }: { text: string }) {
+  return (
+    <div
+      data-stream-tail=""
+      className="whitespace-pre-wrap text-sm leading-relaxed text-foreground"
+    >
+      {text}
+    </div>
+  );
+}
+
+export function Markdown({
+  source,
+  streaming = false,
+}: {
+  source: string;
+  /** 是否还在生成。true 时启用"已完成段 + 纯文本尾段"的降级渲染。 */
+  streaming?: boolean;
+}) {
+  if (!source) return null;
+
+  if (streaming) {
+    const cut = findSegmentBoundary(source);
+    if (cut > 0) {
+      return (
+        <div className="space-y-3">
+          <MarkdownHead source={source.slice(0, cut)} />
+          <StreamingTail text={source.slice(cut)} />
+        </div>
+      );
+    }
+    // 还没出现任何安全段边界（开头就是一大段 / 未闭合代码块）：
+    // 保留预算保护，避免在流式期间一帧一帧地全量解析。
+    if (source.length > RENDER_BUDGET) {
+      return (
+        <p className="my-2 text-xs text-muted-foreground">
+          正在展开 {source.length.toLocaleString()} 字…
+        </p>
+      );
+    }
+  }
+
+  // 定稿（或短到不值得切）：完整渲染。
+  return <MarkdownBody source={source} />;
 }

@@ -105,7 +105,11 @@ function AssistantBody({
     <div className="rounded-2xl rounded-bl-md border border-foreground/10 bg-card px-4 py-3 text-sm text-foreground shadow-panel">
       {/* 块要能"改自己"，就得知道自己在哪条消息里——由这一层把 messageId 绑进上下文。
           用户消息没有块，不用包。 */}
-      <MessageBlockContext messageId={message.id} onPatchBlock={onPatchBlock}>
+      <MessageBlockContext
+        messageId={message.id}
+        onPatchBlock={onPatchBlock}
+        streaming={streaming}
+      >
         {waiting ? (
           <ThinkingIndicator />
         ) : (

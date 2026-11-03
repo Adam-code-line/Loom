@@ -45,6 +45,15 @@ export interface BlockContextValue {
 
   /** 当前环境是否支持就地编辑（对话里为 true，预览 / 分享页为 false）。 */
   canPatch: boolean;
+
+  /**
+   * 这条内容是否还在生成中。
+   *
+   * 只用于渲染降级：markdown 在流式期间把"已完成段 + 正在写的尾段"分开处理
+   * （尾段不解析，每帧只改文本节点）。预览 / 分享页看到的是定稿内容，
+   * 恒为 false——它们没有"还在长"这回事。
+   */
+  streaming: boolean;
 }
 
 /** 默认上下文：什么都做不了。用于工作台预览 / 分享页 / SSR。 */
@@ -53,6 +62,7 @@ const INERT: BlockContextValue = {
   canAsk: false,
   patch: () => {},
   canPatch: false,
+  streaming: false,
 };
 
 const BlockContext = createContext<BlockContextValue>(INERT);

@@ -126,6 +126,8 @@ export function DocEditor({
       ask: () => {},
       canAsk: false,
       canPatch: true,
+      // 文档页看到的都是已定稿内容，不做流式尾段降级。
+      streaming: false,
       patch: (blockId, props) => {
         const block = blocks.find((item) => item.id === blockId);
         if (!block) return;

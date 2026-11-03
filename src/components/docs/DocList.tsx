@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { FileText } from "lucide-react";
 
@@ -18,18 +19,26 @@ export function DocList({
   docs,
   sourceTitles,
   showDraftBadge = false,
+  actions,
 }: {
   docs: DocSummary[];
   /** 来源会话标题（查不到就退化成"来源对话"）。 */
   sourceTitles: Map<string, string>;
   /** 是否显示"草稿"标记（`/projects` 里混着草稿，需要标出来；`/docs` 已按组分开）。 */
   showDraftBadge?: boolean;
+  /**
+   * 行尾动作（置顶 / 移动到…）。
+   *
+   * 用 render prop 而不是在这里内联：`/projects` 的行不该出现"移动到目录"
+   * （那是整理动作，属于 /docs 的语境），而两个页面共用同一份行样式。
+   */
+  actions?: (doc: DocSummary) => ReactNode;
 }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-foreground/10 bg-card shadow-panel">
       <ul className="divide-y divide-foreground/[0.07]">
         {docs.map((doc) => (
-          <li key={doc.id} className="transition hover:bg-muted/40">
+          <li key={doc.id} className="group/row transition hover:bg-muted/40">
             <div className="flex items-center gap-3 px-4 py-3">
               <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-foreground/12 text-muted-foreground">
                 <FileText className="size-3.5" />
@@ -46,11 +55,18 @@ export function DocList({
                       草稿
                     </span>
                   ) : null}
+                  {doc.tags.slice(0, 3).map((tag) => (
+                    <span key={tag} className="ml-1.5 text-[10px] font-normal text-muted-foreground">
+                      #{tag}
+                    </span>
+                  ))}
                 </div>
                 <div className="mt-0.5 truncate text-xs text-muted-foreground">
                   {doc.excerpt || "（空白文档）"}
                 </div>
               </Link>
+
+              {actions ? actions(doc) : null}
 
               <div className="hidden shrink-0 text-right text-[11px] text-muted-foreground sm:block">
                 <div>{formatRelativeTime(doc.updatedAt)}</div>

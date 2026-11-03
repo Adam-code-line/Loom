@@ -1,59 +1,177 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, FileText, MessageSquare, Search } from "lucide-react";
+import type { Prisma } from "@prisma/client";
+import { ArrowLeft, ChevronLeft, ChevronRight, FileText, MessageSquare, Search, X } from "lucide-react";
 
 import { LogoMark } from "@/components/brand/Logo";
 import { DocList } from "@/components/docs/DocList";
+import { DocRowActions } from "@/components/docs/DocRowActions";
+import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
 import { prisma } from "@/lib/db";
 import { toDocSummary } from "@/lib/db-mappers";
+import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
+import { searchDocumentIds } from "@/lib/documents/search";
 import type { DocSummary } from "@/lib/documents/types";
 
 /**
  * 文档列表 /docs
  *
- * 整页走 RSC 直读库（和 /projects 同一取舍）：文档列表没有实时性要求，
- * 服务端渲染能让首屏直接出内容，也少一层客户端状态要维护。
+ * 整页走 RSC 直读库（和 /projects 同一取舍）：列表没有实时性要求，
+ * 服务端渲染首屏就有内容，也少一层客户端状态。
  *
- * 搜索走**服务端 contains**（`?q=`）：
-
- *   - 文档没过百时这是最省事的正确做法，不引入索引、不需要前端建库；
- *   - 代价是全表 ILIKE，文档上千时该换 tsvector（见方案 §4.3），
- *     那时列表的分页也要一起做——所以现在不做分页，`take` 上限足够覆盖。
+ * 三种筛选叠在 URL 上（`?folder=&tag=&q=&page=`）：可分享、可后退、可直接拼。
+ * 这一页刻意不做客户端筛——它筛的是正文与目录，必须服务端参与。
  *
- * 页内分两组（决策 #1）：**草稿**（inbox，每会话一份）不进主列表，
- * 否则用户点几次「存为文档」就会得到一堆半成品。
+ * 分组（决策 #1）：**草稿**（inbox，每会话一份）单独一块、**不参与分页**；
+ * 正式文档才分页。否则"第 2 页里混着两条草稿"会让页码失去意义。
  */
 export const dynamic = "force-dynamic";
 
-const LIST_LIMIT = 200;
+const PAGE_SIZE = 20;
+/** 草稿区最多几条：它天然只有"每个会话一份"，20 条足够覆盖真实使用。 */
+const DRAFT_LIMIT = 20;
 
 export default async function DocsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    folder?: string;
+    tag?: string;
+    page?: string;
+    sub?: string;
+    sort?: string;
+  }>;
 }) {
-  const q = ((await searchParams).q ?? "").trim();
+  const params = await searchParams;
+  const q = (params.q ?? "").trim();
+  const tag = (params.tag ?? "").trim().toLowerCase();
+  const folder = (params.folder ?? "").trim();
+  const includeSub = params.sub !== "0";
+  const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
 
-  const rows = await prisma.document.findMany({
-    where: q
-      ? {
-          OR: [
-            { title: { contains: q, mode: "insensitive" } },
-            { content: { contains: q, mode: "insensitive" } },
-          ],
-        }
-      : undefined,
-    orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
-    take: LIST_LIMIT,
-  });
+  const [folderRows, grouped] = await Promise.all([
+    prisma.folder.findMany({
+      orderBy: [{ order: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, parentId: true, order: true },
+    }),
+    prisma.document.groupBy({ by: ["folderId"], _count: { _all: true } }),
+  ]);
 
-  const docs = rows.map(toDocSummary);
-  const drafts = docs.filter((doc) => doc.inbox);
-  const formal = docs.filter((doc) => !doc.inbox);
+  const folderItems: FolderItem[] = flattenTree(buildTree(folderRows)).map((node) => ({
+    id: node.id,
+    name: node.name,
+    parentId: node.parentId,
+    depth: node.depth,
+  }));
 
-  // 来源会话的标题要单独查：Document.sourceConversationId 刻意不是外键
-  // （定稿即断开），所以这里只是"顺手把标题带出来"，查不到就退化成"某段对话"。
+  const counts: Record<string, number> = {};
+  for (const item of grouped) {
+    if (item.folderId) counts[item.folderId] = item._count._all;
+  }
+  // 含子目录的数量：删除目录时要说清"会影响多少份"，筛选时也要能一眼看出总量。
+  const totals: Record<string, number> = {};
+  for (const item of folderItems) {
+    totals[item.id] = descendantIds(folderRows, item.id).reduce(
+      (sum, id) => sum + (counts[id] ?? 0),
+      0,
+    );
+  }
+
+  // 目录参数可能指向一个已经被删掉的目录：当作没选，不要给空白页。
+  const activeFolder = folderItems.some((item) => item.id === folder) ? folder : "";
+  const folderIds = activeFolder
+    ? includeSub
+      ? descendantIds(folderRows, activeFolder)
+      : [activeFolder]
+    : null;
+
+  // 目录与标签是 SQL 条件，两种查询路径（检索 / 普通列表）共用。
+  const baseWhere: Prisma.DocumentWhereInput = {
+    ...(folderIds ? { folderId: { in: folderIds } } : {}),
+    // 标签带引号匹配：不带的话 `a` 会命中 `ab`（tags 是 JSON 字符串数组）。
+    ...(tag ? { tags: { contains: `"${tag}"` } } : {}),
+  };
+
+  const showDrafts = !activeFolder && !tag && page === 1;
+  const skip = (page - 1) * PAGE_SIZE;
+  const sortRelevance = params.sort === "relevance";
+
+  const [draftRows, tagRows] = await Promise.all([
+    showDrafts
+      ? prisma.document.findMany({
+          where: {
+            ...baseWhere,
+            inbox: true,
+            // 草稿只有几条，用 contains 就够：让它也走检索会让"命中 N 份"的口径变复杂。
+            ...(q
+              ? {
+                  OR: [
+                    { title: { contains: q, mode: "insensitive" as const } },
+                    { content: { contains: q, mode: "insensitive" as const } },
+                  ],
+                }
+              : {}),
+          },
+          orderBy: { updatedAt: "desc" },
+          take: DRAFT_LIMIT,
+        })
+      : Promise.resolve([]),
+    // 标签筛选器：永远是"全部标签"，否则筛完一个标签，其它标签就消失了。
+    prisma.document.findMany({ where: { inbox: false }, select: { tags: true } }),
+  ]);
+
+  let formalRows: Awaited<ReturnType<typeof prisma.document.findMany>> = [];
+  let formalTotal = 0;
+
+  if (q) {
+    // 检索走分词 + ts_rank（lib/documents/search.ts），先拿有序 id 再取行。
+    const found = await searchDocumentIds(
+      q,
+      { inbox: false, folderIds: folderIds ?? undefined, tag: tag || undefined },
+      { skip, take: PAGE_SIZE, sort: sortRelevance ? "relevance" : "recent" },
+    );
+    formalTotal = found.total;
+    const rows = found.ids.length
+      ? await prisma.document.findMany({ where: { id: { in: found.ids } } })
+      : [];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    formalRows = found.ids
+      .map((id) => byId.get(id))
+      .filter((row): row is (typeof rows)[number] => Boolean(row));
+  } else {
+    [formalRows, formalTotal] = await Promise.all([
+      prisma.document.findMany({
+        where: { ...baseWhere, inbox: false },
+        orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
+        skip,
+        take: PAGE_SIZE,
+      }),
+      prisma.document.count({ where: { ...baseWhere, inbox: false } }),
+    ]);
+  }
+
+  const drafts = draftRows.map(toDocSummary);
+  const docs = formalRows.map(toDocSummary);
+
+  const tagCounts = new Map<string, number>();
+  for (const row of tagRows) {
+    try {
+      const parsed = JSON.parse(row.tags) as unknown;
+      if (!Array.isArray(parsed)) continue;
+      for (const item of parsed) {
+        if (typeof item === "string") tagCounts.set(item, (tagCounts.get(item) ?? 0) + 1);
+      }
+    } catch {
+      // 坏掉的 tags 不影响列表（与 db-mappers 的降级一致）。
+    }
+  }
+  const tags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 16);
+
+  // 来源会话标题：sourceConversationId 不是外键（定稿即断开），单独查一次。
+  const allDocs = [...drafts, ...docs];
   const sourceIds = [
-    ...new Set(docs.map((doc) => doc.sourceConversationId).filter(Boolean)),
+    ...new Set(allDocs.map((doc) => doc.sourceConversationId).filter(Boolean)),
   ] as string[];
   const sources = sourceIds.length
     ? await prisma.conversation.findMany({
@@ -63,9 +181,29 @@ export default async function DocsPage({
     : [];
   const sourceTitles = new Map(sources.map((row) => [row.id, row.title]));
 
+  const breadcrumb = activeFolder ? folderPath(folderRows, activeFolder) : [];
+  const totalPages = Math.max(1, Math.ceil(formalTotal / PAGE_SIZE));
+
+  const linkWith = (patch: Record<string, string | undefined>) => {
+    const next = new URLSearchParams();
+    const merged = {
+      q,
+      folder: activeFolder,
+      tag,
+      page: String(page),
+      sort: sortRelevance ? "relevance" : undefined,
+      ...patch,
+    };
+    for (const [key, value] of Object.entries(merged)) {
+      if (value) next.set(key, value);
+    }
+    const query = next.toString();
+    return query ? `/docs?${query}` : "/docs";
+  };
+
   return (
     <div className="min-h-screen bg-transparent">
-      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
+      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08] print:hidden">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <div className="flex items-center gap-3">
             <Link
@@ -77,12 +215,14 @@ export default async function DocsPage({
             </Link>
             <LogoMark size={24} />
             <span className="text-sm font-medium text-foreground">文档</span>
-            <span className="text-xs text-muted-foreground">{docs.length} 份</span>
+            <span className="text-xs text-muted-foreground">{formalTotal} 份</span>
           </div>
 
           {/* 搜索用原生 GET 表单：回车即提交，URL 可分享、可后退，不需要客户端状态。
-              与侧边栏那种"边打边筛"不同——这里筛的是正文，必须服务端参与。 */}
+              隐藏字段把当前目录 / 标签带上，否则搜一次就把筛选丢了。 */}
           <form action="/docs" className="relative">
+            {activeFolder ? <input type="hidden" name="folder" value={activeFolder} /> : null}
+            {tag ? <input type="hidden" name="tag" value={tag} /> : null}
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               name="q"
@@ -95,61 +235,188 @@ export default async function DocsPage({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-8">
-        {q ? (
-          <p className="mb-6 text-xs text-muted-foreground">
-            搜索「{q}」命中 {docs.length} 份 ·
-            <Link href="/docs" className="ml-1 underline decoration-foreground/30 underline-offset-4 hover:text-foreground">
-              清除
-            </Link>
-          </p>
-        ) : null}
+        <div className="grid gap-6 lg:grid-cols-[190px_minmax(0,1fr)]">
+          <div className="print:hidden">
+            <FolderTree
+              folders={folderItems}
+              counts={counts}
+              totals={totals}
+              total={formalTotal}
+              activeId={activeFolder || undefined}
+              q={q || undefined}
+            />
+          </div>
 
-        {docs.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-foreground/15 p-10 text-center">
-            <FileText className="mx-auto size-5 text-muted-foreground" />
-            <p className="mt-3 text-sm text-muted-foreground">
-              {q ? (
-                "没有匹配的文档"
-              ) : (
-                <>
-                  还没有文档。在对话里对一条回答点
-                  <span className="mx-1 rounded border border-foreground/12 bg-card px-1.5 py-0.5 font-mono text-[11px] text-foreground">
-                    存为文档
+          <div className="min-w-0">
+            {/* 当前位置 + 已生效的筛选：每一项都能单独摘掉 */}
+            {q || tag || activeFolder ? (
+              <div className="mb-4 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                {breadcrumb.length > 0 ? (
+                  <span className="inline-flex items-center gap-1">
+                    {breadcrumb.map((node, index) => (
+                      <span key={node.id} className="inline-flex items-center gap-1">
+                        {index > 0 ? <span aria-hidden>/</span> : null}
+                        <Link href={linkWith({ folder: node.id, page: undefined })} className="hover:text-foreground">
+                          {node.name}
+                        </Link>
+                      </span>
+                    ))}
                   </span>
-                  ，它就会出现在这里。
-                </>
-              )}
-            </p>
-            {!q ? (
-              <Link
-                href="/c/new"
-                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition hover:opacity-90"
+                ) : null}
+                {q ? (
+                  <span className="inline-flex items-center gap-1 rounded border border-foreground/12 bg-muted/40 px-1.5 py-0.5">
+                    搜索「{q}」
+                    <Link href={linkWith({ q: undefined, page: undefined })} title="清除搜索">
+                      <X className="size-2.5 hover:text-foreground" />
+                    </Link>
+                  </span>
+                ) : null}
+                {tag ? (
+                  <span className="inline-flex items-center gap-1 rounded border border-foreground/12 bg-muted/40 px-1.5 py-0.5">
+                    #{tag}
+                    <Link href={linkWith({ tag: undefined, page: undefined })} title="清除标签">
+                      <X className="size-2.5 hover:text-foreground" />
+                    </Link>
+                  </span>
+                ) : null}
+                <span>
+                  命中 {formalTotal} 份{drafts.length > 0 ? `，另有 ${drafts.length} 份草稿` : ""}
+                </span>
+                {q ? (
+                  <>
+                    <span aria-hidden>·</span>
+                    <Link
+                      href={linkWith({ sort: undefined, page: undefined })}
+                      className={sortRelevance ? "hover:text-foreground" : "font-medium text-foreground"}
+                    >
+                      最近
+                    </Link>
+                    <Link
+                      href={linkWith({ sort: "relevance", page: undefined })}
+                      className={sortRelevance ? "font-medium text-foreground" : "hover:text-foreground"}
+                    >
+                      相关度
+                    </Link>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+
+            {tags.length > 0 ? (
+              <div className="mb-5 flex flex-wrap items-center gap-1.5 print:hidden">
+                {tags.map(([name, count]) => (
+                  <Link
+                    key={name}
+                    href={linkWith({ tag: tag === name ? undefined : name, page: undefined })}
+                    className={`rounded border px-1.5 py-0.5 text-[10px] transition ${
+                      tag === name
+                        ? "border-brand/40 bg-brand/10 text-brand"
+                        : "border-foreground/12 bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground"
+                    }`}
+                  >
+                    #{name}
+                    <span className="ml-1 tabular-nums opacity-60">{count}</span>
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+
+            {allDocs.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-foreground/15 p-10 text-center">
+                <FileText className="mx-auto size-5 text-muted-foreground" />
+                <p className="mt-3 text-sm text-muted-foreground">
+                  {q || tag || activeFolder ? (
+                    "这个范围内没有文档"
+                  ) : (
+                    <>
+                      还没有文档。在对话里对一条回答点
+                      <span className="mx-1 rounded border border-foreground/12 bg-card px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                        存为文档
+                      </span>
+                      ，它就会出现在这里。
+                    </>
+                  )}
+                </p>
+                {!q && !tag && !activeFolder ? (
+                  <Link
+                    href="/c/new"
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition hover:opacity-90"
+                  >
+                    <MessageSquare className="size-3.5" />
+                    去对话
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
+
+            {drafts.length > 0 ? (
+              <DocSection title="草稿" hint="每个会话一份，继续存会追加到同一份" className="mb-10">
+                <DocList
+                  docs={drafts}
+                  sourceTitles={sourceTitles}
+                  actions={(doc) => (
+                    <DocRowActions
+                      id={doc.id}
+                      pinned={doc.pinned}
+                      folderId={doc.folderId}
+                      folders={folderItems}
+                    />
+                  )}
+                />
+              </DocSection>
+            ) : null}
+
+            {docs.length > 0 ? (
+              <DocSection
+                title={activeFolder ? "文档" : "全部文档"}
+                hint={activeFolder ? undefined : "从对话里定稿出来的稿子"}
               >
-                <MessageSquare className="size-3.5" />
-                去对话
-              </Link>
+                <DocList
+                  docs={docs}
+                  sourceTitles={sourceTitles}
+                  actions={(doc) => (
+                    <DocRowActions
+                      id={doc.id}
+                      pinned={doc.pinned}
+                      folderId={doc.folderId}
+                      folders={folderItems}
+                    />
+                  )}
+                />
+              </DocSection>
+            ) : null}
+
+            {totalPages > 1 ? (
+              <nav className="mt-6 flex items-center justify-between text-[11px] text-muted-foreground print:hidden">
+                {page > 1 ? (
+                  <Link
+                    href={linkWith({ page: String(page - 1) })}
+                    className="inline-flex items-center gap-1 rounded border border-foreground/12 bg-card px-2 py-1 transition hover:text-foreground"
+                  >
+                    <ChevronLeft className="size-3" />
+                    上一页
+                  </Link>
+                ) : (
+                  <span />
+                )}
+                <span className="tabular-nums">
+                  {page} / {totalPages}
+                </span>
+                {page < totalPages ? (
+                  <Link
+                    href={linkWith({ page: String(page + 1) })}
+                    className="inline-flex items-center gap-1 rounded border border-foreground/12 bg-card px-2 py-1 transition hover:text-foreground"
+                  >
+                    下一页
+                    <ChevronRight className="size-3" />
+                  </Link>
+                ) : (
+                  <span />
+                )}
+              </nav>
             ) : null}
           </div>
-        ) : null}
-
-        {drafts.length > 0 ? (
-          <DocSection
-            title="草稿"
-            hint="每个会话一份，继续存会追加到同一份"
-            docs={drafts}
-            sourceTitles={sourceTitles}
-          />
-        ) : null}
-
-        {formal.length > 0 ? (
-          <DocSection
-            title="文档"
-            hint={drafts.length > 0 ? undefined : "从对话里定稿出来的稿子"}
-            docs={formal}
-            sourceTitles={sourceTitles}
-            className={drafts.length > 0 ? "mt-12" : undefined}
-          />
-        ) : null}
+        </div>
       </main>
     </div>
   );
@@ -158,27 +425,21 @@ export default async function DocsPage({
 function DocSection({
   title,
   hint,
-  docs,
-  sourceTitles,
   className,
+  children,
 }: {
   title: string;
   hint?: string;
-  docs: DocSummary[];
-  sourceTitles: Map<string, string>;
   className?: string;
+  children: ReactNode;
 }) {
   return (
     <section className={className}>
       <div className="flex items-baseline justify-between">
         <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
-        <span className="text-xs text-muted-foreground">{docs.length} 份</span>
       </div>
       {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
-
-      <div className="mt-4">
-        <DocList docs={docs} sourceTitles={sourceTitles} />
-      </div>
+      <div className="mt-4">{children}</div>
     </section>
   );
 }

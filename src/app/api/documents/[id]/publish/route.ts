@@ -1,0 +1,65 @@
+import { prisma } from "@/lib/db";
+import { jsonError, route } from "@/lib/api";
+import { newShareId } from "@/lib/db-mappers";
+import { snapshotDocument } from "@/lib/documents/revisions";
+
+/**
+ * POST /api/documents/[id]/publish
+ *
+ * 发布成只读分享页。与工件发布完全同一套语义（`api/publish/route.ts`）：
+ *
+ * 1. **快照冻结**：写的是 `DocSnapshot`，分享页读它，不 join `Document`。
+ *    作者之后继续改稿，已发出的链接看到的仍是发布那一刻的版本。
+ * 2. **重复发布复用同一个 shareId**：链接可能已经被收藏/转发，
+ *    换 id 等于让旧链接静默失效；第二次发布是"就地更新快照"。
+ *
+ * 额外做一件事：发布时顺手存一条版本（note="发布"），
+ * 这样"我发出去的是哪一版"在历史里看得到。
+ */
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+export const POST = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
+  const { id } = await ctx.params;
+
+  const doc = await prisma.document.findUnique({
+    where: { id },
+    select: { id: true, title: true, content: true, blocks: true, shareId: true },
+  });
+  if (!doc) return jsonError(`文档不存在：${id}`, 404);
+
+  const shareId = doc.shareId ?? newShareId();
+  const publishedAt = new Date();
+
+  await prisma.$transaction([
+    prisma.docSnapshot.upsert({
+      where: { shareId },
+      create: {
+        shareId,
+        documentId: doc.id,
+        title: doc.title,
+        content: doc.content,
+        blocks: doc.blocks,
+      },
+      update: {
+        title: doc.title,
+        content: doc.content,
+        blocks: doc.blocks,
+      },
+    }),
+    prisma.document.update({
+      where: { id: doc.id },
+      data: { shareId, publishedAt },
+    }),
+  ]);
+
+  await snapshotDocument(doc.id, "发布");
+
+  return Response.json({
+    shareId,
+    url: `/p/${shareId}`,
+    publishedAt: publishedAt.getTime(),
+  });
+});

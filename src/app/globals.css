@@ -158,3 +158,19 @@
     }
   }
 }
+
+/* ---------------- 打印（文档导出 PDF 的路径） ---------------- */
+@media print {
+  html,
+  body {
+    /* 深色主题下打印会得到一片黑底：强制白底黑字。 */
+    background: #fff !important;
+    color: #111 !important;
+  }
+
+  /* 顶栏、工具条、悬浮操作条、删除按钮各自带 print:hidden；
+     这里只留页面级的分页留白。 */
+  @page {
+    margin: 16mm 14mm;
+  }
+}

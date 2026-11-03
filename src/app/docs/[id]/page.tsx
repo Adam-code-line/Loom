@@ -1,9 +1,12 @@
 import Link from "next/link";
-import { ArrowLeft, FileText } from "lucide-react";
+import { ArrowLeft, Download, FileText } from "lucide-react";
 
 import { DocActions } from "@/components/docs/DocActions";
 import { DocEditor } from "@/components/docs/DocEditor";
+import { DocShare } from "@/components/docs/DocShare";
 import { DocTitle } from "@/components/docs/DocTitle";
+import { PinToggle } from "@/components/docs/DocRowActions";
+import { TagEditor } from "@/components/docs/TagEditor";
 import { prisma } from "@/lib/db";
 import { toDoc } from "@/lib/db-mappers";
 import { formatRelativeTime } from "@/lib/format";
@@ -61,7 +64,7 @@ export default async function DocPage({
 
   return (
     <div className="min-h-screen bg-transparent">
-      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
+      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08] print:hidden">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <div className="flex min-w-0 items-center gap-3">
             <Link
@@ -82,7 +85,20 @@ export default async function DocPage({
             ) : null}
           </div>
 
-          <DocActions id={doc.id} inbox={doc.inbox} title={doc.title} />
+          <div className="flex items-center gap-1.5">
+            <a
+              href={`/api/documents/${doc.id}/export?format=md`}
+              download
+              title="下载 markdown（与正文逐字相同）"
+              className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
+            >
+              <Download className="size-3" />
+              导出
+            </a>
+            <DocShare id={doc.id} shareId={doc.shareId} />
+            <PinToggle id={doc.id} pinned={doc.pinned} />
+            <DocActions id={doc.id} inbox={doc.inbox} title={doc.title} />
+          </div>
         </div>
       </header>
 
@@ -91,12 +107,8 @@ export default async function DocPage({
 
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
           <span>更新于 {formatRelativeTime(doc.updatedAt)}</span>
-          {doc.tags.length > 0 ? (
-            <>
-              <span aria-hidden>·</span>
-              <span>{doc.tags.map((tag) => `#${tag}`).join(" ")}</span>
-            </>
-          ) : null}
+          <span aria-hidden>·</span>
+          <TagEditor id={doc.id} tags={doc.tags} />
           {doc.sourceConversationId ? (
             <>
               <span aria-hidden>·</span>

@@ -12,6 +12,11 @@ import { deriveDocumentBlocks, toDoc } from "@/lib/db-mappers";
  * PATCH 收的是**整份 content**（不是块级 diff）：content 是事实来源，
  * 块只是它的派生物；块级编辑最终也要序列化回 content 再提交（见方案 §5.3）。
  * 因此这里没有任何"合并块"的逻辑——收到什么就存什么，blocks 由它现算。
+ *
+ * 乐观锁（P1）：带上 `baseUpdatedAt` 时先比对，不一致回 409 并附当前文档。
+ * 单用户下几乎不会触发，但比"静默覆盖掉另一个标签页的改动"诚实。
+ * 检查与写入之间仍有毫秒级窗口（没做事务），够用：这里要防的是人，
+ * 不是并发压测。
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +39,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     inbox: boolean;
     tags: string[];
     folderId: string | null;
+    baseUpdatedAt: number;
   }> | null;
 
   const data: Record<string, unknown> = {};
@@ -62,8 +68,28 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     return jsonError("没有可更新的字段（title / content / pinned / inbox / tags / folderId）");
   }
 
-  const row = await prisma.document.update({ where: { id }, data });
-  return Response.json({ document: toDoc(row) });
+  if (typeof body?.baseUpdatedAt === "number") {
+    const current = await prisma.document.findUnique({ where: { id } });
+    if (!current) return jsonError(`文档不存在：${id}`, 404);
+    if (current.updatedAt.getTime() !== body.baseUpdatedAt) {
+      // 409 带当前文档：前端可以直接把最新内容摆到用户面前，而不是只说"失败了"。
+      return Response.json(
+        { error: "这份文档在别处改过了", document: toDoc(current) },
+        { status: 409 },
+      );
+    }
+  }
+
+  try {
+    const row = await prisma.document.update({ where: { id }, data });
+    return Response.json({ document: toDoc(row) });
+  } catch (e) {
+    // P2025 = 记录不存在（文档在别的标签页被删了），比 500 更准确。
+    if ((e as { code?: string }).code === "P2025") {
+      return jsonError(`文档不存在：${id}`, 404);
+    }
+    throw e;
+  }
 });
 
 export const DELETE = route(async (_req: Request, ctx: Ctx): Promise<Response> => {

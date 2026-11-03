@@ -2,18 +2,21 @@ import Link from "next/link";
 import { ArrowLeft, FileText } from "lucide-react";
 
 import { DocActions } from "@/components/docs/DocActions";
+import { DocEditor } from "@/components/docs/DocEditor";
 import { DocTitle } from "@/components/docs/DocTitle";
-import { DocumentBody } from "@/components/docs/DocumentBody";
 import { prisma } from "@/lib/db";
-import { toDoc, toDocSummary } from "@/lib/db-mappers";
+import { toDoc } from "@/lib/db-mappers";
 import { formatRelativeTime } from "@/lib/format";
 
 /**
- * 文档阅读页 /docs/[id]
+ * 文档页 /docs/[id]（P1：可写）
  *
- * RSC 直查一条记录（阅读页没有实时性要求）：首屏 HTML 里就带正文，
- * 不先闪一帧骨架屏。正文交给客户端的 `DocumentBody` 解析：
- * 块渲染器依赖扩展注册表，且要跟着 Registry 变化，放在客户端更稳。
+ * RSC 直查一条记录：首屏 HTML 里就带正文，不先闪一帧骨架屏。
+ * 正文交给客户端的 `DocEditor`——它依赖扩展注册表（块渲染器），
+ * 而且要维护"改了没存"的状态，只能在客户端。
+ *
+ * 页面本身不再显示块数：首屏算出来的数字在第一次编辑后就会说谎。
+ * 块数改由 `DocEditor` 从当前内容实时数（它本来就解析过一次）。
  *
  * 查不到时给一个能看懂的出口而不是 404：用户常在"删掉后按后退"时撞上这一页。
  */
@@ -46,7 +49,6 @@ export default async function DocPage({
   }
 
   const doc = toDoc(row);
-  const { blockCount } = toDocSummary(row);
 
   // 来源会话只用来显示一个标题：sourceConversationId 不是外键，
   // 会话被删了这条链接指向的页面会自己给"会话不存在"，这里不做额外判断。
@@ -88,8 +90,6 @@ export default async function DocPage({
         <DocTitle id={doc.id} title={doc.title} />
 
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-          <span>{blockCount} 块</span>
-          <span aria-hidden>·</span>
           <span>更新于 {formatRelativeTime(doc.updatedAt)}</span>
           {doc.tags.length > 0 ? (
             <>
@@ -115,7 +115,11 @@ export default async function DocPage({
         </div>
 
         <div className="mt-8">
-          <DocumentBody docId={doc.id} content={doc.content} />
+          <DocEditor
+            docId={doc.id}
+            initialContent={doc.content}
+            initialUpdatedAt={doc.updatedAt}
+          />
         </div>
       </main>
     </div>

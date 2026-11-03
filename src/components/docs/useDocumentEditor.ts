@@ -1,0 +1,189 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { Doc } from "@/lib/documents/types";
+
+/**
+ * 文档的写状态（防抖保存 + 冲突）。
+ *
+ * 照 `artifacts/store.ts` 的模式：**先改内存、再异步落库**，输入框不等网络。
+ * 差别在载荷：这里提交的是**整份 content**（事实来源），服务端据此重算 blocks。
+ *
+ * 三个必须自己处理、不能交给"下次再说"的点：
+ *
+ *  1. **baseUpdatedAt 每次保存后要更新**。乐观锁比对的就是它；忘了更新，
+ *     第二次保存必然 409，用户会以为"这功能坏了"。
+ *  2. **保存期间又改了**：请求发出后内容可能继续变。这里用 `contentRef` 存最新值，
+ *     回来发现不一致就再排一次——不能只依赖"下次按键触发"，否则最后一次改动会丢。
+ *  3. **卸载前 flush**：400ms 窗口内跳转/关标签页会把最后几个字留在内存里。
+ *     卸载时清定时器并无条件补一次保存（fetch 带 keepalive）。
+ */
+
+/** 防抖窗口：与工件一致，停止输入约半秒后落库。 */
+const SAVE_DELAY_MS = 400;
+
+export type SaveStatus = "idle" | "saving" | "saved" | "error" | "conflict";
+
+export interface DocumentEditorState {
+  content: string;
+  status: SaveStatus;
+  error: string | null;
+  /** 冲突时服务端的那一份（给"以服务端为准"用）；没有冲突时为 null。 */
+  conflictDoc: Doc | null;
+  /** 写入新内容并排一次保存。 */
+  update: (next: string) => void;
+  /** 立刻保存（跳转/发布前用）。 */
+  flush: () => void;
+  /** 冲突后接受服务端版本，丢弃本地改动。 */
+  takeServer: () => void;
+  /** 冲突后坚持用本地版本覆盖服务端（把服务端的 updatedAt 当作新 base 再存一次）。 */
+  overwrite: () => void;
+}
+
+export function useDocumentEditor({
+  docId,
+  initialContent,
+  initialUpdatedAt,
+}: {
+  docId: string;
+  initialContent: string;
+  initialUpdatedAt: number;
+}): DocumentEditorState {
+  const [content, setContent] = useState(initialContent);
+  const [status, setStatus] = useState<SaveStatus>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [conflictDoc, setConflictDoc] = useState<Doc | null>(null);
+
+  const contentRef = useRef(initialContent);
+  /** 最后成功落库的内容：与它相同就不必发请求（重复保存 = 白写一次库）。 */
+  const savedRef = useRef(initialContent);
+  const baseRef = useRef(initialUpdatedAt);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unmountedRef = useRef(false);
+
+  const save = useCallback(async (): Promise<void> => {
+    const next = contentRef.current;
+    if (next === savedRef.current) return;
+
+    setStatus("saving");
+    try {
+      const res = await fetch(`/api/documents/${docId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: next, baseUpdatedAt: baseRef.current }),
+        keepalive: true,
+      });
+
+      if (res.status === 409) {
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          document?: Doc;
+        };
+        if (unmountedRef.current) return;
+        setStatus("conflict");
+        setError(data.error ?? "这份文档在别处改过了");
+        setConflictDoc(data.document ?? null);
+        return;
+      }
+
+      if (!res.ok) {
+        const detail = await res.text().catch(() => "");
+        throw new Error(`HTTP ${res.status} ${detail.slice(0, 160)}`);
+      }
+
+      const data = (await res.json()) as { document?: Doc };
+      if (data.document) baseRef.current = data.document.updatedAt;
+      savedRef.current = next;
+      if (unmountedRef.current) return;
+      setStatus("saved");
+      setError(null);
+      setConflictDoc(null);
+
+      // 请求飞在路上时用户又改了：立刻再排一次，否则这次改动要等下一次按键才落库。
+      if (contentRef.current !== next) schedule();
+    } catch (e) {
+      if (unmountedRef.current) return;
+      setStatus("error");
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    // schedule 在下面定义（函数声明提升），这里只依赖 docId。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docId]);
+
+  const schedule = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      void save();
+    }, SAVE_DELAY_MS);
+  }, [save]);
+
+  const update = useCallback(
+    (next: string) => {
+      contentRef.current = next;
+      setContent(next);
+      // 改动一旦发生，旧错误/旧冲突提示就不再准确：清掉，避免"改了却还显示冲突"。
+      setStatus("idle");
+      setError(null);
+      schedule();
+    },
+    [schedule],
+  );
+
+  const flush = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    void save();
+  }, [save]);
+
+  const takeServer = useCallback(() => {
+    const doc = conflictDoc;
+    if (!doc) return;
+    contentRef.current = doc.content;
+    savedRef.current = doc.content;
+    baseRef.current = doc.updatedAt;
+    setContent(doc.content);
+    setConflictDoc(null);
+    setStatus("saved");
+    setError(null);
+  }, [conflictDoc]);
+
+  const overwrite = useCallback(() => {
+    const doc = conflictDoc;
+    if (!doc) return;
+    // 只把 base 对齐到服务端那一版，内容仍用本地的：这就是"确认覆盖"的语义。
+    baseRef.current = doc.updatedAt;
+    setConflictDoc(null);
+    setError(null);
+    void save();
+  }, [conflictDoc, save]);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      // 卸载前把 400ms 窗口里的改动补发一次：SPA 内跳转常发生在这半秒里。
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (contentRef.current !== savedRef.current) void save();
+    };
+  }, [save]);
+
+  // 关标签页/刷新时也会丢掉窗口内的改动，给浏览器一个提示（用户可以选择留下）。
+  useEffect(() => {
+    const handler = (event: BeforeUnloadEvent) => {
+      if (contentRef.current === savedRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, []);
+
+  return { content, status, error, conflictDoc, update, flush, takeServer, overwrite };
+}

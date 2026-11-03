@@ -38,11 +38,11 @@ AI 的回复不是"一段文字"，而是**一串类型化块**——流式解�
 | 图标 | lucide-react | |
 | 校验 | Zod 3 | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生 |
 | LLM | Vercel AI SDK 3 + `@ai-sdk/{openai,anthropic,google}` | 另有自写的 OpenAI-兼容适配，覆盖任意网关 |
-| 数据 | Prisma 5 + PostgreSQL 18（本机） | 7 张表。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
+| 数据 | Prisma 5 + PostgreSQL 18（本机） | 10 张表（含 `Document` / `DocumentRevision` / `Folder`）。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/*.test.ts`（199 条断言，`pnpm verify` 约 12s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts` |
+| 回归测试 | Vitest 5 | `verify/*.test.ts`（221 条断言，`pnpm verify` 约 14s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts` |
 
 **没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
 没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
@@ -80,7 +80,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 11s，199 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 14s，221 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
@@ -111,6 +111,7 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 | `packs.test.ts` | 扩展包：能力降级、显式禁用、barrel 无循环依赖 |
 | `observability.test.ts` | 事件真的会打出来（级别映射 / schema / turn 上下文 / pino 那条路） |
 | `theme-tokens.test.ts` | 两套模式的 `--chart-*` 都有值且真的翻转、渲染器无硬编码色值 |
+| `documents.test.ts` | 定稿：标题推断、带不带提问、**提问里的围栏被转义**、块序列不丢、坏围栏原样保留、Inbox 去重、摘要/块数 |
 | `code-block.test.ts` | 代码围栏渲染成 CodeBlock（不是裸 `pre`）、复制/下载拿到的是原文 |
 
 **不是测试、不会被 `pnpm verify` 收进去**（所以保持 `.ts` 后缀）：
@@ -134,10 +135,11 @@ src/
 ├── app/
 │   ├── c/[conversationId]/      对话主页（/c/new 新建）——产品主入口
 │   ├── workspace/[id]/          工件 = 块的仓库 / 收藏夹（只读浏览 + 移除 + 发布）
+│   ├── docs/                    文档 = 会话定稿出来的稿子（列表 + 阅读页，正文只读）
 │   ├── projects/                对话列表 + 工件列表
 │   ├── p/[shareId]/             公开分享（服务端组件，读快照，不依赖工作台）
 │   ├── settings/extensions/     扩展管理
-│   └── api/                     chat / models / conversations(+messages) / artifacts / publish / extensions
+│   └── api/                     chat / models / conversations(+messages) / documents / artifacts / publish / extensions
 ├── content/
 │   └── landing.ts                  首页全部文案（改首页文字只改这里）
 ├── components/
@@ -145,6 +147,7 @@ src/
 │   ├── render/                  BlockScheduler + 各类块渲染器 + CodeBlock（Markdown 代码块：语言标签 / 复制 / 下载）
 │   ├── blocks/                  工件白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text）
 │   ├── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
+│   ├── docs/                    DocumentBody（content→块→渲染，只读）/ DocTitle（改名）/ DocActions（移出草稿 / 删除）
 │   └── providers/               QueryProvider（Query + devtools + IndexedDB 持久化）
 ├── lib/
 │   ├── query-client.ts          ★ QueryClient 工厂（**服务端 per-request**）+ 持久化常量
@@ -156,6 +159,7 @@ src/
 │   ├── observability-node.ts    服务端：把 AsyncLocalStorage 注册进门面层（turn 上下文）
 │   ├── observability-pino.ts    服务端输出层：pino + redact + 落盘（只在 instrumentation 里 import）
 │   ├── artifacts/               types / store（模块级缓存 + 400ms 防抖落库）/ promote（对话→工件）/ themes / normalize
+│   ├── documents/               types / compose（消息→文档的纯函数：标题、要不要带提问、Inbox 去重）
 │   ├── schema/inspector-fields  Zod → 编辑表单字段（同时服务对话就地编辑与提示词目录）
 │   ├── theme/tokens.ts          ★ 全项目颜色唯一来源
 │   ├── hooks/                   use-chat-stream（SSE 消费）/ use-conversation-sync（消息幂等同步）
@@ -227,6 +231,29 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 改内容请在对话里让它重新产出一块。
 
 分享：`POST /api/publish` 生成冻结快照，`/p/<shareId>` 服务端渲染；重复发布复用同一 shareId，链接不变。
+
+### 5.4b 文档（P0：定稿 + 阅读，正文只读）
+
+**文档 = 会话里的一条回答定稿出来的稿子。** 与工件是两个东西：
+
+| | 工件 | 文档 |
+| --- | --- | --- |
+| 内容 | `blocks`（拍平的 JSON 块，无原文） | `content`（markdown 原文，块是派生索引） |
+| 用途 | 页面（主题 / 发布 / 逐块精修） | 稿子（可搜索 / 可导出 / 可继续写） |
+
+硬规矩：
+
+1. **定稿即断开**。`sourceConversationId` / `sourceMessageIds` 都不是外键，写进去的是 content 副本——
+   源消息之后被编辑、重新生成、删除，文档都不变。
+2. **原文原样搬，不清洗**。坏围栏进文档后仍退化成源码文本（与 `blocks-parser` 的降级一致）。
+3. **带提问要转义围栏**。用户提问里的 ```chart 若原样引用，会被渲染成真的块——
+   `compose.ts` 的 `escapeFences()` 把行首围栏转义成 `\`\`\``，正则不再误判。
+4. **阅读页不包 `BlockContextProvider`**：`block-context.tsx` 的 `INERT` 默认值让
+   图表点击 / 表格追问 / 表单提交自动降级为纯展示（决策 #5，不用写分支）。
+5. **草稿（inbox）每会话最多一份**：重复「存为文档」按 messageId 去重后追加，
+   点「移出草稿」才进 `/docs` 主列表。
+
+通路：回答上的「存为文档」→ `POST /api/documents`（查消息 → `compose.ts` 拼装 → 落库）→ 跳 `/docs/<id>`。
 
 ### 5.5 对话缓存（TanStack Query）
 
@@ -516,6 +543,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/可观测性方案.md` | 动 `src/lib/observability.ts`、加日志事件、查环境变量、或问"要不要上 pino / OTel"时 |
 | `docs/主题色与明暗模式.md` | 动 `src/lib/theme/*`、改配色、改图表 / SVG 颜色、或碰明暗模式机制时 |
 | `docs/测试体系方案.md` | 动 `verify/`、或问"要不要加测试框架"时（P1 已实施：§10 是实施记录，§11 是待定提案） |
+| `docs/文档系统方案.md` | 动 `src/lib/documents/*` / `/api/documents` / `/docs` 时，或想推进 P1 写入、P2 目录与检索（**P0 已实施**，含开源编辑器选型与五条已定决策） |
 | `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
 | `docs/对话缓存方案.md` | 动对话/消息缓存（§13 五步实施记录、§14 侧边栏占位细节）；§12 是 SQLite→PostgreSQL 迁移记录 |
 | `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |

@@ -1,8 +1,27 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { nid } from "@/lib/utils";
+import { createDeltaBuffer, type DeltaBuffer } from "@/lib/chat/delta-buffer";
 import type { ChatMessage, ChatUsage } from "@/lib/chat/types";
+
+/**
+ * 把一个提交安排到下一个动画帧。
+ *
+ * 用 `requestAnimationFrame` 而不是 `setTimeout`：它和浏览器的绘制节奏对齐，
+ * 一帧内到达多个 delta 只提交一次，且不会在标签页隐藏时继续空转
+ * （隐藏页 rAF 会暂停——文本攒在缓冲里，`done` / `abort` 时强制 flush，不丢字）。
+ *
+ * 服务端渲染 / 测试环境没有 rAF，退化成 16ms 的定时器（约 60fps 的等价节奏）。
+ */
+function scheduleFrame(run: () => void): () => void {
+  if (typeof window === "undefined") {
+    const timer = setTimeout(run, 16);
+    return () => clearTimeout(timer);
+  }
+  const frame = requestAnimationFrame(run);
+  return () => cancelAnimationFrame(frame);
+}
 
 /**
  * 流式聊天 Hook。
@@ -67,6 +86,23 @@ export function useChatStream(options: {
   const abortRef = useRef<AbortController | null>(null);
 
   /**
+   * 当前这一轮的合帧缓冲。
+   *
+   * 存成 ref 只为一件事：组件卸载时取消挂起的 rAF。
+   * 每条 assistant 消息各自一个 buffer，绝不跨轮复用——两段流共用一个会把内容串到一起。
+   */
+  const bufferRef = useRef<DeltaBuffer | null>(null);
+
+  useEffect(() => {
+    return () => {
+      // 卸载后 setState 是 no-op，这里真正要的是 cancel rAF，
+      // 别让回调打到已经卸载的树上。
+      bufferRef.current?.flush();
+      bufferRef.current = null;
+    };
+  }, []);
+
+  /**
    * conversationId 的 ref 副本：发请求时**一律读它**。
    *
    * 它会在会话创建成功后才有值（/c/new 的第一轮是 null），而 sendMessage 的依赖
@@ -116,6 +152,22 @@ export function useChatStream(options: {
       setError(null);
       setIsStreaming(true);
 
+      /**
+       * 每帧最多提交一次。
+       *
+       * delta 到达频率可能高于屏幕刷新率（演示 provider 12ms 一帧 ≈ 83fps，真实网关
+       * 突发时更高），超出部分不会多画一帧，只会白跑一遍 `parseBlocks` + markdown 解析。
+       * 攒到下一个动画帧一次性追加，视觉上仍是连续吐字。
+       */
+      const buffer = createDeltaBuffer((text) => {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsg.id ? { ...m, content: m.content + text } : m,
+          ),
+        );
+      }, scheduleFrame);
+      bufferRef.current = buffer;
+
       const controller = new AbortController();
       abortRef.current = controller;
 
@@ -155,21 +207,22 @@ export function useChatStream(options: {
           throw new Error(`聊天流请求失败：HTTP ${res.status}`);
         }
 
-        // 逐行消费 NDJSON。增量 delta 直接拼到对应 assistant 消息。
+        // 逐行消费 NDJSON。delta 先进合帧缓冲，由 rAF 每帧提交一次。
         const reader = res.body.getReader();
         const decoder = new TextDecoder("utf-8");
-        let buffer = "";
+        // 行缓冲与合帧缓冲是两件事，名字必须分开：混用会让 `buffer.push` 打到字符串上。
+        let lineBuffer = "";
         let aborted = false;
         const assistantId = assistantMsg.id;
 
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let sep = buffer.indexOf("\n");
+          lineBuffer += decoder.decode(value, { stream: true });
+          let sep = lineBuffer.indexOf("\n");
           while (sep !== -1) {
-            const line = buffer.slice(0, sep).trim();
-            buffer = buffer.slice(sep + 1);
+            const line = lineBuffer.slice(0, sep).trim();
+            lineBuffer = lineBuffer.slice(sep + 1);
             if (line) {
               try {
                 const chunk = JSON.parse(line) as {
@@ -182,15 +235,12 @@ export function useChatStream(options: {
                   setError(chunk.error);
                 }
                 if (chunk.delta) {
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === assistantId
-                        ? { ...m, content: m.content + chunk.delta }
-                        : m,
-                    ),
-                  );
+                  buffer.push(chunk.delta);
                 }
                 if (chunk.done) {
+                  // 必须先 flush 再标 done：否则最后一次增量还躺在缓冲里，
+                  // 消息已经 done，结尾却少几个字。
+                  buffer.flush();
                   setMessages((prev) =>
                     prev.map((m) =>
                       m.id === assistantId
@@ -216,10 +266,12 @@ export function useChatStream(options: {
                 // 不可解析的行忽略：上游可能偶发心跳/统计帧。
               }
             }
-            sep = buffer.indexOf("\n");
+            sep = lineBuffer.indexOf("\n");
           }
         }
       } catch (e: unknown) {
+        // 无论哪种失败，先把已收到的文本落地：abort 的语义是"保留已吐出的内容"。
+        buffer.flush();
         // 主动 abort 走正常路径：把消息标记为 aborted，不算入 error。
         if (
           e instanceof DOMException &&
@@ -236,8 +288,11 @@ export function useChatStream(options: {
           setError(message);
         }
       } finally {
+        // 兜底：上游断流、没收到 done 帧、解析异常都走这里。
+        buffer.flush();
         setIsStreaming(false);
         abortRef.current = null;
+        bufferRef.current = null;
       }
     },
     [options.providerId, options.model, options.systemPrompt, isStreaming],

@@ -87,8 +87,10 @@ export interface LandingContent {
 
 export const landing = {
   header: {
+    // 顺序与侧边栏一致：对话（入口）→ 文档（成品）→ 项目（全部产物）
     nav: [
       { href: "/c/new", label: "新对话" },
+      { href: "/docs", label: "文档" },
       { href: "/projects", label: "我的项目" },
     ],
     cta: { href: "/c/new", label: "开始" },
@@ -144,7 +146,11 @@ export const landing = {
       { icon: MessageSquare, title: "说出需求", desc: "像平常一样提问。要图、要表、要页面，直接说就行。" },
       { icon: Sparkles, title: "AI 产出块", desc: "模型调工具填参数，围栏由服务端生成——不会写出坏 JSON。" },
       { icon: MousePointerClick, title: "点着改", desc: "悬浮取值、点击追问、就地编辑回写，不用重聊一遍。" },
-      { icon: Share2, title: "收藏与分享", desc: "满意的块收进工件，可发布成只读链接，打开就能看。" },
+      {
+        icon: Share2,
+        title: "定稿与分享",
+        desc: "整段回答存成文档（可搜索、可继续写），满意的块收进工件，发布成只读链接。",
+      },
     ],
   },
 
@@ -166,6 +172,7 @@ export const landing = {
     tagline: "Loom · 把任意对话编织成任意界面。",
     links: [
       { href: "/projects", label: "我的项目" },
+      { href: "/docs", label: "文档" },
       { href: "/c/new", label: "新对话" },
       { href: "/settings/extensions", label: "扩展管理" },
     ],

@@ -1,20 +1,21 @@
 import Link from "next/link";
-import { ArrowLeft, MessageSquare, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileText, MessageSquare, Plus } from "lucide-react";
 
 import { LogoMark } from "@/components/brand/Logo";
 
+import { DocList } from "@/components/docs/DocList";
 import { ArtifactGrid } from "@/components/projects/ArtifactGrid";
 import { DeleteButton } from "@/components/projects/DeleteButton";
 import { prisma } from "@/lib/db";
-import { toArtifact } from "@/lib/db-mappers";
+import { toArtifact, toDocSummary } from "@/lib/db-mappers";
 import { conversationKey } from "@/lib/queries/conversation";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 
 /**
  * 项目管理 /projects
  *
- * 把"对话"和"工件"两类产物放在同一页：它们是同一条链路的上下游
- * （对话里提升出工件），分开放会让用户来回跳。
+ * 把三类产物放在同一页：**对话 → 文档 → 工件**，它们是同一条链路的上下游
+ * （对话里定稿出文档、提升出工件），分开放会让用户来回跳。
  *
  * 整页走 RSC 直接读库：这里的数据没有实时性要求（不像工作台里正在编辑的页面），
  * 服务端渲染能让首屏直接出内容，也少一层客户端状态要维护。
@@ -22,8 +23,11 @@ import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
  */
 export const dynamic = "force-dynamic";
 
+/** 文档只展示最近几条，完整列表在 /docs（那里有搜索与草稿分组）。 */
+const RECENT_DOCS = 6;
+
 export default async function ProjectsPage() {
-  const [conversations, artifactRows] = await Promise.all([
+  const [conversations, artifactRows, docRows, docTotal] = await Promise.all([
     prisma.conversation.findMany({
       orderBy: { updatedAt: "desc" },
       take: 50,
@@ -33,9 +37,27 @@ export default async function ProjectsPage() {
       },
     }),
     prisma.artifact.findMany({ orderBy: { updatedAt: "desc" }, take: 100 }),
+    prisma.document.findMany({
+      orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
+      take: RECENT_DOCS,
+    }),
+    prisma.document.count(),
   ]);
 
   const artifacts = artifactRows.map(toArtifact);
+  const docs = docRows.map(toDocSummary);
+
+  // 来源会话标题：Document.sourceConversationId 不是外键（定稿即断开），单独查一次。
+  const sourceIds = [
+    ...new Set(docs.map((doc) => doc.sourceConversationId).filter(Boolean)),
+  ] as string[];
+  const sourceRows = sourceIds.length
+    ? await prisma.conversation.findMany({
+        where: { id: { in: sourceIds } },
+        select: { id: true, title: true },
+      })
+    : [];
+  const sourceTitles = new Map(sourceRows.map((row) => [row.id, row.title]));
 
   return (
     <div className="min-h-screen bg-transparent">
@@ -134,6 +156,61 @@ export default async function ProjectsPage() {
                 })}
               </ul>
             </div>
+          )}
+        </section>
+
+        {/* 文档：会话定稿出来的稿子。放在对话与工件之间——它是"成品"，
+            工件是"从成品里挑出来的块"。 */}
+        <section className="mt-12">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">文档</h2>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-muted-foreground">{docTotal} 份</span>
+              <Link
+                href="/docs"
+                className="inline-flex items-center gap-1 text-xs text-muted-foreground transition hover:text-foreground"
+              >
+                全部文档
+                <ArrowRight className="size-3" />
+              </Link>
+            </div>
+          </div>
+
+          {docs.length === 0 ? (
+            <div className="mt-4 rounded-2xl border border-dashed border-foreground/15 p-8 text-center">
+              <FileText className="mx-auto size-4 text-muted-foreground" />
+              <p className="mt-3 text-sm text-muted-foreground">
+                还没有文档。在对话里对一条回答点
+                <span className="mx-1 rounded border border-foreground/12 bg-card px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                  存为文档
+                </span>
+                ，它先落到该会话的草稿，再到
+                <Link
+                  href="/docs"
+                  className="mx-1 font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                >
+                  文档页
+                </Link>
+                点「移出草稿」正式化。
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="mt-4">
+                <DocList docs={docs} sourceTitles={sourceTitles} showDraftBadge />
+              </div>
+              {docTotal > docs.length ? (
+                <p className="mt-2 text-right text-[11px] text-muted-foreground">
+                  只显示最近 {docs.length} 份，
+                  <Link
+                    href="/docs"
+                    className="ml-1 underline decoration-foreground/25 underline-offset-4 hover:text-foreground"
+                  >
+                    查看全部 {docTotal} 份
+                  </Link>
+                </p>
+              ) : null}
+            </>
           )}
         </section>
 

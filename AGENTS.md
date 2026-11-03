@@ -537,6 +537,26 @@ Prisma CLI 只读 `.env`，不读 `.env.local`（那是 Next 的约定）。放�
 这类问题的特征是：**只在切换 / 导航时出现，刷新时反而正常**（刷新走 SSR 预取，与重挂无关），
 容易误判成"只是网络慢"。
 
+**8.10 Prisma Client 变空壳不是"过期"，是生成物丢了**
+报错长这样：`类型"PrismaClient<PrismaClientOptions, never, DefaultArgs>"上不存在属性"document"`。
+第二个泛型 `never` = **没有任何模型委托**，所以 `prisma.document` 不存在不是拼写问题。
+
+成因：Prisma Client 是生成物，不在 lockfile 保护范围里。`pnpm install/add` 会重建 `node_modules`，
+`.pnpm/@prisma+client@…/node_modules/.prisma/client` 随之消失；而 `postinstall: prisma generate`
+只在 install **完整跑完**时才执行。本机有安全删除守卫，会在 hoist 阶段拦断 pnpm —— 于是客户端空壳，
+全项目 `prisma.*` 爆红，运行时报 500。
+
+判断口诀：**看到 `never` 先 `pnpm db:generate`，不要改业务代码**。
+另外：生成后编辑器仍有红线 → `TypeScript: Restart TS Server`；dev 还开着 → 重启 dev。
+
+已经兜底：`pnpm dev` / `pnpm build` 会先跑 `scripts/ensure-prisma.ts`（存在时 <50ms，缺失才生成）。
+
+试过"一劳永逸"的写法——把 generator `output` 指到 `src/generated/prisma`，让生成物躲开 node_modules
+重建。**在这套环境行不通**：`next build` 报
+`EPERM: operation not permitted, scandir 'C:\Users\Lenovo\Application Data'`——webpack 静态追踪生成物里的
+动态 require 时，顺着 pnpm 的真实路径扫进了用户目录，撞上 Windows 的兼容性 junction。
+对照实验（改回默认 output 立即构建成功）确认过，所以保留默认 output，只加自检。
+
 ---
 
 ## 9. 当前状态

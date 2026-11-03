@@ -15,6 +15,17 @@
 
 generator client {
   provider = "prisma-client-js"
+  // 为什么不用 `output = "../src/generated/prisma"`：
+  //
+  // 试过。生成物进 src 确实能躲开"pnpm install 中断 → 客户端变空壳"，
+  // 但会让 `next build` 在 Windows + pnpm 下直接失败：
+  //   EPERM: operation not permitted, scandir 'C:\Users\Lenovo\Application Data'
+  // webpack 静态追踪生成物里的动态 require 时，会顺着 pnpm 的真实路径扫到用户目录，
+  // 撞上 Windows 的兼容性 junction。对照实验：改回默认 output 后构建立即成功。
+  //
+  // 所以选择默认 output + `predev`/`prebuild` 自检（scripts/ensure-prisma.ts：
+  // 正常时 <50ms，缺失时才生成 4 秒）。空壳的识别特征是类型上的
+  // `PrismaClient<PrismaClientOptions, never, DefaultArgs>`。
 }
 
 datasource db {

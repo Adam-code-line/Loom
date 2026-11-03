@@ -1,20 +1,26 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 
 import { BlockScheduler } from "@/components/render/BlockScheduler";
 import { BlockEditPanel } from "@/components/render/BlockEditPanel";
 import { editableProps } from "@/lib/chat/block-patch";
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
+import type { InsertableBlock } from "@/lib/documents/serialize";
+
+import { InsertBlockMenu } from "./InsertBlockMenu";
 
 /**
- * 文档里的一个块：渲染 + 悬浮操作条（编辑 / 上移 / 下移 / 删除）。
+ * 文档里的一个块：渲染 + 悬浮操作条（编辑 / 在下方插入 / 上移 / 下移 / 删除）。
  *
  * 与对话里的 `ChatBlock` 长得像但**不做同一件事**：
  *   - 对话里的操作条还会"转工件 / 存为文档"，文档里不需要（它已经是文档了）；
- *   - 文档里的操作条多了"上移 / 下移"，那是"重排"需求的入口。
- * 编辑面板本身是共用的 `render/BlockEditPanel`，所以两边的表单永远一致。
+ *   - 文档里的操作条多了"在下方插入"与"上移 / 下移"，那是"重排"的入口。
+ *
+ * 编辑面板从 P2 起是**锚在块上的浮层**，不是流内元素：
+ * 之前跟在块内容末尾，markdown 长文的面板会沉到几百像素之外、看起来像"停在下一块上"，
+ * 而且会把后面的块往下推。浮层只覆盖、不占位。
  *
  * 删除不再 confirm：P2 给了 5 秒撤销（`DocEditor` 底部的 toast），
  * 弹确认框问一次、点掉之后仍然不可恢复，是两头都不讨好。
@@ -26,6 +32,10 @@ export function DocBlock({
   onMove,
   onDelete,
   onPatch,
+  onInsertBelow,
+  flash = false,
+  autoEdit = false,
+  onAutoEditHandled,
 }: {
   block: ParsedBlock;
   canMoveUp: boolean;
@@ -33,24 +43,101 @@ export function DocBlock({
   onMove: (direction: -1 | 1) => void;
   onDelete: () => void;
   onPatch: (blockId: string, props: Record<string, unknown>) => void;
+  /** 在这一块下方插入（位置由调用方用 `insertBlockAfter` 决定）。 */
+  onInsertBelow: (entry: InsertableBlock) => void;
+  /** 刚插入的块：滚到它 + 描边，给"插到哪了"一个反馈。 */
+  flash?: boolean;
+  /** 插入围栏块之后自动打开编辑面板。 */
+  autoEdit?: boolean;
+  onAutoEditHandled?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [insertOpen, setInsertOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const canEdit = editableProps(block) !== null;
 
+  // 插入围栏块 → 直接进入编辑：用户的下一步一定是改数据，不该让他再找一次铅笔。
+  useEffect(() => {
+    if (!autoEdit) return;
+    setEditing(true);
+    onAutoEditHandled?.();
+  }, [autoEdit, onAutoEditHandled]);
+
+  useEffect(() => {
+    if (!flash) return;
+    rootRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [flash]);
+
+  // 浮层的两个出口：Esc、点面板与工具条之外。
+  useEffect(() => {
+    if (!editing) return;
+
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setEditing(false);
+    }
+    function onPointerDown(event: MouseEvent) {
+      const node = event.target as Node;
+      if (panelRef.current?.contains(node)) return;
+      // 工具条里的按钮自己负责开关，别在这里抢着关掉。
+      if (rootRef.current?.querySelector("[data-block-toolbar]")?.contains(node)) return;
+      setEditing(false);
+    }
+
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [editing]);
+
+  function toggleEditing() {
+    // 长块：工具条可能还停在视口里，而块顶早就滚出去了。面板锚在块顶，
+    // 不先对齐就"点了没反应"。
+    if (!editing && (rootRef.current?.getBoundingClientRect().top ?? 0) < 64) {
+      rootRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    setEditing((value) => !value);
+  }
+
   return (
-    <div className="group/docblock relative break-inside-avoid">
+    <div
+      ref={rootRef}
+      data-doc-block={block.id}
+      className={`group/docblock relative scroll-mt-20 break-inside-avoid rounded-lg transition ${
+        flash ? "ring-2 ring-brand/50 ring-offset-2 ring-offset-background" : ""
+      }`}
+    >
       <BlockScheduler block={block} />
 
-      <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-0.5 rounded-md border border-foreground/12 bg-card/95 p-0.5 opacity-0 shadow-panel backdrop-blur-sm transition group-hover/docblock:pointer-events-auto group-hover/docblock:opacity-100 group-focus-within/docblock:pointer-events-auto group-focus-within/docblock:opacity-100 print:hidden">
+      {/* 没有 backdrop-blur：`backdrop-filter` 会成为 fixed 子元素的包含块，
+          菜单那层铺满视口的遮罩就会塌成工具条大小，点外面关不掉。 */}
+      <div
+        data-block-toolbar
+        className={`pointer-events-none absolute right-1 top-1 flex items-center gap-0.5 rounded-md border border-foreground/12 bg-card/95 p-0.5 shadow-panel transition group-hover/docblock:pointer-events-auto group-hover/docblock:opacity-100 group-focus-within/docblock:pointer-events-auto group-focus-within/docblock:opacity-100 print:hidden ${
+          editing || insertOpen ? "pointer-events-auto opacity-100" : "opacity-0"
+        }`}
+      >
         {canEdit ? (
           <ToolButton
             label={editing ? "收起编辑" : "编辑这个块"}
-            onClick={() => setEditing((v) => !v)}
+            onClick={toggleEditing}
             active={editing}
           >
             <Pencil className="size-3" />
           </ToolButton>
         ) : null}
+
+        <InsertBlockMenu
+          compact
+          align="right"
+          label="在这下方插入块"
+          open={insertOpen}
+          onOpenChange={setInsertOpen}
+          onPick={onInsertBelow}
+        />
+
         <ToolButton label="上移" onClick={() => onMove(-1)} disabled={!canMoveUp}>
           <ArrowUp className="size-3" />
         </ToolButton>
@@ -63,11 +150,17 @@ export function DocBlock({
       </div>
 
       {editing ? (
-        <BlockEditPanel
-          block={block}
-          onClose={() => setEditing(false)}
-          onSave={(props) => onPatch(block.id, props)}
-        />
+        <div
+          ref={panelRef}
+          className="absolute right-0 top-9 z-30 max-h-[min(70vh,32rem)] w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg"
+        >
+          <BlockEditPanel
+            variant="popover"
+            block={block}
+            onClose={() => setEditing(false)}
+            onSave={(props) => onPatch(block.id, props)}
+          />
+        </div>
       ) : null}
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, Code2, Loader2, Plus, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Check, Code2, Loader2, RotateCcw } from "lucide-react";
 
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
@@ -9,12 +9,14 @@ import { parseBlocks } from "@/lib/chat/blocks-parser";
 import {
   appendBlock,
   deleteBlock,
-  insertableBlocks,
+  insertBlockAfter,
   moveBlock,
+  type InsertableBlock,
 } from "@/lib/documents/serialize";
 
 import { DocBlock } from "./DocBlock";
 import { DocHistory } from "./DocHistory";
+import { InsertBlockMenu } from "./InsertBlockMenu";
 import { useDocumentEditor } from "./useDocumentEditor";
 
 /**
@@ -54,10 +56,21 @@ export function DocEditor({
   } = useDocumentEditor({ docId, initialContent, initialUpdatedAt });
 
   const [sourceMode, setSourceMode] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   /** 删块后的 5 秒撤销：只保留"删之前的整份内容"，不依赖版本表。 */
   const [undo, setUndo] = useState<{ prev: string; label: string } | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** 刚插入的块：描边 + 滚过去，回答"插到哪了"。 */
+  const [flashIndex, setFlashIndex] = useState<number | null>(null);
+  /** 插入围栏块后要自动打开面板的块（markdown 不自动开：合并后位置不确定）。 */
+  const [autoEditIndex, setAutoEditIndex] = useState<number | null>(null);
+  /**
+   * 插入是"写 content → 重新解析"两步，新块的下标要等 `blocks` 重算才知道。
+   * 这里存一份待办，在下一次 `blocks` 变化时结算，避免猜 id。
+   */
+  const pendingInsertRef = useRef<{ afterId: string; prevCount: number; wantEdit: boolean } | null>(
+    null,
+  );
 
   useEffect(() => {
     return () => {
@@ -75,6 +88,37 @@ export function DocEditor({
 
   const blocks = useMemo(() => parseBlocks(content, { messageId: docId }), [content, docId]);
 
+  function insertBelow(blockId: string, entry: InsertableBlock) {
+    pendingInsertRef.current = {
+      afterId: blockId,
+      prevCount: blocks.length,
+      // 插在 markdown 段后面时两段会被解析成一个块（markdown 段没有独立身份），
+      // 那种情况下自动开面板反而会打开"下一块"，所以只给围栏块自动开。
+      wantEdit: entry.kind !== "markdown",
+    };
+    update(insertBlockAfter(content, blockId, entry.markdown));
+  }
+
+  useEffect(() => {
+    const pending = pendingInsertRef.current;
+    if (!pending) return;
+    pendingInsertRef.current = null;
+
+    const index = blocks.findIndex((block) => block.id === pending.afterId);
+    const grew = blocks.length > pending.prevCount;
+    const target = grew
+      ? Math.min((index >= 0 ? index : blocks.length - 1) + 1, blocks.length - 1)
+      : Math.max(index, 0);
+
+    setFlashIndex(target);
+    if (pending.wantEdit && grew) setAutoEditIndex(target);
+
+    const timer = setTimeout(() => setFlashIndex(null), 1800);
+    return () => clearTimeout(timer);
+  }, [blocks]);
+
+  const handleAutoEditHandled = useCallback(() => setAutoEditIndex(null), []);
+
   const context = useMemo<BlockContextValue>(
     () => ({
       // 文档里没有对话可追问：点击图表 → 什么也不发生（决策 #5）。
@@ -90,54 +134,15 @@ export function DocEditor({
     [blocks, content, update],
   );
 
-  const menu = insertableBlocks();
-
   return (
     <div>
       {/* 工具条：左边是"加东西"，右边是"存到哪了" */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-2 print:hidden">
         <div className="flex items-center gap-1.5">
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
-            >
-              <Plus className="size-3" />
-              插入块
-              <ChevronDown className="size-3 opacity-60" />
-            </button>
-
-            {menuOpen ? (
-              <>
-                {/* 点空白处关掉：菜单是轻量的，不值得为它引一套弹层库。 */}
-                <button
-                  type="button"
-                  aria-label="关闭菜单"
-                  onClick={() => setMenuOpen(false)}
-                  className="fixed inset-0 z-10 cursor-default"
-                />
-                <div className="absolute left-0 top-full z-20 mt-1 w-44 overflow-hidden rounded-lg border border-foreground/12 bg-card shadow-panel-lg">
-                  {menu.map((entry) => (
-                    <button
-                      key={entry.kind}
-                      type="button"
-                      onClick={() => {
-                        update(appendBlock(content, entry.markdown));
-                        setMenuOpen(false);
-                      }}
-                      className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs text-foreground transition hover:bg-muted/60"
-                    >
-                      {entry.label}
-                      <code className="font-mono text-[10px] text-muted-foreground">
-                        {entry.kind}
-                      </code>
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : null}
-          </div>
+          {/* 这里语义是"加到文末"；想插在某块后面，用那一块操作条里的 + 号。 */}
+          <InsertBlockMenu
+            onPick={(entry) => update(appendBlock(content, entry.markdown))}
+          />
 
           <button
             type="button"
@@ -239,6 +244,10 @@ export function DocEditor({
                   if (!target) return;
                   update(patchBlockContent(content, target, props));
                 }}
+                onInsertBelow={(entry) => insertBelow(block.id, entry)}
+                flash={flashIndex === index}
+                autoEdit={autoEditIndex === index}
+                onAutoEditHandled={handleAutoEditHandled}
               />
             ))}
           </div>

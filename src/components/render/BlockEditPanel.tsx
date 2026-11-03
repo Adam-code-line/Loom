@@ -30,10 +30,17 @@ export function BlockEditPanel({
   block,
   onSave,
   onClose,
+  variant = "inline",
 }: {
   block: ParsedBlock;
   onSave: (props: Record<string, unknown>) => void;
   onClose: () => void;
+  /**
+   * `inline`：跟在内容后面（对话里的就地编辑）。
+   * `popover`：去掉外边距与边框，由调用方提供浮层卡片——
+   * 文档里块可能很长，面板必须锚在块上而不是沉到文末。
+   */
+  variant?: "inline" | "popover";
 }) {
   // 面板每次打开都是新挂载（外层的 editing 切换），所以按挂载时的块内容建草稿即可。
   const [draft, setDraft] = useState<Record<string, unknown>>(
@@ -43,9 +50,14 @@ export function BlockEditPanel({
   const spec = getBlock(block.kind);
   const fields = useMemo(() => (spec ? zodToFields(spec.schema) : []), [spec]);
 
+  const shell =
+    variant === "popover"
+      ? "p-3"
+      : "mt-2 rounded-lg border border-foreground/12 bg-foreground/[0.02] p-3";
+
   if (fields.length === 0) {
     return (
-      <div className="mt-2 rounded-lg border border-dashed border-foreground/15 p-3 text-xs leading-relaxed text-muted-foreground">
+      <div className={`${shell} text-xs leading-relaxed text-muted-foreground`}>
         这个块没有声明 Zod schema，无法生成编辑表单。为它的 BlockSpec 补上
         <code className="font-mono"> schema </code>
         即可获得就地编辑能力。
@@ -54,7 +66,7 @@ export function BlockEditPanel({
   }
 
   return (
-    <div className="mt-2 rounded-lg border border-foreground/12 bg-foreground/[0.02] p-3">
+    <div className={shell}>
       <div className="mb-2 flex items-center justify-between">
         <span className="text-xs font-medium text-foreground">
           编辑{spec?.label ? `「${spec.label}」` : ""}

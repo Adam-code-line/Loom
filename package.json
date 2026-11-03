@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "verify": "vitest run",
     "verify:watch": "vitest",
+    "postinstall": "prisma generate",
     "log:emit-stats": "tsx verify/emit-stats.ts",
     "db:status": "tsx scripts/db-status.ts",
     "db:studio": "prisma studio",

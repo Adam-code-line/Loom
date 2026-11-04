@@ -38,7 +38,7 @@ const FALLBACK = {
   chart:
     '{"kind":"chart","id":"c1","chartType":"bar","title":"季度营收","data":[{"季度":"Q1","营收":120}],"xKey":"季度","yKeys":["营收"]}',
   canvas:
-    '{"kind":"canvas","id":"v1","width":640,"height":360,"ops":[{"op":"rect","x":40,"y":40,"w":200,"h":80,"fill":"var(--loom-accent-soft)"},{"op":"text","x":60,"y":85,"text":"开始"}]}',
+    '{"kind":"canvas","id":"v1","width":640,"height":360,"ops":[{"op":"rect","x":40,"y":40,"w":200,"h":80,"fill":"var(--canvas-node)"},{"op":"text","x":60,"y":85,"text":"开始","fill":"var(--chart-1)","size":14}]}',
   table:
     '{"kind":"table","id":"t1","title":"方案对比","columns":["方案","成本","周期"],"data":[{"方案":"自建","成本":"高","周期":"3 个月"}]}',
   form:
@@ -142,7 +142,10 @@ const FENCE_DOCS: FenceDoc[] = [
     brief: "流程 / 结构 / 示意图（**没有对应工具，只能手写**）",
     rules: `- ops 支持 rect / circle / line / text / arrow；原点在左上角，单位 px，坐标不要超出 width / height。
 - 图元控制在 30 个以内，文字要短（不超过 8 个字）。
-- 颜色用 CSS 变量（如 var(--loom-accent)、${BRAND_HEX[500]} 只作参考），不要写死色值，这样能跟随主题换肤。`,
+- fill / stroke 用这些**真实存在**的主题变量（明暗模式自动翻转，渲染层已保证对比度）：
+  var(--canvas-node) 节点填充、var(--chart-1) 深色描边与文字、var(--chart-5) 浅色连线、
+  var(--chart-grid) 网格。不要写死 #000 / #fff 等色值（渲染层会强制归一化成主题色）。
+  文字要么不写 fill（默认深墨）、要么写 var(--chart-1)；品牌色 ${BRAND_HEX[500]} 只可少量点缀。`,
   },
   {
     kind: "table",

@@ -143,8 +143,8 @@ export function registerBuiltinBlocks(): void {
       width: 640,
       height: 360,
       ops: [
-        { op: "rect", x: 40, y: 40, w: 200, h: 80, fill: "var(--loom-accent-soft)" },
-        { op: "text", x: 60, y: 85, text: "开始", size: 14 },
+        { op: "rect", x: 40, y: 40, w: 200, h: 80, fill: "var(--canvas-node)" },
+        { op: "text", x: 60, y: 85, text: "开始", size: 14, fill: "var(--chart-1)" },
       ],
     },
     render: ({ payload }) => {

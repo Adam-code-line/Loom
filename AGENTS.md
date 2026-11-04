@@ -595,6 +595,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/任务3-块由工具产出.md` | 改 / 加"AI 可调用工具"时 |
 | `docs/任务5-成功率与扩展包.md` | 改提示词、示例、扩展包时 |
 | `docs/流式渲染机制与优化.md` | 动 `blocks-parser` / `markdown` / 流式提交与滚动时（六层链路 + 每层实测与代价） |
+| `docs/画布块颜色修复记录.md` | 动 `canvas-color` / `CanvasBlock` 配色、或要在提示词里教新 CSS 变量时（黑块 bug 的根因与三层修复） |
 | `docs/按需注入-提示词与工具.md` | 改系统提示词 / 块清单 / 工具清单，或问"按需注入怎么做的"时 |
 | `docs/组件签名获取策略.md` | 动组件清单 / `describe_component` / `emit_component` / 签名预取时 |
 | `docs/可观测性方案.md` | 动 `src/lib/observability.ts`、加日志事件、查环境变量、或问"要不要上 pino / OTel"时 |

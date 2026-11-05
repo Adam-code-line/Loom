@@ -15,8 +15,11 @@ import type { ChatMessage, ChatUsage } from "@/lib/chat/types";
  * 判断"有没有帧调度器"要看 `requestAnimationFrame` 本身，而不是 `window`：
  * jsdom 默认有 window 却没有 rAF（要开 `pretendToBeVisual`），按 window 判会漏，
  * 下一行照样 `ReferenceError`。没有就降级成 16ms 定时器（约 60fps 的等价节奏）。
+ *
+ * 导出供 use-demo-stream 复用：landing 的本地模拟流必须与真实链路保持
+ * 同一套提交节奏，两个消费者看到的动画才一致。
  */
-function scheduleFrame(run: () => void): () => void {
+export function scheduleFrame(run: () => void): () => void {
   if (typeof requestAnimationFrame !== "function") {
     const timer = setTimeout(run, 16);
     return () => clearTimeout(timer);

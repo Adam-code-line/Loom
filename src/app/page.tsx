@@ -9,6 +9,8 @@ import {
 } from "@/components/ui/card";
 import { LogoMark } from "@/components/brand/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { LiveDemo } from "@/components/landing/LiveDemo";
+import { LiveBlockCard } from "@/components/landing/LiveBlockCard";
 import { arrowIcon as ArrowRight, landing } from "@/content/landing";
 import { registryStats } from "@/lib/extensions";
 
@@ -18,6 +20,12 @@ import { registryStats } from "@/lib/extensions";
  * 这一页**不含任何文案**：全部来自 `src/content/landing.ts`，
  * 改文案只改那一个文件。这里只负责排布，以及把注册表的真实数字填进去
  * （数字不写死在数据文件里 —— 否则加一个扩展就过期一次）。
+ *
+ * 与产品绑定的核心设计：**能"做"就不"讲"**——Hero 是本地模拟的流式演示
+ * （LiveDemo，数据源是预置剧本、渲染链路与真实对话完全一致），块墙嵌的是
+ * 真渲染器（LiveBlockCard）。别的落地页放截图，这里的每一块都会动，
+ * 且随主题换肤、随代码改进，永远不会过期。
+ * 主题跟随全局（顶栏 ThemeToggle 可切换），cosmic-field 在深色下最出彩。
  *
  * 校验见 `verify/landing.ts`：它会核对数据文件里列的块 kind 是否真的注册过。
  */
@@ -31,11 +39,22 @@ export default function HomePage() {
       <Hero />
       <Capabilities />
       <BlockWall />
+      <ShuttleRule />
       <Flow />
       <RegistryBar stats={stats} />
       <CallToAction />
       <Footer />
     </main>
+  );
+}
+
+/** section 之间的"梭线"：一段品牌色光沿细线往复穿行（globals.css 的 shuttle-rule）。 */
+function ShuttleRule() {
+  return (
+    <div
+      aria-hidden
+      className="shuttle-rule container mx-auto mt-24 max-w-3xl opacity-70"
+    />
   );
 }
 
@@ -72,7 +91,7 @@ function Header() {
 }
 
 function Hero() {
-  const { eyebrow, titleLines, subtitle, placeholder, cta, hint } = landing.hero;
+  const { eyebrow, titleLines, subtitle } = landing.hero;
   return (
     <section className="container mx-auto mt-20 text-center">
       <span className="inline-flex items-center gap-2 rounded-full border border-brand/25 bg-card/80 px-4 py-1.5 text-xs text-brand shadow-panel">
@@ -80,12 +99,24 @@ function Hero() {
         {eyebrow}
       </span>
 
-      {/* 大标题保持深墨色：渐变文字在浅底上会牺牲对比度，
-          而"明亮"由品牌色元素与背景星云来承担，不必用标题去换。 */}
-      <h1 className="mx-auto mt-6 max-w-3xl text-balance text-5xl font-semibold leading-tight tracking-tight text-foreground md:text-6xl">
-        {titleLines.map((line) => (
-          <span key={line} className="block">
-            {line}
+      {/* 织字标题：字符逐个从模糊里"织"出来（globals.css 的 woven-char）。
+          完整文字写在 aria-label 上供读屏，字符 span 一律 aria-hidden——
+          SSR 输出的是全文，动画只负责节奏，SEO 与可读性都不受影响。 */}
+      <h1
+        aria-label={titleLines.join("")}
+        className="mx-auto mt-6 max-w-3xl text-balance text-5xl font-semibold leading-tight tracking-tight text-foreground md:text-6xl"
+      >
+        {titleLines.map((line, li) => (
+          <span key={li} className="block" aria-hidden>
+            {Array.from(line).map((ch, ci) => (
+              <span
+                key={ci}
+                className="woven-char"
+                style={{ animationDelay: `${(li * 0.3 + ci * 0.045).toFixed(3)}s` }}
+              >
+                {ch === " " ? "\u00A0" : ch}
+              </span>
+            ))}
           </span>
         ))}
       </h1>
@@ -94,21 +125,9 @@ function Hero() {
         {subtitle}
       </p>
 
-      <form
-        action="/c/new"
-        className="mx-auto mt-10 flex max-w-2xl gap-3 rounded-2xl border border-foreground/10 bg-card p-3 shadow-panel-lg brand-glow transition focus-within:border-primary/40"
-      >
-        <input
-          name="q"
-          placeholder={placeholder}
-          className="h-12 flex-1 rounded-xl bg-transparent px-4 text-sm text-foreground outline-none placeholder:text-muted-foreground"
-        />
-        <Button type="submit" size="lg" className="rounded-xl">
-          {cta} <ArrowRight className="size-4" />
-        </Button>
-      </form>
-
-      <p className="mt-3 text-xs text-muted-foreground">{hint}</p>
+      {/* Hero 即产品：下面的演示接的是真的流式链路（use-chat-stream + demo provider），
+          不落库、不可写——只有渲染层的那一半是"活"的。 */}
+      <LiveDemo />
     </section>
   );
 }
@@ -133,9 +152,19 @@ function Capabilities() {
   );
 }
 
-/** 块种类墙：数据文件给文案，Registry 保证这些 kind 真实存在（verify/landing.ts）。 */
+/**
+ * 块种类墙：数据文件给文案，Registry 保证这些 kind 真实存在（verify/landing.ts）。
+ *
+ * 分两组：
+ *   - 带 `sample` 的 kind → 活卡（LiveBlockCard）：卡内直接渲染真渲染器，
+ *     进入视口时"生长"出来。不放截图——截图会过期，真组件不会。
+ *   - 其余 → 保持原来的小图标卡（markdown 的样例是长文本，塞进小卡会挤；
+ *     component / artifact 的完整体验在 LiveDemo 里能看到）。
+ */
 function BlockWall() {
   const { title, desc, items } = landing.blocks;
+  const liveItems = items.filter((i) => i.sample && i.kind !== "markdown");
+  const plainItems = items.filter((i) => !(i.sample && i.kind !== "markdown"));
   return (
     <section className="container mx-auto mt-24">
       <div className="mx-auto max-w-2xl text-center">
@@ -145,8 +174,25 @@ function BlockWall() {
         <p className="mt-3 text-sm text-muted-foreground md:text-base">{desc}</p>
       </div>
 
-      <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {items.map(({ kind, icon: Icon, label, desc: itemDesc }) => (
+      {/* 活卡：2×2，左文右块。icon 在服务端渲染成节点传入——
+          组件（函数）不能跨 server→client 边界序列化。 */}
+      <div className="mt-10 grid gap-4 lg:grid-cols-2">
+        {liveItems.map(({ kind, icon: Icon, label, desc, sample }, i) => (
+          <LiveBlockCard
+            key={kind}
+            kind={kind}
+            label={label}
+            desc={desc}
+            sample={sample}
+            index={i}
+            icon={<Icon className="size-4" />}
+          />
+        ))}
+      </div>
+
+      {/* 小卡：一行三个 */}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {plainItems.map(({ kind, icon: Icon, label, desc: itemDesc }) => (
           <div
             key={kind}
             className="group rounded-2xl border border-foreground/10 bg-card/90 p-5 shadow-panel backdrop-blur-sm transition hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-panel-lg"

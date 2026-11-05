@@ -3,5 +3,7 @@ export { BlockPending } from "./BlockPending";
 export { MarkdownBlock } from "./MarkdownBlock";
 export { ChartBlock } from "./ChartBlock";
 export { CanvasBlock } from "./CanvasBlock";
+export { TableBlock } from "./TableBlock";
+export { FormBlock } from "./FormBlock";
 export { ComponentBlock } from "./ComponentBlock";
 export { ArtifactBlock } from "./ArtifactBlock";

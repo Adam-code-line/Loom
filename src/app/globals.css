@@ -157,6 +157,60 @@
       animation: none;
     }
   }
+
+  /* ---------- Landing：织字与梭线 ----------
+     "Loom = 织机"这一个意象的两次落点，刻意只此两处：
+     1. woven-char：Hero 标题的字符逐个"织"出来—— blur + 位移，
+        像纱线从模糊到成形。SSR 输出完整文字（SEO / 无障碍），
+        动画只是给已有内容加的视觉节奏。
+     2. shuttle-rule：section 之间的"梭线"—— 一段品牌色光沿 1px 细线
+        往复穿行，暗示"编织"在页面各处持续发生。 */
+  @keyframes woven-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.35em);
+      filter: blur(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+      filter: blur(0);
+    }
+  }
+  .woven-char {
+    display: inline-block;
+    animation: woven-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform, opacity, filter;
+  }
+
+  @keyframes shuttle-line {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  .shuttle-rule {
+    height: 1px;
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      hsl(var(--brand) / 0.5) 35%,
+      hsl(var(--brand) / 0.5) 50%,
+      transparent 88%
+    );
+    background-size: 200% 100%;
+    background-repeat: repeat-x;
+    animation: shuttle-line 7s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .woven-char,
+    .shuttle-rule {
+      animation: none;
+    }
+  }
 }
 
 /* ---------------- 打印（文档导出 PDF 的路径） ---------------- */

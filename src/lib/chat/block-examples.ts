@@ -85,6 +85,13 @@ const INTENT_RULES: Array<{ test: RegExp; kinds: string[] }> = [
   { test: /表格|对比|明细|参数表|逐行|清单|优缺点|哪种|区别/, kinds: ["table"] },
   { test: /趋势|走势|折线|柱状|饼图|雷达|图表|画个图|变化/, kinds: ["chart"] },
   { test: /流程|架构|结构图|示意图|关系图|拓扑/, kinds: ["canvas"] },
+  // 3D 意图（scene3d 块，docs/Three.js三维能力方案.md §2.4）：
+  // 词要落在"用户真会这么说三维"上；"结构图"已是 canvas，这里收"立体/3D/具体事物"。
+  // "分子"会误中"分子公司"之类，但按本表"宁可多注入"的既定取舍，接受。
+  {
+    test: /3d|三维|立体|双螺旋|分子|原子|晶格|晶体|太阳系|行星|公转|星系|几何体|几何模型|空间结构|机械结构/i,
+    kinds: ["scene3d"],
+  },
   { test: /页脚|footer|版权|备案|底部导航/i, kinds: ["footer"] },
   { test: /特性|功能点|优势|亮点|三列|卡片网格/, kinds: ["features"] },
   { test: /段落|正文|说明文字|介绍一段/, kinds: ["text"] },

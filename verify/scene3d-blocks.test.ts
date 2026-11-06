@@ -21,8 +21,14 @@ import {
   resolveScene3dColor,
 } from "../src/lib/theme/scene3d";
 import { BRAND_HEX, NEUTRAL_HEX } from "../src/lib/theme/tokens";
+import { blockExampleJson } from "../src/lib/chat/block-examples";
+import { buildChatSystemPrompt } from "../src/lib/chat/system-prompt";
+import { ensureExtensions } from "../src/lib/extensions/loader";
 
 import { check } from "./_harness";
+
+// 提示词注入断言需要注册表就位（对齐 prompt-engineering.test 的装配方式）。
+ensureExtensions();
 
 // ── 1. union 契约 ─────────────────────────────────────────────
 check(
@@ -108,3 +114,27 @@ check(
     (k) => k === "brand" || k === "brand-strong" || /^neutral-\d{1,3}$/.test(k),
   ),
 );
+
+// ── 5. 提示词按需注入（对齐 AGENTS §5.8 三道闸门的 L2）─────────
+const scene3dExample = blockExampleJson("scene3d")!;
+
+// 命中 3D 意图 → 完整示例 + 写法约束都给
+const hitPrompt = buildChatSystemPrompt("画一个 DNA 双螺旋的三维模型");
+check("命中 3D 意图 → scene3d 完整示例注入", hitPrompt.includes(scene3dExample));
+check("命中 3D 意图 → 写法约束注入（不写代码）", hitPrompt.includes("不要写代码、不要引用外部模型"));
+
+// 未命中 → 只有摘要行，没有完整示例
+const idlePrompt = buildChatSystemPrompt("今天天气怎么样");
+check("未命中 → 摘要行仍告知这条路存在", idlePrompt.includes("info string 写 scene3d"));
+check("未命中 → 不给完整示例（重依赖块不进保底）", !idlePrompt.includes(scene3dExample));
+
+// 保底语义不被稀释：普通提问的保底仍是 table + chart
+check(
+  "保底不变：普通提问仍给 table + chart 的完整示例",
+  idlePrompt.includes(blockExampleJson("table")!) &&
+    idlePrompt.includes(blockExampleJson("chart")!),
+);
+
+// "要页面"场景不注入 scene3d 示例（3D 不是页面积木）
+const pagePrompt = buildChatSystemPrompt("帮我做一个产品落地页");
+check("要页面 → 不注入 scene3d 完整示例", !pagePrompt.includes(scene3dExample));

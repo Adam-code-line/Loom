@@ -114,10 +114,13 @@ const INTERACTION = `
 /* ------------------------- 手写围栏示例（按需给） ------------------------- */
 
 /**
- * 这 4 类是**有专用 info string 的内置块**（component 另算），
+ * 这些是**有专用 info string 的内置块**（component 另算），
  * 也就是"提示词第 4 节"里需要教写法的那些。
+ *
+ * scene3d 在列但**不在保底里**（见 pickFenceKinds：保底只有 table + chart）——
+ * 它背后是 three 的按需 chunk，只有真命中 3D 意图才值得教完整写法。
  */
-const HAND_FENCE_KINDS = ["chart", "canvas", "table", "form"];
+const HAND_FENCE_KINDS = ["chart", "canvas", "table", "form", "scene3d"];
 
 interface FenceDoc {
   kind: string;
@@ -161,6 +164,14 @@ const FENCE_DOCS: FenceDoc[] = [
     rules: `- 需要**用户提供**结构化信息时用：让用户选，而不是反问一大段话等他打字。
 - 字段只支持 4 种 type：text / number / choice（choice 必须给 options）/ boolean。
 - 用户提交后，答案会作为一条消息回到对话里，你再接着往下做。`,
+  },
+  {
+    kind: "scene3d",
+    title: "三维场景",
+    brief: "立体结构 / 几何关系 / 可旋转的 3D 模型",
+    rules: `- objects 是有限几何体原语：box / sphere / cylinder / cone / torus / knot / plane，靠 position / rotation / scale 摆放组合，**不要写代码、不要引用外部模型**。
+- 颜色用 brand、neutral-0~900 或 6 位 hex；动画只有 spin（自旋）/ float（浮动）/ orbit（绕原点公转，需先设好 position）。
+- objects 不要超过 64 个；给 caption 一句话说明视角与各对象含义。`,
   },
   {
     kind: "component",

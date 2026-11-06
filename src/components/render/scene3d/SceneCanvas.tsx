@@ -2,7 +2,7 @@
 
 import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DoubleSide, type Group } from "three";
 
 import type { Scene3dBlockT, Scene3dObjectT } from "@/lib/chat/blocks-schema";
@@ -42,11 +42,23 @@ function Geometry({ obj }: { obj: Scene3dObjectT }) {
   }
 }
 
+/** 几何体的中文名：进追问文案（"场景里的「太阳」（球体）…"），模型看得懂。 */
+const GEOMETRY_LABEL = {
+  box: "长方体",
+  sphere: "球体",
+  cylinder: "圆柱",
+  cone: "圆锥",
+  torus: "圆环",
+  knot: "环结",
+  plane: "平面",
+} as const;
+
 function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
   const ctx = useBlockContext();
   const group = useRef<Group>(null);
   const clock = useRef(0);
   const [hovered, setHovered] = useState(false);
+  const color = resolveScene3dColor(obj.color, index);
 
   const base = obj.position ?? [0, 0, 0];
 
@@ -70,6 +82,14 @@ function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
 
   const clickable = ctx.canAsk && Boolean(obj.name);
 
+  // 悬浮反馈 = 指针 + 自发光提亮（原来是加一盏 pointLight，效果像"闪灯"不像"高亮"）。
+  // 卸载时把指针还原，否则光标会一直停在 hand 上。
+  useEffect(() => {
+    return () => {
+      if (hovered) document.body.style.cursor = "auto";
+    };
+  }, [hovered]);
+
   return (
     <group
       ref={group}
@@ -80,17 +100,35 @@ function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
         clickable
           ? (e) => {
               e.stopPropagation();
-              ctx.ask(`场景里的「${obj.name}」是什么？展开讲讲它的作用`);
+              ctx.ask(
+                `场景里的「${obj.name}」（${GEOMETRY_LABEL[obj.geometry]}）是什么？展开讲讲它的作用`,
+              );
             }
           : undefined
       }
-      onPointerOver={clickable ? () => setHovered(true) : undefined}
-      onPointerOut={clickable ? () => setHovered(false) : undefined}
+      onPointerOver={
+        clickable
+          ? () => {
+              setHovered(true);
+              document.body.style.cursor = "pointer";
+            }
+          : undefined
+      }
+      onPointerOut={
+        clickable
+          ? () => {
+              setHovered(false);
+              document.body.style.cursor = "auto";
+            }
+          : undefined
+      }
     >
       <mesh>
         <Geometry obj={obj} />
         <meshStandardMaterial
-          color={resolveScene3dColor(obj.color, index)}
+          color={color}
+          emissive={hovered ? color : undefined}
+          emissiveIntensity={hovered ? 0.35 : 0}
           transparent={obj.opacity !== undefined}
           opacity={obj.opacity ?? 1}
           wireframe={obj.wireframe ?? false}
@@ -98,7 +136,6 @@ function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
           side={obj.geometry === "plane" ? DoubleSide : undefined}
         />
       </mesh>
-      {hovered && <pointLight intensity={0.6} distance={3} />}
     </group>
   );
 }

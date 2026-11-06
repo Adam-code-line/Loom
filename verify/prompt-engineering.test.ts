@@ -132,10 +132,10 @@ check(
 );
 check(
   "瘦身生效：明确要页面时提示词明显变短",
-  // 2026-11-06：4600 → 4700。注册表新增 scene3d 块（docs/Three.js三维能力方案.md），
-  // 组件索引行"永远全给"是设计行为，每个新块让提示词长 25 字左右是合法增量；
-  // 完整示例仍只在命中时注入（scene3d 不在 FENCE_DOCS，不会进保底）。
-  prompt.length < 4700,
+  // 2026-11-06：4600 → 4760。注册表新增 scene3d 块（docs/Three.js三维能力方案.md）：
+  // 组件索引行 + 围栏摘要行"永远全给"是设计行为（scene3d 已进 FENCE_DOCS，
+  // 但完整示例只在命中 3D 意图时注入，保底仍只有 table + chart）。
+  prompt.length < 4760,
   `${prompt.length} 字`,
 );
 

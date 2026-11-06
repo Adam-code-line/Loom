@@ -9,6 +9,7 @@ import { TableBlock } from "./TableBlock";
 import { FormBlock } from "./FormBlock";
 import { ComponentBlock } from "./ComponentBlock";
 import { ArtifactBlock } from "./ArtifactBlock";
+import { Scene3dBlock } from "./Scene3dBlock";
 
 /**
  * BlockScheduler：按 block.kind 路由到对应渲染器。
@@ -60,6 +61,11 @@ export const BlockScheduler = memo(function BlockScheduler({
       return <ComponentBlock block={block} />;
     case "artifact":
       return <ArtifactBlock block={block} />;
+    case "scene3d":
+      // 上面那排渲染器打进首包（四件套才 22KB，见本文件头注释）；
+      // scene3d 是第一个例外——three 是重型依赖，Scene3dBlock 内部走
+      // next/dynamic 边界，three 只进按需 chunk。
+      return <Scene3dBlock block={block} />;
     default:
       return null;
   }

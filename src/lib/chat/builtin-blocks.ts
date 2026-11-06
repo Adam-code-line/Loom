@@ -14,6 +14,7 @@ import {
   FormPayloadSchema,
   MarkdownBlockSchema,
   MarkdownPayloadSchema,
+  Scene3dPayloadSchema,
   TablePayloadSchema,
 } from "@/lib/chat/blocks-schema";
 import type {
@@ -26,6 +27,8 @@ import type {
   FormBlockT,
   FormPayloadT,
   MarkdownBlockT,
+  Scene3dBlockT,
+  Scene3dPayloadT,
   TableBlockT,
   TablePayloadT,
 } from "@/lib/chat/blocks-schema";
@@ -36,6 +39,7 @@ import { TableBlock } from "@/components/render/TableBlock";
 import { FormBlock } from "@/components/render/FormBlock";
 import { ComponentBlock } from "@/components/render/ComponentBlock";
 import { ArtifactBlock } from "@/components/render/ArtifactBlock";
+import { Scene3dBlock } from "@/components/render/Scene3dBlock";
 
 /**
  * 注册内置 Block。
@@ -280,4 +284,44 @@ export function registerBuiltinBlocks(): void {
     },
   };
   registerBlock(artifactSpec);
+
+  // 8. scene3d：声明式三维场景（three 在 Scene3dBlock 内部走 dynamic 边界，
+  //    本 spec 与调度壳只有几百字节，不进首包代价）。
+  //    category 同 chart 标 layout：可随块转工件、将来进文档插入菜单。
+  //    description 写"什么时候用"并点明"不写代码"——它是提示词的一部分。
+  const scene3dSpec: BlockSpec<Scene3dPayloadT> = {
+    kind: "scene3d",
+    label: "三维场景",
+    description:
+      "可旋转缩放的 3D 场景：需要展示立体结构、几何关系、空间布局、分子或机械结构时用它。objects 用有限几何体原语（box/sphere/cylinder/cone/torus/knot/plane）加位置、颜色、动画组合声明，不要写代码或引用外部模型。",
+    category: "layout",
+    schema: Scene3dPayloadSchema as unknown as ZodTypeAny,
+    example: {
+      caption: "太阳系俯视：地球绕太阳公转（可拖拽旋转视角）",
+      camera: { position: [0, 6, 9], target: [0, 0, 0] },
+      objects: [
+        { name: "太阳", geometry: "sphere", params: { radius: 1.4 }, color: "brand" },
+        {
+          name: "公转轨道",
+          geometry: "torus",
+          params: { radius: 3.5, tube: 0.03 },
+          rotation: [1.5708, 0, 0],
+          color: "neutral-300",
+        },
+        {
+          name: "地球",
+          geometry: "sphere",
+          params: { radius: 0.45 },
+          position: [3.5, 0, 0],
+          color: "neutral-500",
+          animation: "orbit",
+        },
+      ],
+    },
+    render: ({ payload }) => {
+      const p = payload as Scene3dBlockT;
+      return figure(createElement(Scene3dBlock, { block: p }));
+    },
+  };
+  registerBlock(scene3dSpec);
 }

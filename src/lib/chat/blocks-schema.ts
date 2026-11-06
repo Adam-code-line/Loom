@@ -214,6 +214,65 @@ export const ArtifactBlockSchema = z.object({
   payload: z.record(z.string(), z.any()).default({}),
 });
 
+// === 8. scene3d 块 ===
+/**
+ * 三维场景：AI 用**有限原语**声明一个可旋转缩放的 3D 场景（方案见
+ * `docs/Three.js三维能力方案.md`）。
+ *
+ * 最关键的决策是"AI 只声明、不写代码"：
+ *   - 几何体是枚举而不是任意 mesh——Zod 校验得了枚举，校验不了代码；
+ *   - 校验失败照旧退化为源码文本（blocks-parser 的统一降级）；
+ *   - payload 自包含、无外部资源引用，"存为文档"后照常渲染（定稿即断开）。
+ *
+ * objects 上限 64：既防失控输出，也防移动端渲染压力。
+ */
+const vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
+
+export const Scene3dObjectSchema = z.object({
+  name: z.string().max(40).optional().describe("对象名：点击它向 AI 追问时会带上这个名字"),
+  geometry: z.enum(["box", "sphere", "cylinder", "cone", "torus", "knot", "plane"]),
+  params: z
+    .record(z.string(), z.number())
+    .optional()
+    .describe(
+      "几何体参数，按 geometry 给：box 用 width/height/depth；sphere 用 radius；cylinder 用 radiusTop/radiusBottom/height；cone 用 radius/height；torus 用 radius/tube；knot 用 radius/tube；plane 用 width/height。省略的字段用默认值。",
+    ),
+  position: vec3Schema.optional().describe("位置 [x, y, z]，默认原点"),
+  rotation: vec3Schema.optional().describe("旋转 [x, y, z]，单位弧度"),
+  scale: z.number().positive().optional().describe("整体缩放，默认 1"),
+  color: z
+    .string()
+    .max(24)
+    .optional()
+    .describe("颜色：调色板名（brand、neutral-0 到 neutral-900）或 6 位 hex；省略时按序号取中性灰阶系列色"),
+  opacity: z.number().min(0.05).max(1).optional().describe("不透明度 0.05~1，默认不透明"),
+  wireframe: z.boolean().optional().describe("线框模式，适合表现结构关系"),
+  animation: z
+    .enum(["spin", "float", "orbit"])
+    .optional()
+    .describe("动画：spin 自旋；float 上下浮动；orbit 绕原点公转（需要先设好 position）"),
+});
+
+const scene3dPayloadShape = {
+  caption: z.string().optional().describe("场景下方一行说明，写清视角与各对象含义"),
+  camera: z
+    .object({
+      position: vec3Schema.describe("相机位置 [x, y, z]"),
+      target: vec3Schema.optional().describe("相机注视点，默认原点"),
+    })
+    .optional()
+    .describe("不写时用默认机位，多数场景可以省略"),
+  autoRotate: z.boolean().optional().describe("是否自动缓慢旋转，默认否"),
+  objects: z.array(Scene3dObjectSchema).min(1).max(64),
+};
+export const Scene3dPayloadSchema = z.object(scene3dPayloadShape);
+
+export const Scene3dBlockSchema = z.object({
+  kind: z.literal("scene3d"),
+  id: z.string(),
+  ...scene3dPayloadShape,
+});
+
 export const BlockSchema = z.discriminatedUnion("kind", [
   MarkdownBlockSchema,
   ComponentBlockSchema,
@@ -222,6 +281,7 @@ export const BlockSchema = z.discriminatedUnion("kind", [
   TableBlockSchema,
   FormBlockSchema,
   ArtifactBlockSchema,
+  Scene3dBlockSchema,
 ]);
 
 export type Block = z.infer<typeof BlockSchema>;
@@ -238,3 +298,6 @@ export type ChartPayloadT = z.infer<typeof ChartPayloadSchema>;
 export type CanvasPayloadT = z.infer<typeof CanvasPayloadSchema>;
 export type ArtifactBlockT = z.infer<typeof ArtifactBlockSchema>;
 export type CanvasOp = z.infer<typeof CanvasOpSchema>;
+export type Scene3dBlockT = z.infer<typeof Scene3dBlockSchema>;
+export type Scene3dPayloadT = z.infer<typeof Scene3dPayloadSchema>;
+export type Scene3dObjectT = z.infer<typeof Scene3dObjectSchema>;

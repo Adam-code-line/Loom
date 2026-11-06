@@ -46,6 +46,8 @@ export type LoomEvent =
   | "component.emit"
   /** 围栏解析失败 → 退化成源码文本（静默降级的计数点）。 */
   | "block.degraded"
+  /** scene3d 渲染结果：ok 由成功路径不打（省事件量），只打 webgl_unsupported / chunk_error。 */
+  | "scene3d.render"
   /** 提示词预取挑中了哪些 kind（客户端，仅开发模式）。 */
   | "prompt.picks";
 
@@ -227,6 +229,9 @@ function defaultLevel(
       return "info";
     case "block.degraded":
       // 静默失效的唯一信号，必须是 warn。
+      return "warn";
+    case "scene3d.render":
+      // 只有降级才打（见事件清单注释），都是 warn。
       return "warn";
     default:
       return "info";

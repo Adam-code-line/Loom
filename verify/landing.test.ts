@@ -48,6 +48,10 @@ requireText("hero.subtitle", landing.hero.subtitle);
 requireText("hero.placeholder", landing.hero.placeholder);
 requireText("hero.cta", landing.hero.cta);
 landing.hero.titleLines.forEach((line, i) => requireText(`hero.titleLines[${i}]`, line));
+requireText("hero.demoTabs.stream", landing.hero.demoTabs.stream);
+requireText("hero.demoTabs.scene3d", landing.hero.demoTabs.scene3d);
+requireText("hero.scene3dPrompt", landing.hero.scene3dPrompt);
+requireText("hero.scene3dHint", landing.hero.scene3dHint);
 landing.capabilities.forEach((c, i) => {
   requireText(`capabilities[${i}].title`, c.title);
   requireText(`capabilities[${i}].desc`, c.desc);

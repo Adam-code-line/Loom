@@ -88,6 +88,12 @@ export interface LandingContent {
     hint: string;
     /** Hero 现场演示的预置问题：点一条就用内置 Provider 真流式播一遍。 */
     demoPrompts: string[];
+    /** 演示面板的两种形态：流式对话演示 / 三维场景示例，顶栏可切换。 */
+    demoTabs: { stream: string; scene3d: string };
+    /** 3D 场景 tab 里预演的用户提问（同样走流式链路，先有问再有答）。 */
+    scene3dPrompt: string;
+    /** 切到 3D 场景时，面板底部的一句话说明。 */
+    scene3dHint: string;
   };
   capabilities: Capability[];
   blocks: { title: string; desc: string; items: BlockShowcase[] };
@@ -126,6 +132,10 @@ export const landing = {
       "把你的能力画成一张架构图",
       "演示一遍：从一句话到能收藏的块",
     ],
+    demoTabs: { stream: "流式渲染", scene3d: "3D 场景" },
+    scene3dPrompt: "画一个 DNA 双螺旋的三维模型",
+    scene3dHint:
+      "同一个块协议的另一种形态：AI 用一份声明式 JSON 描述结构与配色，three.js 按需加载、不进首包。",
   },
 
   // 三栏：富渲染 / 富交互 / 可扩展 —— 对应项目现在真正的三条主线

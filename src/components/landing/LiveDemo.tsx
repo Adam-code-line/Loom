@@ -20,6 +20,7 @@ import { useDemoStream } from "@/lib/hooks/use-demo-stream";
 import { landingDemoScript } from "@/content/demo-script";
 import type { ChatMessage } from "@/lib/chat/types";
 import { landing } from "@/content/landing";
+import { Scene3dReplayBar, Scene3dShowcase } from "@/components/landing/Scene3dShowcase";
 
 /**
  * Landing 的"活 Hero"：本地模拟的流式演示，不依赖任何 API。
@@ -48,6 +49,14 @@ const DEMO_SCRIPT = landingDemoScript();
 export function LiveDemo() {
   const { messages, sendMessage, stop, reset, isStreaming } = useDemoStream(DEMO_SCRIPT);
   const [text, setText] = useState("");
+  /**
+   * 演示面板的两种形态。默认"流式"：three.js 的 chunk 只在访客主动切到
+   * 3D 场景时才下载（Scene3dShowcase → Scene3dBlock 内部 dynamic），首屏零增量。
+   * 切走时流式播放不中断——回来还在原进度，与"演示是真的在跑"一致。
+   */
+  const [tab, setTab] = useState<"stream" | "scene3d">("stream");
+  /** 3D 演示的重放计数：重放按钮 +1，Scene3dShowcase 重新流一遍。 */
+  const [scene3dRun, setScene3dRun] = useState(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   /** 流式内容列：图表成型时的异步撑高发生在它身上。 */
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -136,17 +145,39 @@ export function LiveDemo() {
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <span
               className={`size-1.5 rounded-full ${
-                isStreaming ? "animate-pulse bg-brand" : "bg-muted-foreground/40"
+                tab === "stream" && isStreaming ? "animate-pulse bg-brand" : "bg-muted-foreground/40"
               }`}
             />
-            {isStreaming ? "正在流式生成…" : started ? "演示完成" : "现场演示 · 内置 Provider"}
+            {tab === "scene3d"
+              ? "三维场景 · 同一套块协议"
+              : isStreaming
+                ? "正在流式生成…"
+                : started
+                  ? "演示完成"
+                  : "现场演示 · 内置 Provider"}
           </span>
-          <span className="flex items-center gap-1">
-            {isStreaming ? (
+          <span className="flex items-center gap-2">
+            {/* 形态切换：流式对话演示 / 3D 场景示例（互斥，不并排——都塞在 Hero 里会互相抢） */}
+            <span className="flex rounded-lg border border-foreground/10 bg-foreground/[0.04] p-0.5">
+              {(["stream", "scene3d"] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTab(t)}
+                  className={`rounded-md px-2.5 py-1 text-xs transition ${
+                    tab === t
+                      ? "bg-card font-medium text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {t === "stream" ? landing.hero.demoTabs.stream : landing.hero.demoTabs.scene3d}
+                </button>
+              ))}
+            </span>
+            {tab === "stream" && isStreaming ? (
               <Button variant="ghost" size="sm" onClick={stop}>
                 <Square className="size-3.5" /> 停止
               </Button>
-            ) : started ? (
+            ) : tab === "stream" && started ? (
               <Button variant="ghost" size="sm" onClick={replay}>
                 <Loader2 className="size-3.5" /> 重放
               </Button>
@@ -154,52 +185,65 @@ export function LiveDemo() {
           </span>
         </div>
 
-        {/* 流式区：内滚 + 贴底跟随 */}
-        <div
-          ref={scrollRef}
-          onScroll={onScroll}
-          className="max-h-[460px] min-h-[320px] overflow-y-auto px-6 py-5"
-        >
-          {started ? (
-            <div ref={contentRef} className="flex flex-col gap-4">
-              {messages.map((m) => (
-                <DemoMessage key={m.id} message={m} />
-              ))}
+        {tab === "scene3d" ? (
+          <>
+            {/* 3D 场景：与流式 tab 同一条渲染链路（parseBlocks pending → 真渲染器），
+                three 在围栏闭合、场景成型那一刻才按需下载 */}
+            <div className="max-h-[460px] min-h-[320px] overflow-y-auto">
+              <Scene3dShowcase run={scene3dRun} />
             </div>
-          ) : (
-            <div className="flex h-[260px] flex-col items-center justify-center text-center">
-              <Sparkles className="size-6 text-brand/70" />
-              <p className="mt-3 text-sm text-muted-foreground">
-                点下面任意一条问题，或直接输入——
-                <br />
-                接下来是真的流式渲染。
-              </p>
+            <Scene3dReplayBar onReplay={() => setScene3dRun((r) => r + 1)} />
+          </>
+        ) : (
+          <>
+            {/* 流式区：内滚 + 贴底跟随 */}
+            <div
+              ref={scrollRef}
+              onScroll={onScroll}
+              className="max-h-[460px] min-h-[320px] overflow-y-auto px-6 py-5"
+            >
+              {started ? (
+                <div ref={contentRef} className="flex flex-col gap-4">
+                  {messages.map((m) => (
+                    <DemoMessage key={m.id} message={m} />
+                  ))}
+                </div>
+              ) : (
+                <div className="flex h-[260px] flex-col items-center justify-center text-center">
+                  <Sparkles className="size-6 text-brand/70" />
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    点下面任意一条问题，或直接输入——
+                    <br />
+                    接下来是真的流式渲染。
+                  </p>
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        {/* 输入条：真的能发 */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
-          }}
-          className="flex gap-2 border-t border-foreground/[0.07] p-3.5"
-        >
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={landing.hero.placeholder}
-            className="h-11 flex-1 rounded-xl bg-transparent px-4 text-sm text-foreground outline-none placeholder:text-muted-foreground"
-          />
-          <Button type="submit" size="sm" disabled={isStreaming || !text.trim()} className="rounded-xl">
-            <SendHorizontal className="size-4" /> 发送
-          </Button>
-        </form>
+            {/* 输入条：真的能发 */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit();
+              }}
+              className="flex gap-2 border-t border-foreground/[0.07] p-3.5"
+            >
+              <input
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={landing.hero.placeholder}
+                className="h-11 flex-1 rounded-xl bg-transparent px-4 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              />
+              <Button type="submit" size="sm" disabled={isStreaming || !text.trim()} className="rounded-xl">
+                <SendHorizontal className="size-4" /> 发送
+              </Button>
+            </form>
+          </>
+        )}
       </div>
 
       {/* 预置问题：未开始时展示，点一条即播 */}
-      {!started && (
+      {!started && tab === "stream" && (
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           {landing.hero.demoPrompts.map((p) => (
             <button
@@ -216,7 +260,7 @@ export function LiveDemo() {
         </div>
       )}
 
-      {finished && (
+      {finished && tab === "stream" && (
         <p className="mt-3 text-center text-xs text-muted-foreground">
           这只是渲染层的展示模式——{" "}
           <Link href="/c/new" className="text-brand underline underline-offset-2">

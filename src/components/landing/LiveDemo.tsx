@@ -49,20 +49,40 @@ export function LiveDemo() {
   const { messages, sendMessage, stop, reset, isStreaming } = useDemoStream(DEMO_SCRIPT);
   const [text, setText] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  /** 流式内容列：图表成型时的异步撑高发生在它身上。 */
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const stick = useRef(true);
+  /** 记住的上一次 scrollTop：降级判定的基准（见 onScroll 注释）。 */
+  const lastScrollTop = useRef(0);
   /** 最后一次发送的问题：重放时原样再来一遍。 */
   const lastPrompt = useRef<string | null>(null);
 
+  /**
+   * 与 MessageList 同款判据：只有 scrollTop 变小才证明"用户想离开"。
+   *
+   * 这里的教训是血换的：旧版把 onScroll 放进跟随 effect 开头每帧直读，
+   * 图表块成型那一帧内容暴涨 280px，distance > 阈值把 stick 误置 false，
+   * 此后没有滚动就没有 scroll 事件，stick 再也不会恢复——跟随整体自锁死
+   * （真机采样 374 帧里 322 帧距底超 50px）。判据改为"只认 scrollTop
+   * 变小"后，内容增长与视口伸缩都不会误降级，也就不存在锁死路径。
+   */
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const goingUp = el.scrollTop < lastScrollTop.current - 1;
+    lastScrollTop.current = el.scrollTop;
+    if (goingUp) {
+      stick.current = distance < 96;
+    } else if (distance < 96) {
+      stick.current = true;
+    }
   };
 
-  // 内容变化时跟随到底（仅当用户没往上翻）。与 MessageList 同款：
+  // 内容变化时跟随到底（仅当用户没往上翻）。注意**不在 effect 里直读
+  // onScroll**——块成型帧 distance 暴涨会在这里误降级（见上）。
   // rAF 里写 scrollTop，避免一帧内多次读写。
   useEffect(() => {
-    onScroll();
     if (!stick.current) return;
     const el = scrollRef.current;
     const id = requestAnimationFrame(() => {
@@ -73,6 +93,23 @@ export function LiveDemo() {
 
   const started = messages.length > 0;
   const finished = started && !isStreaming;
+
+  // 图表块的 SVG 要等容器量出宽度才撑到真实高度——这次撑高不经过任何
+  // React state、也不触发 scroll 事件，上面的 effect 感知不到。用
+  // ResizeObserver 盯住内容列与容器自身，still stick 就补一次贴底
+  // （与 MessageList 的边角修复同款）。scrollTo 不改变被观察元素的高度，
+  // 回调不会自激；它触发的 scroll 里 scrollTop 只增不减，不会误降级。
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (!stick.current) return;
+      el.scrollTop = el.scrollHeight;
+    });
+    if (contentRef.current) ro.observe(contentRef.current);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [started]);
 
   const submit = () => {
     const t = text.trim();
@@ -121,7 +158,7 @@ export function LiveDemo() {
           className="max-h-[460px] min-h-[320px] overflow-y-auto px-6 py-5"
         >
           {started ? (
-            <div className="flex flex-col gap-4">
+            <div ref={contentRef} className="flex flex-col gap-4">
               {messages.map((m) => (
                 <DemoMessage key={m.id} message={m} />
               ))}

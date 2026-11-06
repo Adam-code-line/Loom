@@ -13,7 +13,6 @@ import type { ChatMessage } from "@/lib/chat/types";
  * 96px ≈ 两行文字，刚好看完上一段还愿意被带着走。
  */
 const STICK_THRESHOLD = 96;
-
 /**
  * 对话流容器：只渲染"已有消息"。空状态由父组件（ChatPanel）决定是否展示。
  *
@@ -42,19 +41,32 @@ export function MessageList({
   scrollRef?: { current: HTMLElement | null };
 }) {
   const bottomRef = useRef<HTMLDivElement>(null);
+  /** 内容列：块内部的异步撑高（图表/图片）发生在它身上。 */
+  const contentRef = useRef<HTMLDivElement>(null);
 
   /** 下一帧要不要跟。由用户自己的滚动行为决定，不由"内容变高"决定。 */
   const stick = useRef(true);
   /** 上一次的消息条数，用来区分"用户发了新消息"与"同一条消息在长个"。 */
   const prevCount = useRef(messages.length);
+  /** 记住的上一次 scrollTop：降级判定的基准（见下）。 */
+  const lastScrollTop = useRef(0);
 
   /**
    * 用户在底部 → 跟随；用户往上翻 → 不打扰。
    *
-   * 只在真正的 `scroll` 事件里更新这个状态，**不在内容变化时更新**：
-   * 内容变高不会触发 scroll（scrollTop 没动），所以"正看着历史、回答又长了"
-   * 不会把跟随状态误判成开启——反过来也说明，一次只涨几十像素的段落
-   * 不会把用户"顶"出跟随区。
+   * 判据的关键：**只有 scrollTop 变小才证明"用户想离开"**。
+   *
+   *   - 用户上滚（scrollTop 减小）→ 按 distance 判定，96px 内仍跟随（容忍
+   *     亚像素与轻微上滚）；
+   *   - 内容增长（scrollTop 不变、distance 变大）→ 不动状态：那正是"正在
+   *     跟随"的表现，降级会自锁死——没有滚动就没有下一个 scroll 事件，
+   *     误降级后没有任何机会恢复；
+   *   - 视口伸缩（移动端地址栏收起/展开，clientHeight 变化让 distance 凭空
+   *     变大）→ 同样不动状态：单一 distance 在数学上区分不了成因，而
+   *     scrollTop 没动就说明不是用户在滚。
+   *
+   * 内容异步撑高（图表/图片）连 scroll 事件都不会发，由下面的
+   * ResizeObserver 补贴底。
    */
   useEffect(() => {
     const el = scrollRef?.current;
@@ -62,13 +74,48 @@ export function MessageList({
 
     const onScroll = () => {
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-      stick.current = distance < STICK_THRESHOLD;
+      const goingUp = el.scrollTop < lastScrollTop.current - 1;
+      lastScrollTop.current = el.scrollTop;
+      if (goingUp) {
+        stick.current = distance < STICK_THRESHOLD;
+      } else if (distance < STICK_THRESHOLD) {
+        stick.current = true;
+      }
+      // 其余情况（scrollTop 未变小、distance 仍大）：内容在长或视口在缩，
+      // 保持现状——重新贴底由 ResizeObserver 负责。
     };
 
-    onScroll();
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
   }, [scrollRef]);
+
+  /**
+   * 两个"不经过 React state、也不触发 scroll 事件"的高度变化，都由
+   * ResizeObserver 补上：
+   *
+   *   1. **内容异步撑高**：图表容器量出宽度后才把 SVG 撑到真实高度、
+   *      图片加载完成那一刻——这些变化不碰任何 state，scroll 事件也
+   *      不会发（scrollTop 没动），上面的跟随 effect 感知不到。表现为
+   *      图表成型的一瞬视口底"浮"在内容中间。观察内容列，still stick
+   *      就补一次贴底。
+   *   2. **视口伸缩**：地址栏收起/展开让 clientHeight 变化，若正在跟随
+   *      则视口底会露出一截——立即重贴底；不在跟随则什么都不做。
+   *
+   * scrollTo 不改变任何被观察元素的高度，回调不会自激循环；它触发的
+   * scroll 事件里 scrollTop 只增不减，也不会把 stick 误降级。
+   */
+  useEffect(() => {
+    const el = scrollRef?.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+
+    const ro = new ResizeObserver(() => {
+      if (!stick.current) return;
+      el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+    });
+    if (contentRef.current) ro.observe(contentRef.current);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [scrollRef, messages.length > 0]);
 
   useEffect(() => {
     const appended = messages.length !== prevCount.current;
@@ -96,7 +143,7 @@ export function MessageList({
   if (messages.length === 0) return null;
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6">
+    <div ref={contentRef} className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6">
       {messages.map((m) => (
         <MessageBubble key={m.id} message={m} onPatchBlock={onPatchBlock} />
       ))}

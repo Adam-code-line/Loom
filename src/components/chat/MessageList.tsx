@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MessageBubble } from "./MessageBubble";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import type { ChatMessage } from "@/lib/chat/types";
@@ -13,11 +13,27 @@ import type { ChatMessage } from "@/lib/chat/types";
  * 96px ≈ 两行文字，刚好看完上一段还愿意被带着走。
  */
 const STICK_THRESHOLD = 96;
+
+/**
+ * 渲染窗口：初始只挂载最近 50 条，滚近顶部再往前扩 50 条（见下）。
+ *
+ * 这是文档（流式渲染机制与优化.md §8.4）虚拟滚动演进列表的**第一级**：
+ * "最近 N 条 + 顶部加载更早"。消息数据本来就全在内存里（Query 缓存），
+ * 所以"加载更早"没有网络请求、是同步的——它裁的不是数据，是 **DOM**：
+ * 几百条消息的会话里，样式计算和内存不再随历史总量增长。
+ * 第二级（content-visibility）、第三级（真虚拟化）暂不做。
+ */
+const INITIAL_VISIBLE = 50;
+const LOAD_MORE_BATCH = 50;
+/** 滚动容器顶部向上多少像素内算"接近顶部"，提前于撞顶触发加载。 */
+const LOAD_MORE_MARGIN = "240px 0px";
+
 /**
  * 对话流容器：只渲染"已有消息"。空状态由父组件（ChatPanel）决定是否展示。
  *
  *   - 居中宽度 max-w-3xl，左右留白，符合"对话优先"风格。
  *   - 自动滚动到底：新消息或流式 delta 触发。
+ *   - 历史很长时只挂载最近 50 条，滚近顶部自动往前扩（IntersectionObserver）。
  *
  * 为什么不用 `scrollIntoView({ behavior: "smooth" })` 一把梭：
  * 流式期间内容每帧都在长，smooth 滚动有惯性，每帧重新发起会互相打断——
@@ -43,6 +59,8 @@ export function MessageList({
   const bottomRef = useRef<HTMLDivElement>(null);
   /** 内容列：块内部的异步撑高（图表/图片）发生在它身上。 */
   const contentRef = useRef<HTMLDivElement>(null);
+  /** 顶部哨兵：滚近它就往前扩渲染窗口。 */
+  const topSentinelRef = useRef<HTMLDivElement>(null);
 
   /** 下一帧要不要跟。由用户自己的滚动行为决定，不由"内容变高"决定。 */
   const stick = useRef(true);
@@ -50,6 +68,72 @@ export function MessageList({
   const prevCount = useRef(messages.length);
   /** 记住的上一次 scrollTop：降级判定的基准（见下）。 */
   const lastScrollTop = useRef(0);
+
+  // ---- 渲染窗口（最近 N 条 + 顶部加载更早） ----
+
+  /** 当前挂载多少条。初始只挂最近 50 条，滚近顶部往前扩。 */
+  const [renderCount, setRenderCount] = useState(INITIAL_VISIBLE);
+  /**
+   * 锚定记录：触发"加载更早"那一瞬的 scrollTop / scrollHeight。
+   *
+   * 往顶部插入内容会把用户当前视口**往下推**——顶部多出 5000px，原来看的
+   * 内容就被顶出视口。修正是纯算术的：插入后 scrollTop 加上"新增的高度"
+   * （= 新 scrollHeight − 旧 scrollHeight），视觉位置就一动不动。
+   * 记录和修正都发生在同一帧内（layout effect），用户不可能插进滚动。
+   */
+  const anchor = useRef<{ top: number; height: number } | null>(null);
+
+  /** 未挂载的更早消息数；为 0 时不渲染哨兵、不建观察器。 */
+  const hiddenCount = Math.max(0, messages.length - renderCount);
+  /** 实际渲染的切片。数组本身没变，所以 memo 链（MessageBubble）不受影响。 */
+  const visibleMessages = useMemo(
+    () => (hiddenCount > 0 ? messages.slice(-renderCount) : messages),
+    [messages, renderCount, hiddenCount],
+  );
+  /** observer 回调里要读最新总长：走 ref，避免把它放进依赖导致流式期间频繁重建。 */
+  const totalRef = useRef(messages.length);
+  totalRef.current = messages.length;
+
+  /**
+   * 滚近顶部 → 往前扩一批。
+   *
+   * 用 IntersectionObserver 而不是 scroll 监听：它只在"哨兵进入/离开"时
+   * 触发一次，不用每帧算距离。哨兵追加后仍在原位吗？不——扩窗后哨兵上方
+   * 多出整整一批内容，它被推离触发区，用户继续上滚才会再次相交，
+   * 天然形成"滚多少补多少"的无限滚动，不会一次性全量展开。
+   *
+   * 依赖是布尔而不是 hiddenCount 的数值：流式期间消息总数每帧 +1 会推着
+   * hiddenCount 变，没必要为此反复 disconnect / observe。
+   */
+  useEffect(() => {
+    const el = scrollRef?.current;
+    const sentinel = topSentinelRef.current;
+    if (!el || !sentinel || hiddenCount === 0) return;
+    if (typeof IntersectionObserver === "undefined") return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        // 记录锚点：这一帧的滚动坐标。修正发生在下面的 layout effect。
+        anchor.current = { top: el.scrollTop, height: el.scrollHeight };
+        setRenderCount((c) => Math.min(c + LOAD_MORE_BATCH, totalRef.current));
+      },
+      { root: el, rootMargin: LOAD_MORE_MARGIN },
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [scrollRef, hiddenCount > 0]);
+
+  /** 锚定修正：扩窗后的 DOM 已更新，把滚动位置补回视觉原位。 */
+  useLayoutEffect(() => {
+    if (!anchor.current) return;
+    const el = scrollRef?.current;
+    if (el) {
+      const delta = el.scrollHeight - anchor.current.height;
+      el.scrollTop = anchor.current.top + delta;
+    }
+    anchor.current = null;
+  }, [renderCount, scrollRef]);
 
   /**
    * 用户在底部 → 跟随；用户往上翻 → 不打扰。
@@ -143,8 +227,14 @@ export function MessageList({
   if (messages.length === 0) return null;
 
   return (
-    <div ref={contentRef} className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6">
-      {messages.map((m) => (
+    <div
+      ref={contentRef}
+      className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6 [overflow-anchor:none]"
+    >
+      {/* 渲染窗口哨兵：放在最前。滚近顶部（上方 240px）触发往前扩一批；
+          扩窗后它被新内容推离触发区，继续上滚才会再次相交。 */}
+      {hiddenCount > 0 && <div ref={topSentinelRef} aria-hidden className="h-px" />}
+      {visibleMessages.map((m) => (
         <MessageBubble key={m.id} message={m} onPatchBlock={onPatchBlock} />
       ))}
       <div ref={bottomRef} />

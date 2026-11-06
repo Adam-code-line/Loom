@@ -172,7 +172,7 @@ export function LiveDemo() {
               <p className="mt-3 text-sm text-muted-foreground">
                 点下面任意一条问题，或直接输入——
                 <br />
-                接下来发生的一切都是真的流式渲染，没有一张截图。
+                接下来是真的流式渲染。
               </p>
             </div>
           )}

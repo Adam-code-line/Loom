@@ -82,7 +82,8 @@ export function patchBlockContent(
 /**
  * 当前块的可编辑属性（不含协议层字段）。
  *
- * markdown 的正文、chart / canvas 的数据与坐标系、component 的 props——
+ * markdown 的正文、chart / canvas 的数据与坐标系、component 的 props、
+ * scene3d 的场景参数——
  * 正好对应各 BlockSpec 的"内容层 schema"，于是检视器那套自动表单可以直接复用。
  * 拿不到（pending / artifact）返回 null，UI 据此不显示编辑入口。
  */
@@ -93,7 +94,10 @@ export function editableProps(block: ParsedBlock): Record<string, unknown> | nul
     case "chart":
     case "canvas":
     case "table":
-    case "form": {
+    case "form":
+    // scene3d：caption / autoRotate 出常规控件；objects 数组走 FieldControl 递归；
+    // camera 对象落 zodToFields 的 JSON 兜底控件。改完 patchBlockContent 原样回写。
+    case "scene3d": {
       const { kind: _k, id: _i, ...rest } = block as unknown as Record<string, unknown>;
       return rest;
     }

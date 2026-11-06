@@ -90,13 +90,14 @@ Loom 已有的富渲染全是 2D（手写 SVG 图表、画布 ops、markdown）�
 
 数组加 **数量上限**（如 objects ≤ 64）：既防失控输出，也防移动端渲染压力。
 
-### 2.3 三处对齐（新增块的固定动作）
+### 2.3 四处对齐（新增块的固定动作）
 
-新增块 = union 成员 + renderer + BlockSpec 三处对齐（`blocks-schema.ts` 头注释写明的协议稳定方式）：
+新增块 = union 成员 + renderer + BlockSpec + parser 准入**四处**对齐（`blocks-schema.ts` 头注释写明的协议稳定方式）：
 
 1. `src/lib/chat/blocks-schema.ts`：新增 `Scene3dPayloadSchema` + `Scene3dBlockSchema`（discriminated union 新成员）。schema 是唯一事实来源，后续编辑表单（`zodToFields`）和提示词示例都从它派生。
 2. `src/components/render/Scene3dBlock.tsx`：渲染器宿主（客户端组件），内部 `dynamic(() => import("./scene3d/SceneCanvas"))`；`scene3d/` 子目录装真正的 R3F 代码（Canvas、原语映射表、动画）。
 3. `src/lib/chat/builtin-blocks.ts`：注册 BlockSpec，**example 必须给且必须过 schema**（硬规矩 2，`verify/prompt-engineering` 会查）。
+4. `src/lib/chat/blocks-parser.ts` 的 `SUPPORTED_KINDS`：围栏准入清单（独立硬编码，schema 层过了围栏也会退化成源码文本——实施时被文档侧回归抓到，见 3.7）。
 
 **内置 vs 扩展包的选择**：放 `builtin-blocks.ts`（内置），而不是 `src/extensions/blocks/`。理由：scene3d 是平台能力而非可选扩展，内置才能保证"装了就能用"；three 的体积问题已由 1.2 的懒加载解决，注册表里多一个 spec 只有几百字节。若将来出现"重度 3D 扩展包"需求，再走 `registerPack` + 能力门禁不迟。
 
@@ -173,6 +174,8 @@ per-object 嵌套编辑（改某个球体的位置/颜色）**不在 P0**：`zod
 
 实现上无新机制——`compose` / 文档写路径重算 `searchText` 时把 scene3d 块的文本字段并入即可，与"标签进索引"同一做法。**P0 纳入**，否则文档里的 3D 内容对检索是不可见的黑洞。
 
+> **2026-11-06 实施发现**：比预估的还简单——`buildSearchText`（`lib/search/tokenize.ts`）是对**整篇 content** 做 tokenize（中文 Segmenter/bigram、英文词段），围栏 JSON 里的 caption 与对象名本来就随原文进了索引，**一行代码都不用改**。回归断言守住这个行为（`verify/scene3d-blocks.test.ts` 第 6 节）。
+
 ### 3.6 导出与打印（有真实的边界要划）
 
 - **Markdown 导出**：规矩是导出与 `content` **逐字相等**——scene3d 围栏原样导出为一段 md 代码围栏，不做任何转换。接受这个代价：离开 Loom 的 md 里 3D 块就是一段 JSON。
@@ -180,13 +183,14 @@ per-object 嵌套编辑（改某个球体的位置/颜色）**不在 P0**：`zod
 
 ### 3.7 文档侧验收清单
 
-- [ ] 「存为文档」后场景在文档页照常渲染；坏围栏退化为源码文本
-- [ ] 文档页 `canAsk: false`：对象点击不触发追问，无报错；OrbitControls 可用
-- [ ] 分享页（INERT）只读渲染正常，快照无外部依赖
-- [ ] 插入菜单能插 scene3d 骨架，插入即解析成真块
-- [ ] `patchBlockContent` 改 caption 后原文只换那一段，其余围栏不动
-- [ ] `searchText` 包含 scene3d 的 caption 与对象名（回归覆盖）
-- [ ] md 导出与 content 逐字相等；打印显示文字降级卡
+- [x] 插入菜单能插 scene3d 骨架，插入即解析成真块（`verify/document-edits` + `verify/scene3d-blocks` 回归）
+- [x] `patchBlockContent` 改 caption 后原文只换那一段，其余围栏不动（回归）
+- [x] `searchText` 包含 scene3d 的 caption 与对象名（回归；机制见 3.5 的实施发现）
+- [x] 围栏准入：`blocks-parser` 的 `SUPPORTED_KINDS` 已加入 scene3d（实施时发现 parser 有独立硬编码清单，schema 层过了但围栏会退化——文档侧回归抓到后修复；**"三处对齐"实为四处**）
+- [x] 打印显示文字降级卡（已实现：canvas `print:hidden` + 文字摘要 `print:block`；WebGL 不可用的降级卡不在 print:hidden 内，照常打印。建议实施收尾时人工 Ctrl+P 复核一次）
+- [ ] 「存为文档」后场景在文档页照常渲染（compose 原样搬，设计上自动成立；待人工在 dev 里存一篇验证）
+- [ ] 文档页 `canAsk: false`：对象点击不触发追问，无报错；OrbitControls 可用（渲染器已按 BlockContext 探测实现，待人工复核）
+- [ ] 分享页（INERT）只读渲染正常，快照无外部依赖（payload 自包含，设计上自动成立；待人工复核）
 
 ---
 
@@ -194,7 +198,7 @@ per-object 嵌套编辑（改某个球体的位置/颜色）**不在 P0**：`zod
 
 ```
 第一步  共同基建：依赖安装、dynamic 边界、tokens 取色、事件、verify
-第二步  scene3d 块本体：三处对齐 + 提示词接入 + 对话流交互（2.1–2.5）
+第二步  scene3d 块本体：四处对齐 + 提示词接入 + 对话流交互（2.1–2.5）
 第三步  文档侧接入：插入菜单、patch 表单、searchText、打印降级（3.3–3.6）
         └─ 3.1 / 3.2 的定稿与降级行为是"设计正确就自动成立"，第二步完成后回归验证即可
 ```

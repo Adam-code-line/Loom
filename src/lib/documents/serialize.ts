@@ -148,7 +148,17 @@ export interface InsertableBlock {
  * 注意 `listBlocks()` 还会返回 hero / features 这类**页面积木**：它们是 artifact 内部
  * 的区块（工件白名单），不是围栏 kind，插进稿子只会变成一段裸露的 JSON 文本。
  */
-const DOC_KINDS = ["markdown", "chart", "canvas", "table", "form", "component"] as const;
+const DOC_KINDS = [
+  "markdown",
+  "chart",
+  "canvas",
+  "table",
+  "form",
+  "component",
+  // scene3d：围栏 JSON 自包含（方案 docs/Three.js三维能力方案.md §3.1），
+  // 骨架取 BlockSpec.example；three 由渲染器内部按需加载，插入菜单零成本。
+  "scene3d",
+] as const;
 
 /**
  * 插入菜单能放哪些块：注册表里带可用 example 的围栏块。

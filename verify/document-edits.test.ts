@@ -180,8 +180,8 @@ const entries = insertableBlocks();
 const kinds = entries.map((entry) => entry.kind);
 
 check(
-  "插入菜单含 markdown / chart / table / canvas / form / component",
-  ["markdown", "chart", "table", "canvas", "form", "component"].every((kind) =>
+  "插入菜单含 markdown / chart / table / canvas / form / component / scene3d",
+  ["markdown", "chart", "table", "canvas", "form", "component", "scene3d"].every((kind) =>
     kinds.includes(kind),
   ),
   kinds.join(", "),

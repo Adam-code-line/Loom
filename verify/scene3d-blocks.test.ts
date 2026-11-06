@@ -24,6 +24,10 @@ import { BRAND_HEX, NEUTRAL_HEX } from "../src/lib/theme/tokens";
 import { blockExampleJson } from "../src/lib/chat/block-examples";
 import { buildChatSystemPrompt } from "../src/lib/chat/system-prompt";
 import { ensureExtensions } from "../src/lib/extensions/loader";
+import { parseBlocks } from "../src/lib/chat/blocks-parser";
+import { editableProps, patchBlockContent } from "../src/lib/chat/block-patch";
+import { insertableBlocks } from "../src/lib/documents/serialize";
+import { buildSearchText } from "../src/lib/search/tokenize";
 
 import { check } from "./_harness";
 
@@ -138,3 +142,68 @@ check(
 // "要页面"场景不注入 scene3d 示例（3D 不是页面积木）
 const pagePrompt = buildChatSystemPrompt("帮我做一个产品落地页");
 check("要页面 → 不注入 scene3d 完整示例", !pagePrompt.includes(scene3dExample));
+
+// ── 6. 文档侧接入（方案 §3.3–3.6 验收）────────────────────────
+// 插入菜单：scene3d 在 DOC_KINDS 白名单里，骨架取 example 且可解析成真块
+const menu = insertableBlocks().find((entry) => entry.kind === "scene3d");
+check("插入菜单含 scene3d（骨架取 BlockSpec.example）", Boolean(menu));
+check(
+  "插入的 scene3d 骨架能解析成真块（不退化成源码文本）",
+  menu !== undefined &&
+    parseBlocks(menu.markdown).length === 1 &&
+    parseBlocks(menu.markdown)[0].kind === "scene3d",
+);
+
+// 编辑入口：editableProps 不含协议层字段（kind/id），其余字段暴露给自动表单
+const docSrc = menu?.markdown ?? "";
+const docBlock = parseBlocks(docSrc).find((b) => b.kind === "scene3d")!;
+const props = editableProps(docBlock!);
+check(
+  "editableProps 暴露场景参数、剥离 kind/id",
+  props !== null &&
+    props.caption === "太阳系俯视：地球绕太阳公转（可拖拽旋转视角）" &&
+    !("kind" in props) &&
+    !("id" in props),
+);
+
+// patchBlockContent：改 caption 只换那一段围栏，其余内容不动
+const srcWithTwo = `前言。
+
+\`\`\`chart
+${JSON.stringify({ kind: "chart", id: "c1", chartType: "bar", title: "保持不动", data: [{ a: 1 }], xKey: "a", yKeys: ["a"] }, null, 2)}
+\`\`\`
+
+${docSrc}`;
+const twoBlocks = parseBlocks(srcWithTwo);
+const scene = twoBlocks.find((b) => b.kind === "scene3d");
+const patched = patchBlockContent(srcWithTwo, scene!, { caption: "改过的说明" });
+const afterPatch = parseBlocks(patched);
+check(
+  "patch 改 caption 后生效",
+  (afterPatch.find((b) => b.kind === "scene3d") as { caption?: string })?.caption ===
+    "改过的说明",
+);
+check(
+  "patch 只换 scene3d 那一段，chart 围栏原样保留",
+  patched.includes('"title": "保持不动"'),
+);
+check("patch 后前后文字原样保留", patched.includes("前言。"));
+
+// 检索：buildSearchText 对整篇 content tokenize，caption 与对象名自动进索引（方案 §3.5）
+const searchText = buildSearchText({
+  title: "三维能力笔记",
+  content: docSrc,
+});
+check(
+  "searchText 含 caption 词汇（太阳系）",
+  searchText.includes("太阳"),
+  searchText.slice(0, 120),
+);
+check(
+  "searchText 含对象名（地球）",
+  searchText.includes("地球"),
+);
+check(
+  "searchText 含英文对象词汇（sphere / orbit 来自 params 与 animation）",
+  /[a-z0-9]+/.test(searchText) && searchText.includes("sphere"),
+);

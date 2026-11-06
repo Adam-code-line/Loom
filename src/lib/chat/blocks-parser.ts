@@ -29,6 +29,7 @@ const SUPPORTED_KINDS = new Set([
   "component",
   "table",
   "form",
+  "scene3d",
 ]);
 
 /**

@@ -40,16 +40,20 @@ function SceneSkeleton() {
   );
 }
 
+/** 对象清单的文字摘要（WebGL 降级与打印降级共用）。 */
+function objectSummary(block: Scene3dBlockT): string {
+  return block.objects
+    .map((obj) => `${obj.name ?? obj.geometry}（${obj.geometry}）`)
+    .join("、");
+}
+
 /** 降级卡片：说明文字 + 对象清单（payload 的文字摘要）。 */
 function SceneFallback({ block, reason }: { block: Scene3dBlockT; reason: string }) {
   return (
     <div className="rounded-lg border border-dashed border-foreground/15 bg-foreground/[0.03] p-4">
       <div className="mb-2 text-sm font-medium text-foreground">{reason}</div>
       <div className="text-xs text-muted-foreground">
-        这个环境不支持渲染三维场景。场景内容：{" "}
-        {block.objects
-          .map((obj) => `${obj.name ?? obj.geometry}（${obj.geometry}）`)
-          .join("、")}
+        这个环境不支持渲染三维场景。场景内容：{objectSummary(block)}
       </div>
     </div>
   );
@@ -110,7 +114,19 @@ export function Scene3dBlock({ block }: { block: Scene3dBlockT }) {
     <div className="my-3 rounded-xl border border-foreground/10 bg-card p-4 shadow-panel">
       <SceneErrorBoundary>
         {status === "ok" ? (
-          <SceneCanvas block={block} />
+          <>
+            {/* WebGL canvas 的打印行为取决于浏览器（可能整块消失），打印时隐藏（方案 §3.6） */}
+            <div className="print:hidden">
+              <SceneCanvas block={block} />
+            </div>
+            {/* 打印降级：用文字摘要替代画布。WebGL 不可用的降级卡不在 print:hidden 里，照常打印 */}
+            <div className="hidden print:block">
+              <div className="rounded-lg border border-dashed border-foreground/15 p-3 text-xs text-muted-foreground">
+                三维场景：{objectSummary(block)}
+                {block.caption ? `。${block.caption}` : ""}
+              </div>
+            </div>
+          </>
         ) : (
           <SceneFallback
             block={block}

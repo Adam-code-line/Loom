@@ -10,7 +10,9 @@ import { z } from "zod";
  * 为什么用 discriminated union？
  *   - 解析阶段：safeParse 一把过，校验失败的 fence 自动降级为 markdown 文本。
  *   - 类型阶段：switch (block.kind) 能自动收窄到对应负载，渲染器不需要再 cast。
- *   - 协议稳定：新增块类型 = 新 union 成员 + 新 renderer + 新 BlockSpec，三处对齐即可。
+ *   - 协议稳定：新增块类型 = 新 union 成员 + 新 renderer + 新 BlockSpec + blocks-parser
+ *     的 SUPPORTED_KINDS 准入，**四处对齐**（2026-11-06 scene3d 实施时发现 parser 清单
+ *     漏加会让围栏退化成源码文本——schema 层全绿也拦不住，由文档侧回归抓出）。
  */
 
 // === 1. markdown 块 ===

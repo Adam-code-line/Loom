@@ -73,7 +73,10 @@ export function LiveDemo() {
     const goingUp = el.scrollTop < lastScrollTop.current - 1;
     lastScrollTop.current = el.scrollTop;
     if (goingUp) {
-      stick.current = distance < 96;
+      // 任何真实的用户上滚都立即脱离（与 MessageList 同步修复）：
+      // 旧版要求 distance ≥ 96px，贴底 rAF 会把触控板的小步幅滚动
+      // 永远困在阈值内，流式播放时向上滚动难脱离。
+      stick.current = false;
     } else if (distance < 96) {
       stick.current = true;
     }

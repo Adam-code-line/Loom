@@ -136,18 +136,24 @@ export function MessageList({
   }, [renderCount, scrollRef]);
 
   /**
-   * 用户在底部 → 跟随；用户往上翻 → 不打扰。
+   * 用户在底部 → 跟随；用户往上滚 → 不打扰。
    *
-   * 判据的关键：**只有 scrollTop 变小才证明"用户想离开"**。
+   * 判据的关键：**scrollTop 变小就是"用户想离开"，立即脱离**。
    *
-   *   - 用户上滚（scrollTop 减小）→ 按 distance 判定，96px 内仍跟随（容忍
-   *     亚像素与轻微上滚）；
+   *   - 用户上滚（scrollTop 减小）→ 直接脱离。旧版这里还要求 distance
+   *     ≥ 96px，与贴底 rAF 组合会把触控板的小步幅滚动永远困在阈值内：
+   *     每个分片刚把 distance 推高几像素，下一帧就被拉回底部，累计永远
+   *     到不了 96——表现为流式时"向上滚动难脱离"（块成型撑高后尤其明显，
+   *     用户自然的小幅上滚全被吞掉）。goingUp 本身已排除程序来源——
+   *     贴底 scrollTo 只会让 scrollTop 增大，不需要 distance 复核；
    *   - 内容增长（scrollTop 不变、distance 变大）→ 不动状态：那正是"正在
    *     跟随"的表现，降级会自锁死——没有滚动就没有下一个 scroll 事件，
    *     误降级后没有任何机会恢复；
    *   - 视口伸缩（移动端地址栏收起/展开，clientHeight 变化让 distance 凭空
    *     变大）→ 同样不动状态：单一 distance 在数学上区分不了成因，而
    *     scrollTop 没动就说明不是用户在滚。
+   *
+   * 恢复路径保持不变：下滚回到距底 96px 内自动恢复跟随。
    *
    * 内容异步撑高（图表/图片）连 scroll 事件都不会发，由下面的
    * ResizeObserver 补贴底。
@@ -161,7 +167,8 @@ export function MessageList({
       const goingUp = el.scrollTop < lastScrollTop.current - 1;
       lastScrollTop.current = el.scrollTop;
       if (goingUp) {
-        stick.current = distance < STICK_THRESHOLD;
+        // 任何真实的用户上滚都立即脱离——不等 distance 爬过阈值（原因见上）。
+        stick.current = false;
       } else if (distance < STICK_THRESHOLD) {
         stick.current = true;
       }

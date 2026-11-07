@@ -171,7 +171,7 @@ voxelStructures: array(max 2) of {
 - [x] InstancedMesh 渲染 + legend 分组点击/悬浮 + 相机自适应（自动取景仅在没有 camera 字段时生效，写了就完全尊重）
 - [x] example 增体素（太阳系 + 观星台底座，教"字符画 + 图例"格式）+ FENCE_DOCS rules + INTENT_RULES 词
 - [x] objectSummary / 打印降级扩展；verify 扩节全绿（382 条）
-- [ ] 人工复核：对话生成一座小建筑、存为文档、打印预览
+- [x] 人工复核：对话生成一座小建筑、存为文档、打印预览（需求方已完成）
 
 > **实施发现**：
 > 1. `objects` 从"必填 ≥1"放宽为"可与 voxelStructures 二选一"（`.default([])`）——纯体素场景不该被迫凑几何体；"两者全空"由 payload 级 superRefine 拦。
@@ -192,6 +192,24 @@ voxelStructures: array(max 2) of {
 > 3. AO 用 classic 0fps 算法（侧面两面 + 对角三邻居定等级，明暗曲线 [0.42, 0.62, 0.8, 1]），四边形对角线按 AO 和翻转防马鞍面；绕向正确性由 FACE_DEFS 的 u×v = +axis 构造保证，不靠运行时猜测。
 > 4. 顺带修正 P1 的半格偏移：`expandVoxelStructure` 的 position 语义从"格子角"改为"方块中心"（origin + (grid + 0.5) × cellSize）——P1 用 InstancedMesh 时盒子中心落在格子角上，整体偏了半格，当时无人察觉。
 > 5. AO 烘焙在 `buildVoxelGeometries` 纯函数里完成，测试照旧不碰 three（30 面塔、AO 0.8 档、六向法线等全部可断言）。
+
+---
+
+## 七、landing 展示：「MC 经典村民小屋」（已实施 2026-11-07）
+
+体素能力落库后立刻补的落地展示：Hero 演示面板的第三形态（流式渲染 / 3D 场景 / **MC 小屋**），让访客不用配置任何东西就能看到体素协议长什么样。
+
+**设计要点**：
+
+1. **payload 零手写坐标**：小屋是十层字符画（9×9 网格，小屋占中间 7×7）——圆石基座圈 + 橡木地板、四角原木角柱、两格橡木门、双层玻璃窗、云杉屋顶出檐一格 + 阶梯收顶，共 410 块。这正是 §1.1 表示法的现身说法；
+2. **配色取自 MC 材质**（6 位 hex 直写）：橡木板 `#BC9862`、圆石 `#8C8C8C`、原木 `#6B5233`、玻璃 `#C3DDF0`、屋顶 `#503826`——不用调色板名，因为这里要的就是"像 MC"；
+3. **不写 camera**：交给 P2 的内容包围盒自动取景——大 payload 不写机位也能完整装下，本身就是新能力的演示；
+4. **播放器泛化**：`Scene3dShowcase` 从织机专用改为通用流式场景播放器，`SCENE3D_DEMOS = { loom, villager }` 走同一链路；流式节奏按文本长度自适应（目标全程约 1.5 秒），大小 payload 观感一致。
+
+**实施发现**：
+
+- **tab 名与 demo 键是两套词表**：tab 叫 `scene3d`/`voxel`，demo 键叫 `loom`/`villager`。初版把 tab 值直接当 demo 键传（`demo={tab as Scene3dDemoKind}`），`SCENE3D_DEMOS["scene3d"]` 是 undefined，一进 3D tab 即崩。修复为显式映射（`tab === "voxel" ? "villager" : "loom"`）——教训：两套命名并存时，映射点必须显式，类型断言会把词表错配静默放行；
+- landing 文案的"不写死数字"守卫（`landing.test` 的正则）会拦 hint 里的方块计数——初稿写了"312 个方块"被测试拦下，改为无数字表述。数字类文案一律走 `registryStats` 实时读。
 
 ---
 

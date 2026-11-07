@@ -333,7 +333,7 @@ const scene3dPayloadShape = {
     })
     .optional()
     .describe(
-      "体素结构（Minecraft 式方块堆叠）：建筑、像素图、晶格这类大量同质方块组成的宏观结构用它，最多 2 个、合计 ≤4096 块",
+      "体素结构（Minecraft 式方块堆叠）：建筑、像素图、晶格这类大量同质方块组成的宏观结构用它，最多 2 个、合计 ≤4096 块；多个结构并用时 layers 各自是局部网格，用 origin 摆放相对位置（如两座建筑并排）",
     ),
 };
 export const Scene3dPayloadSchema = z

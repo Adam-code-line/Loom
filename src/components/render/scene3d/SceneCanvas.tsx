@@ -2,11 +2,11 @@
 
 import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BufferGeometry,
   DoubleSide,
-  InstancedMesh,
-  Object3D,
+  Float32BufferAttribute,
   type Group,
   type Mesh,
   PlaneGeometry,
@@ -17,7 +17,7 @@ import type {
   Scene3dObjectT,
   VoxelStructureT,
 } from "@/lib/chat/blocks-schema";
-import { expandVoxelStructure } from "@/lib/chat/voxel";
+import { buildVoxelGeometries, expandVoxelStructure, type VoxelMeshData } from "@/lib/chat/voxel";
 import { resolveScene3dColor } from "@/lib/theme/scene3d";
 import { useBlockContext } from "../block-context";
 
@@ -186,42 +186,42 @@ function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
   );
 }
 
-// === 体素结构渲染（docs/scene3d体素结构扩展方案.md §2）══════════════════
+// === 体素结构渲染（docs/scene3d体素结构扩展方案.md §2，P2 合并网格）══════
 
-/** 单个 materials 分组的实例网格：一个 InstancedMesh 一个 draw call。 */
+/**
+ * 单个材料分组的合并网格：面剔除 + voxel AO 已在 voxel.ts 烘焙成
+ * BufferGeometry 数据（顶点色 = 图例色 × AO 明暗），这里只负责装载与交互。
+ * 对比 P1 的 InstancedMesh：AO 需要逐顶点明暗，实例网格共享一份几何体
+ * 做不到；换合并网格后三角形数也更少（只画暴露面）。
+ */
 function VoxelGroup({
-  positions,
+  data,
   colorName,
-  cellSize,
   name,
   structureName,
   fallbackIndex,
 }: {
-  positions: [number, number, number][];
+  data: VoxelMeshData;
   colorName: string;
-  cellSize: number;
   name?: string;
   structureName?: string;
   fallbackIndex: number;
 }) {
   const ctx = useBlockContext();
-  const ref = useRef<InstancedMesh>(null);
   const [hovered, setHovered] = useState(false);
   const color = resolveScene3dColor(colorName, fallbackIndex);
 
-  // 实例矩阵只在展开结果变化时写一次；包围球要手动重算，否则点击拾取失准。
-  useLayoutEffect(() => {
-    const mesh = ref.current;
-    if (!mesh) return;
-    const dummy = new Object3D();
-    positions.forEach((p, i) => {
-      dummy.position.set(p[0], p[1], p[2]);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-  }, [positions]);
+  const geometry = useMemo(() => {
+    const g = new BufferGeometry();
+    g.setAttribute("position", new Float32BufferAttribute(data.positions, 3));
+    g.setAttribute("normal", new Float32BufferAttribute(data.normals, 3));
+    g.setAttribute("color", new Float32BufferAttribute(data.colors, 3));
+    g.setIndex(data.indices);
+    return g;
+  }, [data]);
+
+  // 经 prop 挂上去的 geometry R3F 不会自动 dispose，换组/卸载时手动释放
+  useEffect(() => () => geometry.dispose(), [geometry]);
 
   const clickable = ctx.canAsk && Boolean(name);
 
@@ -232,15 +232,14 @@ function VoxelGroup({
   }, [hovered]);
 
   return (
-    <instancedMesh
-      ref={ref}
-      args={[undefined, undefined, positions.length]}
+    <mesh
+      geometry={geometry}
       onClick={
         clickable
           ? (e) => {
               e.stopPropagation();
               ctx.ask(
-                `结构「${structureName ?? "体素结构"}」里的「${name}」（${positions.length} 块）是什么？展开讲讲它的作用`,
+                `结构「${structureName ?? "体素结构"}」里的「${name}」（${data.blocks} 块）是什么？展开讲讲它的作用`,
               );
             }
           : undefined
@@ -262,18 +261,17 @@ function VoxelGroup({
           : undefined
       }
     >
-      {/* 0.96 留一道细缝，让"由块拼成"隐约可见（全尺寸会糊成一体） */}
-      <boxGeometry args={[cellSize * 0.96, cellSize * 0.96, cellSize * 0.96]} />
+      {/* vertexColors：AO 明暗在顶点色里，材质色保持默认白（乘法基） */}
       <meshStandardMaterial
-        color={color}
+        vertexColors
         emissive={hovered ? color : undefined}
         emissiveIntensity={hovered ? 0.35 : 0}
       />
-    </instancedMesh>
+    </mesh>
   );
 }
 
-/** 一个体素结构：展开（纯函数）后按图例字符分组，每组一个实例网格。 */
+/** 一个体素结构：合并网格纯函数一次出全部分组，逐组装载。 */
 function VoxelStructureNode({
   structure,
   index,
@@ -281,25 +279,18 @@ function VoxelStructureNode({
   structure: VoxelStructureT;
   index: number;
 }) {
-  const cells = useMemo(() => expandVoxelStructure(structure), [structure]);
-  const groups = useMemo(() => {
-    const map = new Map<string, [number, number, number][]>();
-    for (const c of cells) {
-      const list = map.get(c.char);
-      if (list) list.push(c.position);
-      else map.set(c.char, [c.position]);
-    }
-    return [...map.entries()];
-  }, [cells]);
+  const groups = useMemo(
+    () => [...buildVoxelGeometries(structure, index * 8).entries()],
+    [structure, index],
+  );
 
   return (
     <group>
-      {groups.map(([char, positions], gi) => (
+      {groups.map(([char, data], gi) => (
         <VoxelGroup
           key={char}
-          positions={positions}
+          data={data}
           colorName={structure.legend[char]!}
-          cellSize={structure.cellSize ?? 0.5}
           name={structure.names?.[char]}
           structureName={structure.name}
           fallbackIndex={index * 8 + gi}

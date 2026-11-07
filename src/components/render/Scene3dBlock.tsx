@@ -4,6 +4,7 @@ import nextDynamic from "next/dynamic";
 import { Component, useEffect, useState, type ReactNode } from "react";
 
 import type { Scene3dBlockT } from "@/lib/chat/blocks-schema";
+import { voxelSummary } from "@/lib/chat/voxel";
 import { logEventOnce } from "@/lib/observability";
 
 /**
@@ -40,11 +41,15 @@ function SceneSkeleton() {
   );
 }
 
-/** 对象清单的文字摘要（WebGL 降级与打印降级共用）。 */
+/** 对象 + 体素结构的文字摘要（WebGL 降级与打印降级共用；体素部分在 voxel.ts 可测）。 */
 function objectSummary(block: Scene3dBlockT): string {
-  return block.objects
+  const parts: string[] = [];
+  const objects = block.objects
     .map((obj) => `${obj.name ?? obj.geometry}（${obj.geometry}）`)
     .join("、");
+  if (objects) parts.push(`对象：${objects}`);
+  if (block.voxelStructures?.length) parts.push(voxelSummary(block.voxelStructures));
+  return parts.join("；");
 }
 
 /** 降级卡片：说明文字 + 对象清单（payload 的文字摘要）。 */

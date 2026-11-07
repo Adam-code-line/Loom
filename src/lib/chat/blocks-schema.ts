@@ -237,7 +237,7 @@ export const Scene3dObjectSchema = z.object({
     .record(z.string(), z.number())
     .optional()
     .describe(
-      "几何体参数，按 geometry 给：box 用 width/height/depth；sphere 用 radius；cylinder 用 radiusTop/radiusBottom/height；cone 用 radius/height；torus 用 radius/tube；knot 用 radius/tube；plane 用 width/height。省略的字段用默认值。",
+      "几何体参数，按 geometry 给：box 用 width/height/depth；sphere 用 radius；cylinder 用 radiusTop/radiusBottom/height；cone 用 radius/height；torus 用 radius/tube；knot 用 radius/tube；plane 用 width/height（可选 segmentsX/segmentsY 细分网格；配 wave 动画时另给 waveAmp/waveFreq）。省略的字段用默认值。",
     ),
   position: vec3Schema.optional().describe("位置 [x, y, z]，默认原点"),
   rotation: vec3Schema.optional().describe("旋转 [x, y, z]，单位弧度"),
@@ -250,9 +250,17 @@ export const Scene3dObjectSchema = z.object({
   opacity: z.number().min(0.05).max(1).optional().describe("不透明度 0.05~1，默认不透明"),
   wireframe: z.boolean().optional().describe("线框模式，适合表现结构关系"),
   animation: z
-    .enum(["spin", "float", "orbit"])
+    .union([
+      z.enum(["spin", "float", "orbit", "wave"]),
+      // 数组形式：动画可组合（如 ["orbit", "spin"] 边公转边自旋）。
+      // orbit 只动 x/z、float 只动 y、spin 只动 rotation.y，三者天然正交；
+      // wave 是 plane 专属的整面顶点位移，与其余动画正交。
+      z.array(z.enum(["spin", "float", "orbit", "wave"])).min(1).max(3),
+    ])
     .optional()
-    .describe("动画：spin 自旋；float 上下浮动；orbit 绕原点公转（需要先设好 position）"),
+    .describe(
+      "动画，单值或数组组合：spin 自旋；float 上下浮动（多对象浮动时相位由位置决定，自动形成波状起伏）；orbit 绕原点公转（需要先设好 position）；wave 织面波动（plane 专属，整面按 params 的 waveAmp/waveFreq 径向正弦起伏，需给 plane 配 segmentsX/segmentsY 细分）。如 [\"orbit\",\"spin\"] 边公转边自旋",
+    ),
 });
 
 const scene3dPayloadShape = {

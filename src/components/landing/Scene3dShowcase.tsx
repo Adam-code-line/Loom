@@ -10,94 +10,94 @@ import type { Scene3dObjectT, Scene3dPayloadT } from "@/lib/chat/blocks-schema";
 import { landing } from "@/content/landing";
 
 /**
- * Landing 的 3D 展示：DNA 双螺旋 + **流式生成模拟**。
+ * Landing 的 3D 展示：「织机 · 一匹绸缎」。
  *
- * 与流式 tab 的对等性是刻意设计：3D 场景不是"切过来就整块出现"，而是走
- * 和真实 API 完全相同的链路——用户提问 → 围栏 JSON 按 token 节奏吐出 →
- * `parseBlocks(pending)` 显示与对话页同款的"正在生成"进度 → 围栏闭合后
- * 场景成型。数据源是本地预演文本，只有"token 从哪来"不同（与 LiveDemo
- * 的 demo 剧本同一哲学）。
+ * 为什么是它（而不是 DNA / 太阳系这类常见 3D demo）：
+ *   1. **和品牌同构**——Loom 本义织机，Hero 文案"把对话编织成任意界面"；
+ *   2. **有明确的寓意**——底下一整匹品牌色的绸缎随波起伏（wave 动画，
+ *      波峰从中心向外传播），一枚梭子边自旋边绕织面巡行——AI 正在织；
+ *   3. **顺带展示协议的含金量**——整面波动是 wave 动画的渲染器语义
+ *      （顶点位移 + 法线重算），AI 只声明 `plane + waveAmp/waveFreq +
+ *      segmentsX/Y` 五个数字。"AI 只声明、渲染器负责"在这里最直观。
  *
- * 为什么选 DNA：一眼能看懂、又足够"立体"——两条反向缠绕的链 + 一排碱基对
- * 横档，32 个几何体全靠声明式 JSON 摆出来，比单摆浮笼的"太阳系"更能说明
- * "AI 只声明、渲染器负责"这条协议的能量。
+ * payload 模块级常量（对象少，直接手写比循环清晰）；BlockSpec.example 保持
+ * 小而手写（给模型的 few-shot），两者分工不同。
  *
- * payload 在模块级**用循环程序化生成**（链是规则螺旋，手写 32 组坐标不可维护）；
- * BlockSpec.example 保持小而手写（那是给模型的 few-shot），两者分工不同。
- *
- * 交互刻意保持只读：canAsk/canPatch 全 false，与 LiveDemo 的"碰不到用户数据"
- * 同一条规矩。three 仍只在此 tab 被激活、围栏闭合时才下载（Scene3dBlock 内部
- * dynamic）——"等围栏闭合才有东西"恰好和真实流式的体验一致。
+ * 交互刻意只读（canAsk/canPatch 全 false），遵守 landing"能看能玩、
+ * 碰不到数据"的规矩。流式链路说明见文件底部组件注释。
  */
 
-const RADIUS = 1.15;
-/** 每条链的球数；一圈 12 步，13 个球跨一圈多一点，视觉上缠绕关系最清楚。 */
-const STEPS = 13;
-const ANGLE_STEP = (Math.PI * 2) / 12;
-const Y_STEP = 0.55;
+/** 绸面的公共参数：实色层与线框织纹层必须完全一致，波形才同步。 */
+const CLOTH = {
+  width: 10,
+  height: 10,
+  segmentsX: 32,
+  segmentsY: 32,
+  waveAmp: 0.5,
+  waveFreq: 1.5,
+} as const;
 
-function strand(angleOffset: number, color: string): Scene3dObjectT[] {
-  return Array.from({ length: STEPS }, (_, i) => {
-    const a = i * ANGLE_STEP + angleOffset;
-    return {
-      geometry: "sphere",
-      params: { radius: 0.28 },
-      position: [RADIUS * Math.cos(a), (i - 6) * Y_STEP, RADIUS * Math.sin(a)],
-      color,
-    };
-  });
-}
-
-/**
- * 横档（碱基对）：把链 A 第 i 个球与链 B 第 i 个球连起来的细圆柱。
- *
- * cylinder 默认沿 Y 轴，把它的轴对准任意方向 u 需要两步欧拉旋转：
- *   - 绕 Z 转 atan2(-u.x, u.y)：把 Y 轴摆进 XZ 投影方向；
- *   - 绕 X 转 atan2(u.z, hypot(u.x, u.y))：俯仰到真实高度。
- * three 的 Euler 'XYZ' 序是 v' = Rx·Rz·v（Z 先作用），正好是这两步的顺序。
- */
-function rung(i: number, color: string): Scene3dObjectT {
-  const a = i * ANGLE_STEP;
-  const y = (i - 6) * Y_STEP;
-  const p1 = [RADIUS * Math.cos(a), y, RADIUS * Math.sin(a)] as const;
-  const p2 = [-p1[0], y, -p1[2]] as const; // 链 B 的对应球：绕 Y 轴转 180°
-  const u = [p2[0] - p1[0], 0, p2[2] - p1[2]] as const;
-  const len = Math.hypot(u[0], u[1], u[2]);
-  const nx = u[0] / len;
-  const nz = u[2] / len;
-  return {
-    geometry: "cylinder",
-    params: { radiusTop: 0.055, radiusBottom: 0.055, height: len },
-    position: [(p1[0] + p2[0]) / 2, y, (p1[2] + p2[2]) / 2],
-    rotation: [Math.atan2(nz, Math.hypot(nx, 0)), 0, Math.atan2(-nx, 0)],
-    color,
-  };
-}
-
-const DNA_PAYLOAD: Scene3dPayloadT = {
-  caption: "DNA 双螺旋 · 32 个几何体由一份 JSON 声明",
-  camera: { position: [0, 0.6, 11.5], target: [0, 0, 0] },
+const LOOM_PAYLOAD: Scene3dPayloadT = {
+  caption: "织机 · 一匹品牌色的绸缎随波起伏（线框是织纹），梭子边自旋边绕面巡行",
+  camera: { position: [6.5, 4.5, 8.5], target: [0, 0.5, 0] },
   autoRotate: true,
   objects: [
-    ...strand(0, "brand"),
-    ...strand(Math.PI, "brand-strong"),
-    ...[1, 3, 5, 7, 9, 11].map((i) => rung(i, "neutral-400")),
+    // 绸面本体：plane 平放（Rx(-π/2) 后局部 +z 朝上），wave 做整面顶点位移
+    {
+      geometry: "plane",
+      params: { ...CLOTH },
+      rotation: [-Math.PI / 2, 0, 0],
+      animation: ["wave"],
+      color: "brand-strong",
+    },
+    // 织纹层：同参数同波函数的线框面，浮在绸面上方一点点——
+    // 顶点位移只由局部坐标与共享时钟决定，两层天然同步，像绷着的经线。
+    {
+      geometry: "plane",
+      params: { ...CLOTH },
+      position: [0, 0.06, 0],
+      rotation: [-Math.PI / 2, 0, 0],
+      animation: ["wave"],
+      wireframe: true,
+      opacity: 0.3,
+      color: "neutral-300",
+    },
+    // 梭子：实心 + 线框幽灵各一层，["orbit","spin"] 组合动画——
+    // 绕织面巡行（约 12 秒一圈）的同时自旋。orbit 不改 y，高度恒定；
+    // 两层同 position、同动画组合，所以永远同心同步。
+    {
+      geometry: "knot",
+      params: { radius: 0.7, tube: 0.24 },
+      position: [2.2, 2.2, 0],
+      animation: ["orbit", "spin"],
+      color: "brand",
+    },
+    {
+      geometry: "knot",
+      params: { radius: 0.7, tube: 0.24 },
+      position: [2.2, 2.2, 0],
+      scale: 1.4,
+      wireframe: true,
+      opacity: 0.15,
+      animation: ["orbit", "spin"],
+      color: "neutral-400",
+    },
   ],
 };
 
 /** 预演的"模型回复"：围栏文本模块级拼好，按 token 节奏吐出。 */
-const FENCE_TEXT = `\`\`\`scene3d\n${JSON.stringify(DNA_PAYLOAD, null, 2)}\n\`\`\``;
+const FENCE_TEXT = `\`\`\`scene3d\n${JSON.stringify(LOOM_PAYLOAD, null, 2)}\n\`\`\``;
 
 /**
- * 把围栏文本切成"token 粒度"的小块（12~27 字符/块，带随机抖动）。
- * 真实 tokenizer 切 JSON 的粒度大致在这个量级；抖动让节奏不像机器。
- * 全文约 3.6K 字符 → 约 200 块 → 20ms/块 ≈ 4 秒，和真实 API 吐 4KB JSON 的体感相仿。
+ * 把围栏文本切成"token 粒度"的小块（10~21 字符/块，带随机抖动）。
+ * 抖动让节奏不像机器；这份 payload 只有 4 个对象、围栏约 1.2K 字符 →
+ * 约 75 块 → 16ms/块 ≈ 1.2 秒——比真实 API 快，但"逐字织出"看得清。
  */
 function streamChunks(text: string): string[] {
   const chunks: string[] = [];
   let i = 0;
   while (i < text.length) {
-    const size = 12 + Math.floor(Math.random() * 16);
+    const size = 10 + Math.floor(Math.random() * 12);
     chunks.push(text.slice(i, i + size));
     i += size;
   }
@@ -121,12 +121,12 @@ export function Scene3dShowcase({ run }: { run: number }) {
     const chunks = streamChunks(FENCE_TEXT);
     let i = 0;
     setText("");
-    // 20ms/块 ≈ 50 token/s——刻意比真实 API 略慢一点，让"正在生成"看得清。
+    // 16ms/块 ≈ 60 token/s——比真实 API 略快，landing 上不等人才留得住人。
     const id = setInterval(() => {
       i += 1;
       setText(chunks.slice(0, i).join(""));
       if (i >= chunks.length) clearInterval(id);
-    }, 20);
+    }, 16);
     return () => clearInterval(id);
   }, [run]);
 

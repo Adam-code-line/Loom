@@ -133,7 +133,7 @@ export const landing = {
       "演示一遍：从一句话到能收藏的块",
     ],
     demoTabs: { stream: "流式渲染", scene3d: "3D 场景" },
-    scene3dPrompt: "画一个 DNA 双螺旋的三维模型",
+    scene3dPrompt: "把「编织」织成一幅三维场景看看",
     scene3dHint:
       "同一个块协议的另一种形态：AI 用一份声明式 JSON 描述结构与配色，three.js 按需加载、不进首包。",
   },

@@ -74,6 +74,23 @@ fail("geometry 不在枚举里被拦", { geometry: "dragon" });
 fail("scale 非正数被拦", { geometry: "box", scale: 0 });
 fail("opacity 超出 0.05~1 被拦", { geometry: "box", opacity: 5 });
 fail("animation 不在枚举里被拦", { geometry: "box", animation: "explode" });
+check(
+  "animation 数组组合通过校验（orbit + spin）",
+  Scene3dObjectSchema.safeParse({ geometry: "box", animation: ["orbit", "spin"] }).success,
+);
+check(
+  "animation wave（plane 专属整面波动）通过校验",
+  Scene3dObjectSchema.safeParse({
+    geometry: "plane",
+    animation: "wave",
+    params: { waveAmp: 0.5, waveFreq: 1.5, segmentsX: 32 },
+  }).success,
+);
+fail("animation 数组内含非法值被拦", { geometry: "box", animation: ["orbit", "explode"] });
+fail("animation 空数组被拦（union 的数组支路继承 min）", {
+  geometry: "box",
+  animation: [],
+});
 fail("position 不是三元组被拦", { geometry: "box", position: [1, 2] });
 fail("params 里出现非数值被拦", { geometry: "box", params: { width: "3" } });
 

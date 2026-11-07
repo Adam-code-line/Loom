@@ -170,7 +170,7 @@ const FENCE_DOCS: FenceDoc[] = [
     title: "三维场景",
     brief: "立体结构 / 几何关系 / 可旋转的 3D 模型",
     rules: `- objects 是有限几何体原语：box / sphere / cylinder / cone / torus / knot / plane，靠 position / rotation / scale 摆放组合，**不要写代码、不要引用外部模型**。
-- 颜色用 brand、neutral-0~900 或 6 位 hex；动画只有 spin（自旋）/ float（浮动）/ orbit（绕原点公转，需先设好 position）。
+- 颜色用 brand、neutral-0~900 或 6 位 hex；动画 spin（自旋）/ float（浮动，相位随位置自动成波）/ orbit（绕原点公转，需先设好 position）/ wave（plane 专属整面波动，需配 segmentsX/segmentsY 细分），可数组组合（如 ["orbit","spin"]）。
 - objects 不要超过 64 个；给 caption 一句话说明视角与各对象含义。`,
   },
   {

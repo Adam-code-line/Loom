@@ -3,7 +3,7 @@
 import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { useEffect, useRef, useState } from "react";
-import { DoubleSide, type Group } from "three";
+import { DoubleSide, type Group, type Mesh, PlaneGeometry } from "three";
 
 import type { Scene3dBlockT, Scene3dObjectT } from "@/lib/chat/blocks-schema";
 import { resolveScene3dColor } from "@/lib/theme/scene3d";
@@ -38,7 +38,13 @@ function Geometry({ obj }: { obj: Scene3dObjectT }) {
     case "knot":
       return <torusKnotGeometry args={[p.radius ?? 0.9, p.tube ?? 0.3]} />;
     case "plane":
-      return <planeGeometry args={[p.width ?? 3, p.height ?? 3]} />;
+      // segmentsX/Y：细分网格。plane 原语默认 1×1 段是刚体平面，想要整面
+      // 波动（wave 动画做顶点位移）必须给细分；不写则维持最省的 1×1。
+      return (
+        <planeGeometry
+          args={[p.width ?? 3, p.height ?? 3, p.segmentsX ?? 1, p.segmentsY ?? 1]}
+        />
+      );
   }
 }
 
@@ -56,6 +62,7 @@ const GEOMETRY_LABEL = {
 function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
   const ctx = useBlockContext();
   const group = useRef<Group>(null);
+  const mesh = useRef<Mesh>(null);
   const clock = useRef(0);
   const [hovered, setHovered] = useState(false);
   const color = resolveScene3dColor(obj.color, index);
@@ -63,20 +70,47 @@ function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
   const base = obj.position ?? [0, 0, 0];
 
   // 内置动画在 useFrame 里手写（方案 §1.1：不为这几行引动画库）。
+  // animation 支持组合数组（schema 的 union）：orbit 只动 x/z、float 只动
+  // y、spin 只动 rotation.y，三者正交，逐个施加即天然叠加。
   useFrame((_, delta) => {
     const g = group.current;
     if (!g || !obj.animation) return;
+    const anims = Array.isArray(obj.animation) ? obj.animation : [obj.animation];
+    if (anims.length === 0) return;
     clock.current += delta;
-    if (obj.animation === "spin") {
-      g.rotation.y += delta * 0.8;
-    } else if (obj.animation === "float") {
-      g.position.y = base[1] + Math.sin(clock.current * 1.2) * 0.15;
-    } else if (obj.animation === "orbit") {
-      // 绕原点公转：半径与初始相位取自 position，只动 x/z，不改 y。
-      const radius = Math.hypot(base[0], base[2]);
-      const phase = Math.atan2(base[2], base[0]) + clock.current * 0.5;
-      g.position.x = Math.cos(phase) * radius;
-      g.position.z = Math.sin(phase) * radius;
+    for (const anim of anims) {
+      if (anim === "spin") {
+        g.rotation.y += delta * 0.8;
+      } else if (anim === "float") {
+        // 相位由**位置**决定（x+z 线性叠加）而不是序号：多对象 float 时
+        // 自动排成空间行波——"浮动"从集体同步变成织物般的起伏，任何网格
+        // 声明都免费获得波场；单对象 float 行为不变（相位对单个无意义）。
+        const phase = (base[0] + base[2]) * 0.9;
+        g.position.y = base[1] + Math.sin(clock.current * 1.2 + phase) * 0.15;
+      } else if (anim === "orbit") {
+        // 绕原点公转：半径与初始相位取自 position，只动 x/z，不改 y。
+        const radius = Math.hypot(base[0], base[2]);
+        const phase = Math.atan2(base[2], base[0]) + clock.current * 0.5;
+        g.position.x = Math.cos(phase) * radius;
+        g.position.z = Math.sin(phase) * radius;
+      } else if (anim === "wave") {
+        // plane 专属：整面顶点位移——以对象局部平面坐标做径向正弦波
+        // （sin(r·freq − t)，波峰从中心向外传）。位移直接覆写 z 不累加，
+        // 每帧从原始平面形状出发；法线重算保证光照随波流动。
+        const geo = mesh.current?.geometry;
+        if (geo instanceof PlaneGeometry) {
+          const pos = geo.attributes.position;
+          const amp = obj.params?.waveAmp ?? 0.4;
+          const freq = obj.params?.waveFreq ?? 1.2;
+          for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const y = pos.getY(i);
+            pos.setZ(i, amp * Math.sin(Math.hypot(x, y) * freq - clock.current * 1.5));
+          }
+          pos.needsUpdate = true;
+          geo.computeVertexNormals();
+        }
+      }
     }
   });
 
@@ -123,7 +157,7 @@ function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
           : undefined
       }
     >
-      <mesh>
+      <mesh ref={mesh}>
         <Geometry obj={obj} />
         <meshStandardMaterial
           color={color}

@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+import {
+  VOXEL_KEY_RE,
+  VOXEL_MAX_LAYERS,
+  VOXEL_MAX_LAYER_CHARS,
+  VOXEL_MAX_TOTAL,
+  countVoxels,
+} from "./voxel";
+
 /**
  * 块协议：5 类 Zod discriminated union。
  *
@@ -263,6 +271,38 @@ export const Scene3dObjectSchema = z.object({
     ),
 });
 
+// === 8b. 体素结构（scene3d 的宏观原语，方案 docs/scene3d体素结构扩展方案.md）===
+/**
+ * Minecraft 式方块堆叠：AI 写"每层的字符画 + 字符→颜色的图例"，
+ * 坐标由字符位置自动算出——数学错误在结构上不可能发生。
+ * 结构级上限在 superRefine 拦（层数/总方块数）；行尾短缺、图例外字符
+ * 等局部小错由渲染层的宽容展开吃掉（见 src/lib/chat/voxel.ts）。
+ */
+export const VoxelStructureSchema = z.object({
+  name: z.string().max(40).optional().describe("结构名：点击材料追问与文字摘要会用"),
+  origin: vec3Schema
+    .optional()
+    .describe("结构原点 [x, y, z]，默认场景原点；方块坐标 = origin + 网格序号 × cellSize"),
+  cellSize: z.number().positive().optional().describe("单块边长，默认 0.5"),
+  legend: z
+    .record(
+      z.string().regex(VOXEL_KEY_RE, "图例键必须是单个字母或数字（\".\" 保留作空位）"),
+      z.string().max(24),
+    )
+    .describe("图例：字符 → 调色板名（brand、neutral-0~900 或 6 位 hex）。\".\" 是保留的空位记号，不能作图例键"),
+  names: z
+    .record(z.string().regex(VOXEL_KEY_RE), z.string().max(20))
+    .optional()
+    .describe("字符 → 中文名：同材料方块作为一组被点击追问与检索，写宏观部件名（主塔、城墙），不要逐块命名"),
+  layers: z
+    .array(z.string().max(VOXEL_MAX_LAYER_CHARS))
+    .min(1)
+    .max(VOXEL_MAX_LAYERS)
+    .describe(
+      "自下而上的每一层：每层一行字符串，行内每字符一个方块（\".\" 为空位），行与行之间用 \\n 分隔。方块坐标由字符位置自动算出，不要写坐标",
+    ),
+});
+
 const scene3dPayloadShape = {
   caption: z.string().optional().describe("场景下方一行说明，写清视角与各对象含义"),
   camera: z
@@ -271,11 +311,38 @@ const scene3dPayloadShape = {
       target: vec3Schema.optional().describe("相机注视点，默认原点"),
     })
     .optional()
-    .describe("不写时用默认机位，多数场景可以省略"),
+    .describe("不写时按场景内容自动取景，多数场景可以省略"),
   autoRotate: z.boolean().optional().describe("是否自动缓慢旋转，默认否"),
-  objects: z.array(Scene3dObjectSchema).min(1).max(64),
+  // objects 放宽为可空：纯体素场景（只有 voxelStructures）不必凑几何体。
+  objects: z
+    .array(Scene3dObjectSchema)
+    .max(64)
+    .default([])
+    .describe("几何体对象列表（≤64 个）；纯体素场景可省略或给空数组"),
+  voxelStructures: z
+    .array(VoxelStructureSchema)
+    .max(2)
+    .superRefine((arr, ctx) => {
+      const total = arr.reduce((acc, s) => acc + countVoxels(s), 0);
+      if (total > VOXEL_MAX_TOTAL) {
+        ctx.addIssue({
+          code: "custom",
+          message: `体素总方块数 ${total} 超过上限 ${VOXEL_MAX_TOTAL}`,
+        });
+      }
+    })
+    .optional()
+    .describe(
+      "体素结构（Minecraft 式方块堆叠）：建筑、像素图、晶格这类大量同质方块组成的宏观结构用它，最多 2 个、合计 ≤4096 块",
+    ),
 };
-export const Scene3dPayloadSchema = z.object(scene3dPayloadShape);
+export const Scene3dPayloadSchema = z
+  .object(scene3dPayloadShape)
+  .superRefine((p, ctx) => {
+    if (p.objects.length === 0 && (p.voxelStructures?.length ?? 0) === 0) {
+      ctx.addIssue({ code: "custom", message: "objects 与 voxelStructures 至少给一个" });
+    }
+  });
 
 export const Scene3dBlockSchema = z.object({
   kind: z.literal("scene3d"),
@@ -311,3 +378,4 @@ export type CanvasOp = z.infer<typeof CanvasOpSchema>;
 export type Scene3dBlockT = z.infer<typeof Scene3dBlockSchema>;
 export type Scene3dPayloadT = z.infer<typeof Scene3dPayloadSchema>;
 export type Scene3dObjectT = z.infer<typeof Scene3dObjectSchema>;
+export type VoxelStructureT = z.infer<typeof VoxelStructureSchema>;

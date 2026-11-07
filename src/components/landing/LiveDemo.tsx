@@ -54,9 +54,10 @@ export function LiveDemo() {
    * 3D 场景时才下载（Scene3dShowcase → Scene3dBlock 内部 dynamic），首屏零增量。
    * 切走时流式播放不中断——回来还在原进度，与"演示是真的在跑"一致。
    */
-  const [tab, setTab] = useState<"stream" | "scene3d">("stream");
-  /** 3D 演示的重放计数：重放按钮 +1，Scene3dShowcase 重新流一遍。 */
+  const [tab, setTab] = useState<"stream" | "scene3d" | "voxel">("stream");
+  /** 3D/体素演示的重放计数：重放按钮 +1，各自重新流一遍（互不影响）。 */
   const [scene3dRun, setScene3dRun] = useState(0);
+  const [voxelRun, setVoxelRun] = useState(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   /** 流式内容列：图表成型时的异步撑高发生在它身上。 */
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -150,16 +151,18 @@ export function LiveDemo() {
             />
             {tab === "scene3d"
               ? "三维场景 · 同一套块协议"
-              : isStreaming
-                ? "正在流式生成…"
-                : started
-                  ? "演示完成"
-                  : "现场演示 · 内置 Provider"}
+              : tab === "voxel"
+                ? "体素小屋 · 同一套块协议"
+                : isStreaming
+                  ? "正在流式生成…"
+                  : started
+                    ? "演示完成"
+                    : "现场演示 · 内置 Provider"}
           </span>
           <span className="flex items-center gap-2">
-            {/* 形态切换：流式对话演示 / 3D 场景示例（互斥，不并排——都塞在 Hero 里会互相抢） */}
+            {/* 形态切换：流式对话 / 3D 场景 / MC 小屋（互斥，不并排——都塞在 Hero 里会互相抢） */}
             <span className="flex rounded-lg border border-foreground/10 bg-foreground/[0.04] p-0.5">
-              {(["stream", "scene3d"] as const).map((t) => (
+              {(["stream", "scene3d", "voxel"] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -169,7 +172,7 @@ export function LiveDemo() {
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {t === "stream" ? landing.hero.demoTabs.stream : landing.hero.demoTabs.scene3d}
+                  {landing.hero.demoTabs[t]}
                 </button>
               ))}
             </span>
@@ -185,14 +188,27 @@ export function LiveDemo() {
           </span>
         </div>
 
-        {tab === "scene3d" ? (
+        {tab !== "stream" ? (
           <>
-            {/* 3D 场景：与流式 tab 同一条渲染链路（parseBlocks pending → 真渲染器），
-                three 在围栏闭合、场景成型那一刻才按需下载 */}
+            {/* 3D 场景 / MC 小屋：与流式 tab 同一条渲染链路（parseBlocks pending →
+                真渲染器），three 在围栏闭合、场景成型那一刻才按需下载。
+                注意 tab 名与 demo 键是两套词表：scene3d tab 装的是 loom（织机绸缎），
+                voxel tab 装的是 villager（MC 小屋）——显式映射，不硬塞类型断言 */}
             <div className="max-h-[460px] min-h-[320px] overflow-y-auto">
-              <Scene3dShowcase run={scene3dRun} />
+              <Scene3dShowcase
+                key={tab}
+                run={tab === "scene3d" ? scene3dRun : voxelRun}
+                demo={tab === "voxel" ? "villager" : "loom"}
+              />
             </div>
-            <Scene3dReplayBar onReplay={() => setScene3dRun((r) => r + 1)} />
+            <Scene3dReplayBar
+              onReplay={
+                tab === "scene3d"
+                  ? () => setScene3dRun((r) => r + 1)
+                  : () => setVoxelRun((r) => r + 1)
+              }
+              hint={tab === "scene3d" ? landing.hero.scene3dHint : landing.hero.voxelHint}
+            />
           </>
         ) : (
           <>

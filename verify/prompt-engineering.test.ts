@@ -135,7 +135,9 @@ check(
   // 2026-11-06：4600 → 4760。注册表新增 scene3d 块（docs/Three.js三维能力方案.md）：
   // 组件索引行 + 围栏摘要行"永远全给"是设计行为（scene3d 已进 FENCE_DOCS，
   // 但完整示例只在命中 3D 意图时注入，保底仍只有 table + chart）。
-  prompt.length < 4760,
+  // 2026-11-07：4760 → 4800。scene3d 体素扩展（docs/scene3d体素结构扩展方案.md）：
+  // description 增补体素句 → 索引行 +5 字，合法增量。
+  prompt.length < 4800,
   `${prompt.length} 字`,
 );
 

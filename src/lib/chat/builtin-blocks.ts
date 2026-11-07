@@ -293,11 +293,11 @@ export function registerBuiltinBlocks(): void {
     kind: "scene3d",
     label: "三维场景",
     description:
-      "可旋转缩放的 3D 场景：需要展示立体结构、几何关系、空间布局、分子或机械结构时用它。objects 用有限几何体原语（box/sphere/cylinder/cone/torus/knot/plane）加位置、颜色、动画组合声明，不要写代码或引用外部模型。",
+      "可旋转缩放的 3D 场景：需要展示立体结构、几何关系、空间布局、分子或机械结构时用它。objects 用有限几何体原语（box/sphere/cylinder/cone/torus/knot/plane）加位置、颜色、动画组合声明；大量同质方块组成的宏观结构（建筑、像素图、晶格）用 voxelStructures 的分层字符画表达。不要写代码或引用外部模型。",
     category: "layout",
     schema: Scene3dPayloadSchema as unknown as ZodTypeAny,
     example: {
-      caption: "太阳系俯视：地球绕太阳公转（可拖拽旋转视角）",
+      caption: "太阳系俯视：地球绕太阳公转，底座是体素观星台（可拖拽旋转视角）",
       camera: { position: [0, 6, 9], target: [0, 0, 0] },
       objects: [
         { name: "太阳", geometry: "sphere", params: { radius: 1.4 }, color: "brand" },
@@ -315,6 +315,22 @@ export function registerBuiltinBlocks(): void {
           position: [3.5, 0, 0],
           color: "neutral-500",
           animation: "orbit",
+        },
+      ],
+      // 体素 few-shot：两层的观星台底座。few-shot 的职责是教会"字符画 + 图例"
+      // 这个格式本身，所以刻意小（约 15 行）；坐标由字符位置自动算出，
+      // 不写任何 position——这正是体素表示法的卖点。
+      voxelStructures: [
+        {
+          name: "观星台",
+          origin: [-2.4, -1.8, -2.4],
+          cellSize: 0.8,
+          legend: { s: "neutral-600", d: "neutral-400" },
+          names: { s: "台基", d: "台阶" },
+          layers: [
+            "ssssss\nssssss\nssssss\nssssss\nssssss\nssssss",
+            "dddddd\ndssssd\ndssssd\ndssssd\ndssssd\ndddddd",
+          ],
         },
       ],
     },

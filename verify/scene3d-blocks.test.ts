@@ -14,7 +14,16 @@ import {
   Scene3dBlockSchema,
   Scene3dObjectSchema,
   Scene3dPayloadSchema,
+  VoxelStructureSchema,
 } from "../src/lib/chat/blocks-schema";
+import {
+  VOXEL_MAX_LAYERS,
+  VOXEL_MAX_LAYER_CHARS,
+  VOXEL_MAX_WIDTH,
+  countVoxels,
+  expandVoxelStructure,
+  voxelSummary,
+} from "../src/lib/chat/voxel";
 import {
   SCENE3D_PALETTE,
   SCENE3D_SERIES,
@@ -100,8 +109,8 @@ check(
   !Scene3dPayloadSchema.safeParse({ objects: tooMany }).success,
 );
 check(
-  "objects 为空被拦",
-  !Scene3dPayloadSchema.safeParse({ objects: [] }).success,
+  "objects 与 voxelStructures 全空被拦",
+  !Scene3dPayloadSchema.safeParse({ objects: [], voxelStructures: [] }).success,
 );
 
 // ── 4. 颜色解析 ───────────────────────────────────────────────
@@ -178,7 +187,7 @@ const props = editableProps(docBlock!);
 check(
   "editableProps 暴露场景参数、剥离 kind/id",
   props !== null &&
-    props.caption === "太阳系俯视：地球绕太阳公转（可拖拽旋转视角）" &&
+    props.caption === "太阳系俯视：地球绕太阳公转，底座是体素观星台（可拖拽旋转视角）" &&
     !("kind" in props) &&
     !("id" in props),
 );
@@ -224,3 +233,102 @@ check(
   "searchText 含英文对象词汇（sphere / orbit 来自 params 与 animation）",
   /[a-z0-9]+/.test(searchText) && searchText.includes("sphere"),
 );
+
+// ── 7. 体素结构（docs/scene3d体素结构扩展方案.md P1 验收）────────────
+// 测试基准：两层小塔（与 README 文档示例同款形状，数字都是手算的）
+const tower = {
+  name: "瞭望塔",
+  origin: [-1, 0, -1] as [number, number, number],
+  cellSize: 0.5,
+  legend: { s: "brand-strong", w: "neutral-300" },
+  names: { s: "塔身", w: "垛口" },
+  layers: ["..ww..\n..ww..", ".ssss."],
+};
+
+check("合法体素结构通过 schema", VoxelStructureSchema.safeParse(tower).success);
+check(
+  "纯体素 payload 通过（objects 可空，objects/voxelStructures 二选一）",
+  Scene3dPayloadSchema.safeParse({ objects: [], voxelStructures: [tower] }).success,
+);
+
+// 拦截矩阵：只拦结构级越界（宽容策略的另一半在展开层）
+const badVoxel = (name: string, payload: Record<string, unknown>) =>
+  check(name, !VoxelStructureSchema.safeParse(payload).success);
+badVoxel("legend 键多于一个字符被拦", { ...tower, legend: { "##": "brand" } });
+badVoxel("legend 键用保留符 \".\" 被拦", { ...tower, legend: { ".": "brand" } });
+badVoxel("legend 键用非字母数字被拦", { ...tower, legend: { "#": "brand" } });
+badVoxel("layers 为空被拦", { ...tower, layers: [] });
+badVoxel(
+  "层数超过 24 被拦",
+  { ...tower, layers: Array.from({ length: VOXEL_MAX_LAYERS + 1 }, () => "ss") },
+);
+badVoxel(
+  "单层字符串超长被拦",
+  { ...tower, layers: ["s".repeat(VOXEL_MAX_LAYER_CHARS + 1)] },
+);
+check(
+  "体素总量超过 4096 在 payload 层被拦",
+  !Scene3dPayloadSchema.safeParse({
+    objects: [],
+    voxelStructures: [
+      {
+        legend: { s: "brand" },
+        // 24 层 × 24 行 × 24 宽 = 13824 块（单层字符串恰好在 600 字符内）
+        layers: Array.from(
+          { length: VOXEL_MAX_LAYERS },
+          () => Array.from({ length: 24 }, () => "s".repeat(24)).join("\n"),
+        ),
+      },
+    ],
+  }).success,
+);
+
+// 展开正确性：坐标 = origin + 网格序号 × cellSize
+const cells = expandVoxelStructure(tower);
+check("展开数量 = 非空字符数（4 垛口 + 4 塔身）", cells.length === 8);
+check(
+  "坐标含 origin/cellSize 换算（首个垛口在 [0, 0, -1]）",
+  cells.some(
+    (c) =>
+      c.char === "w" &&
+      c.position[0] === 0 &&
+      c.position[1] === 0 &&
+      c.position[2] === -1,
+  ),
+);
+check(
+  "y 由层序号决定（第二层的塔身在 y=0.5）",
+  cells.every((c) => (c.char === "s" ? c.position[1] === 0.5 : c.position[1] === 0)),
+);
+check("countVoxels 与展开数量一致", countVoxels(tower) === 8);
+
+// 宽容策略：局部小错不出方块、不报错
+check(
+  "图例外的字符当空位忽略",
+  expandVoxelStructure({ ...tower, layers: ["s?q."] }).length === 1,
+);
+check(
+  "行尾短缺补空（短的行只出实际字符数）",
+  expandVoxelStructure({ ...tower, layers: ["ss", "ssss"] }).length === 6,
+);
+check(
+  `超宽行截断到 ${VOXEL_MAX_WIDTH}`,
+  expandVoxelStructure({ ...tower, layers: ["s".repeat(30)] }).length === VOXEL_MAX_WIDTH,
+);
+
+// 摘要：降级卡 / 打印卡 / 检索共用的文字层
+const summary = voxelSummary([tower]);
+check(
+  "voxelSummary 含结构名 / 层数 / 块数 / 部件名",
+  summary.includes("瞭望塔") && summary.includes("2 层") && summary.includes("8 块") && summary.includes("塔身"),
+  summary,
+);
+
+// 提示词：体素意图词（新增词示例"城堡"）
+check(
+  "命中体素意图（城堡）→ scene3d 完整示例注入",
+  buildChatSystemPrompt("画一座城堡的立体结构").includes(scene3dExample),
+);
+
+// 检索：新 example 里体素部件的中文名进索引
+check("searchText 含体素部件名（台基，来自 example 的 names）", searchText.includes("台基"));

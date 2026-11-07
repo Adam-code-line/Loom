@@ -171,7 +171,8 @@ const FENCE_DOCS: FenceDoc[] = [
     brief: "立体结构 / 几何关系 / 可旋转的 3D 模型",
     rules: `- objects 是有限几何体原语：box / sphere / cylinder / cone / torus / knot / plane，靠 position / rotation / scale 摆放组合，**不要写代码、不要引用外部模型**。
 - 颜色用 brand、neutral-0~900 或 6 位 hex；动画 spin（自旋）/ float（浮动，相位随位置自动成波）/ orbit（绕原点公转，需先设好 position）/ wave（plane 专属整面波动，需配 segmentsX/segmentsY 细分），可数组组合（如 ["orbit","spin"]）。
-- objects 不要超过 64 个；给 caption 一句话说明视角与各对象含义。`,
+- objects 不要超过 64 个；给 caption 一句话说明视角与各对象含义。
+- 大量同质方块组成的宏观结构（建筑、像素图、晶格）用 payload 的 voxelStructures：每层一行字符串（每字符一个方块，"." 是空位，行间用 \\n 分隔），legend 给字符→颜色，names 给字符→部件中文名；方块坐标由字符位置自动算出，不要写坐标；最多 2 个结构、合计 ≤4096 块。`,
   },
   {
     kind: "component",

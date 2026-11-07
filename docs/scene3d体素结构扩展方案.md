@@ -1,7 +1,7 @@
-# scene3d 体素结构扩展方案（P1 已实施，P2 待做）
+# scene3d 体素结构扩展方案（P1 + P2 已实施）
 
 > 记录日期：2026-11-07
-> 状态：**P1 已实施**（见 §六 验收清单的实施发现），P2（voxel AO / greedy meshing / 多结构布局）未做。
+> 状态：**P1、P2 均已实施**（实施发现见 §六）。greedy meshing 明确不做（理由见 P2 发现）。
 > 前置：`docs/Three.js三维能力方案.md` 已于 2026-11-06 实施（scene3d 块已上线，含文档侧接入）。
 > 本文回答四个问题：体素用什么表示法、schema 怎么扩、要不要引开源库、分期怎么走。
 > 实施时任何"当时想清楚了"的取舍都应回填到本文对应小节。
@@ -179,11 +179,19 @@ voxelStructures: array(max 2) of {
 > 3. InstancedMesh 的实例矩阵写入后必须 `computeBoundingSphere()`，否则点击拾取的包围球是错的（three 不会自动重算）。
 > 4. 瘦身阈值 4760 → 4800：description 增补体素句 → 索引行 +5 字，合法增量（"要页面"场景不注入体素 rules 与 example）。
 
-**P2（观感与规模）**
+**P2（观感与规模）——已实施 2026-11-07**
 
-- [ ] voxel AO（棱角压暗）
-- [ ] greedy meshing（仅在实测 InstancedMesh 成瓶颈后）
-- [ ] 多结构布局编排（两座建筑并置的相对定位约定）
+- [x] voxel AO（棱角压暗）+ 面剔除合并网格
+- [x] greedy meshing：**明确不做**（见下方发现）
+- [x] 多结构布局编排（origin 相对定位约定进 schema describe 与 FENCE_DOCS rules）
+- [x] 人工复核由需求方完成后提交
+
+> **P2 实施发现**：
+> 1. **AO 与 InstancedMesh 不可兼得**：AO 需要逐顶点明暗，而实例网格全体共享一份几何体。渲染载体因此从 InstancedMesh 换成**面剔除的合并网格**（每图例字符组一个 BufferGeometry，顶点色 = 图例色 × AO 明暗）。副作用全是好的：只画暴露面，三角形数从"方块数 × 12"降到"外壳面 × 2"。
+> 2. **greedy meshing 明确不做**：greedy 合并共面面片后，一个四边形横跨多个方块，逐顶点 AO 会插值失真（AO 与 greedy 在经典实现里互斥）；剔除后的面数在 4096 上限内很小，实测无瓶颈动机。
+> 3. AO 用 classic 0fps 算法（侧面两面 + 对角三邻居定等级，明暗曲线 [0.42, 0.62, 0.8, 1]），四边形对角线按 AO 和翻转防马鞍面；绕向正确性由 FACE_DEFS 的 u×v = +axis 构造保证，不靠运行时猜测。
+> 4. 顺带修正 P1 的半格偏移：`expandVoxelStructure` 的 position 语义从"格子角"改为"方块中心"（origin + (grid + 0.5) × cellSize）——P1 用 InstancedMesh 时盒子中心落在格子角上，整体偏了半格，当时无人察觉。
+> 5. AO 烘焙在 `buildVoxelGeometries` 纯函数里完成，测试照旧不碰 three（30 面塔、AO 0.8 档、六向法线等全部可断言）。
 
 ---
 

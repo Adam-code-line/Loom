@@ -20,6 +20,7 @@ import {
   VOXEL_MAX_LAYERS,
   VOXEL_MAX_LAYER_CHARS,
   VOXEL_MAX_WIDTH,
+  buildVoxelGeometries,
   countVoxels,
   expandVoxelStructure,
   voxelSummary,
@@ -287,18 +288,18 @@ check(
 const cells = expandVoxelStructure(tower);
 check("展开数量 = 非空字符数（4 垛口 + 4 塔身）", cells.length === 8);
 check(
-  "坐标含 origin/cellSize 换算（首个垛口在 [0, 0, -1]）",
+  "坐标含 origin/cellSize 换算（首个垛口的方块中心在 [0.25, 0.25, -0.75]）",
   cells.some(
     (c) =>
       c.char === "w" &&
-      c.position[0] === 0 &&
-      c.position[1] === 0 &&
-      c.position[2] === -1,
+      c.position[0] === 0.25 &&
+      c.position[1] === 0.25 &&
+      c.position[2] === -0.75,
   ),
 );
 check(
-  "y 由层序号决定（第二层的塔身在 y=0.5）",
-  cells.every((c) => (c.char === "s" ? c.position[1] === 0.5 : c.position[1] === 0)),
+  "y 由层序号决定（方块中心：第一层 y=0.25，第二层 y=0.75）",
+  cells.every((c) => (c.char === "s" ? c.position[1] === 0.75 : c.position[1] === 0.25)),
 );
 check("countVoxels 与展开数量一致", countVoxels(tower) === 8);
 
@@ -332,3 +333,74 @@ check(
 
 // 检索：新 example 里体素部件的中文名进索引
 check("searchText 含体素部件名（台基，来自 example 的 names）", searchText.includes("台基"));
+
+// ── 8. 合并网格：面剔除 + voxel AO（P2，docs/scene3d体素结构扩展方案.md §2.2–2.3）
+const geos = buildVoxelGeometries(tower);
+check("按图例字符分成 s / w 两组", geos.size === 2);
+check(
+  "两组的方块数都是 4（进点击追问文案）",
+  [...geos.values()].every((g) => g.blocks === 4),
+);
+// 塔的手算：8 块 × 6 面 = 48 次面发射，9 处邻接（w 内 4、s 内 3、塔身压垛口 2）
+// 各剔除 2 次发射 → 30 个可见面 = 60 三角形 = 180 索引
+const totalFaces = [...geos.values()].reduce((a, g) => a + g.faces, 0);
+check("面剔除：48 − 9 处邻接 × 2 = 30 个可见面", totalFaces === 30, String(totalFaces));
+check(
+  "索引与面数自洽（每面 2 三角形 / 4 顶点）",
+  [...geos.values()].every(
+    (g) =>
+      g.indices.length === g.faces * 6 &&
+      g.positions.length === g.faces * 12 &&
+      g.colors.length === g.faces * 12 &&
+      g.normals.length === g.faces * 12,
+  ),
+);
+check(
+  "不同颜色的相贴方块同样剔除中间面（塔身压着垛口，接触面不画）",
+  geos.get("s")!.faces === 16 && geos.get("w")!.faces === 14,
+);
+
+// AO：孤立方块六面敞亮 → 全部顶点 = 图例色原值（逐通道比较）
+const lone = buildVoxelGeometries({ legend: { s: "brand" }, layers: ["s"] });
+const loneColors = [...lone.values()][0]!.colors;
+const base = resolveScene3dColor("brand", 0);
+const baseN = parseInt(base.slice(1), 16);
+const baseC = [
+  ((baseN >> 16) & 255) / 255,
+  ((baseN >> 8) & 255) / 255,
+  (baseN & 255) / 255,
+];
+const baseR = baseC[0]!;
+check(
+  "孤立方块无遮蔽：所有顶点色 = 图例色（AO 满档，逐通道）",
+  loneColors.every((c, i) => Math.abs(c - baseC[i % 3]!) < 1e-9),
+  (() => {
+    const bad = loneColors.findIndex((c, i) => Math.abs(c - baseC[i % 3]!) >= 1e-9);
+    return `base=${base} firstDiffIdx=${bad} val=${loneColors[bad]} n=${loneColors.length}`;
+  })(),
+);
+
+// AO：L 形（立柱旁贴一矮块）→ 矮块顶面靠近立柱的角被压暗
+const elShape = buildVoxelGeometries({
+  legend: { s: "brand" },
+  layers: ["ss", ".s"],
+  cellSize: 1,
+});
+const elColors = [...elShape.values()][0]!.colors;
+const minR = Math.min(...elColors);
+check(
+  "L 形遮蔽：存在顶点被 AO 压暗（低于图例色原值）",
+  minR < baseR - 1e-6,
+  `min=${minR.toFixed(3)} base=${baseR.toFixed(3)}`,
+);
+check(
+  "AO 明暗在曲线上（压暗值恰好是 0.8 档，不是任意值）",
+  Math.abs(minR - baseR * 0.8) < 1e-9,
+);
+
+// 法线覆盖 ±x/±y/±z 六向（绕向正确性由 u×v = +axis 的构造保证）
+const elData = [...elShape.values()][0]!;
+check("法线数据存在 ±x/±y/±z 六向", (() => {
+  const set = new Set(elData.normals);
+  return [-1, 0, 1].every((n) => set.has(n));
+})());

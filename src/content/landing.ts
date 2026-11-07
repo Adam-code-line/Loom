@@ -88,12 +88,16 @@ export interface LandingContent {
     hint: string;
     /** Hero 现场演示的预置问题：点一条就用内置 Provider 真流式播一遍。 */
     demoPrompts: string[];
-    /** 演示面板的两种形态：流式对话演示 / 三维场景示例，顶栏可切换。 */
-    demoTabs: { stream: string; scene3d: string };
+    /** 演示面板的三种形态：流式对话 / 三维场景 / 体素小屋，顶栏可切换。 */
+    demoTabs: { stream: string; scene3d: string; voxel: string };
     /** 3D 场景 tab 里预演的用户提问（同样走流式链路，先有问再有答）。 */
     scene3dPrompt: string;
     /** 切到 3D 场景时，面板底部的一句话说明。 */
     scene3dHint: string;
+    /** 体素小屋 tab 里预演的用户提问。 */
+    voxelPrompt: string;
+    /** 切到体素小屋时，面板底部的一句话说明。 */
+    voxelHint: string;
   };
   capabilities: Capability[];
   blocks: { title: string; desc: string; items: BlockShowcase[] };
@@ -132,10 +136,13 @@ export const landing = {
       "把你的能力画成一张架构图",
       "演示一遍：从一句话到能收藏的块",
     ],
-    demoTabs: { stream: "流式渲染", scene3d: "3D 场景" },
+    demoTabs: { stream: "流式渲染", scene3d: "3D 场景", voxel: "MC 小屋" },
     scene3dPrompt: "把「编织」织成一幅三维场景看看",
     scene3dHint:
       "同一个块协议的另一种形态：AI 用一份声明式 JSON 描述结构与配色，three.js 按需加载、不进首包。",
+    voxelPrompt: "用方块搭一个 Minecraft 的经典村民小屋",
+    voxelHint:
+      "体素结构：小屋是十层字符画 + 图例声明，每个方块的位置由字符算出，棱角阴影由渲染器烘焙（voxel AO）。",
   },
 
   // 三栏：富渲染 / 富交互 / 可扩展 —— 对应项目现在真正的三条主线

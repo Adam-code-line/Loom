@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { LogoMark } from "@/components/brand/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { UserMenu } from "@/components/auth/UserMenu";
 import {
   conversationKey,
   fetchConversation,
@@ -420,6 +421,8 @@ function ChatPanelInner({
             <ModelSwitcher value={model} onChange={setModel} onCatalog={setCatalog} />
             <UsageBadge usage={meta.totalUsage} />
             <ThemeToggle />
+            {/* 会话角标 + 登出入口（上线前准备方案 §1.1） */}
+            <UserMenu />
           </div>
         </div>
       </header>

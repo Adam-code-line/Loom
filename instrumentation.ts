@@ -5,6 +5,19 @@
 export async function register() {
   // Only run on Node runtime to avoid bundling for the Edge.
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+
+  // 环境变量启动期校验（docs/上线前准备方案.md §3.1）：
+  // 生产环境缺关键变量直接拒绝启动，把"配错环境"的发现时点从
+  // 第一次请求提前到进程启动。
+  try {
+    const { assertEnv } = await import("./src/lib/env");
+    assertEnv();
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err instanceof Error ? err.message : err);
+    throw err; // 让启动明确失败，而不是带着坏配置继续跑
+  }
+
   // 注意：这个钩子的模块实例与 Route Handler 不共享，因此它只是"尽早就绪"的优化，
   // 真正的保证来自每个服务端入口自己调用的 ensureExtensions()。
   const { ensureExtensions } = await import("./src/lib/extensions/loader");

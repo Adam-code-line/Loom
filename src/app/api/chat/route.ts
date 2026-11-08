@@ -1,5 +1,8 @@
 import { NextRequest } from "next/server";
 
+import { route } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
+import { HttpError, requireUser } from "@/lib/session";
 import { ensureExtensions } from "@/lib/extensions/loader";
 import { getProvider, listTools } from "@/lib/extensions/registry";
 import { zodToJsonSchema } from "@/lib/schema/zod-json-schema";
@@ -49,7 +52,27 @@ export const runtime = "nodejs";
 // 该路由依赖请求体，因此必须强制动态，禁用 Next 的构建期静态化。
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest): Promise<Response> {
+/**
+ * 钱包防护（docs/上线前准备方案.md §2.1/§2.2）：
+ *   - 输入约束：条数与单条长度上限（超限 4xx 拒绝，不静默截断——截断会把
+ *     system 提示词悄悄丢掉，模型行为突然变化比明确报错更糟）；
+ *   - maxTokens 钳制：客户端传多大都不好使，服务端套上限；
+ *   - 限流：per-user 每分钟 20 轮（进程内固定窗口，多实例再切共享后端）。
+ */
+const MAX_MESSAGES = 40;
+const MAX_MESSAGE_CHARS = 32_000;
+const MAX_TOKENS = 8192;
+const CHAT_LIMIT_PER_MIN = 20;
+
+export const POST = route(async function (req: NextRequest): Promise<Response> {
+  // 登录闸门：chat 是唯一花钱的入口，匿名请求在这就停了。
+  const user = await requireUser(req);
+
+  const rl = rateLimit(`chat:${user.id}`, CHAT_LIMIT_PER_MIN, 60_000);
+  if (!rl.ok) {
+    throw new HttpError(429, `请求太频繁，请 ${rl.retryAfter} 秒后再试`);
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -77,6 +100,27 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
+  // 输入约束：超限明确拒绝（见上方常量注释）。
+  if (params.messages.length > MAX_MESSAGES) {
+    return Response.json(
+      { error: `消息条数超过上限（${params.messages.length} > ${MAX_MESSAGES}）` },
+      { status: 400 },
+    );
+  }
+  const oversized = params.messages.find((m) => (m?.content ?? "").length > MAX_MESSAGE_CHARS);
+  if (oversized) {
+    return Response.json(
+      { error: `单条消息超过长度上限（${MAX_MESSAGE_CHARS} 字符）` },
+      { status: 400 },
+    );
+  }
+
+  // maxTokens 钳制：客户端的值只是建议，上限在这里。
+  const maxTokens =
+    typeof params.maxTokens === "number" && params.maxTokens > 0
+      ? Math.min(Math.floor(params.maxTokens), MAX_TOKENS)
+      : undefined;
+
   // 与 /api/models 同理：Registry 必须在本进程内确定就绪，否则会误报"未注册的 Provider"。
   ensureExtensions();
   const provider = getProvider(params.providerId);
@@ -94,6 +138,14 @@ export async function POST(req: NextRequest): Promise<Response> {
   // 也不要整条对话起不来。
   // listModels 允许是异步的（扩展可以动态拉取模型清单），所以要 await。
   const models = (await provider.listModels()) ?? [];
+  // 模型白名单：不在 provider 可用清单里的模型一律拒绝——
+  // 客户端传的 model 只能从这份清单里挑，这是 §2.1"白名单服务端定死"的落点。
+  if (!models.some((m) => m.id === params.model)) {
+    return Response.json(
+      { error: `模型不在可用清单："${params.model}"` },
+      { status: 404 },
+    );
+  }
   const declared =
     models.find((m) => m.id === params.model)?.supportsTools === true;
   // 声明之外还有一层"试出来的结论"：这一对之前被网关 4xx 拒过就别再带了，
@@ -158,7 +210,7 @@ export async function POST(req: NextRequest): Promise<Response> {
                   model: params.model!,
                   messages: msgs,
                   temperature: params.temperature,
-                  maxTokens: params.maxTokens,
+                  maxTokens,
                   tools: toolDefs,
                   signal: req.signal,
                 } satisfies ChatOptions);
@@ -184,7 +236,7 @@ export async function POST(req: NextRequest): Promise<Response> {
                   model: params.model!,
                   messages: msgs,
                   temperature: params.temperature,
-                  maxTokens: params.maxTokens,
+                  maxTokens,
                   signal: req.signal,
                 } satisfies ChatOptions);
               }
@@ -269,4 +321,4 @@ export async function POST(req: NextRequest): Promise<Response> {
       return Response.json({ error: message }, { status: 500 });
     }
   });
-}
+});

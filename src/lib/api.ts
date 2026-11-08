@@ -9,6 +9,10 @@
  * 报错信息变成 "Unexpected token '<'"，完全掩盖真实原因。统一兜在这里可以避免。
  */
 
+/** 带 status 的业务异常：route() 外壳映射成对应状态码。定义挪到 session.ts（鉴权链主用）。 */
+export { HttpError } from "@/lib/session";
+import { HttpError } from "@/lib/session";
+
 export function jsonError(message: string, status = 400): Response {
   return Response.json({ error: message }, { status });
 }
@@ -33,6 +37,11 @@ export function route<A extends unknown[]>(
     try {
       return await handler(...args);
     } catch (e) {
+      // 带 status 的业务异常（未登录 401 / 归属不存在 404 / 限流 429……）
+      // 直接映射状态码，不落 500——500 会误导调用方去查"服务端坏了"。
+      if (e instanceof HttpError) {
+        return Response.json({ error: e.message }, { status: e.status });
+      }
       const message = e instanceof Error ? e.message : String(e);
       /**
        * 除了 message 还要打 code / meta。

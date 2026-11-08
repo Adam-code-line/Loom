@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, FileText, MessageSquare, Plus } from "lucide-react";
 
 import { LogoMark } from "@/components/brand/Logo";
@@ -7,6 +8,7 @@ import { DocList } from "@/components/docs/DocList";
 import { ArtifactGrid } from "@/components/projects/ArtifactGrid";
 import { DeleteButton } from "@/components/projects/DeleteButton";
 import { prisma } from "@/lib/db";
+import { sessionUser } from "@/lib/session";
 import { toArtifact, toDocSummary } from "@/lib/db-mappers";
 import { conversationKey } from "@/lib/queries/conversation";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
@@ -27,8 +29,13 @@ export const dynamic = "force-dynamic";
 const RECENT_DOCS = 6;
 
 export default async function ProjectsPage() {
+  // 归属过滤（上线前准备方案 §1.3）：项目页三类产物都只看自己的。
+  const user = await sessionUser();
+  if (!user) notFound();
+
   const [conversations, artifactRows, docRows, docTotal] = await Promise.all([
     prisma.conversation.findMany({
+      where: { ownerId: user.id },
       orderBy: { updatedAt: "desc" },
       take: 50,
       include: {
@@ -36,12 +43,17 @@ export default async function ProjectsPage() {
         messages: { orderBy: { createdAt: "desc" }, take: 1 },
       },
     }),
-    prisma.artifact.findMany({ orderBy: { updatedAt: "desc" }, take: 100 }),
+    prisma.artifact.findMany({
+      where: { ownerId: user.id },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+    }),
     prisma.document.findMany({
+      where: { ownerId: user.id },
       orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
       take: RECENT_DOCS,
     }),
-    prisma.document.count(),
+    prisma.document.count({ where: { ownerId: user.id } }),
   ]);
 
   const artifacts = artifactRows.map(toArtifact);
@@ -53,7 +65,7 @@ export default async function ProjectsPage() {
   ] as string[];
   const sourceRows = sourceIds.length
     ? await prisma.conversation.findMany({
-        where: { id: { in: sourceIds } },
+        where: { id: { in: sourceIds }, ownerId: user.id },
         select: { id: true, title: true },
       })
     : [];

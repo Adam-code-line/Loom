@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import type { Prisma } from "@prisma/client";
 import { ArrowLeft, ChevronLeft, ChevronRight, FileText, MessageSquare, Search, X } from "lucide-react";
 
@@ -8,6 +9,7 @@ import { DocList } from "@/components/docs/DocList";
 import { DocRowActions } from "@/components/docs/DocRowActions";
 import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
 import { prisma } from "@/lib/db";
+import { sessionUser } from "@/lib/session";
 import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { searchDocumentIds } from "@/lib/documents/search";
@@ -50,12 +52,21 @@ export default async function DocsPage({
   const includeSub = params.sub !== "0";
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
 
+  // 归属过滤（上线前准备方案 §1.3）：文档列表只看自己的；会话已失效按未登录处理。
+  const user = await sessionUser();
+  if (!user) notFound();
+
   const [folderRows, grouped] = await Promise.all([
     prisma.folder.findMany({
+      where: { ownerId: user.id },
       orderBy: [{ order: "asc" }, { name: "asc" }],
       select: { id: true, name: true, parentId: true, order: true },
     }),
-    prisma.document.groupBy({ by: ["folderId"], _count: { _all: true } }),
+    prisma.document.groupBy({
+      by: ["folderId"],
+      where: { ownerId: user.id },
+      _count: { _all: true },
+    }),
   ]);
 
   const folderItems: FolderItem[] = flattenTree(buildTree(folderRows)).map((node) => ({
@@ -88,6 +99,7 @@ export default async function DocsPage({
 
   // 目录与标签是 SQL 条件，两种查询路径（检索 / 普通列表）共用。
   const baseWhere: Prisma.DocumentWhereInput = {
+    ownerId: user.id,
     ...(folderIds ? { folderId: { in: folderIds } } : {}),
     // 标签带引号匹配：不带的话 `a` 会命中 `ab`（tags 是 JSON 字符串数组）。
     ...(tag ? { tags: { contains: `"${tag}"` } } : {}),
@@ -118,7 +130,10 @@ export default async function DocsPage({
         })
       : Promise.resolve([]),
     // 标签筛选器：永远是"全部标签"，否则筛完一个标签，其它标签就消失了。
-    prisma.document.findMany({ where: { inbox: false }, select: { tags: true } }),
+    prisma.document.findMany({
+      where: { ownerId: user.id, inbox: false },
+      select: { tags: true },
+    }),
   ]);
 
   let formalRows: Awaited<ReturnType<typeof prisma.document.findMany>> = [];
@@ -128,12 +143,17 @@ export default async function DocsPage({
     // 检索走分词 + ts_rank（lib/documents/search.ts），先拿有序 id 再取行。
     const found = await searchDocumentIds(
       q,
-      { inbox: false, folderIds: folderIds ?? undefined, tag: tag || undefined },
+      {
+        ownerId: user.id,
+        inbox: false,
+        folderIds: folderIds ?? undefined,
+        tag: tag || undefined,
+      },
       { skip, take: PAGE_SIZE, sort: sortRelevance ? "relevance" : "recent" },
     );
     formalTotal = found.total;
     const rows = found.ids.length
-      ? await prisma.document.findMany({ where: { id: { in: found.ids } } })
+      ? await prisma.document.findMany({ where: { id: { in: found.ids }, ownerId: user.id } })
       : [];
     const byId = new Map(rows.map((row) => [row.id, row]));
     formalRows = found.ids

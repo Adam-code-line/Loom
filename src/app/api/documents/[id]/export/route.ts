@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 
 /**
  * GET /api/documents/[id]/export?format=md
@@ -23,12 +24,13 @@ function safeName(title: string): string {
 }
 
 export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
   const format = new URL(req.url).searchParams.get("format") ?? "md";
   if (format !== "md") return jsonError("目前只支持 format=md", 400);
 
-  const doc = await prisma.document.findUnique({
-    where: { id },
+  const doc = await prisma.document.findFirst({
+    where: { id, ownerId: user.id },
     select: { title: true, content: true },
   });
   if (!doc) return jsonError(`文档不存在：${id}`, 404);

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import { MANUAL_NOTE, snapshotDocument } from "@/lib/documents/revisions";
 
 /**
@@ -16,10 +17,14 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export const GET = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
+export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
 
-  const doc = await prisma.document.findUnique({ where: { id }, select: { id: true } });
+  const doc = await prisma.document.findFirst({
+    where: { id, ownerId: user.id },
+    select: { id: true },
+  });
   if (!doc) return jsonError(`文档不存在：${id}`, 404);
 
   const rows = await prisma.documentRevision.findMany({
@@ -39,8 +44,16 @@ export const GET = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
 });
 
 export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
   const body = (await readJson(req)) as Partial<{ note: string }> | null;
+
+  // 先验归属再快照（snapshotDocument 按 id 写，得保证这个 id 是你的）。
+  const owned = await prisma.document.findFirst({
+    where: { id, ownerId: user.id },
+    select: { id: true },
+  });
+  if (!owned) return jsonError(`文档不存在：${id}`, 404);
 
   const note = (body?.note ?? "").trim().slice(0, 60) || MANUAL_NOTE;
   const row = await snapshotDocument(id, note);

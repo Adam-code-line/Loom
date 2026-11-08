@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { ArrowLeft, Download, FileText } from "lucide-react";
 
 import { DocActions } from "@/components/docs/DocActions";
@@ -8,6 +9,7 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { PinToggle } from "@/components/docs/DocRowActions";
 import { TagEditor } from "@/components/docs/TagEditor";
 import { prisma } from "@/lib/db";
+import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
 import { formatRelativeTime } from "@/lib/format";
 
@@ -31,7 +33,10 @@ export default async function DocPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const row = await prisma.document.findUnique({ where: { id } });
+  // 归属过滤：别人的文档按"不存在"处理（middleware 挡了无 cookie 的，这里兜会话失效）。
+  const user = await sessionUser();
+  if (!user) notFound();
+  const row = await prisma.document.findFirst({ where: { id, ownerId: user.id } });
 
   if (!row) {
     return (

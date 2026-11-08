@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import {
   canMoveFolder,
   descendantIds,
@@ -23,13 +24,16 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
   const body = (await readJson(req)) as Partial<{
     name: string;
     parentId: string | null;
   }> | null;
 
+  // 目录树操作都只在"自己的树"里做（父目录校验同样按 ownerId 过滤）。
   const rows = await prisma.folder.findMany({
+    where: { ownerId: user.id },
     select: { id: true, name: true, parentId: true, order: true },
   });
   if (!rows.some((row) => row.id === id)) return jsonError("目录不存在", 404);
@@ -62,16 +66,20 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
   return Response.json({ folder: row });
 });
 
-export const DELETE = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
+export const DELETE = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
 
   const rows = await prisma.folder.findMany({
+    where: { ownerId: user.id },
     select: { id: true, name: true, parentId: true, order: true },
   });
   if (!rows.some((row) => row.id === id)) return jsonError("目录不存在", 404);
 
   const ids = descendantIds(rows, id);
-  const docs = await prisma.document.count({ where: { folderId: { in: ids } } });
+  const docs = await prisma.document.count({
+    where: { folderId: { in: ids }, ownerId: user.id },
+  });
 
   // 先删父：子目录靠数据库的级联一起走，文档靠 SetNull 回根。
   await prisma.folder.delete({ where: { id } });

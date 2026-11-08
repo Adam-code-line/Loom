@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import { toArtifact } from "@/lib/db-mappers";
 import type { ArtifactBlockNode } from "@/lib/artifacts/types";
 
@@ -16,14 +17,16 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export const GET = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
+export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
-  const row = await prisma.artifact.findUnique({ where: { id } });
+  const row = await prisma.artifact.findFirst({ where: { id, ownerId: user.id } });
   if (!row) return jsonError(`工件不存在：${id}`, 404);
   return Response.json({ artifact: toArtifact(row) });
 });
 
 export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
   const body = await readJson(req);
   const params = (body ?? {}) as Partial<{
@@ -50,12 +53,21 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     return jsonError("没有可更新的字段（name / description / themeId / blocks）");
   }
 
+  // 先验归属再改（不是你的工件 = 不存在）。
+  const owned = await prisma.artifact.findFirst({
+    where: { id, ownerId: user.id },
+    select: { id: true },
+  });
+  if (!owned) return jsonError(`工件不存在：${id}`, 404);
+
   const row = await prisma.artifact.update({ where: { id }, data });
   return Response.json({ artifact: toArtifact(row) });
 });
 
-export const DELETE = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
+export const DELETE = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
-  await prisma.artifact.delete({ where: { id } });
+  const result = await prisma.artifact.deleteMany({ where: { id, ownerId: user.id } });
+  if (result.count === 0) return jsonError(`工件不存在：${id}`, 404);
   return Response.json({ ok: true });
 });

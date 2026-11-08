@@ -15,9 +15,11 @@ import { toChatMessage } from "@/lib/db-mappers";
  */
 export async function loadConversation(
   id: string,
+  ownerId: string,
 ): Promise<ConversationPayload> {
-  const row = await prisma.conversation.findUnique({
-    where: { id },
+  // 归属过滤（上线前准备方案 §1.3）：预取也只取自己的会话。
+  const row = await prisma.conversation.findFirst({
+    where: { id, ownerId },
     include: { messages: { orderBy: { createdAt: "asc" } } },
   });
 

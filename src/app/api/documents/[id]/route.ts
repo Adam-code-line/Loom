@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
 import { buildSearchText } from "@/lib/search/tokenize";
 
@@ -24,14 +25,16 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export const GET = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
+export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
-  const row = await prisma.document.findUnique({ where: { id } });
+  const row = await prisma.document.findFirst({ where: { id, ownerId: user.id } });
   if (!row) return jsonError(`文档不存在：${id}`, 404);
   return Response.json({ document: toDoc(row) });
 });
 
 export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
   const body = (await readJson(req)) as Partial<{
     title: string;
@@ -80,7 +83,9 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     typeof body?.content === "string" ||
     Array.isArray(body?.tags);
   const needsCurrent = typeof body?.baseUpdatedAt === "number" || touchesSearch;
-  const current = needsCurrent ? await prisma.document.findUnique({ where: { id } }) : null;
+  const current = needsCurrent
+    ? await prisma.document.findFirst({ where: { id, ownerId: user.id } })
+    : null;
   if (needsCurrent && !current) return jsonError(`文档不存在：${id}`, 404);
 
   if (current && typeof body?.baseUpdatedAt === "number") {
@@ -115,8 +120,10 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
   }
 });
 
-export const DELETE = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
+export const DELETE = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
-  await prisma.document.delete({ where: { id } });
+  const result = await prisma.document.deleteMany({ where: { id, ownerId: user.id } });
+  if (result.count === 0) return jsonError(`文档不存在：${id}`, 404);
   return Response.json({ ok: true });
 });

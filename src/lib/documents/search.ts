@@ -18,6 +18,8 @@ import { uniqueTokens } from "@/lib/search/tokenize";
  */
 
 export interface DocSearchFilters {
+  /** 归属过滤：传了就只搜这个用户的文档（上线前准备方案 §1.3）。 */
+  ownerId?: string;
   inbox?: boolean;
   /** 已展开成"自己 + 子目录"的 id 列表；空数组表示不限。 */
   folderIds?: string[];
@@ -52,6 +54,10 @@ export async function searchDocumentIds(
   const conditions: Prisma.Sql[] = [
     Prisma.sql`to_tsvector('simple'::regconfig, "searchText") @@ plainto_tsquery('simple'::regconfig, ${tokens})`,
   ];
+  // 归属过滤（上线前准备方案 §1.3）：检索永远只在当前用户的文档里搜。
+  if (filters.ownerId) {
+    conditions.push(Prisma.sql`"ownerId" = ${filters.ownerId}`);
+  }
   if (typeof filters.inbox === "boolean") {
     conditions.push(Prisma.sql`"inbox" = ${filters.inbox}`);
   }

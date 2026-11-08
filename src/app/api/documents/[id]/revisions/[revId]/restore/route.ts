@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { buildSearchText } from "@/lib/search/tokenize";
@@ -22,13 +23,14 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string; revId: string }> };
 
 export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id, revId } = await ctx.params;
   const body = (await readJson(req)) as Partial<{ baseUpdatedAt: number }> | null;
 
   const [doc, revision] = await Promise.all([
-    prisma.document.findUnique({ where: { id } }),
+    prisma.document.findFirst({ where: { id, ownerId: user.id } }),
     prisma.documentRevision.findFirst({
-      where: { id: revId, documentId: id },
+      where: { id: revId, documentId: id, document: { ownerId: user.id } },
       select: { id: true, content: true, blocks: true },
     }),
   ]);

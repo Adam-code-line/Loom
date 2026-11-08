@@ -5,6 +5,7 @@ import {
   messageWriteData,
   titleFromPrompt,
 } from "@/lib/db-mappers";
+import { requireUser } from "@/lib/session";
 import type { ChatMessage } from "@/lib/chat/types";
 
 /**
@@ -31,6 +32,7 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id: conversationId } = await ctx.params;
   const body = await readJson(req);
   const params = (body ?? {}) as Partial<{
@@ -42,8 +44,9 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     return jsonError("缺少必要字段：messages");
   }
 
-  const conversation = await prisma.conversation.findUnique({
-    where: { id: conversationId },
+  // 归属校验：往别人会话里写消息 = 会话不存在。
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, ownerId: user.id },
     select: { id: true, title: true },
   });
   if (!conversation) {

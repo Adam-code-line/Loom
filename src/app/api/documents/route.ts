@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import { docWriteData, toDoc, toDocSummary } from "@/lib/db-mappers";
 import { composeDraft, mergeIntoDoc } from "@/lib/documents/compose";
 import { snapshotDocument } from "@/lib/documents/revisions";
@@ -25,6 +26,7 @@ export const dynamic = "force-dynamic";
 const LIST_LIMIT = 200;
 
 export const GET = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
   const url = new URL(req.url);
   const keyword = (url.searchParams.get("q") ?? "").trim();
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
@@ -32,9 +34,10 @@ export const GET = route(async (req: Request): Promise<Response> => {
 
   if (keyword) {
     // 有查询词就走分词检索：先拿有序的 id，再按 id 取行（顺序不能丢，那是相关度）。
+    // ownerId 进检索条件：只搜自己的文档，total 也是自己范围内的。
     const found = await searchDocumentIds(
       keyword,
-      {},
+      { ownerId: user.id },
       { skip, take: LIST_LIMIT, sort: url.searchParams.get("sort") === "relevance" ? "relevance" : "recent" },
     );
     const rows = await prisma.document.findMany({ where: { id: { in: found.ids } } });
@@ -51,17 +54,19 @@ export const GET = route(async (req: Request): Promise<Response> => {
 
   const [rows, total] = await Promise.all([
     prisma.document.findMany({
+      where: { ownerId: user.id },
       orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
       skip,
       take: LIST_LIMIT,
     }),
-    prisma.document.count(),
+    prisma.document.count({ where: { ownerId: user.id } }),
   ]);
 
   return Response.json({ documents: rows.map(toDocSummary), total, page });
 });
 
 export const POST = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
   const body = (await readJson(req)) as Partial<{
     messageId: string;
     inbox: boolean;
@@ -72,8 +77,9 @@ export const POST = route(async (req: Request): Promise<Response> => {
     return jsonError("缺少必要字段：messageId");
   }
 
-  const message = await prisma.message.findUnique({
-    where: { id: body.messageId },
+  // 消息的归属沿会话传导：会话不是你的 → 消息对你不存在。
+  const message = await prisma.message.findFirst({
+    where: { id: body.messageId, conversation: { ownerId: user.id } },
     include: { conversation: { select: { id: true, title: true } } },
   });
   if (!message) return jsonError(`消息不存在：${body.messageId}`, 404);
@@ -105,7 +111,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
   // 草稿区：同一会话最多一份（应用侧保证，不加唯一索引——它只是个 UI 概念）。
   if (body.inbox) {
     const existing = await prisma.document.findFirst({
-      where: { inbox: true, sourceConversationId: message.conversationId },
+      where: { ownerId: user.id, inbox: true, sourceConversationId: message.conversationId },
       orderBy: { updatedAt: "desc" },
     });
 
@@ -152,7 +158,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
     sourceMessageIds: [message.id],
   });
 
-  const row = await prisma.document.create({ data: docWriteData(doc) });
+  const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: user.id } });
   // 定稿这一刻存一条版本：之后无论怎么改，"最初从对话里定下来的样子"都能找回来。
   await snapshotDocument(row.id, "定稿");
   return Response.json({ document: toDoc(row) }, { status: 201 });

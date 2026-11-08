@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import {
   MAX_FOLDER_DEPTH,
   buildTree,
@@ -21,13 +22,20 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const GET = route(async (): Promise<Response> => {
+export const GET = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
   const [rows, grouped] = await Promise.all([
     prisma.folder.findMany({
+      where: { ownerId: user.id },
       orderBy: [{ order: "asc" }, { name: "asc" }],
       select: { id: true, name: true, parentId: true, order: true },
     }),
-    prisma.document.groupBy({ by: ["folderId"], _count: { _all: true } }),
+    // 目录计数也只数自己的文档（归 groupBy 加 where）。
+    prisma.document.groupBy({
+      by: ["folderId"],
+      where: { ownerId: user.id },
+      _count: { _all: true },
+    }),
   ]);
 
   /** 直属文档数：树节点只显示直属，子目录的数不算进来（那样会重复计数）。 */
@@ -47,12 +55,14 @@ export const GET = route(async (): Promise<Response> => {
 });
 
 export const POST = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
   const body = (await readJson(req)) as Partial<{ name: string; parentId: string | null }> | null;
   const name = normalizeFolderName(body?.name ?? "");
   if (!name) return jsonError("目录名不能为空");
 
   const parentId = body?.parentId ?? null;
   const rows = await prisma.folder.findMany({
+    where: { ownerId: user.id },
     select: { id: true, name: true, parentId: true, order: true },
   });
 
@@ -64,7 +74,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
   }
 
   const row = await prisma.folder.create({
-    data: { name, parentId, order: nextOrder(rows, parentId) },
+    data: { name, parentId, order: nextOrder(rows, parentId), ownerId: user.id },
     select: { id: true, name: true, parentId: true, order: true },
   });
 

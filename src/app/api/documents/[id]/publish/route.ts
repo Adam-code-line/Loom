@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import { newShareId } from "@/lib/db-mappers";
 import { snapshotDocument } from "@/lib/documents/revisions";
 
@@ -21,11 +22,12 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export const POST = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
+export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
+  const user = await requireUser(req);
   const { id } = await ctx.params;
 
-  const doc = await prisma.document.findUnique({
-    where: { id },
+  const doc = await prisma.document.findFirst({
+    where: { id, ownerId: user.id },
     select: { id: true, title: true, content: true, blocks: true, shareId: true },
   });
   if (!doc) return jsonError(`文档不存在：${id}`, 404);

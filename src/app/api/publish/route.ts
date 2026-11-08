@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import { newShareId } from "@/lib/db-mappers";
 
 /**
@@ -19,6 +20,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const POST = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
   const body = await readJson(req);
   const params = (body ?? {}) as Partial<{ artifactId: string }>;
 
@@ -26,8 +28,9 @@ export const POST = route(async (req: Request): Promise<Response> => {
     return jsonError("缺少必要字段：artifactId");
   }
 
-  const artifact = await prisma.artifact.findUnique({
-    where: { id: params.artifactId },
+  // 归属校验：不能把别人的工件发布成分享页（shareId 一旦拿到就是公开入口）。
+  const artifact = await prisma.artifact.findFirst({
+    where: { id: params.artifactId, ownerId: user.id },
   });
   if (!artifact) {
     return jsonError(`工件不存在：${params.artifactId}`, 404);

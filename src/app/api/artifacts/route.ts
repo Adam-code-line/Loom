@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 import { artifactWriteData, toArtifact } from "@/lib/db-mappers";
 import type { Artifact, ArtifactBlockNode } from "@/lib/artifacts/types";
 
@@ -14,8 +15,10 @@ import type { Artifact, ArtifactBlockNode } from "@/lib/artifacts/types";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const GET = route(async (): Promise<Response> => {
+export const GET = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
   const rows = await prisma.artifact.findMany({
+    where: { ownerId: user.id },
     orderBy: { updatedAt: "desc" },
     take: 100,
   });
@@ -23,6 +26,7 @@ export const GET = route(async (): Promise<Response> => {
 });
 
 export const POST = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
   const body = await readJson(req);
   const artifact = body as Partial<Artifact> | null;
 
@@ -45,9 +49,20 @@ export const POST = route(async (req: Request): Promise<Response> => {
   };
 
   const data = artifactWriteData(normalized);
+
+  // 归属校验先于 upsert：id 由客户端生成，恶意请求可以用别人的 id 覆盖
+  // （upsert 会走 update 分支）。已存在且不是你的 → 404；不存在 → 新建归你。
+  const existing = await prisma.artifact.findUnique({
+    where: { id: normalized.id },
+    select: { ownerId: true },
+  });
+  if (existing && existing.ownerId !== user.id) {
+    return jsonError(`工件不存在：${normalized.id}`, 404);
+  }
+
   const row = await prisma.artifact.upsert({
     where: { id: normalized.id },
-    create: data,
+    create: { ...data, ownerId: user.id },
     update: {
       name: data.name,
       description: data.description,

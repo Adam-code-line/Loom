@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
 
 /**
  * GET  /api/conversations  会话列表（项目页用），按最近活跃倒序。
@@ -11,8 +12,11 @@ import { jsonError, readJson, route } from "@/lib/api";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const GET = route(async (): Promise<Response> => {
+export const GET = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
   const rows = await prisma.conversation.findMany({
+    // 归属过滤：只看自己的会话（上线前准备方案 §1.3）
+    where: { ownerId: user.id },
     orderBy: { updatedAt: "desc" },
     take: 100,
     include: {
@@ -41,6 +45,7 @@ export const GET = route(async (): Promise<Response> => {
 });
 
 export const POST = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
   const body = await readJson(req);
   const params = (body ?? {}) as Partial<{
     providerId: string;
@@ -57,6 +62,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
       providerId: params.providerId,
       modelId: params.modelId,
       title: params.title?.trim() || "新对话",
+      ownerId: user.id,
     },
   });
 

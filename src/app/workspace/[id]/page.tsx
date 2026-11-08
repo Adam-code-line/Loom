@@ -1,5 +1,8 @@
+import { notFound } from "next/navigation";
+
 import { WorkspaceShell } from "@/components/workspace/WorkspaceShell";
 import { prisma } from "@/lib/db";
+import { sessionUser } from "@/lib/session";
 import { toArtifact } from "@/lib/db-mappers";
 
 /**
@@ -20,7 +23,10 @@ export default async function WorkspacePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const row = await prisma.artifact.findUnique({ where: { id } });
+  // 归属过滤：别人的工件按"不存在"走空状态（不暴露存在性）。
+  const user = await sessionUser();
+  if (!user) notFound();
+  const row = await prisma.artifact.findFirst({ where: { id, ownerId: user.id } });
 
   return (
     <WorkspaceShell

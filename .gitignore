@@ -42,6 +42,9 @@ data/
 prisma/dev.db
 prisma/dev.db-journal
 
+# 本地工具二进制（cloudflared 免安装下载版等，不入库）
+tools/
+
 # logs
 *.log
 

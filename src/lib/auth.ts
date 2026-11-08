@@ -10,7 +10,9 @@
  * 发信策略（sendMagicLink）：
  *   - 配了 RESEND_API_KEY → 走 Resend REST API（不引 SDK，一个 fetch 的事）；
  *   - 没配 → 开发环境把链接打到服务端日志（点链接即登录），生产环境直接抛错
- *     （env.ts 的 assertEnv 会在启动时就拦住，这里是最后防线）。
+ *     （env.ts 的 assertEnv 会在启动时就拦住，这里是最后防线）；
+ *   - 例外：显式设 MAGIC_LINK_LOG=1（临时演示模式，§八）时生产也走日志——
+ *     演示者把日志里的链接转发给观众。这是知情降级，日志里会大声警告。
  */
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -21,12 +23,12 @@ import { prisma } from "@/lib/db";
 async function sendMagicLinkEmail(email: string, url: string): Promise<void> {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) {
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.NODE_ENV === "production" && process.env.MAGIC_LINK_LOG !== "1") {
       throw new Error("RESEND_API_KEY 未配置，无法发送魔法链接邮件");
     }
-    // 开发环境：链接打到日志，终端里点一下就登录。
+    // 开发环境 / 显式演示模式（MAGIC_LINK_LOG=1）：链接打到日志，点一下就登录。
     // eslint-disable-next-line no-console
-    console.info(`[loom][auth] 魔法链接（开发模式，未配置发信）：${url}`);
+    console.info(`[loom][auth] 魔法链接（日志模式，发给 ${email}，请转发给本人）：${url}`);
     return;
   }
 

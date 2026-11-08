@@ -35,9 +35,17 @@ export function assertEnv(): void {
       );
     }
     if (!process.env.RESEND_API_KEY) {
-      problems.push(
-        "RESEND_API_KEY 未配置（生产必需）：魔法链接邮件靠它发送；本地开发不配，链接会打到服务端日志",
-      );
+      if (process.env.MAGIC_LINK_LOG === "1") {
+        // 演示模式（§八）：显式声明魔法链接走日志，由演示者转发给观众。
+        // 这是有人知情选择的降级，不该拦启动——但必须在日志里喊出来。
+        warnings.push(
+          "RESEND_API_KEY 未配置 + MAGIC_LINK_LOG=1：魔法链接将打到日志，由演示者手动转发（任何人拿到服务端日志都能登录，仅限临时演示）",
+        );
+      } else {
+        problems.push(
+          "RESEND_API_KEY 未配置（生产必需）：魔法链接邮件靠它发送；临时演示可设 MAGIC_LINK_LOG=1 走日志转发，本地开发不配也会打日志",
+        );
+      }
     }
   }
 

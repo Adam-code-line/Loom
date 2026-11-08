@@ -1,0 +1,139 @@
+/**
+ * 上线准备 P1 的守卫测试（docs/上线前准备方案.md §1.3 / §2.2）。
+ *
+ *   npx vitest run verify/auth-guard.test.ts
+ *
+ * 覆盖三类断言：
+ *   1. **路由过闸静态扫描**——每个 API 路由与受保护页面必须显式调
+ *      requireUser / sessionUser，白名单（公开端点）逐个列名。
+ *      这是"新加路由忘了过闸"的唯一系统性拦截点：静态扫描抓的是
+ *      import 与调用，比人肉 review 靠谱；
+ *   2. **限流器行为**——窗口内放行/超限拒绝/窗口滚动恢复；
+ *   3. **越权矩阵**——requireUser/sessionUser 存在性之上的语义测试
+ *      放在真实服务里做（需要 HTTP + 会话，属 P2 的 E2E），这里守
+ *      "闸门必须存在"这一层。
+ */
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+import { check } from "./_harness";
+import { rateLimit, resetRateLimits } from "../src/lib/rate-limit";
+
+/** 递归收集目录下所有 route.ts / page.tsx 的相对路径。 */
+function collectFiles(dir: string, base: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    const rel = join(base, name);
+    if (statSync(full).isDirectory()) collectFiles(full, rel, out);
+    else out.push(rel.replace(/\\/g, "/"));
+  }
+  return out;
+}
+
+const API_ROUTES = collectFiles("src/app/api", "src/app/api").filter((f) =>
+  f.endsWith("route.ts"),
+);
+const PAGES = collectFiles("src/app", "src/app").filter((f) => f.endsWith("page.tsx"));
+
+// ── 1. API 路由过闸 ──────────────────────────────────────────────────
+// 白名单：公开端点，逐个列名（新增公开端点必须在这里登记，登记即审查）。
+const PUBLIC_API = new Set([
+  "src/app/api/auth/[...all]/route.ts", // better-auth：自带 origin 校验与会话管理
+  "src/app/api/models/route.ts", // 模型清单：纯 Registry 元数据，无 key 无用户数据
+  "src/app/api/extensions/route.ts", // 扩展清单：无用户数据
+  "src/app/api/publish/[shareId]/route.ts", // 公开分享读接口：shareId 即凭据
+]);
+
+const unguardedApis = API_ROUTES.filter((file) => {
+  if (PUBLIC_API.has(file)) return false;
+  const src = readFileSync(file, "utf8");
+  return !src.includes("requireUser");
+});
+check(
+  `全部 ${API_ROUTES.length} 个 API 路由都过登录闸（或显式登记白名单）`,
+  unguardedApis.length === 0,
+  `未过闸：${unguardedApis.join("、")}`,
+);
+
+// 白名单里的文件必须真实存在：路由改名/删除后，白名单不能留着僵尸条目。
+const missingPublic = [...PUBLIC_API].filter((f) => !API_ROUTES.includes(f));
+check(
+  "公开端点白名单没有僵尸条目",
+  missingPublic.length === 0,
+  `白名单里不存在的路由：${missingPublic.join("、")}`,
+);
+
+// ── 2. 受保护页面过闸 ────────────────────────────────────────────────
+// 公开页面：落地页 / 登录页 / 公开分享页 / c/new（无会话也渲染空白对话，
+// middleware 已把无 cookie 的访客送去 /login）。
+const PUBLIC_PAGES = new Set([
+  "src/app/page.tsx",
+  "src/app/login/page.tsx",
+  "src/app/p/[shareId]/page.tsx",
+  "src/app/c/new/page.tsx",
+  "src/app/settings/extensions/page.tsx", // 纯客户端页，数据走 /api/extensions
+]);
+
+const unguardedPages = PAGES.filter((file) => {
+  if (PUBLIC_PAGES.has(file)) return false;
+  const src = readFileSync(file, "utf8");
+  return !src.includes("sessionUser");
+});
+check(
+  `全部 ${PAGES.length} 个 RSC 页面都过登录闸（或显式登记白名单）`,
+  unguardedPages.length === 0,
+  `未过闸：${unguardedPages.join("、")}`,
+);
+
+// ── 3. 归属过滤的关键路径抽查 ────────────────────────────────────────
+// 过了登录闸不等于带了 ownerId——抽查最容易被漏的"id 型路由"。
+const OWNERSHIP_SPOTS = [
+  "src/app/api/conversations/[id]/route.ts",
+  "src/app/api/conversations/[id]/messages/route.ts",
+  "src/app/api/documents/[id]/route.ts",
+  "src/app/api/documents/[id]/publish/route.ts",
+  "src/app/api/artifacts/[id]/route.ts",
+  "src/app/api/publish/route.ts",
+];
+const missingOwner = OWNERSHIP_SPOTS.filter((file) => {
+  const src = readFileSync(file, "utf8");
+  return !src.includes("ownerId");
+});
+check(
+  `归属过滤抽查（${OWNERSHIP_SPOTS.length} 个 id 型路由都带 ownerId）`,
+  missingOwner.length === 0,
+  `缺 ownerId：${missingOwner.join("、")}`,
+);
+
+// chat 的钱包防护：输入上限与限流必须在场。
+const chatSrc = readFileSync("src/app/api/chat/route.ts", "utf8");
+check(
+  "chat 路由有输入上限 + maxTokens 钳制 + 限流 + 模型白名单",
+  chatSrc.includes("MAX_MESSAGES") &&
+    chatSrc.includes("MAX_TOKENS") &&
+    chatSrc.includes("rateLimit") &&
+    chatSrc.includes("模型不在可用清单"),
+);
+
+// ── 4. 限流器行为 ────────────────────────────────────────────────────
+resetRateLimits();
+check("窗口内第 1 次放行", rateLimit("test:a", 3, 60_000).ok);
+check("窗口内第 2 次放行", rateLimit("test:a", 3, 60_000).ok);
+check("窗口内第 3 次放行（恰在上限）", rateLimit("test:a", 3, 60_000).ok);
+check("超过窗口上限被拒", !rateLimit("test:a", 3, 60_000).ok);
+const rejected = rateLimit("test:a", 3, 60_000);
+check("拒绝时带 Retry-After（秒）", rejected.retryAfter > 0 && rejected.retryAfter <= 60);
+
+// 不同 key 互不影响。
+check("不同 key 各自计数", rateLimit("test:b", 3, 60_000).ok);
+
+// 窗口滚过即恢复（用极短窗口 + 忙等一眼就能验）。
+resetRateLimits();
+check("短窗口第一次放行", rateLimit("test:c", 1, 5).ok);
+check("窗口内第二次被拒", !rateLimit("test:c", 1, 5).ok);
+const waitUntil = Date.now() + 8;
+while (Date.now() < waitUntil) {
+  /* 等窗口滚过 */
+}
+check("窗口滚过后恢复放行", rateLimit("test:c", 1, 5).ok);
+resetRateLimits();

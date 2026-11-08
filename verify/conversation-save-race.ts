@@ -21,8 +21,25 @@ import { prisma } from "../src/lib/db";
 const MSG_ID = "msg_verify_race";
 
 async function main() {
+  // P1 加了数据归属：脚本自建一个 verify 用户（删会话时顺带走 cascade）。
+  const user = await prisma.user.upsert({
+    where: { email: "verify@loom.local" },
+    update: {},
+    create: {
+      id: "verify_user",
+      email: "verify@loom.local",
+      name: "Verify",
+      emailVerified: true,
+    },
+  });
+
   const conv = await prisma.conversation.create({
-    data: { title: "[verify] race", providerId: "verify", modelId: "verify" },
+    data: {
+      title: "[verify] race",
+      providerId: "verify",
+      modelId: "verify",
+      ownerId: user.id,
+    },
   });
 
   const row = { role: "user", content: "并发验证" };
@@ -61,6 +78,7 @@ async function main() {
   console.log(`顺序两次 upsert 后行数 ${after}（应为 1）`);
 
   await prisma.conversation.delete({ where: { id: conv.id } });
+  await prisma.user.delete({ where: { id: user.id } });
 
   const ok = rows === 1 && after === 1;
   console.log(ok ? "结论：幂等性成立" : "结论：幂等性被破坏");

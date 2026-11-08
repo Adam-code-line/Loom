@@ -33,8 +33,79 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// === Better Auth（docs/上线前准备方案.md §1.1/§1.2）══════════════════════
+//
+// 四张表由 better-auth 全权管理（建/验/轮换/过期清理），应用侧只读；
+// 字段名与 better-auth 的 Prisma adapter 默认映射严格对齐，不要自作主张改列名。
+// 密码列保留（Account.password）——当前只开魔法链接，但留出邮箱密码登录的位。
+model User {
+  id            String    @id
+  name          String?
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sessions      Session[]
+  accounts      Account[]
+
+  // 数据归属（上线前准备方案 §1.2）：删用户即删其全部数据。
+  conversations Conversation[]
+  documents     Document[]
+  artifacts     Artifact[]
+  folders       Folder[]
+  modelConfigs  ModelConfig[]
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                     String    @id
+  accountId              String
+  providerId             String
+  userId                 String
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken            String?
+  refreshToken           String?
+  idToken                String?
+  accessTokenExpiresAt   DateTime?
+  refreshTokenExpiresAt  DateTime?
+  scope                  String?
+  password               String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+/// 魔法链接等一次性验证凭据的存放处（better-auth Verification 表）。
+model Verification {
+  id         String   @id
+  identifier String
+  value      String   @unique
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
 /// 模型配置：用户在「模型设置」里启用的 Provider / Model 组合。
 /// 首次启动会从 Registry 同步一份内置清单进来，用户可在此禁用或改默认。
+/// 注意：这张表**不存任何 API Key**（key 只在服务端 process.env），无需加密。
 model ModelConfig {
   id          String   @id @default(cuid())
   providerId  String
@@ -44,8 +115,10 @@ model ModelConfig {
   isDefault   Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
-  @@unique([providerId, modelId])
+  @@unique([providerId, modelId, ownerId])
 }
 
 /// 一次会话。标题在首条用户消息落库时自动取前若干字，之后可手动改。
@@ -57,9 +130,12 @@ model Conversation {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   messages   Message[]
+  ownerId    String
+  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   // 项目列表按最近活跃排序，这是唯一的查询模式。
   @@index([updatedAt])
+  @@index([ownerId, updatedAt])
 }
 
 /// 一条消息。content 是"原始文本"，是唯一的事实来源；
@@ -113,8 +189,11 @@ model Artifact {
   /// 已发布时才有；分享链接 /p/<shareId>。同时作为"是否已发布"的判断依据。
   shareId     String?    @unique
   snapshots   Snapshot[]
+  ownerId     String
+  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@index([updatedAt])
+  @@index([ownerId, updatedAt])
 }
 
 /// 发布快照。
@@ -176,9 +255,12 @@ model Document {
   updatedAt   DateTime  @updatedAt
   revisions   DocumentRevision[]
   snapshots   DocSnapshot[]
+  ownerId     String
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@index([updatedAt])
   @@index([folderId])
+  @@index([ownerId, updatedAt])
 }
 
 /// 文档的公开分享快照：发布瞬间把 content 冻结一份。
@@ -226,6 +308,8 @@ model Folder {
   children Folder[] @relation("FolderTree")
   order    Int      @default(0)
   docs     Document[]
+  ownerId  String
+  owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@index([parentId, order])
 }

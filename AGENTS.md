@@ -16,6 +16,15 @@
 Loom 是一个 **AI 对话的富渲染、富交互平台**（Next.js 15）。
 AI 的回复不是"一段文字"，而是**一串类型化块**——流式解析、逐块渲染，块还能点、能改、能回问。
 
+**长期方向（写改动时心里要有它）**：做成**本地自托管的个人/团队上下文中枢**——
+上下文的单位是**文档**，不是对话记录；对话负责"产生与整理"，文档负责"沉淀与复用"，
+文档里继续富渲染（图表/表格/3D 与对话里一样能看能编辑）；
+搜索、共享、权限都以文档为边界。目标工作流：早上聊一句"今天要做什么"，
+AI 整理出今天需要的上下文文档，拿到别处去用；团队重合的工作以共享文档复用上下文，
+不想共享的用权限隔离。五阶段路线（一、富渲染对话 ✅ → 二、文档载体 ✅ →
+三、自托管底座 🔶 → 四、上下文语义 ⬜ → 五、团队协作 ⬜）与原则见 README「项目方向」一节；
+判断一个新功能该不该做，先看它落在哪个阶段、是不是在跳步。
+
 最重要的四条规矩（违反了会出真故障）：
 
 1. 扩展文件**只能** `import { … } from "@/lib/extensions"`。写 `@/lib/extensions/loader` 会成环，
@@ -38,7 +47,7 @@ AI 的回复不是"一段文字"，而是**一串类型化块**——流式解�
 | 图标 | lucide-react | |
 | 校验 | Zod 3 | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生 |
 | LLM | Vercel AI SDK 3 + `@ai-sdk/{openai,anthropic,google}` | 另有自写的 OpenAI-兼容适配，覆盖任意网关 |
-| 数据 | Prisma 5 + PostgreSQL 18（本机） | 11 张表（含 `Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
+| 数据 | Prisma 5 + PostgreSQL 18（本机） | 15 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
@@ -141,8 +150,9 @@ src/
 │   ├── docs/                    文档 = 会话定稿出来的稿子（目录树 + 标签筛选 + 分页 + 可写阅读页）
 │   ├── projects/                对话列表 + 文档区 + 工件列表
 │   ├── p/[shareId]/             公开分享（服务端组件，读快照；工件与文档共用一条路由）
+│   ├── login/                   邮箱魔法链接登录（better-auth；开发期未配发信时链接在服务端日志）
 │   ├── settings/extensions/     扩展管理
-│   └── api/                     chat / models / conversations(+messages) / documents(+revisions/publish/export) / folders / artifacts / publish / extensions
+│   └── api/                     chat / models / conversations(+messages) / documents(+revisions/publish/export) / folders / artifacts / publish / extensions / auth
 ├── content/
 │   └── landing.ts                  首页全部文案（改首页文字只改这里）
 ├── components/
@@ -191,8 +201,9 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 ```
 ````
 
-7 种 kind（`src/lib/chat/blocks-schema.ts`）：`markdown` / `component` / `chart` / `canvas` /
-`table`（可排序、点行追问）/ `form`（输入回传）/ `artifact`（整页提案）。
+8 种 kind（`src/lib/chat/builtin-blocks.ts`）：`markdown` / `chart` / `canvas` /
+`table`（可排序、点行追问）/ `form`（输入回传）/ `component` / `artifact`（整页提案）/
+`scene3d`（声明式 3D 场景，含体素扩展）。
 
 要点：
 
@@ -561,8 +572,18 @@ Prisma CLI 只读 `.env`，不读 `.env.local`（那是 Next 的约定）。放�
 
 ## 9. 当前状态
 
+**长期方向**：五阶段路线见 README「项目方向」——一（富渲染对话）、二（文档载体）已完成，
+三（自托管底座）起步已落地，四（上下文语义：AI 基于文档作答 / 外部上下文接入 / AI 整理归档）
+与五（团队共享与权限隔离）未开始。新功能先对号入座，别跳步。
+
 路线文档五个核心任务**全部完成**：块可交互 + 回流、就地编辑回写、工具产出块、表格/表单块、
 成功率工程 + 扩展包机制。工件工作台已降级为块的仓库。
+
+**文档系统（P0–P2）已全部实施**：定稿 / 可写 / 目录 / 标签 / 检索 / 版本 / 导出 / 分享。
+动 `src/lib/documents/*` 前看 §10 的文档系统三篇。
+
+**登录与多用户隔离已实施**：邮箱魔法链接（better-auth，`/login` + `/api/auth`），
+数据按用户隔离。上线前其余事项（chat 防护、运维、合规）见 `docs/上线前准备方案.md`。
 
 **刻意不做**（有触发条件，别提前做，尤其"引用来源块"——没有检索时做引用等于教模型编出处）：
 接真实数据源 / 可运行代码预览块 / 引用来源块 / 事件回传 `emit`（等第二个消费者）。

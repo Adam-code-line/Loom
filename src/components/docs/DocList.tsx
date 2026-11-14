@@ -20,6 +20,7 @@ export function DocList({
   sourceTitles,
   showDraftBadge = false,
   actions,
+  chunks,
 }: {
   docs: DocSummary[];
   /** 来源会话标题（查不到就退化成"来源对话"）。 */
@@ -33,6 +34,11 @@ export function DocList({
    * （那是整理动作，属于 /docs 的语境），而两个页面共用同一份行样式。
    */
   actions?: (doc: DocSummary) => ReactNode;
+  /**
+   * 混合检索的命中片段（docs/上下文系统设计.md §4.3）：docId → 片段。
+   * 有片段时替换正文摘要行——"为什么搜到它"比"它大概是什么"更相关。
+   */
+  chunks?: Record<string, Array<{ text: string }>>;
 }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-foreground/10 bg-card shadow-panel">
@@ -62,7 +68,7 @@ export function DocList({
                   ))}
                 </div>
                 <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                  {doc.excerpt || "（空白文档）"}
+                  {chunks?.[doc.id]?.[0]?.text?.trim() || doc.excerpt || "（空白文档）"}
                 </div>
               </Link>
 

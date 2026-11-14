@@ -138,9 +138,11 @@ export default async function DocsPage({
 
   let formalRows: Awaited<ReturnType<typeof prisma.document.findMany>> = [];
   let formalTotal = 0;
+  /** 混合检索（P1 §4.3）的命中片段：docId → 片段，列表行优先展示片段。 */
+  let hitChunks: Record<string, Array<{ text: string }>> | undefined;
 
   if (q) {
-    // 检索走分词 + ts_rank（lib/documents/search.ts），先拿有序 id 再取行。
+    // 检索走分词 + ts_rank + 向量路 RRF 融合（lib/documents/search.ts），先拿有序 id 再取行。
     const found = await searchDocumentIds(
       q,
       {
@@ -152,6 +154,7 @@ export default async function DocsPage({
       { skip, take: PAGE_SIZE, sort: sortRelevance ? "relevance" : "recent" },
     );
     formalTotal = found.total;
+    hitChunks = found.chunks;
     const rows = found.ids.length
       ? await prisma.document.findMany({ where: { id: { in: found.ids }, ownerId: user.id } })
       : [];
@@ -394,6 +397,7 @@ export default async function DocsPage({
                 <DocList
                   docs={docs}
                   sourceTitles={sourceTitles}
+                  chunks={hitChunks}
                   actions={(doc) => (
                     <DocRowActions
                       id={doc.id}

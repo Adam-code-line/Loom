@@ -265,10 +265,17 @@ model Document {
   summaryManual     Boolean @default(false)
   aiTagsManual      Boolean @default(false)
   docKindManual     Boolean @default(false)
+  /// === P1：文档代表向量（docs/上下文系统设计.md §4.5）===
+  /// 标题 + summary 的 embedding（JSON 数组）——"相关文档"近邻推荐用。
+  /// chunk 向量在 DocumentChunk 上（片段级），这里是文档级。
+  docEmbedding     String?
+  /// 生成代表向量时的 hash(title+summary)——变了才重嵌入（与 semanticsHash 同一判据思路）。
+  docEmbeddingHash String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   revisions   DocumentRevision[]
   snapshots   DocSnapshot[]
+  chunks      DocumentChunk[]
   ownerId     String
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -311,6 +318,37 @@ model DocumentRevision {
   createdAt  DateTime @default(now())
 
   @@index([documentId, createdAt])
+}
+
+/// 文档切片：块围栏天然就是 RAG 的分块结果（docs/上下文系统设计.md §3.3）。
+///
+/// **派生表，重建式**：content 变了就删掉该文档全部 chunk 重写，不做增量 diff
+/// （切分器确定性保证同内容产出同结果）。增量体现在**嵌入**上——
+/// `textHash` 相同的块复用旧向量（回填/重写时按哈希匹配），只有变的块才调 embedding API。
+///
+/// 向量存两份：
+/// - `embedding`（JSON 数组）：进程内余弦降级路 + pgvector 不可用时的兜底；
+/// - `embeddingVec`（pgvector `vector` 列）：主路检索用。列与 HNSW 索引由
+///   `lib/context/vector-store.ts` 的 `ensurePgVector()` 按部署期 DIM 幂等创建
+///   （维度是 env 决定的，进不了 Prisma 迁移；语句参考 `prisma/sql/doc-chunk-vector.sql`）。
+model DocumentChunk {
+  id         String   @id @default(cuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// 文档内顺序（切分器输出顺序）。
+  seq        Int
+  /// 块围栏 kind，普通段落为 "text"。
+  kind       String
+  /// 块的纯文本化（表格 → 行文本，图表 → 标题+数据描述；切分器负责）。
+  text       String
+  /// chunk 文本的 sha1 前 16 位——重嵌入判据。
+  textHash   String
+  /// embedding 向量 JSON 数组（进程内降级路）。
+  embedding  String?
+
+  @@index([documentId, seq])
+  /// 增量嵌入时按哈希找旧向量。
+  @@index([documentId, textHash])
 }
 
 /// 文档目录树。3 层够用（个人文档规模），不做无限嵌套拖拽。

@@ -54,7 +54,11 @@ export type LoomEvent =
    * 文档语义字段的生成结果（docs/上下文系统设计.md §3.2）：
    * skipped / no_model / ok / invalid_output / stale / error，只记结构与原因。
    */
-  | "context.summary";
+  | "context.summary"
+  /** 切片嵌入结果（P1 §3.3）：chunk 数 / 嵌入数 / 复用数 / 原因（no_model 等）。 */
+  | "context.ingest"
+  /** pgvector 不可用回落进程内余弦的事件（§4.2 自动降级必须留痕）。 */
+  | "context.vector_fallback";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 

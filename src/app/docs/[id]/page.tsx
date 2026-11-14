@@ -7,6 +7,7 @@ import { DocEditor } from "@/components/docs/DocEditor";
 import { DocSemanticsPanel } from "@/components/docs/DocSemanticsPanel";
 import { DocShare } from "@/components/docs/DocShare";
 import { DocTitle } from "@/components/docs/DocTitle";
+import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { PinToggle } from "@/components/docs/DocRowActions";
 import { TagEditor } from "@/components/docs/TagEditor";
 import { prisma } from "@/lib/db";
@@ -149,6 +150,13 @@ export default async function DocPage({
             initialUpdatedAt={doc.updatedAt}
           />
         </div>
+
+        {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。 */}
+        {!doc.inbox ? (
+          <div className="mt-12">
+            <RelatedDocs id={doc.id} />
+          </div>
+        ) : null}
       </main>
     </div>
   );

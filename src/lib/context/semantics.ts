@@ -25,6 +25,7 @@ import { getProvider, listProviders } from "@/lib/extensions";
 import { logEvent } from "@/lib/observability";
 import { buildSearchText } from "@/lib/search/tokenize";
 import type { ChatMessage, ChatOptions } from "@/lib/extensions/types";
+import { ingestDocument } from "./ingest";
 
 /** content 哈希：sha1 前 16 位，够做判据（不是安全场景）。 */
 export function hashContent(content: string): string {
@@ -265,6 +266,24 @@ async function prismaUpdate(
 
 /* --------------------------- 防抖调度 --------------------------- */
 
+/**
+ * 上下文入库管线：语义字段 → 切片嵌入（P1）。
+ * 两者独立成败（语义失败不影响切片），顺序保证代表向量能拿到新摘要。
+ */
+async function runContextPipeline(docId: string): Promise<void> {
+  try {
+    await runSemantics(docId);
+  } catch (e) {
+    // runSemantics 内部已把模型错误吃掉；到这里的是 DB 级异常——留痕不炸调度。
+    logEvent("context.summary", { outcome: "error", reason: (e as Error).message.slice(0, 160) });
+  }
+  try {
+    await ingestDocument(docId);
+  } catch (e) {
+    logEvent("context.ingest", { outcome: "error", reason: (e as Error).message.slice(0, 160) });
+  }
+}
+
 /** docId → 计时器。同一文档的多次调度只保留最后一次（PATCH 5s 防抖的实现）。 */
 const TIMERS = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -273,7 +292,7 @@ export function scheduleSemantics(docId: string, delayMs: number): void {
   if (existing) clearTimeout(existing);
   const timer = setTimeout(() => {
     TIMERS.delete(docId);
-    void runSemantics(docId);
+    void runContextPipeline(docId);
   }, delayMs);
   // 不让挂起的计时器拖住进程退出（自托管 / dev 重启时的顺手考虑）。
   timer.unref?.();

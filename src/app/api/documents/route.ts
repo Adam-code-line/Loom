@@ -50,6 +50,8 @@ export const GET = route(async (req: Request): Promise<Response> => {
       documents: ordered.map(toDocSummary),
       total: found.total,
       page,
+      // 混合检索（P1 §4.3）的命中片段：docId → 片段，前端搜索结果里展示定位。
+      chunks: found.chunks,
     });
   }
 

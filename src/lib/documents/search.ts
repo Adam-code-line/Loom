@@ -1,6 +1,9 @@
 import { Prisma } from "@prisma/client";
 
+import { embedText, embeddingAvailable } from "@/lib/context/embedding";
+import { searchChunkVectors, type ChunkHit } from "@/lib/context/vector-store";
 import { prisma } from "@/lib/db";
+import { logEvent } from "@/lib/observability";
 import { uniqueTokens } from "@/lib/search/tokenize";
 
 /**
@@ -36,11 +39,76 @@ export interface DocSearchOptions {
 export interface DocSearchResult {
   ids: string[];
   total: number;
+  /**
+   * 命中片段（P1 混合检索）：docId → 片段（按相似度降序，每篇最多 2 段）。
+   * 仅 `sort=relevance` 且向量路有结果时返回；词法-only / recent 时不带。
+   */
+  chunks?: Record<string, ChunkHit[]>;
 }
 
 /** 无意义的查询（全是单字/标点）直接返回空，不发 SQL。 */
 export function searchTokens(query: string): string {
   return uniqueTokens(query).join(" ");
+}
+
+/* --------------------------- 混合检索（P1 §4.3） --------------------------- */
+
+/** 词法路进融合的条数：多取一些再融合，翻页 beyond 这个池子的排序退回词法序。 */
+const FUSION_POOL = 50;
+/** 向量路 chunk topK。 */
+const VECTOR_K = 40;
+/** RRF 常数（Cormack et al. 2009 的默认值，§4.4 参考项）。 */
+const RRF_K = 60;
+/** 每篇文档带几段命中片段（上下文包 / 搜索结果定位用）。 */
+const CHUNKS_PER_DOC = 2;
+
+/**
+ * RRF 融合：两路各自的（docId → 名次）按 1/(k+rank) 加和。
+ * 纯函数可测——融合不依赖任何 IO。
+ */
+export function fuseRanks(
+  lexical: string[],
+  vector: string[],
+): Array<{ id: string; score: number }> {
+  const scores = new Map<string, number>();
+  const add = (id: string, rank: number) => {
+    scores.set(id, (scores.get(id) ?? 0) + 1 / (RRF_K + rank));
+  };
+  lexical.forEach((id, index) => add(id, index + 1));
+  vector.forEach((id, index) => add(id, index + 1));
+  return [...scores.entries()]
+    .map(([id, score]) => ({ id, score }))
+    .sort((a, b) => b.score - a.score);
+}
+
+/** 向量路：查询文本 → chunk topK → 文档级聚合（docId 按最佳片段名次排序）。 */
+async function vectorDocRanking(
+  query: string,
+  ownerId: string,
+): Promise<{ docIds: string[]; hits: Map<string, ChunkHit[]> }> {
+  if (!embeddingAvailable()) return { docIds: [], hits: new Map() };
+  let queryVector: number[];
+  try {
+    queryVector = await embedText(query);
+  } catch (e) {
+    logEvent("context.vector_fallback", {
+      stage: "embed_query",
+      reason: (e as Error).message.slice(0, 160),
+    });
+    return { docIds: [], hits: new Map() };
+  }
+  const chunkHits = await searchChunkVectors(queryVector, ownerId, VECTOR_K);
+  const hits = new Map<string, ChunkHit[]>();
+  for (const hit of chunkHits) {
+    const list = hits.get(hit.documentId) ?? [];
+    list.push(hit);
+    hits.set(hit.documentId, list);
+  }
+  // 文档级聚合：片段最高分代表文档名次（§4.3：用户心智里搜到的是"那篇文档"）。
+  const docIds = [...hits.keys()].sort(
+    (a, b) => Math.max(...hits.get(b)!.map((h) => h.score)) - Math.max(...hits.get(a)!.map((h) => h.score)),
+  );
+  return { docIds, hits };
 }
 
 export async function searchDocumentIds(
@@ -84,5 +152,52 @@ export async function searchDocumentIds(
     ),
   ]);
 
-  return { ids: idRows.map((row) => row.id), total: countRows[0]?.n ?? 0 };
+  const lexicalTotal = countRows[0]?.n ?? 0;
+  const pageIds = idRows.map((row) => row.id);
+
+  // 词法-only：recent 排序（浏览动作）或无查询词，不做向量（省一次 embedding 调用）。
+  if (options.sort !== "relevance") {
+    return { ids: pageIds, total: lexicalTotal };
+  }
+
+  // ---- 混合（§4.3）：词法池 + 向量路 RRF 融合 ----
+  const poolRows = await prisma.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`SELECT "id" FROM "Document" WHERE ${where} ORDER BY ${order} LIMIT ${FUSION_POOL}`,
+  );
+  const lexicalPool = poolRows.map((row) => row.id);
+
+  let vectorDocIds: string[] = [];
+  let vectorHits = new Map<string, ChunkHit[]>();
+  try {
+    const ranked = await vectorDocRanking(query, filters.ownerId ?? "");
+    vectorDocIds = ranked.docIds;
+    vectorHits = ranked.hits;
+  } catch (e) {
+    logEvent("context.vector_fallback", {
+      stage: "search",
+      reason: (e as Error).message.slice(0, 160),
+    });
+  }
+
+  // 向量路没结果（未配置 / 失败 / 空库）→ 保持纯词法序，前端零感知。
+  if (vectorDocIds.length === 0) {
+    return { ids: pageIds, total: lexicalTotal };
+  }
+
+  const fused = fuseRanks(lexicalPool, vectorDocIds);
+  const fusedIds = fused.map((entry) => entry.id);
+  const fusedPage = fusedIds.slice(options.skip, options.skip + options.take);
+  // 页面兜底：融合池翻尽后（skip 超出池子）退回词法页序。
+  const ids = fusedPage.length > 0 ? fusedPage : pageIds;
+
+  /** 只带当前页文档的命中片段，按相似度降序、每篇截 2 段。 */
+  const chunks: Record<string, ChunkHit[]> = {};
+  for (const id of ids) {
+    const list = vectorHits.get(id);
+    if (list) chunks[id] = [...list].sort((a, b) => b.score - a.score).slice(0, CHUNKS_PER_DOC);
+  }
+
+  // total 用词法计数：分页器要的是"大致规模"，融合序只影响前几页的排序
+  // （片段可能把词法外的文档拉进前几页——这正是混合检索的价值所在）。
+  return { ids, total: lexicalTotal, chunks };
 }

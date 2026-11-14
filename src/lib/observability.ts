@@ -49,7 +49,12 @@ export type LoomEvent =
   /** scene3d 渲染结果：ok 由成功路径不打（省事件量），只打 webgl_unsupported / chunk_error。 */
   | "scene3d.render"
   /** 提示词预取挑中了哪些 kind（客户端，仅开发模式）。 */
-  | "prompt.picks";
+  | "prompt.picks"
+  /**
+   * 文档语义字段的生成结果（docs/上下文系统设计.md §3.2）：
+   * skipped / no_model / ok / invalid_output / stale / error，只记结构与原因。
+   */
+  | "context.summary";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 

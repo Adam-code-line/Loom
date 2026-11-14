@@ -151,6 +151,14 @@ export interface DocumentRow {
   sourceMessageIds: string;
   shareId: string | null;
   publishedAt: Date | null;
+  /** 语义派生字段（docs/上下文系统设计.md §3.2）。 */
+  summary: string;
+  aiTags: string;
+  docKind: string;
+  semanticsHash: string;
+  summaryManual: boolean;
+  aiTagsManual: boolean;
+  docKindManual: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -178,6 +186,15 @@ export function toDoc(row: DocumentRow): Doc {
     folderId: row.folderId ?? undefined,
     sourceConversationId: row.sourceConversationId ?? undefined,
     sourceMessageIds: parseStringArray(row.sourceMessageIds),
+    semantics: {
+      summary: row.summary,
+      aiTags: parseStringArray(row.aiTags),
+      docKind: row.docKind,
+      summaryManual: row.summaryManual,
+      aiTagsManual: row.aiTagsManual,
+      docKindManual: row.docKindManual,
+      hash: row.semanticsHash,
+    },
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
     publishedAt: row.publishedAt ? row.publishedAt.getTime() : undefined,
@@ -217,7 +234,13 @@ export function docWriteData(doc: Doc) {
     content: doc.content,
     blocks: deriveDocumentBlocks(doc.content),
     // 检索列跟着正文一起写：它是派生数据，单独漏更新就会出现"改了却搜不到"。
-    searchText: buildSearchText({ title: doc.title, content: doc.content, tags: doc.tags }),
+    // AI 摘要也进检索列（语义字段落库时会带摘要重算，见 lib/context/semantics.ts）。
+    searchText: buildSearchText({
+      title: doc.title,
+      content: doc.content,
+      summary: doc.semantics?.summary,
+      tags: doc.tags,
+    }),
     inbox: doc.inbox,
     pinned: doc.pinned,
     tags: JSON.stringify(doc.tags),

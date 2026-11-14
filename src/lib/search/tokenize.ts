@@ -70,6 +70,8 @@ export function buildSearchText(input: {
   title: string;
   content: string;
   tags?: string[];
+  /** AI 生成的摘要（docs/上下文系统设计.md §3.2）：最浓缩的语义文本，进检索列。 */
+  summary?: string;
 }): string {
   /**
    * 这里**故意不去重**：`ts_rank` 看的是词频，标题词出现两次才会被加权。
@@ -80,6 +82,7 @@ export function buildSearchText(input: {
     ...uniqueTokens(input.title),
     ...uniqueTokens(input.title), // 标题两次：压过正文里的同一个词
     ...uniqueTokens(input.content),
+    ...(input.summary ? uniqueTokens(input.summary) : []),
     ...(input.tags ?? []).flatMap((tag) => uniqueTokens(tag)),
   ].join(" ");
 }

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { docWriteData, toDoc, toDocSummary } from "@/lib/db-mappers";
+import { scheduleSemantics } from "@/lib/context/semantics";
 import { composeDraft, mergeIntoDoc } from "@/lib/documents/compose";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { searchDocumentIds } from "@/lib/documents/search";
@@ -161,5 +162,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
   const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: user.id } });
   // 定稿这一刻存一条版本：之后无论怎么改，"最初从对话里定下来的样子"都能找回来。
   await snapshotDocument(row.id, "定稿");
+  // 定稿即生成语义字段（§3.2 的触发点①）：响应不等它，后台异步跑。
+  scheduleSemantics(row.id, 0);
   return Response.json({ document: toDoc(row) }, { status: 201 });
 });

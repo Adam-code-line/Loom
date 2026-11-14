@@ -4,6 +4,7 @@ import { ArrowLeft, Download, FileText } from "lucide-react";
 
 import { DocActions } from "@/components/docs/DocActions";
 import { DocEditor } from "@/components/docs/DocEditor";
+import { DocSemanticsPanel } from "@/components/docs/DocSemanticsPanel";
 import { DocShare } from "@/components/docs/DocShare";
 import { DocTitle } from "@/components/docs/DocTitle";
 import { PinToggle } from "@/components/docs/DocRowActions";
@@ -109,6 +110,16 @@ export default async function DocPage({
 
       <main className="mx-auto max-w-3xl px-4 py-10">
         <DocTitle id={doc.id} title={doc.title} />
+
+        {/* AI 语义面板（P0）：摘要 / 类型 / 建议标签。草稿不生成，不渲染。 */}
+        {doc.semantics && !doc.inbox ? (
+          <DocSemanticsPanel
+            id={doc.id}
+            semantics={doc.semantics}
+            tags={doc.tags}
+            inbox={doc.inbox}
+          />
+        ) : null}
 
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
           <span>更新于 {formatRelativeTime(doc.updatedAt)}</span>

@@ -3,6 +3,11 @@ import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
 import { buildSearchText } from "@/lib/search/tokenize";
+import {
+  DOC_KINDS,
+  SEMANTICS_DEBOUNCE_MS,
+  scheduleSemantics,
+} from "@/lib/context/semantics";
 
 /**
  * /api/documents/[id]
@@ -43,6 +48,10 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     inbox: boolean;
     tags: string[];
     folderId: string | null;
+    /** 人工接管语义字段（docs/上下文系统设计.md §3.2）：改了就停止自动覆盖。 */
+    summary: string;
+    aiTags: string[];
+    docKind: string;
     baseUpdatedAt: number;
   }> | null;
 
@@ -68,20 +77,40 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
   }
   if (body && "folderId" in body) data.folderId = body.folderId ?? null;
 
+  // 人工语义字段：值入库 + 永久停止自动覆盖（manual 标记）。
+  if (typeof body?.summary === "string") {
+    data.summary = body.summary.trim().slice(0, 500);
+    data.summaryManual = true;
+  }
+  if (Array.isArray(body?.aiTags)) {
+    data.aiTags = JSON.stringify(body.aiTags.filter((tag) => typeof tag === "string"));
+    data.aiTagsManual = true;
+  }
+  if (typeof body?.docKind === "string") {
+    // ""（未分类）合法；其余必须是枚举值，防客户端塞任意字符串。
+    const kind = body.docKind as (typeof DOC_KINDS)[number] | "";
+    if (kind !== "" && !DOC_KINDS.includes(kind)) return jsonError("未知的文档类型");
+    data.docKind = kind;
+    data.docKindManual = true;
+  }
+
   if (Object.keys(data).length === 0) {
-    return jsonError("没有可更新的字段（title / content / pinned / inbox / tags / folderId）");
+    return jsonError(
+      "没有可更新的字段（title / content / pinned / inbox / tags / folderId / summary / aiTags / docKind）",
+    );
   }
 
   /**
    * 需要读当前行的两种情况，合并成一次查询：
    *   1. 乐观锁要比对 `updatedAt`；
-   *   2. 标题 / 正文 / 标签变了，检索列要按**合并后的**值重算
+   *   2. 标题 / 正文 / 标签 / 摘要变了，检索列要按**合并后的**值重算
    *      （只改了标题时，正文得从库里取）。
    */
   const touchesSearch =
     typeof body?.title === "string" ||
     typeof body?.content === "string" ||
-    Array.isArray(body?.tags);
+    Array.isArray(body?.tags) ||
+    typeof body?.summary === "string";
   const needsCurrent = typeof body?.baseUpdatedAt === "number" || touchesSearch;
   const current = needsCurrent
     ? await prisma.document.findFirst({ where: { id, ownerId: user.id } })
@@ -102,6 +131,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     data.searchText = buildSearchText({
       title: typeof data.title === "string" ? data.title : current.title,
       content: typeof data.content === "string" ? data.content : current.content,
+      summary: typeof data.summary === "string" ? data.summary : current.summary,
       tags: Array.isArray(body?.tags)
         ? body.tags.filter((tag): tag is string => typeof tag === "string")
         : parseStringArray(current.tags),
@@ -110,6 +140,10 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
 
   try {
     const row = await prisma.document.update({ where: { id }, data });
+    // 正文变了 → 5s 防抖后重生成语义字段（哈希判据在生成侧兜底：没实质变化不会真跑）。
+    if (typeof body?.content === "string") {
+      scheduleSemantics(id, SEMANTICS_DEBOUNCE_MS);
+    }
     return Response.json({ document: toDoc(row) });
   } catch (e) {
     // P2025 = 记录不存在（文档在别的标签页被删了），比 500 更准确。

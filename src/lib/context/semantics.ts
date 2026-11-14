@@ -1,0 +1,291 @@
+/**
+ * 文档语义字段的生成（docs/上下文系统设计.md §3.2，P0）。
+ *
+ * 职责：给 Document 生成 `summary` / `aiTags` / `docKind` 三个 AI 建议字段。
+ * 设计要点（全部有回归守着，见 verify/doc-semantics.test.ts）：
+ *
+ *   - **哈希判据**：记下生成时的 content 哈希（`semanticsHash`），没变不重生成——
+ *     一次长编辑会触发几十次 PATCH，不能每次都烧一次 LLM 调用；
+ *   - **人工优先**：任何字段被人工改过（`*Manual` = true）就永久停止自动覆盖；
+ *   - **过期丢弃**：生成完成时重读哈希与 manual 标记，内容已变 / 字段已被手改
+ *     的部分直接丢弃——永远只让最新版本落库（§3.3 的并发覆盖问题）；
+ *   - **静默**：失败打 `context.summary` 事件、不抛错——摘要空着不比报错更糟；
+ *   - **searchText 一起算**：summary 是派生数据，落库时重算检索列（写入点规矩）。
+ *
+ * 模型选择：`CONTEXT_SEMANTICS_MODEL`（"providerId/modelId"）显式指定；
+ * 没配就取第一个可用的 provider 的第一个模型。都没有 → 静默跳过。
+ */
+import { createHash } from "node:crypto";
+
+import { z } from "zod";
+
+import { parseStringArray } from "@/lib/db-mappers";
+import { prisma } from "@/lib/db";
+import { getProvider, listProviders } from "@/lib/extensions";
+import { logEvent } from "@/lib/observability";
+import { buildSearchText } from "@/lib/search/tokenize";
+import type { ChatMessage, ChatOptions } from "@/lib/extensions/types";
+
+/** content 哈希：sha1 前 16 位，够做判据（不是安全场景）。 */
+export function hashContent(content: string): string {
+  return createHash("sha1").update(content).digest("hex").slice(0, 16);
+}
+
+/** docKind 的合法取值（"" = 未分类，DB 默认值）。 */
+export const DOC_KINDS = ["note", "plan", "analysis", "reference", "session"] as const;
+export type DocKind = (typeof DOC_KINDS)[number];
+
+const SemanticsSchema = z.object({
+  summary: z.string().max(300),
+  tags: z.array(z.string().min(1).max(24)).max(8),
+  docKind: z.enum(DOC_KINDS),
+});
+export type SemanticsResult = z.infer<typeof SemanticsSchema>;
+
+/** 生成输入正文截断：超过这个长度的尾部对"1~3 句摘要"没有信息增益。 */
+const MAX_CONTENT_CHARS = 4_000;
+
+export function buildSemanticsPrompt(input: {
+  title: string;
+  content: string;
+}): ChatMessage[] {
+  const content =
+    input.content.length > MAX_CONTENT_CHARS
+      ? `${input.content.slice(0, MAX_CONTENT_CHARS)}\n…（后文截断）`
+      : input.content;
+  return [
+    {
+      role: "system",
+      content:
+        "你是文档归档助手。阅读用户的文档，输出 JSON（不要围栏、不要解释）：\n" +
+        '{"summary":"1~3 句中文摘要：这份文档是什么、结论是什么","tags":["2~5个中文小写标签"],"docKind":"note|plan|analysis|reference|session"}\n' +
+        "docKind 判据：note=随手记/会议记录，plan=计划/待办，analysis=分析结论，reference=参考资料，session=会话整理。",
+    },
+    {
+      role: "user",
+      content: `标题：${input.title}\n\n正文：\n${content}`,
+    },
+  ];
+}
+
+/**
+ * 解析模型输出：剥掉围栏（模型常无视"不要围栏"）→ JSON.parse → Zod 校验。
+ * 任何一步失败都返回 null——**解析失败是预期内的静默路径**（§3.2），打事件不抛错。
+ */
+export function parseSemanticsResponse(text: string): SemanticsResult | null {
+  const stripped = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  let raw: unknown;
+  try {
+    raw = JSON.parse(stripped);
+  } catch {
+    return null;
+  }
+  const parsed = SemanticsSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+/* --------------------------- 模型选择 --------------------------- */
+
+interface ResolvedModel {
+  providerId: string;
+  model: string;
+}
+
+/**
+ * `CONTEXT_SEMANTICS_MODEL`（"providerId/modelId"）优先；
+ * 否则第一个 isAvailable() 且有模型的 provider 的第一个模型（注册顺序即 §providers/index 的顺序）。
+ * 一个可用模型都没有（如全没配 Key）→ null，调用方静默跳过。
+ */
+export async function resolveSemanticsModel(): Promise<ResolvedModel | null> {
+  const explicit = process.env.CONTEXT_SEMANTICS_MODEL;
+  if (explicit) {
+    const [providerId, ...rest] = explicit.split("/");
+    const model = rest.join("/");
+    if (providerId && model && getProvider(providerId)) {
+      return { providerId, model };
+    }
+  }
+  for (const provider of listProviders()) {
+    if (!provider.isConfigured?.()) continue;
+    const models = await provider.listModels();
+    if (models.length > 0) return { providerId: provider.id, model: models[0].id };
+  }
+  return null;
+}
+
+/** 一次流式补全拼成全文（provider 接口只有 streamChat，见 types.ts ChatOptions）。 */
+async function complete(model: ResolvedModel, messages: ChatMessage[]): Promise<string> {
+  const provider = getProvider(model.providerId);
+  if (!provider) throw new Error(`provider 不存在：${model.providerId}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60_000);
+  try {
+    const stream = await provider.streamChat({
+      model: model.model,
+      messages,
+      temperature: 0.2,
+      maxTokens: 400,
+      signal: controller.signal,
+    } satisfies ChatOptions);
+    let text = "";
+    for await (const chunk of stream) {
+      if (chunk.delta) text += chunk.delta;
+    }
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* --------------------------- 主流程 --------------------------- */
+
+/**
+ * 对一份文档跑一次语义生成（跳过判据、过期丢弃都在这里）。
+ * 返回 true 表示真的跑了一次生成并落库；false = 跳过 / 失败（都已打事件）。
+ */
+export async function runSemantics(docId: string): Promise<boolean> {
+  const row = await prismaRow(docId);
+  if (!row) return false;
+  // Inbox 草稿不生成（§3.2：没定稿的东西不值得花一次调用）。
+  if (row.inbox) return false;
+
+  const hash = hashContent(row.content);
+  if (row.semanticsHash === hash) {
+    logEvent("context.summary", { outcome: "skipped", reason: "hash_unchanged" });
+    return false;
+  }
+  // 全部字段都被人工接管了：没有可写的，直接跳过。
+  if (row.summaryManual && row.aiTagsManual && row.docKindManual) {
+    logEvent("context.summary", { outcome: "skipped", reason: "all_manual" });
+    return false;
+  }
+
+  const model = await resolveSemanticsModel();
+  if (!model) {
+    logEvent("context.summary", { outcome: "no_model" });
+    return false;
+  }
+
+  let parsed: SemanticsResult | null;
+  try {
+    const text = await complete(model, buildSemanticsPrompt({ title: row.title, content: row.content }));
+    parsed = parseSemanticsResponse(text);
+  } catch (e) {
+    logEvent("context.summary", {
+      outcome: "error",
+      reason: (e as Error).message.slice(0, 120),
+      provider: model.providerId,
+      model: model.model,
+    });
+    return false;
+  }
+  if (!parsed) {
+    logEvent("context.summary", {
+      outcome: "invalid_output",
+      provider: model.providerId,
+      model: model.model,
+    });
+    return false;
+  }
+
+  /**
+   * 过期丢弃（§3.3 并发覆盖）：生成期间内容又变了 → 丢弃；
+   * 生成期间用户把某字段改成了人工 → 只写没被人工接管的字段。
+   */
+  const fresh = await prismaRow(docId);
+  if (!fresh || hashContent(fresh.content) !== hash) {
+    logEvent("context.summary", { outcome: "stale" });
+    return false;
+  }
+
+  const data: Record<string, unknown> = { semanticsHash: hash };
+  if (!fresh.summaryManual) data.summary = parsed.summary;
+  if (!fresh.aiTagsManual) data.aiTags = JSON.stringify(parsed.tags);
+  if (!fresh.docKindManual) data.docKind = parsed.docKind;
+
+  await prismaUpdate(docId, data, {
+    title: fresh.title,
+    content: fresh.content,
+    summary: typeof data.summary === "string" ? (data.summary as string) : fresh.summary,
+    tags: parseTags(fresh.tags),
+  });
+  logEvent("context.summary", { outcome: "ok", provider: model.providerId, model: model.model });
+  return true;
+}
+
+/* ------- prisma / searchText 的薄封装：让上面的纯逻辑可被 verify 复用 ------- */
+
+function parseTags(raw: string): string[] {
+  return parseStringArray(raw);
+}
+
+function prismaRow(docId: string) {
+  return prisma.document.findUnique({
+    where: { id: docId },
+    select: {
+      id: true,
+      title: true,
+      content: true,
+      inbox: true,
+      tags: true,
+      summary: true,
+      aiTags: true,
+      docKind: true,
+      semanticsHash: true,
+      summaryManual: true,
+      aiTagsManual: true,
+      docKindManual: true,
+    },
+  });
+}
+
+/** 落库 + 重算 searchText（summary 进检索列——派生数据写入点一起算的规矩）。 */
+async function prismaUpdate(
+  docId: string,
+  data: Record<string, unknown>,
+  parts: { title: string; content: string; summary: string; tags: string[] },
+): Promise<void> {
+  await prisma.document.update({
+    where: { id: docId },
+    data: {
+      ...data,
+      searchText: buildSearchText({
+        title: parts.title,
+        content: parts.content,
+        summary: parts.summary,
+        tags: parts.tags,
+      }),
+    },
+  });
+}
+
+/* --------------------------- 防抖调度 --------------------------- */
+
+/** docId → 计时器。同一文档的多次调度只保留最后一次（PATCH 5s 防抖的实现）。 */
+const TIMERS = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function scheduleSemantics(docId: string, delayMs: number): void {
+  const existing = TIMERS.get(docId);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    TIMERS.delete(docId);
+    void runSemantics(docId);
+  }, delayMs);
+  // 不让挂起的计时器拖住进程退出（自托管 / dev 重启时的顺手考虑）。
+  timer.unref?.();
+}
+
+export function cancelScheduledSemantics(docId: string): void {
+  const existing = TIMERS.get(docId);
+  if (existing) {
+    clearTimeout(existing);
+    TIMERS.delete(docId);
+  }
+}
+
+/** PATCH 等内容变更路径用的标准防抖时长（§3.2：二次防抖 5s）。 */
+export const SEMANTICS_DEBOUNCE_MS = 5_000;

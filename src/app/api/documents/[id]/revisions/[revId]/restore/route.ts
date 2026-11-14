@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
+import { scheduleSemantics } from "@/lib/context/semantics";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { buildSearchText } from "@/lib/search/tokenize";
 
@@ -58,10 +59,13 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       searchText: buildSearchText({
         title: doc.title,
         content: revision.content,
+        summary: doc.summary,
         tags: parseStringArray(doc.tags),
       }),
     },
   });
 
+  // 回滚 = content 变了：语义字段按新内容重生成（哈希判据防止没变化时白跑）。
+  scheduleSemantics(id, 0);
   return Response.json({ document: toDoc(updated) });
 });

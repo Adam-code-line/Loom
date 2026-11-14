@@ -10,6 +10,23 @@
  * 导出 md 就是 content 本身，diff 就是文本 diff。
  */
 
+/**
+ * 文档语义字段（docs/上下文系统设计.md §3.2，P0）。
+ *
+ * 三个 AI 建议字段 + 各自的"人工接管"标记 + 生成时的 content 哈希。
+ * hash 与当前 content 不一致 = AI 建议已过期（生成被跳过或内容后来又变了），
+ * 但旧值照常展示 / 照常进检索——语义字段空着不比报错更糟。
+ */
+export interface DocSemantics {
+  summary: string;
+  aiTags: string[];
+  docKind: string;
+  summaryManual: boolean;
+  aiTagsManual: boolean;
+  docKindManual: boolean;
+  hash: string;
+}
+
 export interface Doc {
   id: string;
   title: string;
@@ -24,6 +41,8 @@ export interface Doc {
   sourceConversationId?: string;
   /** 已经收进来的消息 id（重复「存为文档」据此去重）。 */
   sourceMessageIds: string[];
+  /** AI 语义建议（summary / aiTags / docKind）。 */
+  semantics?: DocSemantics;
   createdAt: number;
   updatedAt: number;
   publishedAt?: number;

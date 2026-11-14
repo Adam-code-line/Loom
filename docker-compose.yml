@@ -1,0 +1,36 @@
+# Loom 本地开发数据库（PostgreSQL 18 + pgvector）。
+#
+# 为什么用 Docker 而不是 Windows 服务版 PG：
+#   1. pgvector 在 Windows 上要 MSVC 编译（否决 zhparser 的同一理由），
+#      官方镜像 pgvector/pgvector 预装扩展，`CREATE EXTENSION` 即用；
+#   2. 与将来自托管 compose（部署方案 §2）、CloudBase PG 的行为对齐——
+#      三套环境同一个镜像体系，P1 的 pgvector 实现一次写完处处能跑。
+#
+# 端口用 5433：避开 Windows 服务 postgresql-x64-18 占用的 5432，
+# 两套库并存，切流完成后再退役旧服务。
+#
+# 用法：docker compose up -d
+# 数据落 named volume（loom-pgdata），容器删了数据还在；备份用 pg_dump。
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    container_name: loom-db
+    restart: unless-stopped
+    environment:
+      # 仅本地开发用（不进公网）；上云换 CloudBase 内网连接串。
+      POSTGRES_PASSWORD: "123456"
+      POSTGRES_DB: loom
+    ports:
+      - "5433:5432"
+    volumes:
+      # PG 18+ 镜像的约定：挂载到 /var/lib/postgresql（数据在其下的大版本子目录，
+      # 便于 pg_upgrade --link），不要挂 /var/lib/postgresql/data——容器会拒绝启动。
+      - loom-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d loom"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  loom-pgdata:

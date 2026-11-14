@@ -48,7 +48,7 @@
 
 | 步骤 | 内容 | 触发条件 |
 | --- | --- | --- |
-| 1. Docker Compose | `app` + `postgres` 两个服务，`entrypoint` 先跑 `prisma migrate deploy` 再 `next start`；`.env.example` 列全必需变量（`DATABASE_URL` / `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` / 至少一个 LLM key） | 出现第一个外部自托管需求时 |
+| 1. Docker Compose | `app` + `db` 两个服务，`entrypoint` 先跑 `prisma migrate deploy` 再 `next start`；`.env.example` 列全必需变量（`DATABASE_URL` / `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` / 至少一个 LLM key）。**db 服务已提前落地（2026-11-14）**：根目录 `docker-compose.yml` 就是本地开发库（`pgvector/pgvector:pg18`），自托管时补 `app` 服务即可 | app 服务：出现第一个外部自托管需求时 |
 | 2. 升级脚本 | `pnpm demo` 前半段（密钥持久化 → 迁移 → 构建）抽成 `scripts/upgrade.ps1`，镜像更新时数据不动 | 同上 |
 | 3. 打包分发 | 镜像推 registry + README 一段 `docker compose up -d` 即完成 | 有人真的要装时 |
 

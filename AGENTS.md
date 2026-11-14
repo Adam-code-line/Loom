@@ -47,7 +47,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 图标 | lucide-react | |
 | 校验 | Zod 3 | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生 |
 | LLM | Vercel AI SDK 3 + `@ai-sdk/{openai,anthropic,google}` | 另有自写的 OpenAI-兼容适配，覆盖任意网关 |
-| 数据 | Prisma 5 + PostgreSQL 18（本机） | 15 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5）；缺省兜底 `localhost:5432/loom`（不含密码） |
+| 数据 | Prisma 5 + PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，`docker-compose.yml`） | 15 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5），指向 `localhost:5433`（避开 Windows 服务版 PG 的 5432）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
@@ -94,7 +94,8 @@ pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
 
-数据库是**独立的 Windows 服务**（`postgresql-x64-18`，开机自启），**不随 `pnpm dev` 启停**。
+数据库是**Docker 容器**（`loom-db`，`docker compose up -d` 启动，`restart: unless-stopped` 开机自启，
+镜像 `pgvector/pgvector:pg18` **预装 pgvector**），**不随 `pnpm dev` 启停**。
 Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/projects`（会查库）才算真验证过。
 连不上先跑 `pnpm db:status`，它会直接告诉你该执行哪条命令。
 

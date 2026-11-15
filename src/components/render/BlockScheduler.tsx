@@ -10,6 +10,7 @@ import { FormBlock } from "./FormBlock";
 import { ComponentBlock } from "./ComponentBlock";
 import { ArtifactBlock } from "./ArtifactBlock";
 import { Scene3dBlock } from "./Scene3dBlock";
+import { SourceBlock } from "./SourceBlock";
 
 /**
  * BlockScheduler：按 block.kind 路由到对应渲染器。
@@ -66,6 +67,8 @@ export const BlockScheduler = memo(function BlockScheduler({
       // scene3d 是第一个例外——three 是重型依赖，Scene3dBlock 内部走
       // next/dynamic 边界，three 只进按需 chunk。
       return <Scene3dBlock block={block} />;
+    case "source":
+      return <SourceBlock block={block} />;
     default:
       return null;
   }

@@ -15,6 +15,7 @@ import {
   MarkdownBlockSchema,
   MarkdownPayloadSchema,
   Scene3dPayloadSchema,
+  SourceBlockSchema,
   TablePayloadSchema,
 } from "@/lib/chat/blocks-schema";
 import type {
@@ -29,6 +30,7 @@ import type {
   MarkdownBlockT,
   Scene3dBlockT,
   Scene3dPayloadT,
+  SourceBlockT,
   TableBlockT,
   TablePayloadT,
 } from "@/lib/chat/blocks-schema";
@@ -40,6 +42,7 @@ import { FormBlock } from "@/components/render/FormBlock";
 import { ComponentBlock } from "@/components/render/ComponentBlock";
 import { ArtifactBlock } from "@/components/render/ArtifactBlock";
 import { Scene3dBlock } from "@/components/render/Scene3dBlock";
+import { SourceBlock } from "@/components/render/SourceBlock";
 
 /**
  * 注册内置 Block。
@@ -340,4 +343,26 @@ export function registerBuiltinBlocks(): void {
     },
   };
   registerBlock(scene3dSpec);
+
+  // 9. source：引用来源（P2 §5.3）。
+  //    category 刻意不是 layout：它是"回答可信度"的元信息，不是页面内容，
+  //    转成工件/插进页面都没有意义。example 会被提示词引用（教模型怎么写），
+  //    所以标题与 docId 的形状必须与上下文包里的溯源标记一致。
+  const sourceSpec: BlockSpec<Omit<SourceBlockT, "kind" | "id">> = {
+    kind: "source",
+    label: "引用来源",
+    description:
+      "回答引用了用户的历史文档时，在回复末尾用它声明来源（标题 + docId，从【用户上下文】里抄）。没有【用户上下文】时不要发这个块。",
+    category: "custom",
+    schema: SourceBlockSchema.omit({ kind: true, id: true }) as unknown as ZodTypeAny,
+    example: {
+      title: "Q3 产品规划",
+      docId: "doc_x7k2m9",
+    },
+    render: ({ payload }) => {
+      const p = payload as SourceBlockT;
+      return createElement(SourceBlock, { block: p });
+    },
+  };
+  registerBlock(sourceSpec);
 }

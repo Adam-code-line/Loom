@@ -30,6 +30,9 @@ const SUPPORTED_KINDS = new Set([
   "table",
   "form",
   "scene3d",
+  // source：引用来源（P2 §5.3）。只在对话流里有意义（回答引用了用户文档时），
+  // 不进文档插入菜单（serialize.ts 的 DOC_KINDS 刻意不加它）。
+  "source",
 ]);
 
 /**

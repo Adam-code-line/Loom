@@ -63,4 +63,4 @@ export const CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
  *
  * 改一下字符串即可，不必是数字。
  */
-export const CACHE_BUSTER = "v1";
+export const CACHE_BUSTER = "v2";

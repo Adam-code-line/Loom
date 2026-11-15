@@ -8,3 +8,4 @@ export { FormBlock } from "./FormBlock";
 export { ComponentBlock } from "./ComponentBlock";
 export { ArtifactBlock } from "./ArtifactBlock";
 export { Scene3dBlock } from "./Scene3dBlock";
+export { SourceBlock } from "./SourceBlock";

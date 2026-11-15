@@ -137,6 +137,13 @@ export function blockToText(block: ParsedBlock): string {
       return [`组件 ${blockKind}`.trimEnd(), flattened].filter(Boolean).join("\n");
     }
 
+    case "source": {
+      // 引用来源块（P2 §5.3）：一行声明，给 embedding 的只有标题——docId 是
+      // 无语义噪声，不喂。存成文档后这个块没有检索价值，一行足够。
+      const title = asString(pick(block, "title"));
+      return title ? `引用来源：《${title}》` : "";
+    }
+
     case "scene3d": {
       const parts: string[] = [];
       const name = asString(pick(block, "name"));

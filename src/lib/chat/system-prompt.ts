@@ -181,6 +181,14 @@ const FENCE_DOCS: FenceDoc[] = [
     rules: `- blockKind 只能取下面"已注册的组件"清单里的值，props 的形状照签名填。
 - 写错的 blockKind 不会被报错，用户只会看到一个"未注册的组件"占位框。`,
   },
+  {
+    kind: "source",
+    title: "引用来源",
+    brief: "回答引用了用户文档时声明出处",
+    rules: `- **只有当系统提示里出现了【用户上下文】一节**，且你的回答确实用到了其中某篇文档的内容时，才在回复末尾发一个 source 块声明来源；没有【用户上下文】时永远不要发。
+- title 与 docId 都从【用户上下文】里原样抄，不要编造、不要改写。
+- 回复引用了几篇就发几个 source 块，放在回复的最末尾。`,
+  },
 ];
 
 /**
@@ -212,6 +220,10 @@ function pickFenceKinds(picks: string[]): Set<string> {
     detail.add("table");
     detail.add("chart");
   }
+  // source 恒给完整示例（十几行内的固定成本）：引用来源只在"注入了上下文"时
+  // 才该用（rules 里有硬约束），但**教它怎么写**必须永远在——system prompt 是
+  // 客户端组装的，服务端注入【用户上下文】这件事它看不见；等命中了再教就来不及。
+  detail.add("source");
   return detail;
 }
 

@@ -350,6 +350,24 @@ export const Scene3dBlockSchema = z.object({
   ...scene3dPayloadShape,
 });
 
+// === 9. source 块 ===
+/**
+ * 引用来源（docs/上下文系统设计.md §5.3）：模型回答引用了用户文档时，
+ * 在回复末尾发一个 source 块声明"这段结论来自哪篇文档"。
+ *
+ * 数据就是上下文包里的溯源标记（docId + 标题）：检索上线前这个块没有存在意义
+ * ——没有检索时做引用等于教模型编出处，这正是它此前被搁置的理由。
+ *
+ * 刻意极简（title + docId 两个字段）：字段越少模型越抄不错；docId 直接从
+ * 【用户上下文】里抄，渲染器负责变成可点的链接。
+ */
+export const SourceBlockSchema = z.object({
+  kind: z.literal("source"),
+  id: z.string(),
+  title: z.string().max(120).describe("来源文档标题，从【用户上下文】里抄"),
+  docId: z.string().max(64).describe("来源文档 id，从【用户上下文】的 docId= 里抄"),
+});
+
 export const BlockSchema = z.discriminatedUnion("kind", [
   MarkdownBlockSchema,
   ComponentBlockSchema,
@@ -359,6 +377,7 @@ export const BlockSchema = z.discriminatedUnion("kind", [
   FormBlockSchema,
   ArtifactBlockSchema,
   Scene3dBlockSchema,
+  SourceBlockSchema,
 ]);
 
 export type Block = z.infer<typeof BlockSchema>;
@@ -379,3 +398,4 @@ export type Scene3dBlockT = z.infer<typeof Scene3dBlockSchema>;
 export type Scene3dPayloadT = z.infer<typeof Scene3dPayloadSchema>;
 export type Scene3dObjectT = z.infer<typeof Scene3dObjectSchema>;
 export type VoxelStructureT = z.infer<typeof VoxelStructureSchema>;
+export type SourceBlockT = z.infer<typeof SourceBlockSchema>;

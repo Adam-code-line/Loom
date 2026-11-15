@@ -1,0 +1,74 @@
+import { prisma } from "@/lib/db";
+import { searchDocumentIds } from "@/lib/documents/search";
+
+import { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
+
+/**
+ * 上下文包（Context Pack，docs/上下文系统设计.md §5.1）—— 组包入口（IO 层）。
+ *
+ * 不把检索结果裸塞 system prompt，而是组装成一个结构化文本节：文档级元数据
+ * 先行（标题/类型/标签/摘要——最便宜、信息密度最高），命中片段按相似度补在
+ * 后（chunk 原文，最多 2 段/篇），溯源标记（docId + 标题）让模型可以引用
+ * "来自《xxx》"，也是 source 块的数据源。
+ *
+ * 裁剪（L2）与渲染是纯函数，见 `context-pack-render.ts`（独立成文件是
+ * 为了 verify 不拉进数据库依赖）。预算按字符算（中文 ≈2 字符/token 的
+ * 保守换算，默认 4500 字符 ≈ 3K token），`CONTEXT_PACK_MAX_CHARS` 可调。
+ *
+ * 只在服务端调用（/api/chat）：检索带 ownerId 过滤（§八-4），不进客户端
+ * 缓存结构（§八-6）。
+ */
+
+export { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
+export type { ContextPack, PackSource } from "./context-pack-render";
+
+/** 最多注入几篇文档：单人规模下前三篇几乎总是全部相关性的来源。 */
+const MAX_DOCS = 3;
+
+/**
+ * 组包入口：查询文本 + 用户 → 混合检索 → 文档行取数 → 渲染。
+ *
+ * 检索失败 / 空结果都返回 { text: null }——L0 闸门，调用方据此跳过注入。
+ * 归属过滤双保险：检索带 ownerId，取文档行再用 prisma 的 owner+inbox 过滤一次
+ * （检索层的 SQL 与这里的查询是两条路径，不共用 WHERE，各自都带归属条件）。
+ */
+export async function buildContextPack(
+  query: string,
+  ownerId: string,
+): Promise<import("./context-pack-render").ContextPack> {
+  const search = await searchDocumentIds(
+    query,
+    { ownerId, inbox: false },
+    { skip: 0, take: 10, sort: "relevance" },
+  );
+  if (search.ids.length === 0) {
+    return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0 };
+  }
+
+  const docIds = search.ids.slice(0, MAX_DOCS);
+  const docs = await prisma.document.findMany({
+    where: { id: { in: docIds }, ownerId, inbox: false },
+    select: { id: true, title: true, docKind: true, aiTags: true, summary: true },
+  });
+  if (docs.length === 0) {
+    return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0 };
+  }
+
+  // 保持检索给出的相关度顺序（findMany 不保证顺序）。
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  const sources = docIds
+    .filter((id) => byId.has(id))
+    .map((id) => {
+      const doc = byId.get(id)!;
+      return {
+        docId: doc.id,
+        title: doc.title || "无标题",
+        docKind: doc.docKind,
+        tags: Array.isArray(doc.aiTags) ? doc.aiTags : [],
+        summary: doc.summary,
+        chunks: (search.chunks?.[id] ?? []).map((c) => c.text),
+      };
+    });
+
+  return renderContextPack(sources, contextPackBudgetChars());
+}

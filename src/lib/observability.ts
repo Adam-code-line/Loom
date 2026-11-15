@@ -58,7 +58,13 @@ export type LoomEvent =
   /** 切片嵌入结果（P1 §3.3）：chunk 数 / 嵌入数 / 复用数 / 原因（no_model 等）。 */
   | "context.ingest"
   /** pgvector 不可用回落进程内余弦的事件（§4.2 自动降级必须留痕）。 */
-  | "context.vector_fallback";
+  | "context.vector_fallback"
+  /**
+   * 上下文注入结果（P2 §5.1）：本轮有没有查文档、注没注入、命中了哪些
+   * 文档 id 与裁剪统计——只记结构与 id，不记内容（可观测性规矩）。
+   * outcome：injected / skipped（L1 不查或 L0 空）/ error。
+   */
+  | "context.inject";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 

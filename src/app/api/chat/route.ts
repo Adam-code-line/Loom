@@ -16,6 +16,8 @@ import {
 // 服务端那一半：把 AsyncLocalStorage 装进门面层（不能 import 进客户端 bundle）。
 import { ensureTurnStore } from "@/lib/observability-node";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
+import { decideContextIntent } from "@/lib/chat/context-intent";
+import { buildContextPack } from "@/lib/chat/context-pack";
 import {
   isGatewayRejection,
   isToolsRejected,
@@ -196,6 +198,55 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
 
           const usage = { inputTokens: 0, outputTokens: 0 };
           let messages: ChatMessage[] = [...params.messages!];
+
+          // P2 上下文注入（docs/上下文系统设计.md §5.1）：
+          // 取末轮用户输入 → L1 意图判定 → 混合检索 → 组包 → 追加进首条 system 消息。
+          // 三道闸门都在 buildContextPack / decideContextIntent 内；注入失败绝不打断
+          // 对话（上下文是锦上添花，不是回答的前提），失败打 error 事件留痕。
+          try {
+            const lastUser = [...params.messages!]
+              .reverse()
+              .find((m) => m.role === "user" && m.content.trim());
+            const decision = decideContextIntent(lastUser?.content ?? "");
+            if (decision.search) {
+              const pack = await buildContextPack(lastUser!.content, user.id);
+              if (pack.text) {
+                // system prompt 是客户端组装的（块清单按本轮输入裁剪），服务端只做
+                // "追加一节"：设计稿写的"放在块清单之前"落不了地，改成一节带清晰
+                // 标题的追加文本——模型对位置不敏感，对标题敏感。不进客户端缓存
+                // 结构（§八-6），不改 CACHE_BUSTER。
+                const systemIndex = messages.findIndex((m) => m.role === "system");
+                if (systemIndex >= 0) {
+                  const packText = pack.text;
+                  messages = messages.map((m, i) =>
+                    i === systemIndex ? { ...m, content: `${m.content}\n\n${packText}` } : m,
+                  );
+                }
+              }
+              logEvent("context.inject", {
+                outcome: pack.text ? "injected" : "skipped",
+                gate: pack.text ? "l0-passed" : "l0-empty",
+                intent: decision.reason,
+                docs: pack.docIds.length,
+                docIds: pack.docIds.join(","),
+                chars: pack.chars,
+                droppedChunks: pack.droppedChunks,
+                droppedDocs: pack.droppedDocs,
+              });
+            } else {
+              logEvent("context.inject", {
+                outcome: "skipped",
+                gate: "l1-blocked",
+                intent: decision.reason,
+              });
+            }
+          } catch (e) {
+            logEvent(
+              "context.inject",
+              { outcome: "error", reason: (e as Error).message.slice(0, 160) },
+              "warn",
+            );
+          }
 
           try {
             // 工具循环：模型可能"调工具 → 拿到结果 → 继续说"，所以最多跑几步。

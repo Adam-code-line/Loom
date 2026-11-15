@@ -2,7 +2,7 @@
 
 import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   BufferGeometry,
   DoubleSide,
@@ -10,15 +10,28 @@ import {
   type Group,
   type Mesh,
   PlaneGeometry,
+  Vector3,
 } from "three";
 
 import type {
   Scene3dBlockT,
+  Scene3dControlsT,
   Scene3dObjectT,
+  Scene3dPlayerT,
   VoxelStructureT,
 } from "@/lib/chat/blocks-schema";
+import {
+  collectObstacles,
+  defaultPlayer,
+  deriveCameraRig,
+  playerRadius,
+  stepPlayer,
+  type CameraRig,
+  type Vec2,
+} from "./engine";
 import { buildVoxelGeometries, expandVoxelStructure, type VoxelMeshData } from "@/lib/chat/voxel";
 import { resolveScene3dColor } from "@/lib/theme/scene3d";
+import { logEvent } from "@/lib/observability";
 import { useBlockContext } from "../block-context";
 
 /**
@@ -71,13 +84,138 @@ const GEOMETRY_LABEL = {
   plane: "平面",
 } as const;
 
-function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
+/** 追问悬浮门控：指针停留满这个时长才算"有意追问"，此前的点击一律忽略。 */
+const ASK_HOVER_MS = 500;
+
+/**
+ * 追问交互的三道闸（真故障驱动：小房间场景家具占比大，鼠标一压上就点击
+ * 会把用户从游戏里拽出去——ask 会聚焦输入框、容器失焦即暂停）：
+ *
+ *   1. `clickable`（环境闸）：canAsk + 有名字 + 场景允许（可玩场景进行中关闭）；
+ *   2. **悬浮门控**（本 hook）：悬停 ≥ ASK_HOVER_MS 才"上膛"（高亮 + pointer
+ *      光标），上膛前的点击忽略不计——路过的指针、点完就走的点击都不追问；
+ *   3. 点击时再查一次 armed（状态在重渲染间保持最新）。
+ */
+function useAskHover(
+  clickable: boolean,
+  armedCountRef?: React.RefObject<number>,
+  resetKey?: unknown,
+) {
+  const [armed, setArmed] = useState(false);
+  /** 与 state 同步的本地值：disarm/卸载兜底要读它，读 state 会拿到旧闭包值。 */
+  const armedLocal = useRef(false);
+  const timer = useRef(0);
+  /** 上一个 pointermove 的位置：判断"有没有动"（静止才算悬停）。 */
+  const lastPos = useRef<{ x: number; y: number } | null>(null);
+
+  const setBoth = useCallback(
+    (next: boolean) => {
+      armedLocal.current = next;
+      setArmed(next);
+      if (armedCountRef) {
+        // 用**计数**而不是布尔：场景里多个对象各自独立上膛/解除，指针从一个
+        // 对象移到另一个时，前一个的解除不能把后一个的上膛抹掉——布尔版
+        // 实测就是这个毛病（指针到盒子上后，地板 onPointerOut 把标志清成 false，
+        // 容器于是照常聚焦、追问资格当场消失）。
+        armedCountRef.current = Math.max(0, (armedCountRef.current ?? 0) + (next ? 1 : -1));
+      }
+    },
+    [armedCountRef],
+  );
+
+  const disarm = useCallback(() => {
+    if (timer.current) {
+      window.clearTimeout(timer.current);
+      timer.current = 0;
+    }
+    if (armedLocal.current) {
+      setBoth(false);
+      document.body.style.cursor = "auto";
+    }
+  }, [setBoth]);
+
+  // 失去可点资格（可玩场景开始进行 / 环境降级）→ 立即撤计时器与高亮
+  useEffect(() => {
+    if (!clickable) disarm();
+  }, [clickable, disarm]);
+
+  // 游戏状态翻转（开始 / 暂停 / 继续）→ 门控清零：暂停那一刻指针恰好静止在
+  // 家具上时，不该把"上一局积累的悬停"带过来，否则按 Esc 后随手一点就追问。
+  useEffect(() => {
+    disarm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resetKey 是信号，不是依赖
+  }, [resetKey]);
+
+  // 卸载兜底：计时器清掉；已上膛的要把计数还回去，否则容器再也不聚焦（游戏卡死）
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current);
+      if (armedLocal.current) {
+        armedLocal.current = false;
+        if (armedCountRef) {
+          armedCountRef.current = Math.max(0, (armedCountRef.current ?? 0) - 1);
+        }
+      }
+    },
+    [armedCountRef],
+  );
+
+  /** 静止计时开始：任何移动都会重置它（见 onPointerMove）。 */
+  const startCountdown = useCallback(() => {
+    disarm();
+    timer.current = window.setTimeout(() => {
+      timer.current = 0;
+      setBoth(true);
+      document.body.style.cursor = "pointer";
+    }, ASK_HOVER_MS);
+  }, [disarm, setBoth]);
+
+  return {
+    armed,
+    onPointerOver: clickable ? startCountdown : undefined,
+    onPointerOut: clickable ? disarm : undefined,
+    /**
+     * 指针一移动就重新计时。地板这类铺满视野的平面"永远在指针下面"，
+     * 只靠 pointerOut 解除的话，上膛状态会一直挂着——用户随便挪一下鼠标
+     * 再点也会追问（与"容易点到"的原始抱怨一模一样）。语义定为
+     * **静止悬停** ≥ ASK_HOVER_MS，移动阈值 4px 容忍手抖。
+     */
+    onPointerMove: clickable
+      ? (e: { clientX: number; clientY: number }) => {
+          const last = lastPos.current;
+          lastPos.current = { x: e.clientX, y: e.clientY };
+          if (!last) return;
+          if (Math.hypot(e.clientX - last.x, e.clientY - last.y) < 4) return;
+          if (armedLocal.current || timer.current) startCountdown();
+        }
+      : undefined,
+  };
+}
+
+function ObjectNode({
+  obj,
+  index,
+  interactive = true,
+  armedCountRef,
+  resetKey,
+}: {
+  obj: Scene3dObjectT;
+  index: number;
+  /** 场景闸：可玩场景进行中传 false——那时点击属于游戏，追问整体让路。 */
+  interactive?: boolean;
+  /** 上膛计数外溢给容器：有对象上膛时的点击不该被"聚焦继续游戏"抢走。 */
+  armedCountRef?: React.RefObject<number>;
+  /** 游戏状态信号：翻转时清掉上膛（暂停那一刻的悬停不该被继承）。 */
+  resetKey?: unknown;
+}) {
   const ctx = useBlockContext();
   const group = useRef<Group>(null);
   const mesh = useRef<Mesh>(null);
   const clock = useRef(0);
-  const [hovered, setHovered] = useState(false);
   const color = resolveScene3dColor(obj.color, index);
+
+  const clickable = ctx.canAsk && Boolean(obj.name) && interactive;
+  const hover = useAskHover(clickable, armedCountRef, resetKey);
 
   const base = obj.position ?? [0, 0, 0];
 
@@ -126,16 +264,6 @@ function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
     }
   });
 
-  const clickable = ctx.canAsk && Boolean(obj.name);
-
-  // 悬浮反馈 = 指针 + 自发光提亮（原来是加一盏 pointLight，效果像"闪灯"不像"高亮"）。
-  // 卸载时把指针还原，否则光标会一直停在 hand 上。
-  useEffect(() => {
-    return () => {
-      if (hovered) document.body.style.cursor = "auto";
-    };
-  }, [hovered]);
-
   return (
     <group
       ref={group}
@@ -146,35 +274,24 @@ function ObjectNode({ obj, index }: { obj: Scene3dObjectT; index: number }) {
         clickable
           ? (e) => {
               e.stopPropagation();
+              // 悬浮未满门控时长 → 视为误触（路过、点完就走），不追问不跳出
+              if (!hover.armed) return;
               ctx.ask(
                 `场景里的「${obj.name}」（${GEOMETRY_LABEL[obj.geometry]}）是什么？展开讲讲它的作用`,
               );
             }
           : undefined
       }
-      onPointerOver={
-        clickable
-          ? () => {
-              setHovered(true);
-              document.body.style.cursor = "pointer";
-            }
-          : undefined
-      }
-      onPointerOut={
-        clickable
-          ? () => {
-              setHovered(false);
-              document.body.style.cursor = "auto";
-            }
-          : undefined
-      }
+      onPointerOver={hover.onPointerOver}
+      onPointerOut={hover.onPointerOut}
+      onPointerMove={hover.onPointerMove}
     >
       <mesh ref={mesh}>
         <Geometry obj={obj} />
         <meshStandardMaterial
           color={color}
-          emissive={hovered ? color : undefined}
-          emissiveIntensity={hovered ? 0.35 : 0}
+          emissive={hover.armed ? color : undefined}
+          emissiveIntensity={hover.armed ? 0.35 : 0}
           transparent={obj.opacity !== undefined}
           opacity={obj.opacity ?? 1}
           wireframe={obj.wireframe ?? false}
@@ -200,15 +317,23 @@ function VoxelGroup({
   name,
   structureName,
   fallbackIndex,
+  interactive = true,
+  armedCountRef,
+  resetKey,
 }: {
   data: VoxelMeshData;
   colorName: string;
   name?: string;
   structureName?: string;
   fallbackIndex: number;
+  /** 场景闸：可玩场景进行中传 false——那时点击属于游戏，追问整体让路。 */
+  interactive?: boolean;
+  /** 上膛计数外溢给容器：有对象上膛时的点击不该被"聚焦继续游戏"抢走。 */
+  armedCountRef?: React.RefObject<number>;
+  /** 游戏状态信号：翻转时清掉上膛（暂停那一刻的悬停不该被继承）。 */
+  resetKey?: unknown;
 }) {
   const ctx = useBlockContext();
-  const [hovered, setHovered] = useState(false);
   const color = resolveScene3dColor(colorName, fallbackIndex);
 
   const geometry = useMemo(() => {
@@ -223,13 +348,8 @@ function VoxelGroup({
   // 经 prop 挂上去的 geometry R3F 不会自动 dispose，换组/卸载时手动释放
   useEffect(() => () => geometry.dispose(), [geometry]);
 
-  const clickable = ctx.canAsk && Boolean(name);
-
-  useEffect(() => {
-    return () => {
-      if (hovered) document.body.style.cursor = "auto";
-    };
-  }, [hovered]);
+  const clickable = ctx.canAsk && Boolean(name) && interactive;
+  const hover = useAskHover(clickable, armedCountRef, resetKey);
 
   return (
     <mesh
@@ -238,34 +358,23 @@ function VoxelGroup({
         clickable
           ? (e) => {
               e.stopPropagation();
+              // 悬浮未满门控时长 → 视为误触（路过、点完就走），不追问不跳出
+              if (!hover.armed) return;
               ctx.ask(
                 `结构「${structureName ?? "体素结构"}」里的「${name}」（${data.blocks} 块）是什么？展开讲讲它的作用`,
               );
             }
           : undefined
       }
-      onPointerOver={
-        clickable
-          ? () => {
-              setHovered(true);
-              document.body.style.cursor = "pointer";
-            }
-          : undefined
-      }
-      onPointerOut={
-        clickable
-          ? () => {
-              setHovered(false);
-              document.body.style.cursor = "auto";
-            }
-          : undefined
-      }
+      onPointerOver={hover.onPointerOver}
+      onPointerOut={hover.onPointerOut}
+      onPointerMove={hover.onPointerMove}
     >
       {/* vertexColors：AO 明暗在顶点色里，材质色保持默认白（乘法基） */}
       <meshStandardMaterial
         vertexColors
-        emissive={hovered ? color : undefined}
-        emissiveIntensity={hovered ? 0.35 : 0}
+        emissive={hover.armed ? color : undefined}
+        emissiveIntensity={hover.armed ? 0.35 : 0}
       />
     </mesh>
   );
@@ -275,9 +384,18 @@ function VoxelGroup({
 function VoxelStructureNode({
   structure,
   index,
+  interactive = true,
+  armedCountRef,
+  resetKey,
 }: {
   structure: VoxelStructureT;
   index: number;
+  /** 场景闸：可玩场景进行中传 false——那时点击属于游戏，追问整体让路。 */
+  interactive?: boolean;
+  /** 上膛计数外溢给容器：有对象上膛时的点击不该被"聚焦继续游戏"抢走。 */
+  armedCountRef?: React.RefObject<number>;
+  /** 游戏状态信号：翻转时清掉上膛（暂停那一刻的悬停不该被继承）。 */
+  resetKey?: unknown;
 }) {
   const groups = useMemo(
     () => [...buildVoxelGeometries(structure, index * 8).entries()],
@@ -294,6 +412,9 @@ function VoxelStructureNode({
           name={structure.names?.[char]}
           structureName={structure.name}
           fallbackIndex={index * 8 + gi}
+          interactive={interactive}
+          armedCountRef={armedCountRef}
+          resetKey={resetKey}
         />
       ))}
     </group>
@@ -369,7 +490,289 @@ function autoFitFrame(
   return { position, target };
 }
 
+// === 可玩场景（G1 游戏块，docs/游戏块能力方案.md §2）══════════════════
+
+/** 键位 → 输入向量：wasd 与 arrows 两套都收（schema 的 move 只是声明意图）。 */
+const KEY_AXIS: Record<string, [number, number]> = {
+  KeyW: [0, -1],
+  ArrowUp: [0, -1],
+  KeyS: [0, 1],
+  ArrowDown: [0, 1],
+  KeyA: [-1, 0],
+  ArrowLeft: [-1, 0],
+  KeyD: [1, 0],
+  ArrowRight: [1, 0],
+};
+
+/** useFrame 里复用的临时向量：每帧 new Vector3 会给 GC 添堵。 */
+const CAM_TARGET = new Vector3();
+
+/**
+ * 玩家节点：每帧从按键集合读输入 → 无头引擎推进 → 写回 mesh 位置，
+ * 相机指数平滑跟随（脚本机位，游戏模式下 OrbitControls 不挂载）。
+ * 游戏逻辑本体在 ./engine（纯函数、确定性），这里只做渲染接线。
+ */
+function PlayerNode({
+  player,
+  controls,
+  obstacles,
+  rig,
+  activeRef,
+  keysRef,
+}: {
+  player: Scene3dPlayerT;
+  controls: Scene3dControlsT;
+  obstacles: ReturnType<typeof collectObstacles>;
+  rig: CameraRig;
+  activeRef: React.RefObject<boolean>;
+  keysRef: React.RefObject<Set<string>>;
+}) {
+  const group = useRef<Group>(null);
+  const spawn = player.position ?? [0, 0, 0];
+  const posRef = useRef<Vec2>({ x: spawn[0]!, z: spawn[2]! });
+  /** 首帧机位还没归位：必须无条件 snap 一次，不能等用户聚焦。 */
+  const framedRef = useRef(false);
+
+  useFrame((state, delta) => {
+    // 暂停（失焦/离屏/隐藏页）只冻结**玩家推进**，相机取景照常——
+    // 否则首次进入时相机停在 R3F 的默认朝向（看向原点），看不到角色，
+    // 观感就是"生成了但画面一片空白"。
+    if (activeRef.current) {
+      // 按键集合 → 输入向量（两套键位同按取和，stepPlayer 内部会归一化）
+      let ix = 0;
+      let iz = 0;
+      for (const code of keysRef.current ?? []) {
+        const axis = KEY_AXIS[code];
+        if (axis) {
+          ix += axis[0]!;
+          iz += axis[1]!;
+        }
+      }
+      const next = stepPlayer(posRef.current, { x: ix, z: iz }, delta, controls.speed, obstacles, controls.bounds);
+      posRef.current = next;
+      const g = group.current;
+      if (g) {
+        g.position.x = next.x;
+        g.position.z = next.z;
+      }
+    }
+    const pos = posRef.current;
+    // 机位：首帧 snap，之后指数平滑跟随（与帧率解耦：exp(-k·dt)）
+    if (!framedRef.current) {
+      state.camera.position.set(pos.x, rig.height, pos.z + rig.dist);
+      framedRef.current = true;
+    } else {
+      const t = 1 - Math.exp(-8 * delta);
+      state.camera.position.lerp(CAM_TARGET.set(pos.x, rig.height, pos.z + rig.dist), t);
+    }
+    state.camera.lookAt(pos.x, 0.6, pos.z);
+  });
+
+  // y 视觉高度：让角色贴在地面上（引擎只管 XZ）
+  const p = player.params ?? {};
+  const y =
+    player.geometry === "sphere"
+      ? (p.radius ?? 0.45)
+      : player.geometry === "box"
+        ? (p.height ?? 0.8) / 2
+        : (p.height ?? 0.9) / 2;
+  const color = resolveScene3dColor(player.color, 0);
+  const r = playerRadius(player);
+
+  return (
+    <group ref={group} position={[spawn[0]!, y, spawn[2]!]}>
+      <mesh>
+        {player.geometry === "sphere" ? (
+          <sphereGeometry args={[p.radius ?? 0.45, 24, 12]} />
+        ) : player.geometry === "box" ? (
+          <boxGeometry args={[p.width ?? 0.8, p.height ?? 0.8, p.depth ?? 0.8]} />
+        ) : (
+          <cylinderGeometry args={[p.radius ?? 0.45, p.radius ?? 0.45, p.height ?? 0.9, 24]} />
+        )}
+        <meshStandardMaterial color={color} />
+      </mesh>
+      {/* 出生点标记圈：让"从哪开始"可见（半径与碰撞半径一致，只做视觉） */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -y + 0.02, 0]}>
+        <ringGeometry args={[r + 0.15, r + 0.3, 32]} />
+        <meshBasicMaterial color={color} transparent opacity={0.35} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * 可玩场景容器：**容器焦点 = 唯一的"游戏进行中"开关**（焦点规矩，方案
+ * §2.6——canvas 获得焦点才捕获按键，失焦即暂停，绝不全局劫持键盘）。
+ * 离视口（IntersectionObserver）与标签页隐藏同样强制暂停。
+ */
+function GameScene({ block }: { block: Scene3dBlockT }) {
+  const controls = block.controls!;
+  const player = block.player ?? defaultPlayer();
+  const obstacles = useMemo(() => collectObstacles(block.objects), [block.objects]);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [focused, setFocused] = useState(false);
+  const [offscreen, setOffscreen] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [started, setStarted] = useState(false);
+  const keysRef = useRef<Set<string>>(new Set());
+  const activeRef = useRef(false);
+
+  const active = focused && !offscreen && !hidden;
+
+  // activeRef 同步给 Canvas 内部的 useFrame（ref 穿 R3F 边界比 state 稳）。
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
+  // 会话事件（方案 §四）：started/resumed/paused 随真实状态迁移打，
+  // 不节流也不去重——它们本来就只由用户的焦点动作驱动。
+  const prevActiveRef = useRef(false);
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (active && !prevActiveRef.current) {
+      logEvent("game.session", { result: startedRef.current ? "resumed" : "started" });
+      startedRef.current = true;
+      setStarted(true);
+    } else if (!active && prevActiveRef.current) {
+      logEvent("game.session", { result: "paused" });
+    }
+    prevActiveRef.current = active;
+  }, [active]);
+
+  // 离视口自动暂停：RAF 会节流，但输入与移动循环要显式停（§2.6）。
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => setOffscreen(!entry.isIntersecting), {
+      threshold: 0.15,
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onVis = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  // 按键只挂容器（聚焦时才收得到），方向键 preventDefault 防页面滚动；
+  // 失焦清空按键集合——否则按着 W 切走，回来会"幽灵前进"。
+  // Esc 主动暂停（交还焦点给页面）。
+  function handleKey(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.code === "Escape") {
+      containerRef.current?.blur();
+      return;
+    }
+    if (!KEY_AXIS[e.code]) return;
+    e.preventDefault();
+    if (e.type === "keydown") keysRef.current.add(e.code);
+    else keysRef.current.delete(e.code);
+  }
+
+  const spawn = player.position ?? [0, 0, 0];
+  // 机位由场景尺度派生（写死常量会让大房间的相机退到墙外，见 engine.ts 的说明）
+  const rig = useMemo(() => deriveCameraRig(block.objects, controls.camera), [block.objects, controls.camera]);
+  // 追问的三态规矩：未开始时点击=开始游戏；进行中对象不响应（点击属于游戏）；
+  // 暂停后（玩过一把）才放行追问——再配合悬浮门控，误触不会把人从游戏里拽走。
+  const askable = started && !active;
+  // 有对象已"上膛"（悬停满门控时长）时，pointerdown 不抢焦点：
+  // 否则「聚焦 → 游戏恢复 → 追问资格消失」，暂停态的追问入口会永远失效。
+  // 用计数而不是布尔：多个对象各自上膛/解除，互相不能覆盖。
+  const armedCountRef = useRef(0);
+
+  return (
+    <div
+      ref={containerRef}
+      tabIndex={0}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        keysRef.current.clear();
+      }}
+      onPointerDown={(e) => {
+        if (armedCountRef.current > 0) {
+          // 这次点击属于"上膛后的追问"：连**浏览器默认聚焦**也要挡掉。点击
+          // tabindex 祖先内部的元素时浏览器会默认聚焦它，绕过下面的判断，
+          // 把游戏恢复、追问资格瞬间清掉——实测就是这个让门控看起来失效。
+          e.preventDefault();
+          return;
+        }
+        // preventScroll：聚焦不该把页面滚动到块上（那才是真的"跳到游戏外"）
+        containerRef.current?.focus({ preventScroll: true });
+      }}
+      onKeyDown={handleKey}
+      onKeyUp={handleKey}
+      aria-label="可玩 3D 场景：点击画面后用 WASD 或方向键移动角色，Esc 暂停"
+      // 底色跟随主题：相机贴着墙时视野会越过墙顶，纯透明会露出刺眼的页面白
+      className="relative h-[360px] w-full overflow-hidden rounded-lg bg-muted/40 outline-none focus-visible:ring-1 focus-visible:ring-brand/30"
+    >
+      <Canvas
+        camera={{ position: [spawn[0]!, rig.height, spawn[2]! + rig.dist], fov: 50 }}
+        gl={{ alpha: true, antialias: true }}
+        dpr={[1, 2]}
+        style={{ background: "transparent" }}
+      >
+        <ambientLight intensity={0.8} />
+        <directionalLight position={[5, 8, 5]} intensity={1.4} />
+        {/*
+          兜底地面（渲染器自带，不属于世界数据）：相机贴着墙时视野会越过墙顶，
+          没有它用户看到的就是一片虚空，像是"没生成出来"。压在地板下方 0.02，
+          有地板时被完全盖住；不参与碰撞（引擎只认 solid 对象）。
+        */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]}>
+          <planeGeometry args={[400, 400]} />
+          <meshStandardMaterial color={resolveScene3dColor("neutral-300", 0)} />
+        </mesh>
+        {block.objects.map((obj, i) => (
+          <ObjectNode
+            key={i}
+            obj={obj}
+            index={i}
+            interactive={askable}
+            armedCountRef={armedCountRef}
+            resetKey={active}
+          />
+        ))}
+        {(block.voxelStructures ?? []).map((vs, i) => (
+          <VoxelStructureNode
+            key={i}
+            structure={vs}
+            index={i}
+            interactive={askable}
+            armedCountRef={armedCountRef}
+            resetKey={active}
+          />
+        ))}
+        <PlayerNode
+          player={player}
+          controls={controls}
+          obstacles={obstacles}
+          rig={rig}
+          activeRef={activeRef}
+          keysRef={keysRef}
+        />
+        {/* 不挂 OrbitControls：相机由引擎脚本控制（§2.1） */}
+      </Canvas>
+      {/* 焦点规矩的 UI 面：pointer-events-none，点击落到容器上完成聚焦 */}
+      {!active ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
+          <span className="rounded-full border bg-background/85 px-3 py-1 text-[11px] text-muted-foreground shadow-sm">
+            {started ? "已暂停 · 点击画面继续（Esc 也可暂停）" : "点击画面开始 · WASD / 方向键移动"}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function SceneCanvas({ block }: { block: Scene3dBlockT }) {
+  // 可玩场景（配了 controls）走 GameScene：相机脚本化、焦点暂停等全在那边；
+  // 纯展示场景保持原路径（OrbitControls 自由旋转）。schema 的 superRefine
+  // 已保证出生点/活动半径自洽，这里不再重复校验。
+  if (block.controls) return <GameScene block={block} />;
+
   const frame = useMemo(
     () =>
       block.camera

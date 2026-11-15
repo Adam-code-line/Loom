@@ -266,6 +266,7 @@ function ChatStream({
               isStreaming={stream.isStreaming}
               onPatchBlock={patchBlock}
               scrollRef={mainRef}
+              streamStatus={stream.streamStatus}
             />
           </BlockContextProvider>
         )}

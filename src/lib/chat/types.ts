@@ -13,6 +13,17 @@ export interface ChatUsage {
 }
 
 /**
+ * 服务端推进度的状态帧（P2 上下文注入）：/api/chat 在开始回答前做检索注入，
+ * 这段延迟（embedding + 检索，1~3s）里客户端只能看到"正在思考"，分不清
+ * 是在查文档还是上游卡了。status 帧把阶段推给前端，气泡据此换文案。
+ *
+ * 状态帧是**一次性的瞬态信号**：不进消息持久化、第一个 delta 到达即清除。
+ */
+export type ChatStreamStatus =
+  | { stage: "context_search" }
+  | { stage: "context_found"; docs: number };
+
+/**
  * 一条对话消息。客户端状态以数组形式保存，发请求时把 user + assistant
  * 序列化成 ProviderSpec.ChatMessage[] 给 /api/chat。
  */

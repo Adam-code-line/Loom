@@ -209,7 +209,16 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
               .find((m) => m.role === "user" && m.content.trim());
             const decision = decideContextIntent(lastUser?.content ?? "");
             if (decision.search) {
+              // 状态帧①：检索开始。检索要等 embedding + 两次 SQL（1~3s），
+              // 先告诉前端"在查文档"，别让用户对着"正在思考"干等。
+              write({ status: { stage: "context_search" } });
               const pack = await buildContextPack(lastUser!.content, user.id);
+              // 状态帧②：检索完成。docs=0 表示没查到相关文档（L0 闸门拦下），
+              // 前端可以提示"凭已有知识回答"；docs>0 表示已注入，等首 delta
+              // 时该状态被清掉、气泡开始正常渲染正文。
+              write({
+                status: { stage: "context_found", docs: pack.docIds.length },
+              });
               if (pack.text) {
                 // system prompt 是客户端组装的（块清单按本轮输入裁剪），服务端只做
                 // "追加一节"：设计稿写的"放在块清单之前"落不了地，改成一节带清晰
@@ -241,6 +250,9 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
               });
             }
           } catch (e) {
+            // 检索挂了也要把状态帧收尾：否则前端会一直停在"正在检索"，
+            // 而真实原因只是注入失败、回答本身照常进行。
+            write({ status: { stage: "context_found", docs: 0 } });
             logEvent(
               "context.inject",
               { outcome: "error", reason: (e as Error).message.slice(0, 160) },

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MessageBubble } from "./MessageBubble";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
-import type { ChatMessage } from "@/lib/chat/types";
+import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
 
 /**
  * 距底部多少像素以内算"贴底"。
@@ -45,11 +45,18 @@ export function MessageList({
   isStreaming,
   onPatchBlock,
   scrollRef,
+  streamStatus,
 }: {
   messages: ChatMessage[];
   isStreaming: boolean;
   /** 就地编辑块：透传给气泡，气泡会把自己的 messageId 绑进去。 */
   onPatchBlock?: PatchBlockFn;
+  /**
+   * 服务端状态帧（P2 上下文注入的"正在检索"提示）。只对**还在流式中的
+   * 那条** assistant 消息生效——历史消息拿到的恒是 undefined（引用稳定，
+   * memo 链不受影响）。
+   */
+  streamStatus?: ChatStreamStatus | null;
   /**
    * 滚动容器（ChatPanel 的 `<main>`）。不传时退化成 `bottomRef.scrollIntoView`，
    * 用于测试或被嵌在别的滚动容器里的场景。
@@ -242,7 +249,12 @@ export function MessageList({
           扩窗后它被新内容推离触发区，继续上滚才会再次相交。 */}
       {hiddenCount > 0 && <div ref={topSentinelRef} aria-hidden className="h-px" />}
       {visibleMessages.map((m) => (
-        <MessageBubble key={m.id} message={m} onPatchBlock={onPatchBlock} />
+        <MessageBubble
+          key={m.id}
+          message={m}
+          onPatchBlock={onPatchBlock}
+          streamStatus={m.done === false ? streamStatus : undefined}
+        />
       ))}
       <div ref={bottomRef} />
     </div>

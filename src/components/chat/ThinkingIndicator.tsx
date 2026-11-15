@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 
+import type { ChatStreamStatus } from "@/lib/chat/types";
+
 /**
  * "正在思考"等待态：从请求发出、到收到第一个字之间的那段空窗。
  *
@@ -13,8 +15,19 @@ import { Loader2 } from "lucide-react";
  *   2. 超过 3 秒才显示秒数——短等待不需要制造焦虑，长等待才需要"它还活着"的证据。
  *
  * 秒数从挂载开始计时（组件在空助手消息出现的那一刻挂载，与发请求几乎同时）。
+ *
+ * P2：`status` 是服务端状态帧（use-chat-stream 从 NDJSON 里解析），描述的是
+ * 服务端此刻在干什么——检索文档注入这 1~3 秒不该伪装成"正在思考"：
+ *   - context_search：正在检索你的文档（embedding + 检索进行中）
+ *   - context_found docs>0：已结合 N 篇文档，上游生成中
+ *   - context_found docs=0：没找到相关文档，凭已有知识回答
+ * 状态帧没到 / 已被首个 delta 清掉时，回到默认"正在思考…"。
  */
-export function ThinkingIndicator() {
+export function ThinkingIndicator({
+  status,
+}: {
+  status?: ChatStreamStatus | null;
+}) {
   const [seconds, setSeconds] = useState(0);
 
   useEffect(() => {
@@ -22,11 +35,19 @@ export function ThinkingIndicator() {
     return () => clearInterval(timer);
   }, []);
 
+  const label = !status
+    ? "正在思考…"
+    : status.stage === "context_search"
+      ? "正在检索你的文档…"
+      : status.docs > 0
+        ? `已结合 ${status.docs} 篇文档，正在思考…`
+        : "没找到相关文档，正在思考…";
+
   return (
     <span className="flex items-center gap-2 text-xs text-muted-foreground">
       <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
       {/* 只有静态文案进无障碍区域：秒数每秒变一次，念出来是骚扰。 */}
-      <span role="status">正在思考…</span>
+      <span role="status">{label}</span>
       {seconds >= 3 ? (
         <span
           className="font-mono text-[10px] text-muted-foreground/70"

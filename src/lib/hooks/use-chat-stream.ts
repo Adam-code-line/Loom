@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { nid } from "@/lib/utils";
 import { createDeltaBuffer, type DeltaBuffer } from "@/lib/chat/delta-buffer";
-import type { ChatMessage, ChatUsage } from "@/lib/chat/types";
+import type { ChatMessage, ChatStreamStatus, ChatUsage } from "@/lib/chat/types";
 
 /**
  * 把一个提交安排到下一个动画帧。
@@ -76,6 +76,13 @@ export function useChatStream(options: {
   );
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * 服务端状态帧（P2 上下文注入的"正在检索你的文档"）。
+   *
+   * 瞬态：status 帧到达时设置，第一个 delta / 收尾 / 失败时清掉。
+   * 不进消息持久化——历史消息里没有"当时在检索"这种状态。
+   */
+  const [streamStatus, setStreamStatus] = useState<ChatStreamStatus | null>(null);
   const [totalUsage, setTotalUsage] = useState<ChatUsage>(() =>
     // 历史消息的用量也要计入，否则刷新后顶部用量徽章会归零。
     (options.initialMessages ?? []).reduce<ChatUsage>(
@@ -156,6 +163,7 @@ export function useChatStream(options: {
 
       setError(null);
       setIsStreaming(true);
+      setStreamStatus(null);
 
       /**
        * 每帧最多提交一次。
@@ -235,11 +243,19 @@ export function useChatStream(options: {
                   done?: boolean;
                   usage?: ChatUsage;
                   error?: string;
+                  status?: ChatStreamStatus;
                 };
                 if (chunk.error) {
                   setError(chunk.error);
                 }
+                // 状态帧：进展示态（气泡等待文案随之切换）。
+                if (chunk.status) {
+                  setStreamStatus(chunk.status);
+                }
                 if (chunk.delta) {
+                  // 第一个正文 delta 到达：阶段提示完成使命，立刻清掉，
+                  // 让位给正常渲染（状态只描述"还没开始回答"的空窗）。
+                  setStreamStatus(null);
                   buffer.push(chunk.delta);
                 }
                 if (chunk.done) {
@@ -296,6 +312,7 @@ export function useChatStream(options: {
         // 兜底：上游断流、没收到 done 帧、解析异常都走这里。
         buffer.flush();
         setIsStreaming(false);
+        setStreamStatus(null);
         abortRef.current = null;
         bufferRef.current = null;
       }
@@ -340,5 +357,6 @@ export function useChatStream(options: {
     error,
     totalUsage,
     editMessageContent,
+    streamStatus,
   };
 }

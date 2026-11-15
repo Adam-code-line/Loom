@@ -7,7 +7,7 @@ import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { MessageToArtifactButton, MessageToDocButton } from "./BlockActions";
 import { ChatBlock, MessageBlockContext } from "./ChatBlock";
-import type { ChatMessage } from "@/lib/chat/types";
+import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
 
 /**
  * 单条消息气泡。
@@ -29,10 +29,17 @@ import type { ChatMessage } from "@/lib/chat/types";
 export const MessageBubble = memo(function MessageBubble({
   message,
   onPatchBlock,
+  streamStatus,
 }: {
   message: ChatMessage;
   /** 就地编辑一个块：由 ChatPanel 实现（写回消息原文）。 */
   onPatchBlock?: PatchBlockFn;
+  /**
+   * 服务端状态帧（P2 上下文注入）。只有流式中的那条消息会带：
+   * MessageList 只在 `m.done === false` 时传，历史消息恒 undefined，
+   * memo 对它们的豁免不受影响。
+   */
+  streamStatus?: ChatStreamStatus | null;
 }) {
   if (message.role === "user") {
     return (
@@ -52,7 +59,11 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <div className="flex justify-start">
       <div className="max-w-[85%]">
-        <AssistantBody message={message} onPatchBlock={onPatchBlock} />
+        <AssistantBody
+          message={message}
+          onPatchBlock={onPatchBlock}
+          streamStatus={streamStatus}
+        />
         {(message.usage || message.aborted) && (
           <div className="mt-1.5 flex items-center gap-2 px-1 text-xs text-muted-foreground">
             {message.aborted && <span>已停止</span>}
@@ -75,9 +86,12 @@ export const MessageBubble = memo(function MessageBubble({
 function AssistantBody({
   message,
   onPatchBlock,
+  streamStatus,
 }: {
   message: ChatMessage;
   onPatchBlock?: PatchBlockFn;
+  /** 服务端状态帧：只在等待态（waiting）时被 ThinkingIndicator 消费。 */
+  streamStatus?: ChatStreamStatus | null;
 }) {
   // pending 只在流式期间开：没写完的围栏标记成"生成中"占位，避免裸代码刷屏。
   // 一旦 done（本轮结束或历史消息），解析器回到原语义——
@@ -111,7 +125,7 @@ function AssistantBody({
         streaming={streaming}
       >
         {waiting ? (
-          <ThinkingIndicator />
+          <ThinkingIndicator status={streamStatus} />
         ) : (
           <>
             <div className={singleMarkdown ? "" : "space-y-2"}>

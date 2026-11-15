@@ -296,7 +296,7 @@ export function registerBuiltinBlocks(): void {
     kind: "scene3d",
     label: "三维场景",
     description:
-      "可旋转缩放的 3D 场景：需要展示立体结构、几何关系、空间布局、分子或机械结构时用它。objects 用有限几何体原语（box/sphere/cylinder/cone/torus/knot/plane）加位置、颜色、动画组合声明；大量同质方块组成的宏观结构（建筑、像素图、晶格）用 voxelStructures 的分层字符画表达。不要写代码或引用外部模型。",
+      "可旋转缩放的 3D 场景：需要展示立体结构、几何关系、空间布局、分子或机械结构时用它。objects 用有限几何体原语（box/sphere/cylinder/cone/torus/knot/plane）加位置、颜色、动画组合声明；大量同质方块组成的宏观结构（建筑、像素图、晶格）用 voxelStructures 的分层字符画表达。用户想要**可玩的小游戏**（走动、操控角色、闯关）时在 payload 里给 controls（输入/相机/速度）+ player（角色声明），objects 里 solid:true 的几何体是玩家碰不到的障碍。不要写代码或引用外部模型。",
     category: "layout",
     schema: Scene3dPayloadSchema as unknown as ZodTypeAny,
     example: {

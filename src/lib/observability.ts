@@ -64,7 +64,13 @@ export type LoomEvent =
    * 文档 id 与裁剪统计——只记结构与 id，不记内容（可观测性规矩）。
    * outcome：injected / skipped（L1 不查或 L0 空）/ error。
    */
-  | "context.inject";
+  | "context.inject"
+  /**
+   * scene3d 可玩场景（G1，docs/游戏块能力方案.md §四）的会话事件：
+   * started / resumed / paused——回答"游戏是否真的被玩了"（比渲染率
+   * 更诚实的指标）。由容器焦点状态迁移驱动，不节流。
+   */
+  | "game.session";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 

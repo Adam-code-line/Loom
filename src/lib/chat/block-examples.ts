@@ -94,6 +94,13 @@ const INTENT_RULES: Array<{ test: RegExp; kinds: string[] }> = [
     test: /3d|三维|立体|双螺旋|分子|原子|晶格|晶体|太阳系|行星|公转|星系|几何体|几何模型|空间结构|机械结构|建筑|城堡|塔|像素|体素|方块|积木|堆积/i,
     kinds: ["scene3d"],
   },
+  // 游戏意图（G1，docs/游戏块能力方案.md）：可玩场景是 scene3d 的交互扩展，
+  // 不另立 kind——命中后走同一份 scene3d 完整示例 + rules 里的 controls 写法。
+  // "游戏"单独收会有"游戏行业分析"这类误中，按本表"宁可多注入"的取舍接受。
+  {
+    test: /小游戏|可玩|操控|走动|闯关|迷宫|跑酷|游戏场景|移动的角色|控制.*角色|角色.*移动|玩法/i,
+    kinds: ["scene3d"],
+  },
   { test: /页脚|footer|版权|备案|底部导航/i, kinds: ["footer"] },
   { test: /特性|功能点|优势|亮点|三列|卡片网格/, kinds: ["features"] },
   { test: /段落|正文|说明文字|介绍一段/, kinds: ["text"] },

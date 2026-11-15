@@ -257,6 +257,12 @@ export const Scene3dObjectSchema = z.object({
     .describe("颜色：调色板名（brand、neutral-0 到 neutral-900）或 6 位 hex；省略时按序号取中性灰阶系列色"),
   opacity: z.number().min(0.05).max(1).optional().describe("不透明度 0.05~1，默认不透明"),
   wireframe: z.boolean().optional().describe("线框模式，适合表现结构关系"),
+  solid: z
+    .boolean()
+    .optional()
+    .describe(
+      "碰撞障碍：true 时玩家会被它的 XZ 投影挡住（只在配了 controls 的可玩场景里生效）。地面（plane）不要标 solid",
+    ),
   animation: z
     .union([
       z.enum(["spin", "float", "orbit", "wave"]),
@@ -303,6 +309,53 @@ export const VoxelStructureSchema = z.object({
     ),
 });
 
+// === 8c. 可玩场景（scene3d 的交互扩展，方案 docs/游戏块能力方案.md G1）===
+/**
+ * 游戏块 = scene3d + controls：世界是数据、规则是参数、引擎在渲染器里
+ * （schema 不写一行游戏逻辑，逻辑在 scene3d 渲染器的确定性引擎中）。
+ *
+ * G1 取舍：
+ *   - move 只收 wasd / arrows：两种键盘布局渲染器都支持，schema 只是声明；
+ *     joystick（触屏）等 G2 实现了再进枚举——**schema 不撒谎**。
+ *   - 碰撞是 XZ 平面的圆-AABB（对象投影 + solid 标记），不引物理引擎。
+ */
+export const Scene3dControlsSchema = z.object({
+  move: z
+    .enum(["wasd", "arrows"])
+    .default("wasd")
+    .describe("输入方式声明：wasd（默认）或方向键；两种键盘布局渲染器都支持"),
+  camera: z
+    .enum(["topdown", "follow"])
+    .default("topdown")
+    .describe("相机：topdown 高俯视跟随（看清全局）/ follow 低角度第三人称跟随"),
+  speed: z
+    .number()
+    .min(0.5)
+    .max(20)
+    .default(4)
+    .describe("移速（单位/秒）：1~4 走路，6~10 跑动"),
+  bounds: z
+    .number()
+    .min(2)
+    .max(200)
+    .optional()
+    .describe("活动半径（XZ，以原点为中心）：玩家出不了这个圈；不写则不限"),
+});
+
+export const Scene3dPlayerSchema = z.object({
+  geometry: z.enum(["box", "sphere", "cylinder"]).default("sphere"),
+  params: z
+    .record(z.string(), z.number())
+    .optional()
+    .describe(
+      "几何体参数：sphere 用 radius（默认 0.45）；box 用 width/height/depth；cylinder 用 radius/height",
+    ),
+  position: vec3Schema
+    .optional()
+    .describe("出生点 [x, y, z]，默认原点；y 只影响视觉高度，移动发生在 XZ 平面"),
+  color: z.string().max(24).optional().describe("颜色：调色板名或 6 位 hex，默认 brand"),
+});
+
 const scene3dPayloadShape = {
   caption: z.string().optional().describe("场景下方一行说明，写清视角与各对象含义"),
   camera: z
@@ -335,12 +388,28 @@ const scene3dPayloadShape = {
     .describe(
       "体素结构（Minecraft 式方块堆叠）：建筑、像素图、晶格这类大量同质方块组成的宏观结构用它，最多 2 个、合计 ≤4096 块；多个结构并用时 layers 各自是局部网格，用 origin 摆放相对位置（如两座建筑并排）",
     ),
+  controls: Scene3dControlsSchema.optional().describe(
+    "交互控制：给了它，场景就是**可玩的小游戏**——WASD/方向键移动玩家，solid 障碍挡路。纯展示场景（教学演示、结构展示）不要给 controls",
+  ),
+  player: Scene3dPlayerSchema.optional()
+    .describe("玩家角色（可操控）；配了 controls 但没写 player 时默认一个小球（brand 色）"),
 };
 export const Scene3dPayloadSchema = z
   .object(scene3dPayloadShape)
   .superRefine((p, ctx) => {
     if (p.objects.length === 0 && (p.voxelStructures?.length ?? 0) === 0) {
       ctx.addIssue({ code: "custom", message: "objects 与 voxelStructures 至少给一个" });
+    }
+    // 出生点必须在活动半径内：否则玩家一开场就贴在圈上，体验是坏的——
+    // 这种"参数自相矛盾"在 schema 层拦住，比运行时悄悄钳制更诚实。
+    if (p.controls?.bounds && p.player?.position) {
+      const [x, , z] = p.player.position;
+      if (Math.hypot(x, z) > p.controls.bounds) {
+        ctx.addIssue({
+          code: "custom",
+          message: `player 出生点 (x=${x}, z=${z}) 超出 controls.bounds=${p.controls.bounds}`,
+        });
+      }
     }
   });
 
@@ -398,4 +467,6 @@ export type Scene3dBlockT = z.infer<typeof Scene3dBlockSchema>;
 export type Scene3dPayloadT = z.infer<typeof Scene3dPayloadSchema>;
 export type Scene3dObjectT = z.infer<typeof Scene3dObjectSchema>;
 export type VoxelStructureT = z.infer<typeof VoxelStructureSchema>;
+export type Scene3dControlsT = z.infer<typeof Scene3dControlsSchema>;
+export type Scene3dPlayerT = z.infer<typeof Scene3dPlayerSchema>;
 export type SourceBlockT = z.infer<typeof SourceBlockSchema>;

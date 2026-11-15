@@ -172,7 +172,9 @@ const FENCE_DOCS: FenceDoc[] = [
     rules: `- objects 是有限几何体原语：box / sphere / cylinder / cone / torus / knot / plane，靠 position / rotation / scale 摆放组合，**不要写代码、不要引用外部模型**。
 - 颜色用 brand、neutral-0~900 或 6 位 hex；动画 spin（自旋）/ float（浮动，相位随位置自动成波）/ orbit（绕原点公转，需先设好 position）/ wave（plane 专属整面波动，需配 segmentsX/segmentsY 细分），可数组组合（如 ["orbit","spin"]）。
 - objects 不要超过 64 个；给 caption 一句话说明视角与各对象含义。
-- 大量同质方块组成的宏观结构（建筑、像素图、晶格）用 payload 的 voxelStructures：每层一行字符串（每字符一个方块，"." 是空位，行间用 \\n 分隔），legend 给字符→颜色，names 给字符→部件中文名；方块坐标由字符位置自动算出，不要写坐标；最多 2 个结构、合计 ≤4096 块，多个结构用 origin 摆放相对位置。`,
+- 大量同质方块组成的宏观结构（建筑、像素图、晶格）用 payload 的 voxelStructures：每层一行字符串（每字符一个方块，"." 是空位，行间用 \\n 分隔），legend 给字符→颜色，names 给字符→部件中文名；方块坐标由字符位置自动算出，不要写坐标；最多 2 个结构、合计 ≤4096 块，多个结构用 origin 摆放相对位置。
+- **可玩小游戏**：payload 给 controls（move: "wasd"|"arrows"；camera: "topdown"|"follow"；speed 0.5~20 单位/秒；可选 bounds 活动半径）+ player（geometry: "box"|"sphere"|"cylinder"，position 出生点，color）即成为可操控场景——WASD/方向键移动角色，相机自动跟随。objects 里 solid:true 的是玩家碰不到的障碍（地面 plane 不要标）。可玩场景要有地面（大 plane 摊平）和若干 solid 障碍；纯展示场景不要加 controls。
+- 配了 controls 时**不要再写 payload.camera**：机位由引擎按场景尺度自动派生（写死的机位会跑到墙外，画面只剩一面墙）。房间尺寸不要超过 bounds 的两倍，否则相机与墙的关系会很怪。`,
   },
   {
     kind: "component",

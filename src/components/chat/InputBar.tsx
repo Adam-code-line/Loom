@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
  *   - 流式生成中：发送按钮变成"停止"按钮（红色图标但走次要色，避免主题色滥用）。
  *   - 自适应高度（最多 8 行），超过则内部滚动。
  *   - 输入受控，父组件拿到 sendMessage / stop / reset。
+ *   - `draft`：外部注入的草稿（块的追问走这里，见 ChatPanel 注释）——
+ *     到达时填进输入框**等用户确认**，不自动发送。
  */
 export function InputBar({
   disabled,
@@ -18,12 +20,15 @@ export function InputBar({
   onSend,
   onStop,
   onReset,
+  draft,
 }: {
   disabled?: boolean;
   isStreaming: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
   onReset: () => void;
+  /** 块追问注入的草稿；nonce 变化即注入一次（同文案重复点击也能生效）。 */
+  draft?: { text: string; nonce: number };
 }) {
   const [text, setText] = useState("");
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -32,6 +37,17 @@ export function InputBar({
   useEffect(() => {
     if (!isStreaming) taRef.current?.focus();
   }, [isStreaming]);
+
+  // 块追问到达：填入输入框而非发送。用户已经打了字就追加（换行隔开），
+  // 不覆盖——草稿是替用户拟好的话，不是抢走正在写的话。
+  useEffect(() => {
+    if (!draft) return;
+    setText((prev) => {
+      const base = prev.trim();
+      return base ? `${base}\n\n${draft.text}` : draft.text;
+    });
+    taRef.current?.focus();
+  }, [draft]);
 
   function submit() {
     const trimmed = text.trim();

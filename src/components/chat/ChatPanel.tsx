@@ -229,13 +229,19 @@ function ChatStream({
   /** 消息区滚动容器：滚动跟随要直接读它的尺寸。 */
   const mainRef = useRef<HTMLElement | null>(null);
 
-  // 块的交互上下文：对话里的块（图表等）拿到它之后，就能"以用户身份"发起追问。
-  // sendMessage 在生成中本就会自己拒绝，这里再给 canAsk 是为了让渲染器
-  // 提前收起可点样式，避免出现"看着能点、点了没反应"。
+  // 块的交互上下文：对话里的块（图表等）拿到它之后，就能发起追问。
+  // 追问**不直接发送**：填进输入框当草稿，由用户确认/修改后点发送——
+  // 一次点击替用户拟好话，但发不发、发什么都还是用户说了算。
+  // nonce 让 InputBar 能感知"同一条追问被点了两次"（引用不同的对象）。
   const { sendMessage, isStreaming } = stream;
+  const [askDraft, setAskDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const nonceRef = useRef(0);
   const blockCtx = useMemo<BlockContextValue>(
     () => ({
-      ask: (prompt: string) => void sendMessage(prompt),
+      ask: (prompt: string) => {
+        nonceRef.current += 1;
+        setAskDraft({ text: prompt, nonce: nonceRef.current });
+      },
       canAsk: !isStreaming,
       patch: () => {},
       canPatch: false,
@@ -243,7 +249,7 @@ function ChatStream({
       // 不在消息里的块（预览 / 分享）一个明确语义。
       streaming: isStreaming,
     }),
-    [sendMessage, isStreaming],
+    [isStreaming],
   );
 
   return (
@@ -285,6 +291,7 @@ function ChatStream({
         onSend={stream.sendMessage}
         onStop={stream.stop}
         onReset={onReset}
+        draft={askDraft ?? undefined}
       />
     </div>
   );

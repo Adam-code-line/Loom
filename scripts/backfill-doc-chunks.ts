@@ -14,7 +14,7 @@
  *   CUSTOM_OPENAI_EMBEDDING_DIM=1024）
  * 用法：`npx tsx scripts/backfill-doc-chunks.ts`
  */
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 
 import { chunkDocument } from "../src/lib/context/chunker";
 import { ingestDocument } from "../src/lib/context/ingest";
@@ -48,12 +48,22 @@ async function main() {
     if (!row.embedding) entry.missingVectors += 1;
     byDoc.set(row.documentId, entry);
   }
+  // pgvector 列缺失也算"待处理"（自愈：JSON 有向量但 vec 列没写上的历史残留）。
+  const vecMissing = new Set<string>(
+    (
+      await prisma.$queryRaw<Array<{ documentId: string }>>(
+        Prisma.sql`SELECT "documentId" FROM "DocumentChunk"
+          WHERE "embedding" IS NOT NULL AND "embeddingVec" IS NULL`,
+      )
+    ).map((row) => row.documentId),
+  );
 
   const targets: Array<{ id: string; title: string }> = [];
   for (const doc of docs) {
     const state = byDoc.get(doc.id);
     const expected = new Set(chunkDocument(doc.content).map((c) => c.textHash));
     const unchanged =
+      !vecMissing.has(doc.id) &&
       state &&
       state.missingVectors === 0 &&
       state.hashes.size === expected.size &&

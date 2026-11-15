@@ -99,7 +99,9 @@ export async function ingestDocument(docId: string): Promise<void> {
   ]);
 
   // pgvector 列（主路检索用）：JSON 落库后按行写 vec 列。
-  if (embedded > 0) {
+  // 自愈：只要本批有向量就同步（不止新嵌入的）——修"JSON 有向量但 vec 列缺失"
+  // 的历史残留（如旧版本写入失败），代价只是几条幂等 UPDATE。
+  if (prepared.some((c) => c.vector)) {
     const config = embeddingConfig();
     const written = await prisma.documentChunk.findMany({
       where: { documentId: docId, embedding: { not: null } },

@@ -98,7 +98,7 @@ export async function persistChunkVectors(rows: Array<{ id: string; vector: numb
     ...(pgvectorReady
       ? rows.map((row) =>
           prisma.$executeRaw(Prisma.sql`UPDATE "DocumentChunk"
-            SET "embeddingVec" = ${toVectorLiteral(row.vector)}::vector(${config.dim})
+            SET "embeddingVec" = ${toVectorLiteral(row.vector)}::vector
             WHERE "id" = ${row.id}`),
         )
       : []),
@@ -132,11 +132,11 @@ export async function searchChunkVectors(
     if (!ready) throw new Error("pgvector 不可用");
     const rows = await prisma.$queryRaw<Array<{ documentId: string; seq: number; kind: string; text: string; score: number }>>(
       Prisma.sql`SELECT c."documentId", c."seq", c."kind", c."text",
-            1 - (c."embeddingVec" <=> ${toVectorLiteral(queryVector)}::vector(${config.dim})) AS score
+            1 - (c."embeddingVec" <=> ${toVectorLiteral(queryVector)}::vector) AS score
           FROM "DocumentChunk" c
           JOIN "Document" d ON d."id" = c."documentId"
           WHERE d."ownerId" = ${ownerId} AND d."inbox" = false AND c."embeddingVec" IS NOT NULL
-          ORDER BY c."embeddingVec" <=> ${toVectorLiteral(queryVector)}::vector(${config.dim})
+          ORDER BY c."embeddingVec" <=> ${toVectorLiteral(queryVector)}::vector
           LIMIT ${k}`,
     );
     return rows.map((row) => ({ ...row, score: Number(row.score) }));

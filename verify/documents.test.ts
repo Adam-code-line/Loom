@@ -275,6 +275,7 @@ function row(partial: Partial<DocumentRow>): DocumentRow {
     aiTags: "[]",
     docKind: "",
     semanticsHash: "",
+    semanticsStatus: "",
     summaryManual: false,
     aiTagsManual: false,
     docKindManual: false,

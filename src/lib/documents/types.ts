@@ -17,6 +17,16 @@
  * hash 与当前 content 不一致 = AI 建议已过期（生成被跳过或内容后来又变了），
  * 但旧值照常展示 / 照常进检索——语义字段空着不比报错更糟。
  */
+/**
+ * 语义生成状态（落库列 semanticsStatus，生成是后台异步流程）：
+ *   ""       不适用（草稿 / 尚未排程）
+ *   queued   已排队（防抖窗口内或正在等待执行）
+ *   running  生成中（模型调用进行时）
+ *   ok       完成（含"哈希未变视为完成"——语义字段已在）
+ *   failed   失败（无可用模型 / 输出解析失败 / 调用异常）
+ */
+export type SemanticsStatus = "" | "queued" | "running" | "ok" | "failed";
+
 export interface DocSemantics {
   summary: string;
   aiTags: string[];
@@ -25,6 +35,8 @@ export interface DocSemantics {
   aiTagsManual: boolean;
   docKindManual: boolean;
   hash: string;
+  /** 生成状态：面板据此显示"正在生成 / 失败可重试 / 完成"。 */
+  status: SemanticsStatus;
 }
 
 export interface Doc {

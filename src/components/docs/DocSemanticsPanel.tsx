@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { AlertCircle, Check, Loader2, RefreshCw, Sparkles } from "lucide-react";
 
 import type { DocSemantics } from "@/lib/documents/types";
 
@@ -12,9 +12,10 @@ import type { DocSemantics } from "@/lib/documents/types";
  * 展示 AI 生成的 summary / aiTags / docKind，三者都可人工改（改了就停止自动覆盖），
  * 还有"重新生成"按钮（清 semanticsHash → 后台立即重跑）。
  *
- * 静默原则：生成在服务端异步跑，这里**不弹 toast、不阻塞编辑**——
- * "重新生成"后轮询 GET 等哈希变化，变化了就 router.refresh() 换新数据；
- * 轮询超时（30s）就静默放弃，用户下次进页面自然能看到。
+ * 生成状态来自落库的 semantics.status（queued / running / ok / failed）：
+ * 正式化、编辑、重生成都会经服务端排程，面板对"生成中"自动轮询——
+ * 状态到 ok / failed 就 router.refresh() 换新数据。失败显式展示出来
+ * （语义字段空着可以，但**静默地空**不行——用户得知道 AI 没生成成功）。
  */
 
 const KIND_LABELS: Record<string, string> = {
@@ -43,7 +44,39 @@ export function DocSemanticsPanel({
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState(semantics.summary);
   const [regenerating, setRegenerating] = useState(false);
-  const savedHashRef = useRef(semantics.hash);
+
+  /**
+   * 生成中自动轮询：状态进 queued / running（正式化、编辑、重生成都会走到）
+   * 就每 2s 查一次，看到终态（ok / failed）刷新换新数据；45s 超时兜底刷新一次
+   * ——服务端重启导致状态卡住时，至少给用户一次看到真实状态的机会。
+   */
+  const status = semantics.status;
+  const generating = status === "queued" || status === "running";
+  useEffect(() => {
+    if (inbox || !generating) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/documents/${id}`);
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { document?: { semantics?: DocSemantics } };
+        const next = data.document?.semantics;
+        if (next && next.status !== "queued" && next.status !== "running") {
+          router.refresh();
+        }
+      } catch {
+        // 网络抖动：下一轮再试，轮询有上限不会无限打。
+      }
+    }, 2_000);
+    const giveUp = setTimeout(() => {
+      if (!cancelled) router.refresh();
+    }, 45_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      clearTimeout(giveUp);
+    };
+  }, [generating, id, inbox, router, status]);
 
   async function patch(body: Record<string, unknown>): Promise<boolean> {
     const res = await fetch(`/api/documents/${id}`, {
@@ -72,26 +105,14 @@ export function DocSemanticsPanel({
     if (ok) router.refresh();
   }
 
-  /** 手动重生成（触发点④）：清哈希 → 后台立即跑 → 轮询等哈希变化。 */
+  /** 手动重生成（触发点④）：清哈希 → 后台立即跑。UI 交给上面的状态轮询。 */
   async function regenerate() {
     if (regenerating) return;
     setRegenerating(true);
-    savedHashRef.current = semantics.hash;
     try {
-      const res = await fetch(`/api/documents/${id}/semantics`, { method: "POST" });
-      if (!res.ok) return;
-      // 生成是秒级（3~10s）：每 2s 查一次，最多 30s，超时静默放弃。
-      for (let i = 0; i < 15; i += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
-        const check = await fetch(`/api/documents/${id}`);
-        if (!check.ok) continue;
-        const data = (await check.json()) as { document?: { semantics?: DocSemantics } };
-        const next = data.document?.semantics;
-        if (next && next.hash !== savedHashRef.current) {
-          router.refresh();
-          return;
-        }
-      }
+      await fetch(`/api/documents/${id}/semantics`, { method: "POST" });
+      // 刷新拿到 queued 状态，轮询 effect 接管之后的"生成中 → 终态"。
+      router.refresh();
     } finally {
       setRegenerating(false);
     }
@@ -127,20 +148,41 @@ export function DocSemanticsPanel({
               含人工修改（不再自动覆盖）
             </span>
           ) : null}
+          {/* 生成状态徽章：生成中转圈、失败明示——静默地空着不行。 */}
+          {generating ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] text-foreground">
+              <Loader2 className="size-3 animate-spin" aria-hidden />
+              {status === "queued" ? "已排队，即将生成…" : "正在生成…"}
+            </span>
+          ) : null}
+          {status === "failed" ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-[10px] text-destructive">
+              <AlertCircle className="size-3" aria-hidden />
+              生成失败
+            </span>
+          ) : null}
         </div>
         <button
           type="button"
           onClick={() => void regenerate()}
-          disabled={regenerating || inbox}
-          title={inbox ? "草稿不生成语义字段" : "按当前内容重新生成 AI 摘要与标签"}
+          disabled={regenerating || generating || inbox}
+          title={
+            inbox
+              ? "草稿不生成语义字段"
+              : generating
+                ? "正在生成中"
+                : status === "failed"
+                  ? "上次生成失败，点这里重试"
+                  : "按当前内容重新生成 AI 摘要与标签"
+          }
           className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition hover:text-foreground disabled:cursor-wait disabled:opacity-50"
         >
-          {regenerating ? (
+          {regenerating || generating ? (
             <Loader2 className="size-3 animate-spin" />
           ) : (
             <RefreshCw className="size-3" />
           )}
-          {regenerating ? "生成中…" : "重新生成"}
+          {regenerating ? "生成中…" : status === "failed" ? "重试" : "重新生成"}
         </button>
       </div>
 
@@ -186,8 +228,14 @@ export function DocSemanticsPanel({
             className="block w-full rounded-lg px-1 py-0.5 text-left text-sm leading-relaxed text-foreground/90 transition hover:bg-muted/50"
           >
             {semantics.summary || (
-              <span className="text-muted-foreground">
-                {inbox ? "草稿不生成摘要" : "暂无摘要——保存后 AI 会自动生成"}
+              <span className={status === "failed" ? "text-destructive" : "text-muted-foreground"}>
+                {inbox
+                  ? "草稿不生成摘要"
+                  : status === "failed"
+                    ? "AI 生成失败（可能未配置语义模型或输出异常）——点右上角「重试」再试一次"
+                    : generating
+                      ? "AI 正在生成摘要与标签…"
+                      : "暂无摘要——保存后 AI 会自动生成"}
               </span>
             )}
           </button>

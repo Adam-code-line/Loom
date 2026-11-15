@@ -265,6 +265,10 @@ model Document {
   summaryManual     Boolean @default(false)
   aiTagsManual      Boolean @default(false)
   docKindManual     Boolean @default(false)
+  /// 语义生成状态（生成是后台异步流程，状态落库 UI 才能诚实区分
+  /// "没生成 / 正在生成 / 失败"——内存态进程一重启就丢）：
+  /// ""=不适用（草稿），queued=已排队，running=生成中，ok=完成，failed=失败。
+  semanticsStatus String  @default("")
   /// === P1：文档代表向量（docs/上下文系统设计.md §4.5）===
   /// 标题 + summary 的 embedding（JSON 数组）——"相关文档"近邻推荐用。
   /// chunk 向量在 DocumentChunk 上（片段级），这里是文档级。

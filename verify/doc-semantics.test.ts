@@ -15,6 +15,7 @@ import {
   hashContent,
   parseSemanticsResponse,
   resolveSemanticsModel,
+  statusForOutcome,
 } from "../src/lib/context/semantics";
 import { buildSearchText } from "../src/lib/search/tokenize";
 import { docWriteData, toDoc } from "../src/lib/db-mappers";
@@ -152,6 +153,7 @@ function docWithSemantics(): Doc {
     aiTagsManual: true,
     docKindManual: false,
     hash: "abcdef0123456789",
+    status: "ok",
   };
   return doc;
 }
@@ -193,6 +195,7 @@ check(
       aiTags: '["建议"]',
       docKind: "plan",
       semanticsHash: "abcdef0123456789",
+      semanticsStatus: "ok",
       summaryManual: false,
       aiTagsManual: true,
       docKindManual: false,
@@ -205,8 +208,28 @@ check(
       s.aiTags.length === 1 &&
       s.docKind === "plan" &&
       s.hash === "abcdef0123456789" &&
+      s.status === "ok" &&
       s.summaryManual === false &&
       s.aiTagsManual === true
     );
   })(),
+);
+
+/* --------------------- 语义生成状态（statusForOutcome） --------------------- */
+
+check(
+  "结局 → 状态：成功 / 哈希未变 / 全人工接管都算完成（语义字段已在或 AI 不再参与）",
+  statusForOutcome("ok") === "ok" &&
+    statusForOutcome("hash_unchanged") === "ok" &&
+    statusForOutcome("all_manual") === "ok",
+);
+check(
+  "结局 → 状态：无模型 / 输出解析失败 / 调用异常都是 failed（失败要可见，面板给重试入口）",
+  statusForOutcome("no_model") === "failed" &&
+    statusForOutcome("invalid_output") === "failed" &&
+    statusForOutcome("error") === "failed",
+);
+check(
+  "结局 → 状态：草稿清空（排程时乐观写的 queued 要被撤回），stale 保持排队（PATCH 已排下一场）",
+  statusForOutcome("inbox") === "" && statusForOutcome("stale") === "queued",
 );

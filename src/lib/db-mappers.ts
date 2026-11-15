@@ -1,7 +1,7 @@
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import type { ChatMessage } from "@/lib/chat/types";
 import type { Artifact, ArtifactBlockNode } from "@/lib/artifacts/types";
-import type { Doc, DocSummary } from "@/lib/documents/types";
+import type { Doc, DocSemantics, DocSummary } from "@/lib/documents/types";
 import { markdownToPlainText } from "@/lib/format";
 import { buildSearchText } from "@/lib/search/tokenize";
 
@@ -159,6 +159,8 @@ export interface DocumentRow {
   summaryManual: boolean;
   aiTagsManual: boolean;
   docKindManual: boolean;
+  /** 语义生成状态（queued / running / ok / failed / ""，见 DocSemantics.status）。 */
+  semanticsStatus: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -194,6 +196,7 @@ export function toDoc(row: DocumentRow): Doc {
       aiTagsManual: row.aiTagsManual,
       docKindManual: row.docKindManual,
       hash: row.semanticsHash,
+      status: (row.semanticsStatus ?? "") as DocSemantics["status"],
     },
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),

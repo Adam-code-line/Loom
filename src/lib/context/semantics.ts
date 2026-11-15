@@ -22,8 +22,10 @@ import { z } from "zod";
 import { parseStringArray } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { getProvider, listProviders } from "@/lib/extensions";
+import { ensureExtensions } from "@/lib/extensions/loader";
 import { logEvent } from "@/lib/observability";
 import { buildSearchText } from "@/lib/search/tokenize";
+import type { SemanticsStatus } from "@/lib/documents/types";
 import type { ChatMessage, ChatOptions } from "@/lib/extensions/types";
 import { ingestDocument } from "./ingest";
 
@@ -42,6 +44,45 @@ const SemanticsSchema = z.object({
   docKind: z.enum(DOC_KINDS),
 });
 export type SemanticsResult = z.infer<typeof SemanticsSchema>;
+
+/**
+ * 一次生成尝试的结局（runSemantics 的返回值，映射到落库状态见 statusForOutcome）。
+ * UI 靠对应的 semanticsStatus 区分"没生成 / 正在生成 / 失败"。
+ */
+export type SemanticsOutcome =
+  | "ok"
+  | "hash_unchanged"
+  | "all_manual"
+  | "inbox"
+  | "no_model"
+  | "invalid_output"
+  | "error"
+  | "stale";
+
+/** 结局 → 落库状态（纯函数，有回归断言）。 */
+export function statusForOutcome(outcome: SemanticsOutcome): SemanticsStatus {
+  switch (outcome) {
+    case "ok":
+    case "hash_unchanged": // 语义字段已在（哈希判据），视为完成而不是失败
+    case "all_manual": // 字段已全部人工接管，AI 不再参与，也视为完成
+      return "ok";
+    case "inbox": // 草稿不适用：清掉排程时乐观写的 queued
+      return "";
+    case "stale": // 生成期间内容又变了：那次 PATCH 已排下一场，保持"排队中"
+      return "queued";
+    default: // no_model / invalid_output / error：失败要可见，面板给重试入口
+      return "failed";
+  }
+}
+
+/** 只写状态列的轻量更新（不动 searchText——状态不是派生数据）。文档可能刚被删：写不进就静默。 */
+async function setSemanticsStatus(docId: string, status: SemanticsStatus): Promise<void> {
+  try {
+    await prisma.document.update({ where: { id: docId }, data: { semanticsStatus: status } });
+  } catch {
+    logEvent("context.summary", { outcome: "error", reason: "status_write_failed", docId: docId.slice(0, 8) }, "warn");
+  }
+}
 
 /** 生成输入正文截断：超过这个长度的尾部对"1~3 句摘要"没有信息增益。 */
 const MAX_CONTENT_CHARS = 4_000;
@@ -102,6 +143,12 @@ interface ResolvedModel {
  * 一个可用模型都没有（如全没配 Key）→ null，调用方静默跳过。
  */
 export async function resolveSemanticsModel(): Promise<ResolvedModel | null> {
+  // Registry 必须在本 bundle 里确定就绪：instrumentation 的模块实例与 Route
+  // Handler 不共享内存（见 loader.ts 顶注），而语义生成被 /api/documents 的
+  // POST/PATCH、/semantics 等多个入口调用——在唯一读 Registry 的函数里确保
+  // 一次（幂等），比在每条路由里各写一遍可靠。缺了这步的现象：模型明明配好
+  // 了（/api/models 显示 configured），语义生成却报 no_model。
+  ensureExtensions();
   const explicit = process.env.CONTEXT_SEMANTICS_MODEL;
   if (explicit) {
     const [providerId, ...rest] = explicit.split("/");
@@ -148,30 +195,39 @@ async function complete(model: ResolvedModel, messages: ChatMessage[]): Promise<
 /* --------------------------- 主流程 --------------------------- */
 
 /**
- * 对一份文档跑一次语义生成（跳过判据、过期丢弃都在这里）。
- * 返回 true 表示真的跑了一次生成并落库；false = 跳过 / 失败（都已打事件）。
+ * 对一份文档跑一次语义生成，并把结局落到 semanticsStatus（UI 的"正在生成 /
+ * 失败"提示据此而来）。返回 true 表示真的跑了一次生成并落库；false = 跳过 / 失败。
  */
 export async function runSemantics(docId: string): Promise<boolean> {
+  const outcome = await runSemanticsOutcome(docId);
+  // 成功路径已在落库时一并写 ok；这里只为其余结局补写终态（含排队中/失败/清空）。
+  if (outcome !== "ok") {
+    await setSemanticsStatus(docId, statusForOutcome(outcome));
+  }
+  return outcome === "ok";
+}
+
+async function runSemanticsOutcome(docId: string): Promise<SemanticsOutcome> {
   const row = await prismaRow(docId);
-  if (!row) return false;
+  if (!row) return "inbox"; // 文档刚被删：状态列已无处可写，当草稿处理即可
   // Inbox 草稿不生成（§3.2：没定稿的东西不值得花一次调用）。
-  if (row.inbox) return false;
+  if (row.inbox) return "inbox";
 
   const hash = hashContent(row.content);
   if (row.semanticsHash === hash) {
     logEvent("context.summary", { outcome: "skipped", reason: "hash_unchanged" });
-    return false;
+    return "hash_unchanged";
   }
   // 全部字段都被人工接管了：没有可写的，直接跳过。
   if (row.summaryManual && row.aiTagsManual && row.docKindManual) {
     logEvent("context.summary", { outcome: "skipped", reason: "all_manual" });
-    return false;
+    return "all_manual";
   }
 
   const model = await resolveSemanticsModel();
   if (!model) {
     logEvent("context.summary", { outcome: "no_model" });
-    return false;
+    return "no_model";
   }
 
   let parsed: SemanticsResult | null;
@@ -185,7 +241,7 @@ export async function runSemantics(docId: string): Promise<boolean> {
       provider: model.providerId,
       model: model.model,
     });
-    return false;
+    return "error";
   }
   if (!parsed) {
     logEvent("context.summary", {
@@ -193,7 +249,7 @@ export async function runSemantics(docId: string): Promise<boolean> {
       provider: model.providerId,
       model: model.model,
     });
-    return false;
+    return "invalid_output";
   }
 
   /**
@@ -203,10 +259,10 @@ export async function runSemantics(docId: string): Promise<boolean> {
   const fresh = await prismaRow(docId);
   if (!fresh || hashContent(fresh.content) !== hash) {
     logEvent("context.summary", { outcome: "stale" });
-    return false;
+    return "stale";
   }
 
-  const data: Record<string, unknown> = { semanticsHash: hash };
+  const data: Record<string, unknown> = { semanticsHash: hash, semanticsStatus: "ok" };
   if (!fresh.summaryManual) data.summary = parsed.summary;
   if (!fresh.aiTagsManual) data.aiTags = JSON.stringify(parsed.tags);
   if (!fresh.docKindManual) data.docKind = parsed.docKind;
@@ -218,7 +274,7 @@ export async function runSemantics(docId: string): Promise<boolean> {
     tags: parseTags(fresh.tags),
   });
   logEvent("context.summary", { outcome: "ok", provider: model.providerId, model: model.model });
-  return true;
+  return "ok";
 }
 
 /* ------- prisma / searchText 的薄封装：让上面的纯逻辑可被 verify 复用 ------- */
@@ -299,6 +355,10 @@ export function scheduleSemantics(docId: string, delayMs: number): void {
   }, delayMs);
   // 不让挂起的计时器拖住进程退出（自托管 / dev 重启时的顺手考虑）。
   timer.unref?.();
+  // 乐观写"已排队"：防抖窗口（PATCH 是 5s）+ 生成耗时里 UI 才有"正在生成"
+  // 可显示。真正的结局由 runSemantics 落终态（草稿会被清回 ""）。
+  // 文档可能刚被删：写失败静默，管线照旧。
+  void setSemanticsStatus(docId, "queued");
 }
 
 export function cancelScheduledSemantics(docId: string): void {

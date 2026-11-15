@@ -12,10 +12,22 @@
 import {
   BlockSchema,
   Scene3dBlockSchema,
+  Scene3dControlsSchema,
   Scene3dObjectSchema,
   Scene3dPayloadSchema,
+  Scene3dPlayerSchema,
   VoxelStructureSchema,
 } from "../src/lib/chat/blocks-schema";
+import type { Scene3dObjectT, Scene3dPayloadT } from "../src/lib/chat/blocks-schema";
+import {
+  collectObstacles,
+  DEFAULT_PLAYER_RADIUS,
+  deriveCameraRig,
+  MAX_STEP_DT,
+  objectFootprint,
+  playerRadius,
+  stepPlayer,
+} from "../src/components/render/scene3d/engine";
 import {
   VOXEL_MAX_LAYERS,
   VOXEL_MAX_LAYER_CHARS,
@@ -404,3 +416,155 @@ check("法线数据存在 ±x/±y/±z 六向", (() => {
   const set = new Set(elData.normals);
   return [-1, 0, 1].every((n) => set.has(n));
 })());
+
+// ── 9. 游戏块 G1（docs/游戏块能力方案.md §2）：schema + 无头引擎 ──
+// 引擎是确定性的：全部断言都是"固定输入序列 → 手算终态"，不依赖 WebGL。
+
+/* ---- 9.1 controls / player schema ---- */
+
+const parsedControls = Scene3dControlsSchema.parse({});
+check(
+  "controls 缺省值：wasd / topdown / speed 4",
+  parsedControls.move === "wasd" && parsedControls.camera === "topdown" && parsedControls.speed === 4,
+);
+check(
+  "move 不收 joystick（G2 实现了才进枚举——schema 不撒谎）",
+  !Scene3dControlsSchema.safeParse({ move: "joystick" }).success,
+);
+check("speed 下限 0.5 被拦", !Scene3dControlsSchema.safeParse({ speed: 0.1 }).success);
+check("speed 上限 20 被拦", !Scene3dControlsSchema.safeParse({ speed: 21 }).success);
+check("player 缺省几何是 sphere", Scene3dPlayerSchema.parse({}).geometry === "sphere");
+check("player geometry 不收 torus（枚举封闭）", !Scene3dPlayerSchema.safeParse({ geometry: "torus" }).success);
+
+/* ---- 9.2 payload 层 ---- */
+
+const gamePayload: Scene3dPayloadT = {
+  caption: "小房间：WASD 移动，桌子和柜子是障碍",
+  controls: { move: "wasd", camera: "topdown", speed: 4, bounds: 12 },
+  player: { geometry: "sphere", params: { radius: 0.45 }, position: [0, 0.45, 0], color: "brand" },
+  objects: [
+    { name: "地板", geometry: "plane", params: { width: 20, height: 20 }, rotation: [1.5708, 0, 0] },
+    { name: "桌子", geometry: "box", params: { width: 2, height: 1, depth: 1 }, position: [3, 0.5, 0], solid: true },
+    { name: "柜子", geometry: "box", params: { width: 1, height: 2, depth: 1 }, position: [-2, 1, -3], solid: true },
+  ],
+};
+check("可玩场景 payload 通过 schema", Scene3dPayloadSchema.safeParse(gamePayload).success);
+check(
+  "出生点超出 bounds 在 schema 层被拦（参数自相矛盾不给渲染）",
+  !Scene3dPayloadSchema.safeParse({
+    ...gamePayload,
+    player: { ...gamePayload.player, position: [20, 0.45, 0] },
+  }).success,
+);
+check("非游戏 payload 不受影响（controls 可省略）", Scene3dPayloadSchema.safeParse(validPayload).success);
+
+/* ---- 9.3 footprint（声明 → 包围盒） ---- */
+
+const desk = gamePayload.objects[1]!;
+check(
+  "solid box 的投影 = 中心 ± 半宽（桌子 → X[2,4] Z[-0.5,0.5]）",
+  (() => {
+    const b = objectFootprint(desk);
+    return b !== null && b.minX === 2 && b.maxX === 4 && b.minZ === -0.5 && b.maxZ === 0.5;
+  })(),
+);
+check("非 solid 对象不参与碰撞（地板 plane 无 solid 标记）", objectFootprint(gamePayload.objects[0]!) === null);
+check("obstacles 只收 solid 对象（2 个）", collectObstacles(gamePayload.objects).length === 2);
+check("玩家半径：sphere radius 0.45（与渲染器默认几何一致）", playerRadius(gamePayload.player) === 0.45);
+check("玩家半径缺省 = DEFAULT_PLAYER_RADIUS", playerRadius(undefined) === DEFAULT_PLAYER_RADIUS);
+
+/* ---- 9.4 stepPlayer：输入序列 → 终态（手算值） ---- */
+
+const obstacles2 = collectObstacles(gamePayload.objects);
+
+// dt 钳制：大 delta（后台标签页切回）不能瞬移，等效于 MAX_STEP_DT
+check(
+  "dt 钳制：dt=5 与 dt=MAX_STEP_DT 结果一致",
+  JSON.stringify(stepPlayer({ x: 0, z: 0 }, { x: 0, z: 1 }, 5, 40, obstacles2)) ===
+    JSON.stringify(stepPlayer({ x: 0, z: 0 }, { x: 0, z: 1 }, MAX_STEP_DT, 40, obstacles2)),
+);
+check(
+  "负 dt 不移动（时钟倒流的兜底）",
+  stepPlayer({ x: 1, z: 2 }, { x: 0, z: 1 }, -1, 40, obstacles2).z === 2,
+);
+
+// 直行：dt=1 钳到 0.1 × speed 40 = 4 个单位
+const straight = stepPlayer({ x: 0, z: 0 }, { x: 0, z: 1 }, 1, 40, obstacles2);
+check(
+  "直行 4 单位（dt 钳制生效）",
+  Math.abs(straight.z - 4) < 1e-9 && straight.x === 0,
+  JSON.stringify(straight),
+);
+
+// 斜向归一化：speed 4√2、dt 0.1 → 每轴恰好 0.4（斜走不比直走快 √2 倍）
+const diagonal = stepPlayer({ x: 0, z: 0 }, { x: 1, z: 1 }, 0.1, 4 * Math.SQRT2, obstacles2);
+check(
+  "斜向归一化：每轴 0.4（模长钳到 1）",
+  Math.abs(diagonal.x - 0.4) < 1e-9 && Math.abs(diagonal.z - 0.4) < 1e-9,
+);
+
+// 障碍挡路 + 解析式滑动：朝桌子走 → 停在贴墙位置（minX − 半径 − 接触余量），
+// 而不是离桌子还有一段距离的"隐形墙"。断言容差 ≥ CONTACT_EPS（1e-6，浮点）。
+const blocked = stepPlayer({ x: 0, z: 0 }, { x: 1, z: 0 }, 0.1, 40, obstacles2);
+check(
+  "障碍挡路：停在贴墙位置 minX − r − ε ≈ 1.55",
+  Math.abs(blocked.x - 1.55) < 1e-5 && blocked.z === 0,
+  JSON.stringify(blocked),
+);
+
+// 贴墙滑动：斜着顶墙，X 被钳住、Z 照常走（轴分离的语义）
+const slide = stepPlayer({ x: 0, z: 0 }, { x: 1, z: 1 }, 0.1, 40, obstacles2);
+check(
+  "贴墙滑动：X 钳在 ≈1.55，Z 照常移动（不原地点头）",
+  Math.abs(slide.x - 1.55) < 1e-5 && Math.abs(slide.z - 2.8284271247461903) < 1e-9,
+  JSON.stringify(slide),
+);
+
+// 反方向离开障碍：贴墙位置往回走一帧能走满（不被自己上一帧的钳制卡死）
+const unblock = stepPlayer(blocked, { x: -1, z: 0 }, 0.1, 40, obstacles2);
+check("贴墙后反向离开：走满一帧", Math.abs(unblock.x - (blocked.x - 4)) < 1e-9, JSON.stringify(unblock));
+
+// bounds：活动半径外的移动整轴回退（G1 是软边界，贴边滑留给 G2 地图编码）
+const bounded = stepPlayer({ x: 0, z: 0 }, { x: 1, z: 0 }, 0.1, 60, [], 5);
+check("bounds 限制：一帧想走 6 个单位被拦回原点", bounded.x === 0 && bounded.z === 0, JSON.stringify(bounded));
+
+/* ---- 9.5 相机机位：必须由场景尺度派生（真故障的防复发断言） ---- */
+
+// 12×12、墙高 4 的房间（用户那条 payload 的尺度）：玩家出生在 z=3。
+const roomObjects: Scene3dObjectT[] = [
+  { name: "地板", geometry: "plane", params: { width: 12, height: 12 }, rotation: [1.5708, 0, 0] },
+  { name: "后墙", geometry: "box", params: { width: 12, height: 4, depth: 0.3 }, position: [0, 2, -6], solid: true },
+  { name: "前墙", geometry: "box", params: { width: 12, height: 4, depth: 0.3 }, position: [0, 2, 6], solid: true },
+];
+const followRig = deriveCameraRig(roomObjects, "follow");
+const topRig = deriveCameraRig(roomObjects, "topdown");
+
+check(
+  "机位高度必须高于墙顶 4 米（否则俯视被墙挡死，用户看到的就是一面灰墙）",
+  followRig.height > 4 && topRig.height > 4,
+  JSON.stringify({ followRig, topRig }),
+);
+check(
+  "机位跟随距离按场景跨度派生（12 米房间 → dist 至少覆盖半个房间，不是写死的 5.2）",
+  followRig.dist >= 6 && topRig.dist >= followRig.dist,
+  JSON.stringify({ followRig, topRig }),
+);
+check(
+  "玩家的 12×12 地板（plane）不参与跨度估算（否则机位会退到天上）",
+  JSON.stringify(deriveCameraRig([roomObjects[0]!], "follow")) ===
+    JSON.stringify(deriveCameraRig([], "follow")),
+);
+check(
+  "小场景（一个球）也有可玩机位（有下限，不会贴脸）",
+  deriveCameraRig([{ geometry: "sphere", params: { radius: 0.4 } }], "follow").height >= 3,
+);
+
+/* ---- 9.6 提示词：游戏意图命中 scene3d ---- */
+
+const gamePrompt = buildChatSystemPrompt("做一个可以走动操控角色的小游戏");
+check("命中游戏意图 → scene3d 完整示例注入", gamePrompt.includes(scene3dExample));
+check("游戏写法注入：controls / player / solid 的字段签名", gamePrompt.includes("可玩小游戏"));
+check(
+  "空格意图不命中游戏规则（摘要行兜底）",
+  !buildChatSystemPrompt("今天天气怎么样").includes("可玩小游戏"),
+);

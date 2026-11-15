@@ -144,7 +144,6 @@ export function useConversationSync(options: {
           throw new Error(data.error ?? `保存消息失败（HTTP ${res.status}）`);
         }
         if (!cancelled) {
-          savedSignature.current = signature;
           // 标题由服务端在首条用户消息落库时生成，回传后同步到顶栏。
           if (data.title) setTitle(data.title);
 
@@ -174,21 +173,31 @@ export function useConversationSync(options: {
           // 整轮保存成功后还要再刷一次列表：服务端生成的标题、最后一条消息
           // 的预览都在这一刻才定下来（创建会话那次刷新时它们还没有）。
           void queryClient.invalidateQueries({ queryKey: conversationsKey() });
-
-          // 保存期间内容又变了（例如用户在保存途中又编辑了一个块）：那次改动
-          // 被上面的 in-flight 检查挡掉了，这里补一次，否则它要等到下次内容
-          // 变化才落库。
-          //
-          // 只放在成功分支：失败时若也触发，就会"失败 → 重试 → 再失败"地
-          // 无限打下去。失败的内容会在用户下一次改动时随整批消息一起重发
-          // （接口是幂等的整批 upsert），那正是顶栏提示说的"稍后自动重试"。
-          if (signatureRef.current !== signature) setRetryTick((t) => t + 1);
         }
+
+        // 签名登记与补存判断**不能挂在 cancelled 上**：dev 的 StrictMode 会把
+        // effect 双跑一遍（跑 → cleanup 取消 → 再跑），第二个 run 因 in-flight
+        // 守卫提前返回——若第一个 run 成功后不登记签名，这轮内容就会被判成
+        // "没存过"，下一次任何风吹草动都重发一遍。ref 写入对已卸载组件也无害。
+        savedSignature.current = signature;
+        // 保存期间内容又变了（例如用户在保存途中又编辑了一个块）：那次改动
+        // 被上面的 in-flight 检查挡掉了，这里补一次，否则它要等到下次内容
+        // 变化才落库。
+        //
+        // 只放在成功分支：失败时若也触发，就会"失败 → 重试 → 再失败"地
+        // 无限打下去。失败的内容会在用户下一次改动时随整批消息一起重发
+        // （接口是幂等的整批 upsert），那正是顶栏提示说的"稍后自动重试"。
+        if (signatureRef.current !== signature) setRetryTick((t) => t + 1);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       } finally {
         inFlightRef.current = false;
-        if (!cancelled) setSaving(false);
+        // **无条件**清标志，不看 cancelled：StrictMode 双跑时第一个 run 会被
+        // cleanup 取消，而第二个 run 因 in-flight 守卫提前返回——若这里挂在
+        // cancelled 上，"保存中…"就永远没人清掉（顶栏从此一直转）。
+        // 在途守卫保证此刻不可能有第二个 persist 在跑，清掉是安全的；
+        // 组件已卸载时 setState 是 no-op。
+        setSaving(false);
       }
     }
 

@@ -85,6 +85,32 @@
     background-size: 200% 100%;
   }
 
+  /* ---------- 对话输入框的滚动条纪律 ----------
+     弹性长高的 textarea 平时不显示滚动条（.chat-input-area）；
+     内容超过弹性上限、真正可以滚动了（.is-scrollable 由组件按量高结果挂上），
+     滚动条才出现——"靠近边框再出现"。细、半透明、圆角，不抢输入内容的注意力。 */
+  .chat-input-area {
+    scrollbar-width: none;
+  }
+  .chat-input-area::-webkit-scrollbar {
+    display: none;
+  }
+  .chat-input-area.is-scrollable {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--foreground) / 0.22) transparent;
+  }
+  .chat-input-area.is-scrollable::-webkit-scrollbar {
+    display: block;
+    width: 6px;
+  }
+  .chat-input-area.is-scrollable::-webkit-scrollbar-thumb {
+    background: hsl(var(--foreground) / 0.18);
+    border-radius: 9999px;
+  }
+  .chat-input-area.is-scrollable::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--foreground) / 0.3);
+  }
+
   /* ---------- 宇宙蓝背景层 ----------
      星云光晕 + 星点 + 细网格，全部由 CSS 渐变合成：
      不引图片（零请求）、不用 canvas / JS（零 hydration 成本、移动端不掉帧）。

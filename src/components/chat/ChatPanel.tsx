@@ -20,7 +20,7 @@ import {
   ModelSwitcher,
   defaultModelOption,
 } from "./ModelSwitcher";
-import { UsageBadge } from "./UsageBadge";
+import { ConversationToDocButton } from "./BlockActions";
 import { MessageList } from "./MessageList";
 import { InputBar } from "./InputBar";
 import { EmptyState } from "./EmptyState";
@@ -426,8 +426,16 @@ function ChatPanelInner({
                 {meta.saving ? "保存中…" : "已保存"}
               </span>
             ) : null}
-            <ModelSwitcher value={model} onChange={setModel} onCatalog={setCatalog} />
-            <UsageBadge usage={meta.totalUsage} />
+            {/* 整会话转文档：会话落库后才有意义（/c/new 早期没有 id 可指）。 */}
+            {activeConversationId ? (
+              <ConversationToDocButton conversationId={activeConversationId} />
+            ) : null}
+            <ModelSwitcher
+              value={model}
+              onChange={setModel}
+              onCatalog={setCatalog}
+              usage={meta.totalUsage}
+            />
             <ThemeToggle />
             {/* 会话角标 + 登出入口（上线前准备方案 §1.1） */}
             <UserMenu />

@@ -34,7 +34,7 @@ export function scheduleFrame(run: () => void): () => void {
  *   - 客户端 fetch /api/chat，按 NDJSON 行解析 `{ delta, done, usage, error }`。
  *   - 助手消息在生成过程中以"空消息 + delta 追加"形式存在；渲染层可据此显示光标。
  *   - 用 AbortController 支持"停止生成"：取消后会保留已吐出文本，并把该条标记为 aborted。
- *   - 总用量在每次收尾帧累加，对应顶部 UsageBadge 的累计输入/输出 token。
+ *   - 总用量在每次收尾帧累加，对应顶栏模型切换器面板里的累计输入/输出 token。
  *
  * 返回值稳定：sendMessage / stop / reset 都用 useCallback 缓存，messages 用不可变更新。
  */

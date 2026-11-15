@@ -1,15 +1,18 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Cpu, Loader2 } from "lucide-react";
+import { Activity, ChevronDown, Cpu, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { ModelCatalog, ModelOption } from "@/lib/chat/types";
+import type { ChatUsage, ModelCatalog, ModelOption } from "@/lib/chat/types";
 
 /**
- * 顶部模型切换器。
+ * 顶部模型切换器 + 用量栏（合并控件）。
+ *
+ * 默认只显示"当前模型"；**鼠标悬浮**（或点击，照顾触屏/键盘）弹出面板——
+ * 动画向下滑出，面板顶部是本会话累计 token，下面才是 Provider / Model 二级清单。
+ * 把用量收进面板而不是常驻顶栏：它是低频信息，常驻会一直抢视觉权重。
  *
  *   - 客户端组件，初始化时 fetch /api/models 拿到 Provider + Model 二级列表。
- *   - 用一个本地 <details> 下拉实现"两级选择"：外层选 Provider，内层选 Model。
  *   - 切换后通过 onChange 把"最终选定的 model"通知父组件（ChatPanel），
  *     ChatPanel 会把它喂给 useChatStream，触发下一次请求走新模型。
  *
@@ -19,6 +22,7 @@ export function ModelSwitcher({
   value,
   onChange,
   onCatalog,
+  usage,
 }: {
   value: ModelOption;
   onChange: (next: ModelOption) => void;
@@ -28,6 +32,8 @@ export function ModelSwitcher({
    * （见 docs/组件签名获取策略.md §6.4）。
    */
   onCatalog?: (catalog: ModelCatalog) => void;
+  /** 本会话累计 token（来自流式收尾帧的累加）。null / 未传时面板里不显示用量区。 */
+  usage?: ChatUsage | null;
 }) {
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [open, setOpen] = useState(false);
@@ -120,7 +126,13 @@ export function ModelSwitcher({
     // min-w-0 + max-w-full：作为 flex 子项时默认 min-width:auto 不可收缩，
     // 在工作台 320px 左栏里会把整行按钮撑出面板、盖住预览区。
     // 有了这两条，按钮才能被压缩，内部文字走 truncate 截断。
-    <div className="relative min-w-0 max-w-full">
+    // onMouseLeave 挂在**容器**上（按钮 + 面板一体）：鼠标从按钮滑进面板不会
+    // 被误判成"离开了"，只有真正离开整个控件才收起。
+    <div
+      className="relative min-w-0 max-w-full"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
       <Button
         variant="outline"
         size="sm"
@@ -142,11 +154,35 @@ export function ModelSwitcher({
       </Button>
 
       {open && (
-        <div
-          className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border bg-popover p-2 shadow-panel-lg"
-          // 点击外部关闭
-          onMouseLeave={() => setOpen(false)}
-        >
+        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border bg-popover p-2 shadow-panel-lg animate-in fade-in-0 slide-in-from-top-2 duration-200">
+          {/* 本会话累计用量：收进面板的第一节。0 token 时也显示，保持结构稳定。 */}
+          {usage ? (
+            <div className="mb-2 rounded-lg bg-secondary/70 px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <Activity className="size-3" aria-hidden />
+                本会话累计
+              </div>
+              <div className="mt-1.5 grid grid-cols-3 gap-2 text-center">
+                {[
+                  { label: "输入", value: usage.inputTokens },
+                  { label: "输出", value: usage.outputTokens },
+                  {
+                    label: "合计",
+                    value: usage.inputTokens + usage.outputTokens,
+                  },
+                ].map((item) => (
+                  <div key={item.label}>
+                    <div className="font-mono text-sm text-foreground">
+                      {item.value.toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">
+                      {item.label} tokens
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {loading && (
             <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />

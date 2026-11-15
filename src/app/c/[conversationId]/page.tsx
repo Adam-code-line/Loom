@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 
 import { ChatPanel } from "@/components/chat/ChatPanel";
@@ -36,9 +36,12 @@ export default async function ConversationPage({
   const isNew = conversationId === "new";
 
   // 归属过滤（上线前准备方案 §1.3）：middleware 已把无 cookie 的访客送去 /login，
-  // 这里再取一次真实会话——cookie 存在但会话已失效时同样按未登录处理。
+  // 这里再取一次真实会话——cookie 存在但会话已失效时送登录页而非 404（可恢复）。
   const user = await sessionUser();
-  if (!user) notFound();
+  if (!user) {
+    const next = isNew ? "/c/new" : `/c/${conversationId}`;
+    redirect(`/login?next=${encodeURIComponent(next)}`);
+  }
 
   // 消息不在这里取了：改由客户端 useQuery 拿（服务端预取 + hydrate，见下）。
   // 这里只回答两件事：会话在不在、标题与模型这类元信息是什么。

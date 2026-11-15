@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, FileText, MessageSquare, Plus } from "lucide-react";
 
 import { LogoMark } from "@/components/brand/Logo";
@@ -30,8 +30,9 @@ const RECENT_DOCS = 6;
 
 export default async function ProjectsPage() {
   // 归属过滤（上线前准备方案 §1.3）：项目页三类产物都只看自己的。
+  // 会话失效 → 送登录页而非 404（可恢复；middleware 只探 cookie 存在性）。
   const user = await sessionUser();
-  if (!user) notFound();
+  if (!user) redirect("/login?next=%2Fprojects");
 
   const [conversations, artifactRows, docRows, docTotal] = await Promise.all([
     prisma.conversation.findMany({

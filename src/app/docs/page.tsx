@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
 import { ArrowLeft, ChevronLeft, ChevronRight, FileText, MessageSquare, Search, X } from "lucide-react";
 
@@ -52,9 +52,19 @@ export default async function DocsPage({
   const includeSub = params.sub !== "0";
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
 
-  // 归属过滤（上线前准备方案 §1.3）：文档列表只看自己的；会话已失效按未登录处理。
+  // 归属过滤（上线前准备方案 §1.3）：文档列表只看自己的。
+  // 会话失效（cookie 过期 / 换库后旧 cookie）→ 送登录页，而不是 404——
+  // middleware 只探 cookie 存在性，真正的会话验证在这里，失效必须是可恢复的。
   const user = await sessionUser();
-  if (!user) notFound();
+  if (!user) {
+    const next = new URLSearchParams();
+    if (q) next.set("q", q);
+    if (folder) next.set("folder", folder);
+    if (tag) next.set("tag", tag);
+    if (page > 1) next.set("page", String(page));
+    const nextQuery = next.toString();
+    redirect(`/login?next=${encodeURIComponent(`/docs${nextQuery ? `?${nextQuery}` : ""}`)}`);
+  }
 
   const [folderRows, grouped] = await Promise.all([
     prisma.folder.findMany({

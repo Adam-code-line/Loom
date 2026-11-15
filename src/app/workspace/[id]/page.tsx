@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 
 import { WorkspaceShell } from "@/components/workspace/WorkspaceShell";
 import { prisma } from "@/lib/db";
@@ -24,8 +24,9 @@ export default async function WorkspacePage({
 }) {
   const { id } = await params;
   // 归属过滤：别人的工件按"不存在"走空状态（不暴露存在性）。
+  // 会话失效 → 送登录页而非 404（可恢复；middleware 只探 cookie 存在性）。
   const user = await sessionUser();
-  if (!user) notFound();
+  if (!user) redirect(`/login?next=${encodeURIComponent(`/workspace/${id}`)}`);
   const row = await prisma.artifact.findFirst({ where: { id, ownerId: user.id } });
 
   return (

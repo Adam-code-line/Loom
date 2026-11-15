@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { ArrowLeft, Download, FileText } from "lucide-react";
 
 import { DocActions } from "@/components/docs/DocActions";
@@ -35,9 +35,10 @@ export default async function DocPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  // 归属过滤：别人的文档按"不存在"处理（middleware 挡了无 cookie 的，这里兜会话失效）。
+  // 归属过滤：别人的文档按"不存在"处理。
+  // 会话失效（cookie 过期 / 换库后的旧 cookie）→ 送登录页而非 404，保证可恢复。
   const user = await sessionUser();
-  if (!user) notFound();
+  if (!user) redirect(`/login?next=${encodeURIComponent(`/docs/${id}`)}`);
   const row = await prisma.document.findFirst({ where: { id, ownerId: user.id } });
 
   if (!row) {

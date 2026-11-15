@@ -14,6 +14,7 @@
     "postinstall": "prisma generate",
     "log:emit-stats": "tsx verify/emit-stats.ts",
     "db:status": "tsx scripts/db-status.ts",
+    "ctx:check": "tsx scripts/context-status.ts",
     "db:studio": "prisma studio",
     "db:psql": "D:\\PostgreSQL\\18\\bin\\psql.exe -U postgres -d loom",
     "db:generate": "prisma generate",

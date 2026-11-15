@@ -72,6 +72,8 @@ pnpm db:status               # 连通性 + 各表行数；排查问题先跑它
 pnpm db:studio               # Prisma Studio：浏览器里看/改数据
 pnpm db:psql                 # 进 psql（提示输密码）
 pnpm db:generate             # 生成 Prisma Client（改 schema 后必做，首次克隆也要）
+pnpm ctx:check               # 上下文子系统体检：语义模型来源 + embedding 端点连通/模型/维度，
+                             # 失败输出直接给修复命令（含 Ollama 进程早于 OLLAMA_MODELS 的坑）
 pnpm db:migrate              # 建迁移并应用（改 schema 走这个）
 pnpm db:push                 # 直接同步表结构，不留迁移历史（开发期图快）
 pnpm db:reset                # 清空重建（有确认提示，别一路回车）

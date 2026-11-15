@@ -16,7 +16,9 @@ import type { DocumentRow } from "../src/lib/db-mappers";
 import { docWriteData, toDocSummary } from "../src/lib/db-mappers";
 import {
   appendSection,
+  composeConversationDraft,
   composeDraft,
+  conversationSection,
   escapeFences,
   mergeIntoDoc,
   titleFromAnswer,
@@ -193,6 +195,64 @@ check(
 check(
   "appendSection 对空内容与空追加都保持幂等",
   appendSection("", "x") === "x" && appendSection("x", "") === "x" && appendSection("", "") === "",
+);
+
+/* --------------------- 6. 整会话定稿（会话级一键转文档） --------------------- */
+
+const turns = [
+  { role: "user" as const, content: PROMPT },
+  { role: "assistant" as const, content: ANSWER },
+  { role: "user" as const, content: "再补充一句结论。" },
+  { role: "assistant" as const, content: "结论：Q4 营收环比 +12%。" },
+  { role: "user" as const, content: "   \n\n " }, // 空消息：不占分隔线
+];
+
+const whole = composeConversationDraft({ title: "Q3 复盘对话", messages: turns })!;
+check(
+  "整会话：提问渲染成引用块、回答原样搬、每条消息间 --- 分隔、空消息被跳过",
+  whole.content.startsWith(`> ${PROMPT}\n\n---\n\n## 季度复盘`) &&
+    whole.content.endsWith("结论：Q4 营收环比 +12%。") &&
+    (whole.content.match(/---/g) ?? []).length === 3,
+  whole.content.replace(/\n/g, "\\n").slice(0, 80),
+);
+check(
+  "整会话标题用会话标题（它本来就是第一句提问的截断，对全段对话最诚实）",
+  whole.title === "Q3 复盘对话",
+  whole.title,
+);
+
+const fenceTurn = composeConversationDraft({
+  title: "t",
+  messages: [{ role: "user", content: PROMPT_WITH_FENCE }, { role: "assistant", content: "好的。" }],
+})!;
+check(
+  "整会话里用户提问的围栏同样被转义（与单条定稿同一规矩）",
+  parseBlocks(fenceTurn.content).every((block) => block.kind === "markdown"),
+  parseBlocks(fenceTurn.content).map((block) => block.kind).join(","),
+);
+
+check(
+  "全部消息为空的会话不产出文档",
+  composeConversationDraft({ title: "t", messages: [{ role: "user", content: "  " }] }) === null,
+);
+
+check(
+  "conversationSection：用户消息走引用+转义、回答原样、空内容返回 null",
+  conversationSection("user", PROMPT) === quoteOf(PROMPT) &&
+    conversationSection("assistant", "答案") === "答案" &&
+    conversationSection("user", " ") === null,
+);
+/** 与 compose 内部的 quote 同形态（这里只是断言辅助）。 */
+function quoteOf(text: string): string {
+  return text.split("\n").map((line) => (line ? `> ${line}` : ">")).join("\n");
+}
+
+check(
+  "超长会话标题截断到 40 字（与单条定稿同一上限）",
+  composeConversationDraft({
+    title: "很".repeat(41),
+    messages: [{ role: "assistant", content: "正文" }],
+  })!.title === `${"很".repeat(40)}…`,
 );
 
 /* ------------------------- 6. 映射层 ------------------------- */

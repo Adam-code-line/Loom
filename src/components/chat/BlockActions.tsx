@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, FilePlus2, Loader2, Pencil, X } from "lucide-react";
+import { ArrowUpRight, FilePlus2, FileStack, Loader2, Pencil, X } from "lucide-react";
 
 import { createAndSave } from "@/lib/artifacts/store";
 import { draftFromBlock, draftFromBlocks } from "@/lib/artifacts/promote";
@@ -170,6 +170,73 @@ export function MessageToDocButton({ messageId }: { messageId: string }) {
       </button>
       {error ? (
         <span className="mt-2 max-w-40 truncate text-[11px] text-destructive" title={error}>
+          {error}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * 整个会话 → 一份文档（会话级一键定稿）。
+ *
+ * 与单条「存为文档」的分工：单条是"这一条回答进草稿"；这个是**兜底收口**——
+ * 不想逐条点的时候，一键把全部问答按时间序合并进同一份会话草稿。
+ * 服务端按 messageId 去重：单条定稿收过的内容不会灌第二遍，之后新增的
+ * 问答再点一次就补进来，所以可以反复点（增量补全，不是重复拷贝）。
+ *
+ * 放顶栏而不是消息上：它是"会话级"动作，与消息无关；图标按钮省顶栏空间，
+ * 语义靠 title 提示。
+ */
+export function ConversationToDocButton({
+  conversationId,
+}: {
+  conversationId: string;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId, inbox: true }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { document?: { id?: string } };
+      if (!data.document?.id) throw new Error("服务端没有返回文档 id");
+      router.push(`/docs/${data.document.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "保存失败");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        onClick={() => void save()}
+        disabled={busy}
+        title="把整个会话存成一篇文档（全部问答按顺序合并进本会话草稿，可在文档页移出草稿正式化）"
+        className="inline-flex items-center justify-center rounded-lg p-1.5 text-muted-foreground transition hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+      >
+        {busy ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          <FileStack className="size-4" />
+        )}
+      </button>
+      {error ? (
+        <span className="absolute right-0 top-full mt-1 max-w-56 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] text-destructive shadow-panel">
           {error}
         </span>
       ) : null}

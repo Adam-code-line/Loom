@@ -120,6 +120,46 @@ export function composeDraft(input: ComposeInput): ComposedDraft | null {
   };
 }
 
+/**
+ * 会话定稿里一条消息的形态（会话级与单条级共用）：
+ * 用户消息渲染成引用块（提问里的围栏照常转义），AI 回答原样搬。
+ * 空消息返回 null——空白内容不占分隔线。
+ */
+export function conversationSection(
+  role: "user" | "assistant",
+  content: string,
+): string | null {
+  const text = content.trim();
+  if (!text) return null;
+  return role === "user" ? quote(escapeFences(text)) : text;
+}
+
+/**
+ * 整个会话 → 一份文档草稿（会话级一键定稿）。
+ *
+ * 与 composeDraft 的分工：单条定稿是"一条回答 + 它的提问"，
+ * 这里的输入是**全部消息按时间序**——用户提问一律引用块（能分清"谁说的"），
+ * 回答原样搬，问答之间用 --- 分隔。标题直接用会话标题：
+ * 会话标题本来就是第一句提问的截断，对"整段对话讲了什么"是最诚实的概括。
+ * 全部消息都为空时返回 null（存一份空文档没有意义）。
+ */
+export function composeConversationDraft(input: {
+  title: string;
+  messages: ReadonlyArray<{ role: "user" | "assistant"; content: string }>;
+}): ComposedDraft | null {
+  let content = "";
+  for (const message of input.messages) {
+    const section = conversationSection(message.role, message.content);
+    if (!section) continue;
+    content = appendSection(content, section);
+  }
+  if (!content) return null;
+
+  const base = input.title.trim() || "未命名文档";
+  const title = base.length > MAX_TITLE ? `${base.slice(0, MAX_TITLE)}…` : base;
+  return { title, content };
+}
+
 /** 追加一段内容；已有内容为空时不带分隔线。 */
 export function appendSection(content: string, section: string): string {
   const base = content.trim();

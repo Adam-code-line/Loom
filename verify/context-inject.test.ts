@@ -1,0 +1,143 @@
+/**
+ * P2 上下文注入自检（docs/上下文系统设计.md §5.1/§5.3）：纯逻辑，不需要 API Key。
+ *
+ *   npx vitest run verify/context-inject.test.ts
+ *
+ * 覆盖：
+ *   1. L1 意图判定：文档意图命中、闲聊/代码/翻译被负向规则拦下
+ *   2. L2 预算裁剪：预算内全给、超预算丢片段/丢文档、骨架行优先
+ *   3. source 块协议：示例能解析成块（few-shot 底线）、schema 形状
+ */
+import { describe, expect, it } from "vitest";
+
+import { decideContextIntent } from "../src/lib/chat/context-intent";
+import { renderContextPack, PACK_HEADER, DOC_LINE_BUDGET, type PackSource } from "../src/lib/chat/context-pack-render";
+import { parseBlocks } from "../src/lib/chat/blocks-parser";
+import { blockExampleJson } from "../src/lib/chat/block-examples";
+import { ensureExtensions } from "../src/lib/extensions/loader";
+
+ensureExtensions();
+
+// ── 1. L1 意图判定 ──────────────────────────────────────────────
+describe("decideContextIntent", () => {
+  it("「聊聊今天要做的事」命中（§5.2 的目标场景）", () => {
+    const d = decideContextIntent("聊聊今天要做的事");
+    expect(d.search).toBe(true);
+    expect(d.reason).toMatch(/^positive:(time|plan)$/);
+  });
+
+  it("文档意图：计划 / 总结 / 上次说的 / 我的笔记", () => {
+    for (const text of ["帮我整理一下计划", "总结一下之前的讨论", "我上次说的方案进展如何", "我的笔记里有没有关于定价的"]) {
+      expect(decideContextIntent(text).search, text).toBe(true);
+    }
+  });
+
+  it("负向规则：代码 / 翻译 / 闲聊不查", () => {
+    for (const text of ["写一个防抖函数", "把这段话翻译成英文", "你好", "帮我调试这个报错"]) {
+      const d = decideContextIntent(text);
+      expect(d.search, `${text} -> ${d.reason}`).toBe(false);
+      expect(d.reason.startsWith("negative:"), text).toBe(true);
+    }
+  });
+
+  it("混合句负向优先：「写个总结的代码」不查文档", () => {
+    expect(decideContextIntent("写个总结的代码").search).toBe(false);
+  });
+
+  it("无命中默认不查（保守：不滥注入）", () => {
+    expect(decideContextIntent("1+1等于几").search).toBe(false);
+    expect(decideContextIntent("").search).toBe(false);
+  });
+});
+
+// ── 2. L2 预算裁剪 ──────────────────────────────────────────────
+function sourceOf(id: string, chunkLen: number, chunkCount = 2): PackSource {
+  return {
+    docId: id,
+    title: `文档 ${id}`,
+    docKind: "note",
+    tags: ["测试"],
+    summary: `${id} 的摘要文本`,
+    chunks: Array.from({ length: chunkCount }, (_, i) => `${id} 片段${i} `.padEnd(chunkLen, "内容")),
+  };
+}
+
+describe("renderContextPack", () => {
+  it("预算充足：全量注入，含溯源标记与片段", () => {
+    const pack = renderContextPack([sourceOf("a", 50), sourceOf("b", 50)], 8000);
+    expect(pack.text).toBeTruthy();
+    expect(pack.docIds).toEqual(["a", "b"]);
+    expect(pack.droppedChunks).toBe(0);
+    expect(pack.droppedDocs).toBe(0);
+    expect(pack.text).toContain("【用户上下文】");
+    expect(pack.text).toContain("docId=a");
+    expect(pack.text).toContain("《文档 a》");
+  });
+
+  it("超预算：丢片段（droppedChunks > 0），骨架行仍在", () => {
+    // 预算 = 头部 + 300：够放三篇骨架行（每篇约 40 字），不够再放多少片段
+    // （每片段截到 220 字左右）——恰好落在"片段开始被丢"的区间。
+    const pack = renderContextPack(
+      [sourceOf("a", 1000), sourceOf("b", 1000), sourceOf("c", 1000)],
+      PACK_HEADER.length + 300,
+    );
+    expect(pack.text).toBeTruthy();
+    expect(pack.droppedChunks).toBeGreaterThan(0);
+    // 骨架行（标题 + docId）保住——这是"骨架优先于片段"的契约。
+    expect(pack.text).toContain("docId=");
+    expect(pack.text).toContain("《文档 a》");
+  });
+
+  it("预算极端紧张：丢整篇文档（droppedDocs），且按相关度保队头", () => {
+    // 预算 = 头部 + 70：只够第一篇的骨架行，第二篇起整篇丢弃。
+    const pack = renderContextPack(
+      [sourceOf("a", 50), sourceOf("b", 50), sourceOf("c", 50)],
+      PACK_HEADER.length + 70,
+    );
+    expect(pack.docIds.length).toBeLessThan(3);
+    expect(pack.droppedDocs).toBe(3 - pack.docIds.length);
+    // 队头（相关度最高的）一定在。
+    expect(pack.docIds[0]).toBe("a");
+  });
+
+  it("预算小到连头部都放不下：什么都不注（text=null）", () => {
+    const pack = renderContextPack([sourceOf("a", 50)], 100);
+    expect(pack.text).toBeNull();
+    expect(pack.docIds).toEqual([]);
+    expect(pack.droppedDocs).toBe(1);
+  });
+
+  it("超长片段截断到 DOC_LINE_BUDGET 而不是整段塞入", () => {
+    const pack = renderContextPack([sourceOf("a", DOC_LINE_BUDGET + 400, 1)], 8000);
+    expect(pack.text).toContain("…");
+    // 截断后的片段行不超过骨架预算 + 头部。
+    expect(pack.chars).toBeLessThan(8000);
+  });
+});
+
+// ── 3. source 块协议 ────────────────────────────────────────────
+describe("source 块", () => {
+  it("注册表的 example 能解析成 source 块（few-shot 底线）", () => {
+    const json = blockExampleJson("source");
+    expect(json).toBeTruthy();
+    const blocks = parseBlocks(`\`\`\`source\n${json}\n\`\`\``);
+    expect(blocks.length).toBe(1);
+    expect(blocks[0].kind).toBe("source");
+  });
+
+  it("手写负载（带 kind/id）能解析且带溯源字段", () => {
+    const blocks = parseBlocks(
+      '```source\n{"kind":"source","id":"s1","title":"Q3 规划","docId":"doc_x7k2m9"}\n```',
+    );
+    expect(blocks.length).toBe(1);
+    expect(blocks[0].kind).toBe("source");
+    const b = blocks[0] as unknown as Record<string, unknown>;
+    expect(b.title).toBe("Q3 规划");
+    expect(b.docId).toBe("doc_x7k2m9");
+  });
+
+  it("缺 docId 的负载校验失败，降级成 markdown（不产出坏 source 块）", () => {
+    const blocks = parseBlocks('```source\n{"kind":"source","id":"s1","title":"只有标题"}\n```');
+    expect(blocks.some((b) => b.kind === "source")).toBe(false);
+  });
+});

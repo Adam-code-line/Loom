@@ -141,7 +141,9 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
   try {
     const row = await prisma.document.update({ where: { id }, data });
     // 正文变了 → 5s 防抖后重生成语义字段（哈希判据在生成侧兜底：没实质变化不会真跑）。
-    if (typeof body?.content === "string") {
+    // 移出草稿（inbox → false）也必须排：草稿期生成入口全部跳过（省 API 调用），
+    // 正式化是它第一次获得语义/切片的时机——不排的话 AI 字段永远不会出现。
+    if (typeof body?.content === "string" || body?.inbox === false) {
       scheduleSemantics(id, SEMANTICS_DEBOUNCE_MS);
     }
     return Response.json({ document: toDoc(row) });

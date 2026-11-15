@@ -129,7 +129,10 @@ async function complete(model: ResolvedModel, messages: ChatMessage[]): Promise<
       model: model.model,
       messages,
       temperature: 0.2,
-      maxTokens: 400,
+      // 注意：思考型模型（如 DeepSeek V4 系列，默认开思考）的思考 token 也计入
+      // 输出预算——预算太小会出现"全文为空"（思考耗尽预算，答案没生成），
+      // 表现为 invalid_output。JSON 答案本身很小，给思考留足余量即可。
+      maxTokens: 2048,
       signal: controller.signal,
     } satisfies ChatOptions);
     let text = "";

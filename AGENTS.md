@@ -47,6 +47,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 图标 | lucide-react | |
 | 校验 | Zod 3 | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生 |
 | LLM | Vercel AI SDK 3 + `@ai-sdk/{openai,anthropic,google}` | 另有自写的 OpenAI-兼容适配，覆盖任意网关 |
+| Embedding | **Ollama 自托管**（OpenAI-兼容 `/v1/embeddings` 端点，自写 fetch，**不引 SDK**） | 本地配 `nomic-embed-text` / `bge-m3`；配置 `CUSTOM_OPENAI_EMBEDDING_URL/MODEL/DIM`（云端 OpenAI 兼容网关同样可用）。**DIM 必须部署期定死**（换模型 = 全量重算，有幂等回填脚本）；向量主路 pgvector HNSW、降级进程内余弦。见 `docs/上下文系统实现记录.md` §3 |
 | 数据 | Prisma 5 + PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，`docker-compose.yml`） | 15 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5），指向 `localhost:5433`（避开 Windows 服务版 PG 的 5432）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
@@ -634,7 +635,8 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/scene3d体素结构扩展方案.md` | 想让 AI 表达 Minecraft 式方块结构时（scene3d 的体素扩展：ASCII 分层 + 图例，**P1+P2 已实施 2026-11-07**） |
 | `docs/上线前准备方案.md` | 上线/内测前的准备：多用户隔离、chat 防护、环境管理、运维与合规（**P1 已实施 2026-11-08**；**P2 进行中**：临时演示部署 §八 + zod 4 升级 §7.1） |
 | `docs/自托管与SaaS部署方案.md` | 部署形态：自托管怎么实现/将怎么 Docker 化、SaaS 主路（我部署运营、用户即开即用）、两种模式环境变量对照、任务清单 |
-| `docs/上下文系统设计.md` | **阶段四开工方案（未实施）**：对话→文档→语义化→混合检索→上下文注入对话；做 summary/chunk/向量/注入前必读，外部源只留接口 |
+| `docs/上下文系统设计.md` | **阶段四开工方案（P0–P2 已实施 2026-11-15）**：对话→文档→语义化→混合检索→上下文注入对话；做 summary/chunk/向量/注入前必读，外部源只留接口 |
+| `docs/上下文系统实现记录.md` | 动语义生成 / 切片 / embedding / 混合检索 / 注入链路时（**P0–P2 实施记录**：全流程图、时序图、踩坑、与设计的偏差） |
 | `scripts/demo.ps1` | 临时演示部署：一键起隧道出公网链接（`pnpm demo`，前置与原理见方案 §八） |
 | `docs/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
 | `PLAN.md` | 里程碑进度 |

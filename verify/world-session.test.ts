@@ -4,7 +4,7 @@
  *   npx vitest run verify/world-session.test.ts
  *
  * 覆盖（docs/世界块能力方案.md §九 的批 1 部分）：
- *   1. 会话层：ensureWorld / travel / bag / score / 订阅 / 环境隔离
+ *   1. 会话层：ensureWorld / travel / 订阅 / 环境隔离 / 旧存档兼容
  *   2. 持久化：localStorage 恢复（模拟刷新）+ LRU 20 世界淘汰最旧
  *   3. 房间注册表：先到者胜 / 卸载退回 / pendingEntry 读后即清
  *   4. 协议：world/room/doors 的 superRefine 自洽规则（自愈循环靠它）
@@ -19,8 +19,6 @@ import {
 } from "../src/lib/chat/blocks-schema";
 import {
   _resetForTests,
-  addBag,
-  bagCount,
   buildRoomDef,
   ensureWorld,
   getRoom,
@@ -29,7 +27,6 @@ import {
   isCurrentRoomOwner,
   registerRoom,
   setPendingEntry,
-  setRoomScore,
   subscribeWorld,
   takePendingEntry,
   travel,
@@ -85,7 +82,7 @@ withTick(() => {
   );
 });
 
-// 订阅：travel / addBag / setRoomScore 都要通知
+// 订阅：travel 要通知
 _resetForTests();
 withTick(() => {
   ensureWorld("chat", "w2", "living");
@@ -117,31 +114,6 @@ withTick(() => {
     "travel 后快照换新引用（否则 useSyncExternalStore 不重渲染）",
     after?.position === "kitchen" && before !== after,
   );
-  const bagBefore = getWorld("chat", "w8");
-  addBag("chat", "w8", "red-key", 1);
-  check("addBag 后快照换新引用", getWorld("chat", "w8") !== bagBefore);
-  const scoreBefore = getWorld("chat", "w8");
-  setRoomScore("chat", "w8", "living", 5);
-  check("setRoomScore 后快照换新引用", getWorld("chat", "w8") !== scoreBefore);
-});
-
-// 背包与记分
-_resetForTests();
-withTick(() => {
-  ensureWorld("chat", "w3", "living");
-  addBag("chat", "w3", "red-key", 1);
-  addBag("chat", "w3", "red-key", 1);
-  check("addBag 累计 + bagCount 读取", bagCount("chat", "w3", "red-key") === 2);
-  addBag("chat", "w3", "red-key", -1);
-  check("扣减后剩 1", bagCount("chat", "w3", "red-key") === 1);
-  addBag("chat", "w3", "red-key", -1);
-  check("扣到 0 删键（不留 0 值垃圾）", bagCount("chat", "w3", "red-key") === 0);
-  addBag("chat", "w3", "coin", -5);
-  check("扣成负数也删键", bagCount("chat", "w3", "coin") === 0);
-  setRoomScore("chat", "w3", "living", 10);
-  setRoomScore("chat", "w3", "living", 4);
-  setRoomScore("chat", "w3", "living", 7);
-  check("setRoomScore 只升不降（进度乐观原则）", getWorld("chat", "w3")?.scoreByRoom.living === 10);
 });
 
 // 环境隔离
@@ -162,14 +134,21 @@ _resetForTests();
 withTick(() => {
   ensureWorld("chat", "w5", "living");
   travel("chat", "w5", "kitchen");
-  addBag("chat", "w5", "red-key", 1);
   // 模拟刷新：清内存态，localStorage 保留
   _resetForTests();
   const restored = ensureWorld("chat", "w5", "living");
-  check(
-    "刷新后恢复：position 与背包从 localStorage 回来",
-    restored.position === "kitchen" && bagCount("chat", "w5", "red-key") === 1,
+  check("刷新后恢复：position 从 localStorage 回来", restored.position === "kitchen");
+});
+
+// 旧存档兼容：玩法层下线前的存档带着 bag / scoreByRoom 字段，结构宽容读入
+_resetForTests();
+withTick(() => {
+  storeMap.set(
+    "loom.world.v1.chat.w9",
+    JSON.stringify({ worldId: "w9", position: "hall", bag: { "red-key": 1 }, scoreByRoom: { hall: 7 }, updatedAt: 1000 }),
   );
+  const restored = ensureWorld("chat", "w9", "living");
+  check("旧存档（含已下线的 bag/scoreByRoom）宽容读入，position 正常恢复", restored.position === "hall");
 });
 
 // LRU：第 21 个世界淘汰最旧的
@@ -334,22 +313,12 @@ const basePayload = {
 }
 
 {
-  const reward = Scene3dPayloadSchema.safeParse({
+  // 玩法层下线后 payload 不再认识 rules：未知字段被 strip（结构宽容），块照常解析
+  const legacy = Scene3dPayloadSchema.safeParse({
     ...basePayload,
-    objects: [{ geometry: "box", collectible: 1, position: [0, 0, 0] }],
-    rules: { mode: "move", win: { collectAll: true }, reward: { item: "red-key", count: 1 } },
+    rules: { mode: "move", win: { collectAll: true }, reward: { item: "red-key" } },
   });
-  check(
-    "rules.reward 合法（条件门的钥匙来源）",
-    reward.success,
-    reward.success ? "" : reward.error.issues.map((i) => i.message).join(";"),
-  );
-  const badReward = Scene3dPayloadSchema.safeParse({
-    ...basePayload,
-    objects: [{ geometry: "box", collectible: 1, position: [0, 0, 0] }],
-    rules: { mode: "move", win: { collectAll: true }, reward: { item: "Red Key" } },
-  });
-  check("reward.item 带空格/大写被拒（与 ROOM_ID_RE 同款字符集）", !badReward.success);
+  check("旧玩法 payload（带 rules）宽容读入且字段被剥离", legacy.success);
 }
 
 {

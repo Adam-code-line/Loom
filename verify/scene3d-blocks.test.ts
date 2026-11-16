@@ -22,9 +22,7 @@ import type { Scene3dMapT, Scene3dObjectT, Scene3dPayloadT } from "../src/lib/ch
 import {
   CAMERA_MIN_DIST,
   collectCameraOccluders,
-  collectGameEntities,
   collectObstacles,
-  createGameState,
   DEFAULT_PLAYER_RADIUS,
   deriveCameraRig,
   findFreeSpot,
@@ -36,7 +34,6 @@ import {
   penetrationDepth,
   playerRadius,
   rectWalls,
-  stepGame,
   stepPlayer,
   unstick,
 } from "../src/components/render/scene3d/engine";
@@ -670,7 +667,9 @@ check(
 );
 
 /* ================================================================
- * 10. G2 玩法包：地图字符编码 + 规则状态机（方案 §八）
+ * 10. G2 格子地图：字符编码 + 边界墙（方案 §八）
+ * 说明：玩法层（collectible / hazard / rules 状态机）已于 2026-11-16 下线，
+ * 地图保留为"按格子排布关卡"的布局原语；10.3 状态机断言一并删除。
  * ================================================================ */
 
 /* ---- 10.1 地图字符画展开：居中坐标 + 宽容策略 ---- */
@@ -679,7 +678,7 @@ const g2Map: Scene3dMapT = {
   cell: 1,
   legend: {
     W: { geometry: "box", params: { width: 1, height: 1, depth: 1 }, color: "neutral-600", solid: true },
-    C: { geometry: "sphere", params: { radius: 0.3 }, color: "brand", collectible: 10 },
+    C: { geometry: "sphere", params: { radius: 0.3 }, color: "brand" },
   },
   rows: ["WCW", "WWW"],
 };
@@ -694,7 +693,7 @@ check(
   JSON.stringify(parsed.map((o) => o.position)),
 );
 check("地图展开：实体 y 贴地（sphere → radius 0.3；box → height/2）", Math.abs(parsed[1]!.position![1]! - 0.3) < 1e-9 && Math.abs(parsed[0]!.position![1]! - 0.5) < 1e-9);
-check("图例模板字段原样保留（solid / collectible 随模板展开）", parsed[1]!.collectible === 10 && parsed[0]!.solid === true);
+check("图例模板字段原样保留（color / solid 随模板展开）", parsed[1]!.color === "brand" && parsed[0]!.solid === true);
 check(
   "宽容策略：图例外字符、\".\" 与空格都当空位（\"W.W X W\" → 3 个 W）",
   parseGameMap({ cell: 1, legend: { W: g2Map.legend.W }, rows: ["W.W X W"] }).length === 3,
@@ -703,10 +702,6 @@ check(
   "cell 生效：cell=2 时列距翻倍",
   Math.abs(parseGameMap({ ...g2Map, cell: 2 })[0]!.position![0]! + 2) < 1e-9,
 );
-
-// 地图实体与玩法实体抽取对齐：id = 世界对象列表序号
-const mapEntities = collectGameEntities(parsed);
-check("地图 collectible → 玩法实体（id=1, value=10）", mapEntities.length === 1 && mapEntities[0]!.id === 1 && mapEntities[0]!.value === 10);
 
 /* ---- 10.2 矩形边界墙：外圈 4 盒、不侵入玩地 ---- */
 
@@ -727,54 +722,7 @@ check(
   JSON.stringify(walls),
 );
 
-/* ---- 10.3 状态机：固定输入序列 → 终态（确定性核心） ---- */
-
-const mkEnts = (): Scene3dObjectT[] => [
-  { geometry: "sphere", params: { radius: 0.3 }, position: [-2, 0.3, 0], collectible: 10, name: "金币甲" },
-  { geometry: "sphere", params: { radius: 0.3 }, position: [-4, 0.3, 0], collectible: 5, name: "金币乙" },
-];
-const g2Rules = { mode: "move" as const, win: { score: 15 } };
-// speed 10 × dt 0.1 = 每帧 1 单位：2 帧到 (−2,0)，4 帧收齐 → 15 分胜
-const gs0 = createGameState({ x: 0, z: 0 }, collectGameEntities(mkEnts()), g2Rules, { obstacles: [] });
-const gs1 = stepGame(gs0, { x: -1, z: 0 }, 0.1, 10);
-const gs2 = stepGame(gs1, { x: -1, z: 0 }, 0.1, 10);
-const gs3 = stepGame(gs2, { x: -1, z: 0 }, 0.1, 10);
-const gs4 = stepGame(gs3, { x: -1, z: 0 }, 0.1, 10);
-check("移动 1 帧到 (−1,0)：未触碰，分数 0", Math.abs(gs1.pos.x + 1) < 1e-9 && gs1.score === 0);
-check("2 帧吃到第一枚：+10 分、实体离场", gs2.score === 10 && gs2.remaining.length === 1);
-check("4 帧收齐：15 分 ≥ 目标 → won", gs4.score === 15 && gs4.status === "won", JSON.stringify(gs4));
-check("纯函数：原状态不被污染（score 0、实体 2 枚）", gs0.score === 0 && gs0.remaining.length === 2);
-check("终局冻结：won 后 stepGame 返回同一引用", stepGame(gs4, { x: 1, z: 0 }, 0.1, 10) === gs4);
-
-// hazard 触碰即判负（speed 20 × dt 0.1 = 2 单位，正好踩上）
-const hz = createGameState(
-  { x: 0, z: 0 },
-  collectGameEntities([{ geometry: "sphere", params: { radius: 0.3 }, position: [2, 0.3, 0], hazard: true }]),
-  { mode: "move" as const, win: { score: 1 } },
-  { obstacles: [] },
-);
-check(
-  "hazard 判负：踩上危险物 → lost，即使 win 条件未达成",
-  stepGame(hz, { x: 1, z: 0 }, 0.1, 20).status === "lost",
-);
-
-// collectAll：收完即胜（不需要分数目标）
-const ca0 = createGameState(
-  { x: 0, z: 0 },
-  collectGameEntities([{ geometry: "sphere", params: { radius: 0.3 }, position: [-1, 0.3, 0], collectible: 3 }]),
-  { mode: "move" as const, win: { collectAll: true } },
-  { obstacles: [] },
-);
-const ca1 = stepGame(ca0, { x: -1, z: 0 }, 0.1, 10);
-check("collectAll 胜利：收集清空 → won（score 3）", ca1.status === "won" && ca1.score === 3);
-
-// 限时：倒数到 0 判负；暂停（不调 stepGame）时不流逝
-const tl0 = createGameState({ x: 0, z: 0 }, [], { mode: "move" as const, win: { score: 100 }, timeLimit: 5 }, { obstacles: [] });
-let tl = tl0;
-for (let i = 0; i < 50; i++) tl = stepGame(tl, { x: 0, z: 0 }, 0.1, 10);
-check("限时判负：5 秒 × 50 帧 dt 0.1 → timeLeft 0 → lost", tl.status === "lost" && tl.timeLeft === 0);
-
-/* ---- 10.4 schema 契约：rules / map 的参数自洽拦截 ---- */
+/* ---- 10.4 schema 契约：map 的参数自洽拦截 ---- */
 
 const g2Base = {
   controls: { move: "wasd", camera: "topdown", speed: 4 },
@@ -787,19 +735,12 @@ const pG2ok = Scene3dPayloadSchema.safeParse({
     cell: 1,
     legend: {
       W: { geometry: "box", params: { width: 1, height: 1, depth: 1 }, solid: true },
-      C: { geometry: "sphere", params: { radius: 0.3 }, collectible: 10 },
+      C: { geometry: "sphere", params: { radius: 0.3 }, color: "brand" },
     },
     rows: ["WWW", "W.W", "WCW", "WWW"],
   },
-  rules: { mode: "move", win: { score: 10 }, timeLimit: 60 },
 });
-check("合法 G2 payload（纯地图 + rules）通过", pG2ok.success);
-check("mode 缺省默认 move（schema 不撒谎：枚举只收已实现的）", pG2ok.success && pG2ok.data.rules!.mode === "move");
-check(
-  "rules 不配 controls → 拒（玩法构件没有输入就是死局）",
-  !Scene3dPayloadSchema.safeParse({ ...g2Base, objects: [], rules: { win: { score: 1 } }, map: undefined }).success ||
-    !Scene3dPayloadSchema.safeParse({ controls: undefined, player: undefined, objects: [{ geometry: "sphere" }], rules: { win: { score: 1 } } }).success,
-);
+check("合法 G2 payload（纯地图）通过", pG2ok.success);
 check(
   "map 不配 controls → 拒",
   !Scene3dPayloadSchema.safeParse({
@@ -809,20 +750,18 @@ check(
   }).success,
 );
 check(
-  "win 既没 score 也没 collectAll → 拒",
-  !Scene3dPayloadSchema.safeParse({ ...g2Base, objects: [{ geometry: "sphere", collectible: 1 }], rules: { win: {} } }).success,
-);
-check(
-  "rules 但场景无任何 collectible/hazard → 拒（胜利条件永不可达）",
-  !Scene3dPayloadSchema.safeParse({ ...g2Base, objects: [{ geometry: "sphere" }], rules: { win: { score: 1 } } }).success,
-);
-check(
-  "map 图例里的 collectible 也算目标实体（rules + map 图例可通过）",
+  "payload 里的 collectible（已下线字段）被 schema 剥离，不再参与校验",
   Scene3dPayloadSchema.safeParse({
     ...g2Base,
-    map: { legend: { C: { geometry: "sphere", params: { radius: 0.3 }, collectible: 5 } }, rows: ["C"] },
-    rules: { win: { collectAll: true } },
-  }).success,
+    objects: [{ geometry: "sphere", collectible: 1 } as unknown as Scene3dObjectT],
+  }).success &&
+    (() => {
+      const data = Scene3dPayloadSchema.parse({
+        ...g2Base,
+        objects: [{ geometry: "sphere", collectible: 1 } as unknown as Scene3dObjectT],
+      });
+      return !("collectible" in (data.objects[0] ?? {}));
+    })(),
 );
 // 非空格数上限：252 过 / 258 拒（6 行 × 43 字符）
 const capRows = (n: number) => Array.from({ length: 6 }, () => "W".repeat(n));
@@ -863,28 +802,26 @@ const coinRunMap = {
   ],
   legend: {
     "#": { geometry: "box" as const, params: { width: 1, height: 1.2, depth: 1 }, color: "neutral-600", solid: true },
-    o: { geometry: "box" as const, params: { width: 0.5, height: 0.5, depth: 0.12 }, color: "#ffcc33", collectible: 1, animation: "spin" as const },
-    x: { geometry: "cone" as const, params: { radius: 0.32, height: 0.9 }, color: "#e5484d", hazard: true },
+    o: { geometry: "box" as const, params: { width: 0.5, height: 0.5, depth: 0.12 }, color: "#ffcc33", animation: "spin" as const },
+    x: { geometry: "cone" as const, params: { radius: 0.32, height: 0.9 }, color: "#e5484d" },
   },
 };
 const coinRun = {
   ...g2Base,
   player: { geometry: "box" as const, position: [0, 0.6, 0] as [number, number, number], color: "brand" },
   map: coinRunMap,
-  rules: { mode: "move" as const, win: { score: 24 }, timeLimit: 60 },
 };
 const coinParsed = Scene3dPayloadSchema.safeParse(coinRun);
 check("真实样本：图例键 \"#\"（墙的通用写法）通过校验", coinParsed.success);
 check(
-  "真实样本展开：96 实体（62 墙 + 30 金币 + 4 尖刺）",
+  "真实样本展开：96 实体（62 墙 + 34 装饰物）",
   coinParsed.success &&
     (() => {
       const objs = parseGameMap(coinParsed.data.map!);
       return (
         objs.length === 96 &&
         objs.filter((o) => o.solid).length === 62 &&
-        objs.filter((o) => o.collectible !== undefined).length === 30 &&
-        objs.filter((o) => o.hazard === true).length === 4
+        objs.filter((o) => !o.solid).length === 34
       );
     })(),
 );
@@ -908,12 +845,11 @@ check(
     map: {
       legend: {
         "+": { geometry: "box", solid: true },
-        "*": { geometry: "sphere", collectible: 1 },
+        "*": { geometry: "sphere", color: "brand" },
         墙: { geometry: "box", solid: true },
       },
       rows: ["+*+", "墙.墙"],
     },
-    rules: { win: { collectAll: true } },
   }).success,
 );
 check(
@@ -925,23 +861,27 @@ check(
         "##": { geometry: "box" },
         " ": { geometry: "box" },
         ".": { geometry: "box" },
-        o: { geometry: "sphere", collectible: 1 },
+        o: { geometry: "sphere", color: "brand" },
       },
       rows: ["o"],
     },
-    rules: { win: { collectAll: true } },
   }).success,
 );
 
-/* ---- 10.6 提示词：收集意图与写法注入 ---- */
+/* ---- 10.6 提示词：游戏意图与写法注入 ---- */
 
 check(
-  "收集意图命中 → 注入收集玩法写法（rules/map 字段签名）",
-  buildChatSystemPrompt("做一个收集金币的小游戏").includes("收集玩法"),
+  "游戏意图命中 → 注入可玩场景写法（controls/player 签名）",
+  buildChatSystemPrompt("做一个走动的小游戏").includes("可玩小游戏"),
 );
 check(
-  "收集意图命中 → 注入格子地图写法",
-  buildChatSystemPrompt("做一个收集金币的小游戏").includes("格子地图"),
+  "游戏意图命中 → 注入格子地图写法",
+  buildChatSystemPrompt("做一个走动的小游戏").includes("格子地图"),
+);
+check(
+  "玩法层（collectible / rules）下线后，提示词不再教这些字段",
+  !buildChatSystemPrompt("做一个收集金币的小游戏").includes("collectible") &&
+    !buildChatSystemPrompt("做一个收集金币的小游戏").includes("收集玩法"),
 );
 
 /* ---- 10.7 提示词：多房间世界（2026-11-16 线上翻车回归）----
@@ -967,8 +907,8 @@ check(
   roomPrompt.includes("留 ≥1.2 的通道"),
 );
 check(
-  "收集玩法在提示词里是“仅当明确要求”，不再是默认玩法",
-  roomPrompt.includes("默认不要给 rules"),
+  "房间教学不再提 collectible（玩法层已下线，讲了就是把模型往不存在的字段上带）",
+  !roomPrompt.includes("collectible"),
 );
 // 示例自己写错就是最贵的错：模型照着抄，且"看起来是官方给的"
 check(

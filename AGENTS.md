@@ -52,7 +52,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（628 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（609 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
 没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
@@ -92,7 +92,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，628 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，609 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
@@ -657,7 +657,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/AI如何决定渲染什么.md` | 模型视角：它只知道提示词里写的那点东西 |
 | `docs/Three.js三维能力方案.md` | 想给项目加 3D 能力时（`scene3d` 声明式场景块 + 与文档系统的结合，**已实施 2026-11-06**，含实施发现回填） |
 | `docs/scene3d体素结构扩展方案.md` | 想让 AI 表达 Minecraft 式方块结构时（scene3d 的体素扩展：ASCII 分层 + 图例，**P1+P2 已实施 2026-11-07**） |
-| `docs/游戏块能力方案.md` | 想在对话/文档里做可玩小游戏块时（scene3d 的交互扩展：世界是数据、规则是参数、引擎在渲染器；**G1 已实施 2026-11-15**，含"空白画面"故障复盘；G2 玩法包/G3 沙箱未实施） |
+| `docs/游戏块能力方案.md` | 想在对话/文档里做可玩小游戏块时（scene3d 的交互扩展：世界是数据、规则是参数、引擎在渲染器；**G1 已实施 2026-11-15**，含"空白画面"故障复盘；**玩法层（collectible/hazard/rules/钥匙门/背包）已于 2026-11-16 下线**，恢复时从 git 历史找回；G3 沙箱未实施） |
 | `docs/世界块能力方案.md` | 动多房间 / 门 / 传送 / 世界会话（`src/lib/game/world-session.ts`、`LiveRoom`）时必读：**批 1 已实施并验收 2026-11-16**；§十三 是九轮真实使用复盘（几何容错三层、注册表与快照引用、组件级测试），§十四 是收尾结论与遗留 |
 | `docs/上线前准备方案.md` | 上线/内测前的准备：多用户隔离、chat 防护、环境管理、运维与合规（**P1 已实施 2026-11-08**；**P2 进行中**：临时演示部署 §八 + zod 4 升级 §7.1） |
 | `docs/自托管与SaaS部署方案.md` | 部署形态：自托管怎么实现/将怎么 Docker 化、SaaS 主路（我部署运营、用户即开即用）、两种模式环境变量对照、任务清单 |

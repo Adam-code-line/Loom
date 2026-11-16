@@ -70,7 +70,8 @@ export type LoomEvent =
    * started / resumed / paused——回答"游戏是否真的被玩了"（比渲染率
    * 更诚实的指标）。由容器焦点状态迁移驱动，不节流。
    */
-  | "game.session";
+  | "game.session"
+  | "game.travel";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 

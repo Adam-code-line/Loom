@@ -3,14 +3,13 @@ import type { Scene3dBlockT, Scene3dDoorT } from "@/lib/chat/blocks-schema";
 /**
  * 世界会话层（docs/世界块能力方案.md §三）——批 1 的唯一新基建。
  *
- * scene3d 的房间块是各自独立挂载的 React 组件，"同一个游戏"意味着玩家状态
- * （背包 / 所在房间 / 各房间得分）必须活到块外面。这里用项目既有的
+ * scene3d 的房间块是各自独立挂载的 React 组件，"同一个世界"意味着玩家状态
+ * （所在房间）必须活到块外面。这里用项目既有的
  * "模块级缓存 + 订阅" 模式（artifacts/store、tool-gate 同款），不引状态库。
  *
  * 纪律（方案 §三）：
  *   - 玩家状态与房间定义分离：房间几何随便重生成，进度按 worldId 存活；
- *   - 写路径收敛：只有"引擎结果"（换房 / 拿道具 / 房间终局）写会话，渲染层
- *     不直接改字段；
+ *   - 写路径收敛：只有"引擎结果"（换房）写会话，渲染层不直接改字段；
  *   - 环境隔离：会话键带 surface 前缀，对话页与文档页互不串；分享页
  *     （canTravel=false）根本不进这个模块；
  *   - 持久化 localStorage + LRU 20 个世界，淘汰最旧而非全清（block-cache 教训）；
@@ -45,10 +44,6 @@ export interface WorldState {
   worldId: string;
   /** 玩家当前所在房间（room id）；null = 尚未确定（第一个房间挂载时写入）。 */
   position: string | null;
-  /** 背包：道具名 → 数量（requires 条件门查这张表；collectible 奖励写入）。 */
-  bag: Record<string, number>;
-  /** 各房间得分（房间内胜负沿用 rules 状态机，这里只存结果）。 */
-  scoreByRoom: Record<string, number>;
   updatedAt: number;
 }
 
@@ -167,11 +162,8 @@ function restore(surface: WorldSurface, worldId: string): WorldState | undefined
     return {
       worldId: parsed.worldId,
       position: typeof parsed.position === "string" ? parsed.position : null,
-      bag: typeof parsed.bag === "object" && parsed.bag !== null ? { ...parsed.bag } : {},
-      scoreByRoom:
-        typeof parsed.scoreByRoom === "object" && parsed.scoreByRoom !== null
-          ? { ...parsed.scoreByRoom }
-          : {},
+      // 旧存档里可能有已下线的 bag / scoreByRoom 字段（玩法层 2026-11-16 下线）：
+      // 结构宽容读入，落盘时自然被新结构覆盖，不需要迁移。
       updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : Date.now(),
     };
   } catch {
@@ -328,7 +320,7 @@ export function ensureWorld(
     state = restore(surface, worldId);
   }
   if (!state) {
-    state = { worldId, position: null, bag: {}, scoreByRoom: {}, updatedAt: Date.now() };
+    state = { worldId, position: null, updatedAt: Date.now() };
   }
   const isNew = !states.has(key);
   states.set(key, state);
@@ -354,48 +346,6 @@ export function travel(surface: WorldSurface, worldId: string, toRoomId: string)
   // 到的还是同一个对象 → 所有房间块都不重渲染，position 换了房间画面却
   // 纹丝不动——线上"点击穿过去没有效果"就是它。
   const next: WorldState = { ...state, position: toRoomId, updatedAt: Date.now() };
-  states.set(key, next);
-  persist(surface, next);
-  notify(surface, worldId);
-}
-
-/** 背包增减（门消耗钥匙 / 房间胜利奖励）。数量扣到 0 就删键，别留 0 值垃圾。 */
-export function addBag(surface: WorldSurface, worldId: string, item: string, delta: number) {
-  const key = sessionKey(surface, worldId);
-  const state = states.get(key);
-  if (!state) return;
-  const count = (state.bag[item] ?? 0) + delta;
-  // 与 travel 同理：不可变更新（原地改 bag 不会触发订阅者重渲染）
-  const bag = { ...state.bag };
-  if (count > 0) bag[item] = count;
-  else delete bag[item];
-  const next: WorldState = { ...state, bag, updatedAt: Date.now() };
-  states.set(key, next);
-  persist(surface, next);
-  notify(surface, worldId);
-}
-
-export function bagCount(surface: WorldSurface, worldId: string, item: string): number {
-  return states.get(sessionKey(surface, worldId))?.bag[item] ?? 0;
-}
-
-/** 房间终局时记分（won 才记；lost 不覆盖已有分——进度的乐观原则）。 */
-export function setRoomScore(
-  surface: WorldSurface,
-  worldId: string,
-  roomId: string,
-  score: number,
-) {
-  const key = sessionKey(surface, worldId);
-  const state = states.get(key);
-  if (!state) return;
-  if ((state.scoreByRoom[roomId] ?? -1) >= score) return;
-  // 与 travel 同理：不可变更新
-  const next: WorldState = {
-    ...state,
-    scoreByRoom: { ...state.scoreByRoom, [roomId]: score },
-    updatedAt: Date.now(),
-  };
   states.set(key, next);
   persist(surface, next);
   notify(surface, worldId);

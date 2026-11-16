@@ -967,3 +967,69 @@ check(
   "收集玩法在提示词里是“仅当明确要求”，不再是默认玩法",
   roomPrompt.includes("默认不要给 rules"),
 );
+// 示例自己写错就是最贵的错：模型照着抄，且"看起来是官方给的"
+check(
+  "多房间示例里 doors[].at 是 [x,z] 两个数（曾误写成 [0,0,-5] 教坏模型）",
+  roomPrompt.includes('"at":[0,-5]') && !roomPrompt.includes('"at":[0,0,-5]'),
+);
+
+/* ---- 10.8 真实坏样本：少引号的键名 + 三元组 door.at（2026-11-16 线上）----
+ * 用户贴的原始块里有两处错误，各自把整块降级成一张"错误卡片"：
+ *   1. `"params":{"width":1,height:0.8,...}` —— 键名只有一个引号（JSON 语法错）
+ *   2. `"doors":[{"at":[0,0,-5],...}]`      —— 门的落点写成了 xyz 三元组
+ * 两处都是**语义明确**的笔误，解析侧能安全恢复，不该让用户看见降级卡。 */
+
+const brokenPayload = `{
+  "world": {"id": "home", "title": "我的家"},
+  "room": {"id": "living", "title": "客厅"},
+  "controls": {"move": "wasd", "camera": "follow", "speed": 3.5},
+  "player": {"geometry": "sphere", "position": [0, 0, 2], "color": "#e0574f"},
+  "objects": [
+    {"name": "地板", "geometry": "plane", "params": {"width": 10, "height": 10}},
+    {"name": "沙发", "geometry": "box", "position": [0, 0.45, -2.8], "params": {"width": 3.2, "height": 0.9, "depth": 1}, "solid": true},
+    {"name": "边柜", "geometry": "box", "position": [4.3, 0.4, 2], "params": {"width": 1, height: 0.8, "depth": 2}, "solid": true}
+  ],
+  "doors": [{"at": [0, 0, -5], "to": {"room": "kitchen"}, "label": "通往厨房"}]
+}`;
+
+const brokenParsed = parseBlocks("```scene3d\n" + brokenPayload + "\n```");
+const brokenBlock = brokenParsed[0];
+check(
+  "坏样本（裸键名 height）：修复后是 scene3d 块，不再是 degraded",
+  brokenBlock?.kind === "scene3d",
+  brokenBlock?.kind,
+);
+check(
+  "坏样本：doors[].at 的 xyz 三元组归一成 [x, z]（取第 1、3 个）",
+  brokenBlock?.kind === "scene3d" && JSON.stringify(brokenBlock.doors?.[0]?.at) === "[0,-5]",
+  brokenBlock?.kind === "scene3d" ? JSON.stringify(brokenBlock.doors?.[0]?.at) : "n/a",
+);
+check(
+  "坏样本：修复只动键名，字符串内容原样保留",
+  brokenBlock?.kind === "scene3d" &&
+    brokenBlock.objects.some((o) => o.name === "边柜" && o.params?.height === 0.8),
+);
+
+// 尾逗号：最常见的手写 JSON 笔误之一
+const trailingComma = parseBlocks(
+  '```scene3d\n{"controls":{"move":"wasd","speed":3},"objects":[{"geometry":"box"},],}\n```',
+)[0];
+check("尾逗号：修复后能解析", trailingComma?.kind === "scene3d", trailingComma?.kind);
+
+// 安全边界：字符串里的"冒号 + 裸词"不能被当成键名改写
+const colonInString = parseBlocks(
+  '```scene3d\n{"room":{"id":"living","title":"注意: 这里不是键名"},"controls":{"move":"wasd","speed":3},"objects":[{"geometry":"box"}],}\n```',
+)[0];
+check(
+  "字符串里的 `注意: 这里` 不被误改（修复只认结构位置的裸键名）",
+  colonInString?.kind === "scene3d" && colonInString.room?.title === "注意: 这里不是键名",
+  colonInString?.kind === "scene3d" ? colonInString.room?.title : colonInString?.kind,
+);
+
+// 修不了的就该降级：缺右括号不猜
+const unrepairable = parseBlocks('```scene3d\n{"objects":[{"geometry":"box"}\n```')[0];
+check(
+  "修不了的语法错（缺括号）仍降级 —— 不猜",
+  unrepairable?.kind === "degraded",
+  unrepairable?.kind,
+);

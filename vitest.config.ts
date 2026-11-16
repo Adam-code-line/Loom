@@ -23,9 +23,11 @@ export default defineConfig({
   // 所以 JSX 要配在这里：automatic = 自动运行时（不用手写 `import React`）。
   oxc: { jsx: { runtime: "automatic" } },
   test: {
-    // 只收 `*.test.ts`：于是非回归的脚本（`emit-stats.ts` 是工具、
+    // 只收 `*.test.ts(x)`：于是非回归的脚本（`emit-stats.ts` 是工具、
     // `conversation-save-race.ts` 要真库）不会被当成测试跑。
-    include: ["verify/**/*.test.ts"],
+    // `.tsx` = 组件级回归（`world-session.ui.test.tsx`，自带
+    // `@vitest-environment jsdom`，其余文件仍是 node 环境）。
+    include: ["verify/**/*.test.ts", "verify/**/*.test.tsx"],
     environment: "node",
     // 单个脚本要加载扩展注册表 + 打一堆提示词，比普通单测慢。
     testTimeout: 30_000,

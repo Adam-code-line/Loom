@@ -25,14 +25,17 @@ import {
   createGameState,
   DEFAULT_PLAYER_RADIUS,
   deriveCameraRig,
+  findFreeSpot,
   gameMapBounds,
   MAX_STEP_DT,
   objectFootprint,
   parseGameMap,
+  penetrationDepth,
   playerRadius,
   rectWalls,
   stepGame,
   stepPlayer,
+  unstick,
 } from "../src/components/render/scene3d/engine";
 import {
   VOXEL_MAX_LAYERS,
@@ -539,6 +542,89 @@ check("贴墙后反向离开：走满一帧", Math.abs(unblock.x - (blocked.x - 
 const bounded = stepPlayer({ x: 0, z: 0 }, { x: 1, z: 0 }, 0.1, 60, [], 5);
 check("bounds 限制：一帧想走 6 个单位被拦回原点", bounded.x === 0 && bounded.z === 0, JSON.stringify(bounded));
 
+/* ---- 9.4b 卡死脱困（线上真实故障：人物站在家具/墙里，按什么都不动） ---- */
+
+const stuckBox = { minX: -1, maxX: 1, minZ: -1, maxZ: 1 };
+/** 判定点是否仍与盒子重叠（含玩家半径）。 */
+const overlapped = (p: { x: number; z: number }, b: typeof stuckBox, r: number) =>
+  p.x > b.minX - r && p.x < b.maxX + r && p.z > b.minZ - r && p.z < b.maxZ + r;
+
+const freed = unstick({ x: 0, z: 0 }, DEFAULT_PLAYER_RADIUS, [stuckBox]);
+check(
+  "unstick：盒中心的点被推到最近面外（贴边 + 接触余量）",
+  !overlapped(freed, stuckBox, DEFAULT_PLAYER_RADIUS),
+  JSON.stringify(freed),
+);
+check(
+  "unstick：不在障碍里时原样返回（不抖）",
+  JSON.stringify(unstick({ x: 5, z: 5 }, DEFAULT_PLAYER_RADIUS, [stuckBox])) ===
+    JSON.stringify({ x: 5, z: 5 }),
+);
+const pushedOut = stepPlayer({ x: 0, z: 0 }, { x: 0, z: 1 }, 0.1, 4, [stuckBox]);
+check(
+  "stepPlayer：起点卡在障碍里也能动（先脱困，再走一帧）",
+  pushedOut.z !== 0 || pushedOut.x !== 0,
+  JSON.stringify(pushedOut),
+);
+check(
+  "solid 的地面 plane 不算障碍（2D 碰撞收进来会把人困在地板里）",
+  objectFootprint({ geometry: "plane", solid: true, params: { width: 8, height: 8 } }) === null,
+);
+
+/* ---- 9.4c 窄缝卡死（第二次线上卡死：夹在两件家具之间，缝宽 < 直径）----
+ * 硬碰撞下这是无解局面：任何位移都仍重叠 → 一步都走不了，unstick 也只能
+ * 在两侧之间来回弹。软碰撞（不加深即可移动）才有出路。 */
+
+const gapA = { minX: -4, maxX: -0.3, minZ: -2, maxZ: 2 };
+const gapB = { minX: 0.3, maxX: 4, minZ: -2, maxZ: 2 };
+const gapStart = { x: 0, z: 0 };
+const gapDepth0 = penetrationDepth(gapStart.x, gapStart.z, DEFAULT_PLAYER_RADIUS, [gapA, gapB]);
+check("窄缝：构造有效（起点与两侧都重叠）", gapDepth0 > 0, String(gapDepth0));
+const gapFreed = unstick(gapStart, DEFAULT_PLAYER_RADIUS, [gapA, gapB]);
+check(
+  "窄缝：unstick 不把人推进更深处（宁可原地，交给软碰撞）",
+  penetrationDepth(gapFreed.x, gapFreed.z, DEFAULT_PLAYER_RADIUS, [gapA, gapB]) <=
+    gapDepth0 + 1e-9,
+  JSON.stringify(gapFreed),
+);
+const gapStep = stepPlayer(gapStart, { x: 0, z: 1 }, 0.1, 4, [gapA, gapB]);
+check("窄缝里沿缝方向仍能移动（软碰撞）", gapStep.z > 0, JSON.stringify(gapStep));
+let squeeze = gapStart;
+for (let i = 0; i < 60; i++) squeeze = stepPlayer(squeeze, { x: 0, z: 1 }, 0.1, 4, [gapA, gapB]);
+check(
+  "沿缝一直走能自己脱离（最终深度 0，不需要外力）",
+  penetrationDepth(squeeze.x, squeeze.z, DEFAULT_PLAYER_RADIUS, [gapA, gapB]) === 0,
+  JSON.stringify(squeeze),
+);
+
+/* ---- 9.4d 出生点压在贴墙的沙发上：不能把人弹到墙外 ---- */
+
+const roomWall = { minX: -4.6, maxX: -4.2, minZ: -6, maxZ: 6 };
+const sofaByWall = { minX: -4.2, maxX: -3, minZ: -1.5, maxZ: 1.5 };
+const onSofa = { x: -4.1, z: 0 };
+const roomAnchor = { x: 0, z: 0 };
+check(
+  "（构造）出生点确实压在沙发+墙上",
+  penetrationDepth(onSofa.x, onSofa.z, DEFAULT_PLAYER_RADIUS, [roomWall, sofaByWall]) > 0,
+);
+// 对照：unstick 的最小平移会穿墙（这就是"出生就把人弹到房间外面"）
+const naive = unstick(onSofa, DEFAULT_PLAYER_RADIUS, [roomWall, sofaByWall]);
+check("（对照）单纯推导会把人生到墙外 —— 所以不能只靠 unstick", naive.x < roomWall.minX, JSON.stringify(naive));
+const placed = findFreeSpot(onSofa, DEFAULT_PLAYER_RADIUS, [roomWall, sofaByWall], {
+  anchor: roomAnchor,
+});
+check(
+  "findFreeSpot：落在合法空地上",
+  penetrationDepth(placed.x, placed.z, DEFAULT_PLAYER_RADIUS, [roomWall, sofaByWall]) === 0,
+  JSON.stringify(placed),
+);
+check("findFreeSpot：仍在屋内（视线可达，不越过墙）", placed.x > roomWall.maxX, JSON.stringify(placed));
+check(
+  "findFreeSpot：本来就合法时原样返回",
+  JSON.stringify(findFreeSpot({ x: 0, z: 0 }, DEFAULT_PLAYER_RADIUS, [roomWall, sofaByWall])) ===
+    JSON.stringify({ x: 0, z: 0 }),
+);
+
 /* ---- 9.5 相机机位：必须由场景尺度派生（真故障的防复发断言） ---- */
 
 // 12×12、墙高 4 的房间（用户那条 payload 的尺度）：玩家出生在 z=3。
@@ -853,4 +939,31 @@ check(
 check(
   "收集意图命中 → 注入格子地图写法",
   buildChatSystemPrompt("做一个收集金币的小游戏").includes("格子地图"),
+);
+
+/* ---- 10.7 提示词：多房间世界（2026-11-16 线上翻车回归）----
+ * 真实输入："做一个有两个房间的世界，客厅和厨房，中间有门连通" ——
+ * 当时意图词表一个都没命中，完整示例没注入，模型凭 brief 画成单块双房
+ * 纯展示（没有 controls，走不动）。三条断言锁住修法。 */
+
+const roomPrompt = buildChatSystemPrompt("做一个有两个房间的世界，客厅和厨房，中间有门连通");
+check(
+  "多房间意图命中 → 注入 scene3d 完整示例（不再是只有一行 brief）",
+  roomPrompt.includes("scene3d") && roomPrompt.includes("一间房一个块"),
+);
+check(
+  "多房间意图命中 → 给了 world/room/doors 的可抄骨架",
+  roomPrompt.includes('"world":{"id":"house"') && roomPrompt.includes('"doors":[{"at"'),
+);
+check(
+  "多房间意图命中 → 明说“不要在一个块里画两间房”",
+  roomPrompt.includes("不要在一个块里画两间房"),
+);
+check(
+  "多房间意图命中 → 要求留出通道（家具摆太挤会把人卡在缝里）",
+  roomPrompt.includes("留 ≥1.2 的通道"),
+);
+check(
+  "收集玩法在提示词里是“仅当明确要求”，不再是默认玩法",
+  roomPrompt.includes("默认不要给 rules"),
 );

@@ -128,6 +128,9 @@ export function DocEditor({
       canPatch: true,
       // 文档页看到的都是已定稿内容，不做流式尾段降级。
       streaming: false,
+      // 文档页同样可建立世界会话，但与环境隔离（surface 前缀进存储键，
+      // 与对话页互不串——世界块方案 §四）。
+      surface: "document",
       patch: (blockId, props) => {
         const block = blocks.find((item) => item.id === blockId);
         if (!block) return;

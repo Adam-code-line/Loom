@@ -248,6 +248,8 @@ function ChatStream({
       // 面板级兜底：气泡会用自己的 message.done 覆盖它，这里只是给
       // 不在消息里的块（预览 / 分享）一个明确语义。
       streaming: isStreaming,
+      // 对话流是"活世界"：房间块可传送、会话落 localStorage（世界块方案 §四）
+      surface: "chat",
     }),
     [isStreaming],
   );

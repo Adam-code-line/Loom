@@ -55,6 +55,18 @@ export interface BlockContextValue {
    * 恒为 false——它们没有"还在长"这回事。
    */
   streaming: boolean;
+
+  /**
+   * 渲染环境（世界块方案 §四）：会话层的读写与跨房间传送按它划界。
+   *
+   *   - "chat"     对话流：完整体验（可传送、可跨文档、会话落 localStorage）；
+   *   - "document" 文档页：同一份 content 里的房间互连，跨文档门只跳站内路由；
+   *   - "shared"   分享页 / 预览 / SSR（含缺省）：**不建立会话**——快照要给
+   *     所有人同一初始态，这是既有约定，世界块不例外；门渲染成装饰。
+   *
+   * 缺省按 "shared" 处理：所有既有 Provider 调用点不传也自动安全。
+   */
+  surface?: "chat" | "document" | "shared";
 }
 
 /** 默认上下文：什么都做不了。用于工作台预览 / 分享页 / SSR。 */
@@ -64,6 +76,7 @@ const INERT: BlockContextValue = {
   patch: () => {},
   canPatch: false,
   streaming: false,
+  surface: "shared",
 };
 
 const BlockContext = createContext<BlockContextValue>(INERT);

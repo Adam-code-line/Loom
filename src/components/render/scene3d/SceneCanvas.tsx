@@ -2,7 +2,7 @@
 
 import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   BufferGeometry,
   DoubleSide,
@@ -16,6 +16,7 @@ import {
 import type {
   Scene3dBlockT,
   Scene3dControlsT,
+  Scene3dDoorT,
   Scene3dObjectT,
   Scene3dPlayerT,
   VoxelStructureT,
@@ -26,17 +27,43 @@ import {
   createGameState,
   defaultPlayer,
   deriveCameraRig,
+  entrySpawn,
+  findDoorAt,
+  findFreeSpot,
   gameMapBounds,
+  nearestDoor,
   parseGameMap,
   playerRadius,
   rectWalls,
   stepGame,
   stepPlayer,
+  unstick,
   type CameraRig,
   type GameStatus,
   type GameState,
   type Vec2,
 } from "./engine";
+import {
+  addBag,
+  bagCount,
+  buildRoomDef,
+  ensureWorld,
+  getRegistryVersion,
+  getRoom,
+  getWorld,
+  hasRoom,
+  isCurrentRoomOwner,
+  registerRoom,
+  setPendingEntry,
+  setRoomScore,
+  subscribeWorld,
+  takePendingEntry,
+  travel,
+  unregisterRoom,
+  type WorldRoomDef,
+  type WorldState,
+  type WorldSurface,
+} from "@/lib/game/world-session";
 import { buildVoxelGeometries, expandVoxelStructure, type VoxelMeshData } from "@/lib/chat/voxel";
 import { resolveScene3dColor } from "@/lib/theme/scene3d";
 import { logEvent } from "@/lib/observability";
@@ -528,6 +555,12 @@ function PlayerNode({
   activeRef,
   keysRef,
   game,
+  spawnOverride,
+  doors,
+  onDoorHit,
+  onDoorNear,
+  resetNonce,
+  roomCenter,
 }: {
   player: Scene3dPlayerT;
   controls: Scene3dControlsT;
@@ -540,10 +573,35 @@ function PlayerNode({
     stateRef: React.RefObject<GameState | null>;
     onUpdate: (s: GameState) => void;
   };
+  /** 出生点覆盖：从别的房间经门传送进来时，落在回程门旁（世界块方案 §三）。 */
+  spawnOverride?: Vec2;
+  /** 房间的门：踩进触发圈回调 onDoorHit；靠近时回调 onDoorNear（hint 条）。 */
+  doors?: Scene3dDoorT[];
+  onDoorHit?: (door: Scene3dDoorT) => void;
+  onDoorNear?: (near: { door: Scene3dDoorT; dist: number } | null) => void;
+  /** 变化即复位到出生点（R 键 / 重开）：模型摆出无解地形时的兜底出口。 */
+  resetNonce?: number;
+  /** 房间中心（XZ）：出生点找空地时的视线锚点，防"推到墙外"。 */
+  roomCenter?: [number, number];
 }) {
   const group = useRef<Group>(null);
   const spawn = player.position ?? [0, 0, 0];
-  const posRef = useRef<Vec2>({ x: spawn[0]!, z: spawn[2]! });
+  const startPos = spawnOverride ?? { x: spawn[0]!, z: spawn[2]! };
+  // 出生点若落在家具里（模型常把它写在沙发上），就近找一块**同一间屋内**的
+  // 空地。不能直接用 unstick：沙发贴墙时最近的面朝墙，人会被推出房间。
+  const freeStart = () =>
+    findFreeSpot({ ...startPos }, playerRadius(player), obstacles, {
+      anchor: roomCenter ? { x: roomCenter[0], z: roomCenter[1] } : undefined,
+      bounds: controls.bounds,
+    });
+  const posRef = useRef<Vec2>(freeStart());
+  const resetNonceRef = useRef(resetNonce);
+  useEffect(() => {
+    if (resetNonce === undefined || resetNonceRef.current === resetNonce) return;
+    resetNonceRef.current = resetNonce;
+    posRef.current = freeStart();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetNonce, startPos, player, obstacles]);
   /** 首帧机位还没归位：必须无条件 snap 一次，不能等用户聚焦。 */
   const framedRef = useRef(false);
 
@@ -581,6 +639,15 @@ function PlayerNode({
         grp.position.x = p.x;
         grp.position.z = p.z;
       }
+      // 门判定：命中即回调（传送/提示由 GameScene 决定）；靠近则更新 hint。
+      // 每帧跑但回调方自己做 diff / 冷却，这里不做节流（保持本层无状态）。
+      if (onDoorHit && doors?.length) {
+        const hit = findDoorAt(posRef.current, doors);
+        if (hit) onDoorHit(hit);
+      }
+    }
+    if (onDoorNear) {
+      onDoorNear(doors?.length ? nearestDoor(posRef.current, doors) : null);
     }
     const pos = posRef.current;
     // 机位：首帧 snap，之后指数平滑跟随（与帧率解耦：exp(-k·dt)）
@@ -626,15 +693,409 @@ function PlayerNode({
   );
 }
 
+// === 世界房间（世界块方案 §四/§五，批 1）══════════════════════════════
+
+/**
+ * 房间视口的运行时控制块：会话环境、房间地址、门与内容中心。
+ * room 缺省 = 分享页 / 预览（INERT surface）：门只渲染成装饰，不接会话。
+ */
+interface RoomCtl {
+  surface: WorldSurface;
+  worldId: string;
+  roomId: string;
+  doors: Scene3dDoorT[];
+  center: [number, number];
+}
+
+/** 门的视觉状态：open 可传送 / locked 缺钥匙 / ghost 目标未生成 / doc 未开放 / deco 装饰。 */
+type DoorVisual = "open" | "locked" | "ghost" | "doc" | "deco";
+
+function doorVisual(door: Scene3dDoorT, surface: WorldSurface, worldId: string): DoorVisual {
+  if (door.to.doc) return "doc";
+  if (!hasRoom(surface, worldId, door.to.room!)) return "ghost";
+  if (door.requires && bagCount(surface, worldId, door.requires) <= 0) return "locked";
+  return "open";
+}
+
+/** 门的调色：走主题 token（resolveScene3dColor），明暗两套自动成立。 */
+const DOOR_COLOR: Record<DoorVisual, string> = {
+  open: "brand",
+  locked: "neutral-600",
+  ghost: "neutral-500",
+  doc: "neutral-600",
+  deco: "neutral-500",
+};
+
+const DOOR_OPACITY: Record<DoorVisual, number> = {
+  open: 0.55,
+  locked: 0.35,
+  ghost: 0.22,
+  doc: 0.3,
+  deco: 0.35,
+};
+
+/**
+ * 门的可视体：两柱一梁的门框 + 半透明光幕 + 贴地触发圈（半径与
+ * DOOR_TRIGGER_RADIUS 一致，只做视觉）。门面朝房间内容中心。
+ */
+function DoorNode({
+  door,
+  visual,
+  center,
+}: {
+  door: Scene3dDoorT;
+  visual: DoorVisual;
+  center: [number, number];
+}) {
+  const color = resolveScene3dColor(DOOR_COLOR[visual], 0);
+  const facing = Math.atan2(center[0] - door.at[0], center[1] - door.at[1]);
+  return (
+    <group position={[door.at[0], 0, door.at[1]]} rotation={[0, facing, 0]}>
+      <mesh position={[-0.62, 1.1, 0]}>
+        <boxGeometry args={[0.18, 2.2, 0.28]} />
+        <meshStandardMaterial color={color} />
+      </mesh>
+      <mesh position={[0.62, 1.1, 0]}>
+        <boxGeometry args={[0.18, 2.2, 0.28]} />
+        <meshStandardMaterial color={color} />
+      </mesh>
+      <mesh position={[0, 2.28, 0]}>
+        <boxGeometry args={[1.42, 0.16, 0.28]} />
+        <meshStandardMaterial color={color} />
+      </mesh>
+      <mesh position={[0, 1.05, 0]}>
+        <planeGeometry args={[1.1, 2.1]} />
+        <meshBasicMaterial
+          color={color}
+          transparent
+          opacity={DOOR_OPACITY[visual]}
+          side={DoubleSide}
+        />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+        <ringGeometry args={[0.85, 1.0, 32]} />
+        <meshBasicMaterial color={color} transparent opacity={0.3} />
+      </mesh>
+    </group>
+  );
+}
+
+/** 世界状态订阅：换房 / 背包 / 注册表变化都会通知（world-session 的 notify）。 */
+function useWorldState(surface: WorldSurface, worldId: string): WorldState | null {
+  const subscribe = useCallback(
+    (cb: () => void) => subscribeWorld(surface, worldId, cb),
+    [surface, worldId],
+  );
+  const getSnapshot = useCallback(() => getWorld(surface, worldId), [surface, worldId]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * 订阅"当前生效的房间定义是不是我这份"。
+ *
+ * 关键点：`useWorldState` 的 snapshot 是世界状态对象，注册表变化时它的引用
+ * 不变 → 不会重渲染。这里单独订阅一个 boolean，同名新块接管后旧块才会
+ * 及时变成"已被取代"。
+ */
+function useCurrentRoomOwner(
+  surface: WorldSurface,
+  worldId: string,
+  roomId: string,
+  owner: string,
+): boolean {
+  const subscribe = useCallback(
+    (cb: () => void) => subscribeWorld(surface, worldId, cb),
+    [surface, worldId],
+  );
+  const getSnapshot = useCallback(
+    () => isCurrentRoomOwner(surface, worldId, roomId, owner),
+    [surface, worldId, roomId, owner],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * 订阅"注册表变了"：只要本世界的房间注册/卸载/被接管就重渲染。
+ *
+ * 世界状态对象的引用在世界状态变化时才换（travel / bag），注册表变化不换
+ * ——所以卡片上的门状态必须靠这个版本号刷新，否则永远停在首帧：AI 生成了
+ * 厨房，客厅卡片仍然写"还没生成"（线上问题），点也点不动。
+ */
+function useRegistryVersion(surface: WorldSurface, worldId: string): number {
+  const subscribe = useCallback(
+    (cb: () => void) => subscribeWorld(surface, worldId, cb),
+    [surface, worldId],
+  );
+  const getSnapshot = useCallback(
+    () => getRegistryVersion(surface, worldId),
+    [surface, worldId],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * 一个"世界房间块"的完整宿主：把本块注册进会话层，然后按会话的 position
+ * 决定渲染 3D 视口（我是玩家所在房间）还是房间卡片（我在别处，这是一扇
+ * 能点进去的门）。同名的多块**后注册者接管**，旧块保留为历史提示。
+ */
+function LiveRoom({ block, surface }: { block: Scene3dBlockT; surface: WorldSurface }) {
+  const roomId = block.room!.id;
+  const worldId = block.world?.id ?? `_solo.${roomId}`;
+  const def = useMemo(() => buildRoomDef(block), [block]);
+
+  // 本块的挂载者标识：注册幂等的依据（见 world-session 的 registerRoom 注释）。
+  // StrictMode 会双调用渲染函数，但同一个 fiber 的 ref 在两次之间是同一个值。
+  const ownerRef = useRef<string | null>(null);
+  if (ownerRef.current === null) {
+    ownerRef.current = `r_${Math.random().toString(36).slice(2, 10)}`;
+  }
+  const owner = ownerRef.current;
+
+  // 注册必须在 **effect 里**，不能放渲染期。
+  //
+  // 渲染期注册 + effect 卸载会造成真故障（线上复现）：发新消息后，上面那块
+  // 房间因消息列表重渲染而重挂——新 fiber 先渲染（注册，撞上还没卸载的旧
+  // owner → 判冲突、注册失败），然后旧 fiber 的 cleanup 才把它删掉。于是
+  // 注册表里**谁都没有**：本块显示"重复的房间 id"，别的房间的门全退回
+  // "还没生成"。注册/卸载同处 effect 后，同一次 commit 里 cleanup 先于
+  // setup（React 保证），顺序天然正确。
+  //
+  // 建会话（幂等）：首个房间定 position；有存档则恢复（position 保持）
+  const [worldInit] = useState(() => ensureWorld(surface, worldId, roomId));
+  useEffect(() => {
+    registerRoom(surface, worldId, { ...def, owner });
+    return () => unregisterRoom(surface, worldId, roomId, owner);
+  }, [surface, worldId, roomId, owner, def]);
+  // 同名新块接管后，旧块这里变 false → 显示"已被更新的同名块取代"
+  const clash = !useCurrentRoomOwner(surface, worldId, roomId, owner);
+  // 注册表变了（别的房间生成 / 卸载 / 被接管）→ 重算卡片上每扇门的状态。
+  // 世界状态对象引用不变，只有这个版本号能触发重渲染（线上"AI 生成了厨房，
+  // 客厅的门还写还没生成"就是它）。
+  useRegistryVersion(surface, worldId);
+
+  const world = useWorldState(surface, worldId) ?? worldInit;
+  const isHere = (world.position ?? roomId) === roomId && !clash;
+
+  // 缺 controls 的房间（schema 已拦新消息，这里兜老消息）：直接进 GameScene 会
+  // 在 deriveCameraRig(undefined.camera) 处崩。降级成一句可读的说明，不白屏。
+  if (!block.controls) {
+    return (
+      <div className="rounded-lg border border-dashed border-foreground/15 bg-foreground/[0.02] p-4 text-xs text-muted-foreground">
+        房间「{block.room?.title ?? roomId}」缺少 controls（可走动的输入配置），无法进入。
+        让它重新生成时给上 controls 与 player。
+      </div>
+    );
+  }
+
+  // 从别的房间经门传送进来时，把本块滚进视野中央：视口在消息流里可能
+  // 在屏幕外，不滚的话用户看到的是"原块变成卡片"，会以为画面丢了。
+  // 首次挂载不滚（wasHere 初值 = isHere），只有 false→true 那一次滚。
+  const rootRef = useRef<HTMLDivElement>(null);
+  const wasHereRef = useRef(isHere);
+  useEffect(() => {
+    if (isHere && !wasHereRef.current) {
+      rootRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    wasHereRef.current = isHere;
+  }, [isHere]);
+
+  return (
+    <div ref={rootRef} className="scroll-mt-6">
+      {isHere ? (
+        <GameScene
+          block={block}
+          room={{
+            surface,
+            worldId,
+            roomId,
+            doors: def.doors,
+            center: def.center,
+          }}
+        />
+      ) : (
+        <RoomCard
+          block={block}
+          surface={surface}
+          worldId={worldId}
+          position={world.position}
+          clash={clash}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 房间卡片：非当前房间的块显示成"一扇能点进去的门"。 */
+function RoomCard({
+  block,
+  surface,
+  worldId,
+  position,
+  clash,
+}: {
+  block: Scene3dBlockT;
+  surface: WorldSurface;
+  worldId: string;
+  position: string | null;
+  clash: boolean;
+}) {
+  const roomId = block.room!.id;
+  // 冲突块（同名的后到者）不是"玩家的位置"：不加这个判断，两块同名时卡片
+  // 会同时显示"你在这里"，玩家分不清自己在哪
+  const isHere = !clash && position === roomId;
+  return (
+    <div className="rounded-lg border border-dashed border-foreground/15 bg-foreground/[0.02] p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="truncate text-sm font-medium">
+            {block.room?.title ?? roomId}
+          </div>
+          <div className="mt-0.5 text-xs text-muted-foreground">
+            {block.world?.title ? `${block.world.title} · ` : ""}房间 {roomId}
+            {clash ? ` · 已有更新的同名房间块（往下翻），这块仅作历史` : ""}
+          </div>
+        </div>
+        {clash ? (
+          <span className="shrink-0 rounded-full border border-dashed px-2.5 py-1 text-[11px] text-muted-foreground">
+            已被取代
+          </span>
+        ) : isHere ? (
+          <span className="shrink-0 rounded-full border border-brand/30 bg-brand/10 px-2.5 py-1 text-[11px] text-brand">
+            你在这里
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => travel(surface, worldId, roomId)}
+            className="shrink-0 rounded-md border bg-background px-3 py-1.5 text-xs transition-colors hover:bg-muted"
+          >
+            {position ? `前往（当前在 ${position}）` : "进入这个房间"}
+          </button>
+        )}
+      </div>
+      {(block.doors?.length ?? 0) > 0 ? (
+        <div className="mt-3 space-y-1.5">
+          {block.doors!.map((door, i) => {
+            const visual = doorVisual(door, surface, worldId);
+            return (
+              <div
+                key={i}
+                className="flex items-center justify-between gap-2 rounded-md border border-foreground/[0.06] bg-foreground/[0.02] px-2.5 py-1.5 text-xs"
+              >
+                <span className="truncate text-muted-foreground">
+                  {door.label ?? "门"} → {door.to.room ?? door.to.doc}
+                </span>
+                <span
+                  className={
+                    visual === "open"
+                      ? "shrink-0 text-brand"
+                      : "shrink-0 text-muted-foreground"
+                  }
+                >
+                  {visual === "open"
+                    ? "可通行"
+                    : visual === "ghost"
+                      ? "还没生成"
+                      : visual === "locked"
+                        ? `需要 ${door.requires}`
+                        : visual === "doc"
+                          ? "文档门（暂未开放）"
+                          : "装饰"}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * 可玩场景容器：**容器焦点 = 唯一的"游戏进行中"开关**（焦点规矩，方案
  * §2.6——canvas 获得焦点才捕获按键，失焦即暂停，绝不全局劫持键盘）。
  * 离视口（IntersectionObserver）与标签页隐藏同样强制暂停。
  */
-function GameScene({ block }: { block: Scene3dBlockT }) {
+function GameScene({ block, room }: { block: Scene3dBlockT; room?: RoomCtl }) {
   const controls = block.controls!;
   const player = block.player ?? defaultPlayer();
   const rules = block.rules;
+  const ctx = useBlockContext();
+
+  // 从别的房间经门传送进来时的出生点（落在回程门旁）：读后即清，只在本
+  // 视口首次挂载时生效；没有则用 payload 的 player.position。
+  const [entry] = useState<[number, number] | undefined>(() =>
+    room ? takePendingEntry(room.surface, room.worldId, room.roomId) : undefined,
+  );
+
+  // === 门与世界（room 存在时启用；缺省 = 分享页把门渲染成装饰）===
+  const roomRef = useRef<RoomCtl | undefined>(room);
+  roomRef.current = room;
+  const [doorHint, setDoorHint] = useState<{
+    door: Scene3dDoorT;
+    visual: DoorVisual;
+  } | null>(null);
+  const doorCooldownRef = useRef<{ key: string; at: number } | null>(null);
+
+  // 靠近提示：每帧回调在这里做 diff（门引用或状态变了才 setState）
+  const onDoorNear = useCallback((near: { door: Scene3dDoorT; dist: number } | null) => {
+    const ctl = roomRef.current;
+    setDoorHint((prev) => {
+      const next = !near
+        ? null
+        : !ctl
+          ? { door: near.door, visual: "deco" as DoorVisual }
+          : { door: near.door, visual: doorVisual(near.door, ctl.surface, ctl.worldId) };
+      if (prev?.door === next?.door && prev?.visual === next?.visual) return prev;
+      return next;
+    });
+  }, []);
+
+  // 过一次门：状态分派全在这里（走门命中与提示条上的"穿过去"按钮共用）。
+  const travelThrough = useCallback((door: Scene3dDoorT) => {
+    const ctl = roomRef.current;
+    if (!ctl) return;
+    if (door.to.doc) {
+      // 文档门（批 3 启用）：先占住协议位，运行时明确说"暂未开放"
+      logEvent("game.travel", { via: "doc", result: "unavailable" });
+      setDoorHint({ door, visual: "doc" });
+      return;
+    }
+    const targetId = door.to.room!;
+    if (!hasRoom(ctl.surface, ctl.worldId, targetId)) {
+      logEvent("game.travel", { via: "door", result: "missing", to: targetId });
+      setDoorHint({ door, visual: "ghost" });
+      return;
+    }
+    if (door.requires && bagCount(ctl.surface, ctl.worldId, door.requires) <= 0) {
+      logEvent("game.travel", { via: "door", result: "denied", item: door.requires });
+      setDoorHint({ door, visual: "locked" });
+      return;
+    }
+    if (door.requires && door.consumable) {
+      addBag(ctl.surface, ctl.worldId, door.requires, -1);
+    }
+    const target = getRoom(ctl.surface, ctl.worldId, targetId);
+    const spawn = door.spawnAt ?? (target ? entrySpawn(target, ctl.roomId) : undefined);
+    if (spawn) setPendingEntry(ctl.surface, ctl.worldId, targetId, spawn);
+    travel(ctl.surface, ctl.worldId, targetId);
+    logEvent("game.travel", { via: "door", from: ctl.roomId, to: targetId });
+    // travel 会把本块的视口卸下（position 变了，本块变卡片）——不用做收尾
+  }, []);
+
+  // 走门命中：同一扇门 1.5s 冷却——require 失败时玩家还站在触发圈里，
+  // 没有冷却会每帧重复提示。
+  const onDoorHit = useCallback(
+    (door: Scene3dDoorT) => {
+      const now = performance.now();
+      const key = `${door.at[0]}|${door.at[1]}|${door.to.room ?? door.to.doc}`;
+      const last = doorCooldownRef.current;
+      if (last && last.key === key && now - last.at < 1500) return;
+      doorCooldownRef.current = { key, at: now };
+      travelThrough(door);
+    },
+    [travelThrough],
+  );
 
   // 格子地图展开成实体（G2 批 a）：地图以原点为中心铺开，玩家出生点写原点
   // 附近即天然在场内。世界对象 = 显式 objects + 地图实体，机位/障碍都按世界算。
@@ -659,6 +1120,8 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
   const [offscreen, setOffscreen] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [started, setStarted] = useState(false);
+  // 递增即"复位"：玩家按 R（或规则模式重开）时让 PlayerNode 把人放回出生点
+  const [resetNonce, setResetNonce] = useState(0);
   const keysRef = useRef<Set<string>>(new Set());
   const activeRef = useRef(false);
 
@@ -709,6 +1172,14 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
       containerRef.current?.blur();
       return;
     }
+    // R = 复位。兜底中的兜底：模型把家具摆得没有一条通路时（缝比人还窄、
+    // 门被堵死），玩家不至于只能刷新页面。规则模式顺带把这一局重开。
+    if (e.code === "KeyR" && e.type === "keydown") {
+      e.preventDefault();
+      setResetNonce((n) => n + 1);
+      if (gameEnabled) resetGame();
+      return;
+    }
     if (!KEY_AXIS[e.code]) return;
     e.preventDefault();
     if (e.type === "keydown") keysRef.current.add(e.code);
@@ -716,6 +1187,10 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
   }
 
   const spawn = player.position ?? [0, 0, 0];
+  // 出生点：传送 entry 优先（回程门旁），否则 payload 出生点
+  const spawnXZ: Vec2 = entry
+    ? { x: entry[0], z: entry[1] }
+    : { x: spawn[0]!, z: spawn[2]! };
   // 机位由场景尺度派生（写死常量会让大房间的相机退到墙外，见 engine.ts 的说明）
   const rig = useMemo(() => deriveCameraRig(worldObjects, controls.camera), [worldObjects, controls.camera]);
 
@@ -723,10 +1198,14 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
   const gameRef = useRef<GameState | null>(null);
   if (gameEnabled && gameRef.current === null) {
     gameRef.current = createGameState(
-      { x: spawn[0]!, z: spawn[2]! },
+      spawnXZ,
       gameEntities,
       rules!,
-      { obstacles, bounds: controls.bounds },
+      {
+        obstacles,
+        bounds: controls.bounds,
+        anchor: room?.center ? { x: room.center[0], z: room.center[1] } : undefined,
+      },
     );
   }
   const aliveKeyOf = (s: GameState | null) =>
@@ -762,11 +1241,12 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
     [],
   );
 
-  // 重玩：状态机整体重建（schema 已保证配置自洽，重置不产生半开局面）
+  // 重玩：状态机整体重建（schema 已保证配置自洽，重置不产生半开局面）；
+  // 出生点同样尊重传送 entry——"再玩一次"是重玩这一局，不是回出生点
   function resetGame() {
     if (!rules) return;
     gameRef.current = createGameState(
-      { x: spawn[0]!, z: spawn[2]! },
+      spawnXZ,
       gameEntities,
       rules,
       { obstacles, bounds: controls.bounds },
@@ -778,6 +1258,28 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
       secs: gameRef.current.timeLeft === null ? -1 : Math.ceil(gameRef.current.timeLeft),
     });
   }
+
+  // 房间终局的会话侧收尾：记分（乐观，只升不降）+ 胜利奖励入背包
+  // （rules.reward）——这是条件门（doors[].requires）的道具来源。
+  const rewardRef = useRef(false);
+  useEffect(() => {
+    const ctl = roomRef.current;
+    if (!ctl) return;
+    if (hud.status === "won" && !rewardRef.current) {
+      rewardRef.current = true;
+      setRoomScore(ctl.surface, ctl.worldId, ctl.roomId, hud.score);
+      if (rules?.reward) {
+        addBag(ctl.surface, ctl.worldId, rules.reward.item, rules.reward.count ?? 1);
+      }
+    } else if (hud.status === "playing") {
+      rewardRef.current = false;
+    }
+  }, [hud.status, hud.score, rules]);
+
+  // 背包展示（渲染期直读：addBag 会 notify 触发重渲染）
+  const bagEntries = room
+    ? Object.entries(getWorld(room.surface, room.worldId)?.bag ?? {})
+    : [];
 
   // 已收集的实体 id：渲染层据此隐藏消失的收集物（hazard 触发即判负，无需隐藏）
   const collectedIds = useMemo(() => {
@@ -792,6 +1294,10 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
   // 否则「聚焦 → 游戏恢复 → 追问资格消失」，暂停态的追问入口会永远失效。
   // 用计数而不是布尔：多个对象各自上膛/解除，互相不能覆盖。
   const armedCountRef = useRef(0);
+  // 兜底：被上膛吞掉的那次点击之后，600ms 内的再次点击一律放行聚焦。
+  // 只吞一次是为了防死锁——用户明明想玩，鼠标恰好停在家具上时，第一次点击
+  // 给了追问机会，第二次就是明确表达"我要继续"，不该再挡。
+  const swallowAtRef = useRef(0);
 
   return (
     <div
@@ -803,10 +1309,11 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
         keysRef.current.clear();
       }}
       onPointerDown={(e) => {
-        if (armedCountRef.current > 0) {
+        if (armedCountRef.current > 0 && Date.now() - swallowAtRef.current > 600) {
           // 这次点击属于"上膛后的追问"：连**浏览器默认聚焦**也要挡掉。点击
           // tabindex 祖先内部的元素时浏览器会默认聚焦它，绕过下面的判断，
           // 把游戏恢复、追问资格瞬间清掉——实测就是这个让门控看起来失效。
+          swallowAtRef.current = Date.now();
           e.preventDefault();
           return;
         }
@@ -815,12 +1322,12 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
       }}
       onKeyDown={handleKey}
       onKeyUp={handleKey}
-      aria-label="可玩 3D 场景：点击画面后用 WASD 或方向键移动角色，Esc 暂停"
+      aria-label="可玩 3D 场景：点击画面后用 WASD 或方向键移动角色，Esc 暂停，R 回到出生点"
       // 底色跟随主题：相机贴着墙时视野会越过墙顶，纯透明会露出刺眼的页面白
       className="relative h-[360px] w-full overflow-hidden rounded-lg bg-muted/40 outline-none focus-visible:ring-1 focus-visible:ring-brand/30"
     >
       <Canvas
-        camera={{ position: [spawn[0]!, rig.height, spawn[2]! + rig.dist], fov: 50 }}
+        camera={{ position: [spawnXZ.x, rig.height, spawnXZ.z + rig.dist], fov: 50 }}
         gl={{ alpha: true, antialias: true }}
         dpr={[1, 2]}
         style={{ background: "transparent" }}
@@ -858,6 +1365,14 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
             resetKey={active}
           />
         ))}
+        {(room?.doors ?? block.doors ?? []).map((door, i) => (
+          <DoorNode
+            key={i}
+            door={door}
+            visual={room ? doorVisual(door, room.surface, room.worldId) : "deco"}
+            center={room?.center ?? [0, 0]}
+          />
+        ))}
         <PlayerNode
           player={player}
           controls={controls}
@@ -866,30 +1381,111 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
           activeRef={activeRef}
           keysRef={keysRef}
           game={gameEnabled ? { stateRef: gameRef, onUpdate: onGameUpdate } : undefined}
+          spawnOverride={spawnXZ}
+          doors={room?.doors ?? block.doors}
+          onDoorHit={room ? onDoorHit : undefined}
+          onDoorNear={room || block.doors?.length ? onDoorNear : undefined}
+          resetNonce={resetNonce}
+          roomCenter={room?.center}
         />
         {/* 不挂 OrbitControls：相机由引擎脚本控制（§2.1） */}
       </Canvas>
-      {/* 焦点规矩的 UI 面：pointer-events-none，点击落到容器上完成聚焦 */}
+      {/* 焦点规矩的 UI 面：**必须是真的按钮**（线上踩过坑，见下）。
+          pointer-events-none 的提示条 + "点击画面聚焦"在追问门控上膛时会死锁：
+          暂停态鼠标静止停在家具上 → 对象上膛（armedCount>0）→ 容器的 pointerdown
+          走"这次点击属于追问"分支、preventDefault、不聚焦 → 用户按提示反复点画面
+          都没反应，只能以为"游戏坏了"。按钮是永远可用的恢复入口：pointerdown
+          直接聚焦容器（并挡掉浏览器给按钮的默认聚焦）。 */}
       {!active ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
-          <span className="rounded-full border bg-background/85 px-3 py-1 text-[11px] text-muted-foreground shadow-sm">
-            {started ? "已暂停 · 点击画面继续（Esc 也可暂停）" : "点击画面开始 · WASD / 方向键移动"}
-          </span>
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              containerRef.current?.focus({ preventScroll: true });
+            }}
+            className="pointer-events-auto rounded-full border bg-background/90 px-3 py-1 text-[11px] text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground"
+          >
+            {started ? "已暂停 · 点这里继续（Esc 也可暂停）" : "点这里开始 · WASD / 方向键移动"}
+          </button>
+        </div>
+      ) : null}
+      {/* 门提示：ghost 给"让 AI 生成"入口；open 给"穿过去"按钮——门洞被模型
+          的墙堵住时，玩家走不到触发圈里（差半米就是过不去），按钮是兜底出口。 */}
+      {doorHint ? (
+        <div className="absolute inset-x-0 top-12 flex justify-center">
+          <div className="flex items-center gap-2 rounded-full border bg-background/90 px-3 py-1.5 text-[11px] shadow-sm">
+            <span className="text-muted-foreground">
+              {doorHint.visual === "ghost"
+                ? `${doorHint.door.label ?? "这扇门"}：目标房间还没生成`
+                : doorHint.visual === "locked"
+                  ? `${doorHint.door.label ?? "门"}：需要「${doorHint.door.requires}」`
+                  : doorHint.visual === "doc"
+                    ? `${doorHint.door.label ?? "这扇门"}：文档门暂未开放`
+                    : `${doorHint.door.label ?? "门"} · 可通行`}
+            </span>
+            {doorHint.visual === "open" && room ? (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => travelThrough(doorHint.door)}
+                className="rounded-full border bg-background px-2 py-0.5 font-medium transition-colors hover:bg-muted"
+              >
+                穿过去
+              </button>
+            ) : null}
+            {doorHint.visual === "ghost" && ctx.canAsk && room ? (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() =>
+                  ctx.ask(
+                    `请把房间「${doorHint.door.to.room}」生成出来（世界 ${room.worldId}），并放一扇指回「${block.room?.title ?? room.roomId}」的门`,
+                  )
+                }
+                className="rounded-full border bg-background px-2 py-0.5 font-medium transition-colors hover:bg-muted"
+              >
+                让 AI 生成
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
       {gameEnabled ? (
         <>
-          {/* HUD（DOM overlay，不用 drei Text）：颜色走主题 token，分数/目标/限时 */}
-          <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-between px-3 text-[11px]">
-            <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground shadow-sm">
-              分数 {hud.score}
-              {rules?.win.score !== undefined ? ` / 目标 ${rules.win.score}` : ""}
-            </span>
-            {hud.secs >= 0 ? (
-              <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground shadow-sm">
-                剩余 {hud.secs}s
+          {/* HUD（DOM overlay，不用 drei Text）：颜色走主题 token，房间/分数/背包/限时 */}
+          <div className="pointer-events-none absolute inset-x-0 top-2 flex items-start justify-between gap-2 px-3 text-[11px]">
+            <div className="flex flex-wrap gap-1.5">
+              {room ? (
+                <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground shadow-sm">
+                  {block.room?.title ?? room.roomId}
+                </span>
+              ) : null}
+              {/* 分数只在真的配了 rules 时才显示：默认可玩场景没有计分，
+                  挂个"分数 0"只会让人以为漏了玩法 */}
+              {rules ? (
+                <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground shadow-sm">
+                  分数 {hud.score}
+                  {rules.win.score !== undefined ? ` / 目标 ${rules.win.score}` : ""}
+                </span>
+              ) : null}
+              <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground/70 shadow-sm">
+                R 复位
               </span>
-            ) : null}
+            </div>
+            <div className="flex flex-wrap justify-end gap-1.5">
+              {bagEntries.length > 0 ? (
+                <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground shadow-sm">
+                  {bagEntries.map(([item, n]) => `${item}×${n}`).join(" · ")}
+                </span>
+              ) : null}
+              {hud.secs >= 0 ? (
+                <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground shadow-sm">
+                  剩余 {hud.secs}s
+                </span>
+              ) : null}
+            </div>
           </div>
           {hud.status !== "playing" ? (
             <div className="absolute inset-0 flex items-center justify-center bg-background/55">
@@ -915,6 +1511,19 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
 }
 
 export default function SceneCanvas({ block }: { block: Scene3dBlockT }) {
+  // surface 一次性取（无条件 hook）：世界块按它决定接会话还是退装饰
+  const surface = useBlockContext().surface;
+  // 世界房间块（给了 room/world/doors）走 LiveRoom：视口按会话 position 分派
+  // （我是玩家所在房间 → 3D 视口；否则 → 房间卡片）。分享页 / 预览（INERT
+  // surface）不建会话：世界收缩成一个房间，门是装饰——既有约定不破。
+  if (block.room || block.world || block.doors?.length) {
+    if (surface === "chat" || surface === "document") {
+      return <LiveRoom block={block} surface={surface} />;
+    }
+    // 分享页 / 预览：不建会话（世界收缩成一间房）。没有 controls 时不能进
+    // GameScene——它会取 block.controls.camera 而崩，落到下面的展示路径。
+    if (block.controls) return <GameScene block={block} />;
+  }
   // 可玩场景（配了 controls）走 GameScene：相机脚本化、焦点暂停等全在那边；
   // 纯展示场景保持原路径（OrbitControls 自由旋转）。schema 的 superRefine
   // 已保证出生点/活动半径自洽，这里不再重复校验。

@@ -49,6 +49,8 @@ export function validateBlockExamples(): Array<{
   reason: string;
 }> {
   return listBlocks().map((spec) => {
+    // 内部块（解析器产物）不是模型写的，不该有 example，也跳过自检
+    if (spec.internal) return { kind: spec.kind, ok: true, reason: "" };
     if (!spec.example) {
       return { kind: spec.kind, ok: false, reason: "缺少 example" };
     }
@@ -97,8 +99,9 @@ const INTENT_RULES: Array<{ test: RegExp; kinds: string[] }> = [
   // 游戏意图（G1，docs/游戏块能力方案.md）：可玩场景是 scene3d 的交互扩展，
   // 不另立 kind——命中后走同一份 scene3d 完整示例 + rules 里的 controls 写法。
   // "游戏"单独收会有"游戏行业分析"这类误中，按本表"宁可多注入"的取舍接受。
+  // G2 增词：收集类玩法（收集/金币/宝石/计分）走格子地图 + rules。
   {
-    test: /小游戏|可玩|操控|走动|闯关|迷宫|跑酷|游戏场景|移动的角色|控制.*角色|角色.*移动|玩法/i,
+    test: /小游戏|可玩|操控|走动|闯关|迷宫|跑酷|游戏场景|移动的角色|控制.*角色|角色.*移动|玩法|收集|金币|宝石|得分|计分/i,
     kinds: ["scene3d"],
   },
   { test: /页脚|footer|版权|备案|底部导航/i, kinds: ["footer"] },

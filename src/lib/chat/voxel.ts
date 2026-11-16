@@ -26,7 +26,15 @@ export const VOXEL_MAX_WIDTH = 24;
 export const VOXEL_MAX_TOTAL = 4096;
 
 /** 图例键的合法字符：单个字母或数字。"." 是保留的空位记号，天然不在集合内。 */
-export const VOXEL_KEY_RE = /^[A-Za-z0-9]$/;
+/**
+ * 图例键：**任意单个字符**，但 "." 与空白保留作空位。
+ *
+ * 曾经限制为字母数字，结果模型用 "#" 画墙（ASCII art 的通用习惯）整块
+ * 校验失败、静默退回源码——约束比模型直觉严，就等于把最常见的正确写法
+ * 判成错误。展开层本来就"图例里没有的字符当空位"（宽容策略），宽进严出
+ * 才自洽。
+ */
+export const VOXEL_KEY_RE = /^[^\s.]$/;
 
 /** 展开后的一个方块：网格坐标 + 方块中心的世界坐标 + 图例信息。 */
 export interface VoxelCell {

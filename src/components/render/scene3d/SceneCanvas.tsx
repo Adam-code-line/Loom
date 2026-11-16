@@ -21,12 +21,20 @@ import type {
   VoxelStructureT,
 } from "@/lib/chat/blocks-schema";
 import {
+  collectGameEntities,
   collectObstacles,
+  createGameState,
   defaultPlayer,
   deriveCameraRig,
+  gameMapBounds,
+  parseGameMap,
   playerRadius,
+  rectWalls,
+  stepGame,
   stepPlayer,
   type CameraRig,
+  type GameStatus,
+  type GameState,
   type Vec2,
 } from "./engine";
 import { buildVoxelGeometries, expandVoxelStructure, type VoxelMeshData } from "@/lib/chat/voxel";
@@ -519,6 +527,7 @@ function PlayerNode({
   rig,
   activeRef,
   keysRef,
+  game,
 }: {
   player: Scene3dPlayerT;
   controls: Scene3dControlsT;
@@ -526,6 +535,11 @@ function PlayerNode({
   rig: CameraRig;
   activeRef: React.RefObject<boolean>;
   keysRef: React.RefObject<Set<string>>;
+  /** 配了 rules 时的游戏状态：玩家位置从状态机来（收集/胜负在引擎里推进）。 */
+  game?: {
+    stateRef: React.RefObject<GameState | null>;
+    onUpdate: (s: GameState) => void;
+  };
 }) {
   const group = useRef<Group>(null);
   const spawn = player.position ?? [0, 0, 0];
@@ -548,12 +562,24 @@ function PlayerNode({
           iz += axis[1]!;
         }
       }
-      const next = stepPlayer(posRef.current, { x: ix, z: iz }, delta, controls.speed, obstacles, controls.bounds);
-      posRef.current = next;
-      const g = group.current;
+      const g = game?.stateRef.current;
       if (g) {
-        g.position.x = next.x;
-        g.position.z = next.z;
+        // 规则模式：状态机接管（收集/计分/胜负都在引擎里），玩家位置随状态
+        const next = stepGame(g, { x: ix, z: iz }, delta, controls.speed);
+        if (next !== g) {
+          game!.stateRef.current = next;
+          game!.onUpdate(next);
+        }
+        posRef.current = next.pos;
+      } else {
+        const next = stepPlayer(posRef.current, { x: ix, z: iz }, delta, controls.speed, obstacles, controls.bounds);
+        posRef.current = next;
+      }
+      const p = posRef.current;
+      const grp = group.current;
+      if (grp) {
+        grp.position.x = p.x;
+        grp.position.z = p.z;
       }
     }
     const pos = posRef.current;
@@ -608,7 +634,25 @@ function PlayerNode({
 function GameScene({ block }: { block: Scene3dBlockT }) {
   const controls = block.controls!;
   const player = block.player ?? defaultPlayer();
-  const obstacles = useMemo(() => collectObstacles(block.objects), [block.objects]);
+  const rules = block.rules;
+
+  // 格子地图展开成实体（G2 批 a）：地图以原点为中心铺开，玩家出生点写原点
+  // 附近即天然在场内。世界对象 = 显式 objects + 地图实体，机位/障碍都按世界算。
+  const worldObjects = useMemo(() => {
+    const mapObjs = block.map ? parseGameMap(block.map) : [];
+    return mapObjs.length ? [...block.objects, ...mapObjs] : block.objects;
+  }, [block.objects, block.map]);
+  const obstacles = useMemo(
+    () => [
+      ...collectObstacles(worldObjects),
+      // 地图外圈隐形墙：模型忘画边界墙时玩家也出不了场（G1 欠账的贴边滑动
+      // 由这层矩形障碍白拿现成的轴分离滑动逻辑）。
+      ...(block.map ? rectWalls(gameMapBounds(block.map)) : []),
+    ],
+    [worldObjects, block.map],
+  );
+  const gameEntities = useMemo(() => collectGameEntities(worldObjects), [worldObjects]);
+  const gameEnabled = Boolean(rules) && gameEntities.length > 0;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -673,7 +717,74 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
 
   const spawn = player.position ?? [0, 0, 0];
   // 机位由场景尺度派生（写死常量会让大房间的相机退到墙外，见 engine.ts 的说明）
-  const rig = useMemo(() => deriveCameraRig(block.objects, controls.camera), [block.objects, controls.camera]);
+  const rig = useMemo(() => deriveCameraRig(worldObjects, controls.camera), [worldObjects, controls.camera]);
+
+  // 游戏状态机（G2 批 b）：配置在首次渲染定格（确定性由引擎保证，重玩走 reset）
+  const gameRef = useRef<GameState | null>(null);
+  if (gameEnabled && gameRef.current === null) {
+    gameRef.current = createGameState(
+      { x: spawn[0]!, z: spawn[2]! },
+      gameEntities,
+      rules!,
+      { obstacles, bounds: controls.bounds },
+    );
+  }
+  const aliveKeyOf = (s: GameState | null) =>
+    s ? s.remaining.map((e) => e.id).join(",") : gameEntities.map((e) => e.id).join(",");
+  const [hud, setHud] = useState(() => ({
+    score: 0,
+    status: "playing" as GameStatus,
+    aliveKey: aliveKeyOf(gameRef.current),
+    secs: gameRef.current?.timeLeft === null || gameRef.current === null ? -1 : Math.ceil(gameRef.current.timeLeft),
+  }));
+  // PlayerNode 每帧回调：只在 HUD 关心的量变化时 setState（每帧 setState 会卡）。
+  const onGameUpdate = useCallback((s: GameState) => {
+    setHud((prev) => {
+      const aliveKey = s.remaining.map((e) => e.id).join(",");
+      const secs = s.timeLeft === null ? -1 : Math.ceil(s.timeLeft);
+      if (prev.score === s.score && prev.status === s.status && prev.aliveKey === aliveKey && prev.secs === secs) {
+        return prev;
+      }
+      return { score: s.score, status: s.status, aliveKey, secs };
+    });
+  }, []);
+
+  // 胜负事件（方案 §四）：won / lost 各打一次；abandoned 在玩到一半卸载时打。
+  useEffect(() => {
+    if (hud.status !== "playing") logEvent("game.session", { result: hud.status });
+  }, [hud.status]);
+  useEffect(
+    () => () => {
+      if (gameRef.current?.status === "playing" && startedRef.current) {
+        logEvent("game.session", { result: "abandoned" });
+      }
+    },
+    [],
+  );
+
+  // 重玩：状态机整体重建（schema 已保证配置自洽，重置不产生半开局面）
+  function resetGame() {
+    if (!rules) return;
+    gameRef.current = createGameState(
+      { x: spawn[0]!, z: spawn[2]! },
+      gameEntities,
+      rules,
+      { obstacles, bounds: controls.bounds },
+    );
+    setHud({
+      score: 0,
+      status: "playing",
+      aliveKey: aliveKeyOf(gameRef.current),
+      secs: gameRef.current.timeLeft === null ? -1 : Math.ceil(gameRef.current.timeLeft),
+    });
+  }
+
+  // 已收集的实体 id：渲染层据此隐藏消失的收集物（hazard 触发即判负，无需隐藏）
+  const collectedIds = useMemo(() => {
+    const alive = new Set(hud.aliveKey ? hud.aliveKey.split(",").map(Number) : []);
+    return new Set(gameEntities.map((e) => e.id).filter((id) => !alive.has(id)));
+  }, [hud.aliveKey, gameEntities]);
+
   // 追问的三态规矩：未开始时点击=开始游戏；进行中对象不响应（点击属于游戏）；
   // 暂停后（玩过一把）才放行追问——再配合悬浮门控，误触不会把人从游戏里拽走。
   const askable = started && !active;
@@ -725,16 +836,18 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
           <planeGeometry args={[400, 400]} />
           <meshStandardMaterial color={resolveScene3dColor("neutral-300", 0)} />
         </mesh>
-        {block.objects.map((obj, i) => (
-          <ObjectNode
-            key={i}
-            obj={obj}
-            index={i}
-            interactive={askable}
-            armedCountRef={armedCountRef}
-            resetKey={active}
-          />
-        ))}
+        {worldObjects.map((obj, i) =>
+          collectedIds.has(i) ? null : (
+            <ObjectNode
+              key={i}
+              obj={obj}
+              index={i}
+              interactive={askable}
+              armedCountRef={armedCountRef}
+              resetKey={active}
+            />
+          ),
+        )}
         {(block.voxelStructures ?? []).map((vs, i) => (
           <VoxelStructureNode
             key={i}
@@ -752,6 +865,7 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
           rig={rig}
           activeRef={activeRef}
           keysRef={keysRef}
+          game={gameEnabled ? { stateRef: gameRef, onUpdate: onGameUpdate } : undefined}
         />
         {/* 不挂 OrbitControls：相机由引擎脚本控制（§2.1） */}
       </Canvas>
@@ -762,6 +876,39 @@ function GameScene({ block }: { block: Scene3dBlockT }) {
             {started ? "已暂停 · 点击画面继续（Esc 也可暂停）" : "点击画面开始 · WASD / 方向键移动"}
           </span>
         </div>
+      ) : null}
+      {gameEnabled ? (
+        <>
+          {/* HUD（DOM overlay，不用 drei Text）：颜色走主题 token，分数/目标/限时 */}
+          <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-between px-3 text-[11px]">
+            <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground shadow-sm">
+              分数 {hud.score}
+              {rules?.win.score !== undefined ? ` / 目标 ${rules.win.score}` : ""}
+            </span>
+            {hud.secs >= 0 ? (
+              <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground shadow-sm">
+                剩余 {hud.secs}s
+              </span>
+            ) : null}
+          </div>
+          {hud.status !== "playing" ? (
+            <div className="absolute inset-0 flex items-center justify-center bg-background/55">
+              <div className="flex flex-col items-center gap-2 rounded-lg border bg-background/90 px-5 py-4 text-center shadow-sm">
+                <div className="text-sm font-medium">
+                  {hud.status === "won" ? "胜利！" : "失败"}
+                </div>
+                <div className="text-[11px] text-muted-foreground">得分 {hud.score}</div>
+                <button
+                  type="button"
+                  onClick={resetGame}
+                  className="rounded-md border bg-background px-3 py-1 text-xs transition-colors hover:bg-muted"
+                >
+                  再玩一次
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

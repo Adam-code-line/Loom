@@ -263,6 +263,20 @@ export const Scene3dObjectSchema = z.object({
     .describe(
       "碰撞障碍：true 时玩家会被它的 XZ 投影挡住（只在配了 controls 的可玩场景里生效）。地面（plane）不要标 solid",
     ),
+  collectible: z
+    .number()
+    .min(1)
+    .max(1000)
+    .optional()
+    .describe(
+      "收集物：配了 rules 的可玩场景里，玩家碰到它即消失并加分（值 = 分数）。纯展示场景忽略此标记",
+    ),
+  hazard: z
+    .boolean()
+    .optional()
+    .describe(
+      "危险物：配了 rules 的可玩场景里，玩家碰到它即判负。不要与 collectible 同时给（同给时按危险物处理）",
+    ),
   animation: z
     .union([
       z.enum(["spin", "float", "orbit", "wave"]),
@@ -292,7 +306,7 @@ export const VoxelStructureSchema = z.object({
   cellSize: z.number().positive().optional().describe("单块边长，默认 0.5"),
   legend: z
     .record(
-      z.string().regex(VOXEL_KEY_RE, "图例键必须是单个字母或数字（\".\" 保留作空位）"),
+      z.string().regex(VOXEL_KEY_RE, "图例键必须是单个字符（\".\" 与空格保留作空位）"),
       z.string().max(24),
     )
     .describe("图例：字符 → 调色板名（brand、neutral-0~900 或 6 位 hex）。\".\" 是保留的空位记号，不能作图例键"),
@@ -356,6 +370,63 @@ export const Scene3dPlayerSchema = z.object({
   color: z.string().max(24).optional().describe("颜色：调色板名或 6 位 hex，默认 brand"),
 });
 
+// === 8d. 玩法规则与格子地图（scene3d 的 G2 扩展，方案 §8.2 / §8.1）===
+/** 地图规模上限：行数 / 行宽（字符数）/ 非空格总数——相机取景与实体渲染双保险。 */
+export const MAP_MAX_ROWS = 24;
+export const MAP_MAX_WIDTH = 48;
+export const MAP_MAX_ENTITIES = 256;
+
+/**
+ * rules：给了它（且配了 controls）场景才有胜负目标——收集计分 / 判负 / 限时。
+ *
+ * mode 枚举现在只收 "move"：schema 不撒谎（G1 同款取舍）——tap（点选消除）、
+ * merge（合成）等模式引擎实现了再进枚举（方案 §8.2 可行性边界）。
+ */
+export const Scene3dRulesSchema = z.object({
+  mode: z
+    .enum(["move"])
+    .default("move")
+    .describe("玩法模式：move = 移动收集（WASD 走动吃目标、躲危险物）"),
+  win: z
+    .object({
+      score: z.number().min(1).max(10000).optional().describe("分数达到即胜"),
+      collectAll: z.boolean().optional().describe("收集完全部收集物即胜"),
+    })
+    .refine((w) => w.score !== undefined || w.collectAll === true, {
+      message: "win 至少给 score 或 collectAll 一个",
+    })
+    .describe("胜利条件：score 与 collectAll 可并存（先满足者胜）"),
+  timeLimit: z
+    .number()
+    .min(5)
+    .max(600)
+    .optional()
+    .describe("限时秒数（5~600）：倒数到 0 判负；不写不限时"),
+});
+
+/**
+ * 格子地图：体素「字符画 + 图例」的关卡版（方案 §2.2）。位置由字符算出，
+ * 数学错误在结构上不可能发生；地图以 XZ 原点为中心铺开（玩家出生点写原点
+ * 附近即可）。规模上限见 MAP_* 常量，局部小错（行尾短缺、图例外字符）
+ * 由引擎展开时的宽容策略吃掉。
+ */
+export const Scene3dMapSchema = z.object({
+  cell: z.number().min(0.5).max(4).optional().describe("格子边长（单位），默认 1"),
+  legend: z
+    .record(
+      z.string().regex(VOXEL_KEY_RE, "图例键必须是单个字符（\".\" 与空格保留作空位）"),
+      Scene3dObjectSchema.omit({ position: true }),
+    )
+    .describe(
+      "字符 → 实体模板：位置由格子自动算出，模板里不要写 position。键可用任意单字符（墙习惯用 \"#\"）",
+    ),
+  rows: z
+    .array(z.string().max(MAP_MAX_WIDTH))
+    .min(1)
+    .max(MAP_MAX_ROWS)
+    .describe("每一行一个字符串，每字符一格；\".\" 与空格为空位；第一行在地图北面（z 负方向）"),
+});
+
 const scene3dPayloadShape = {
   caption: z.string().optional().describe("场景下方一行说明，写清视角与各对象含义"),
   camera: z
@@ -393,12 +464,18 @@ const scene3dPayloadShape = {
   ),
   player: Scene3dPlayerSchema.optional()
     .describe("玩家角色（可操控）；配了 controls 但没写 player 时默认一个小球（brand 色）"),
+  map: Scene3dMapSchema.optional().describe(
+    "格子地图（字符画）：迷宫、收集关卡这类按格子排布的关卡用它，以 XZ 原点为中心铺开；地图外圈自动有隐形墙防越界。必须与 controls 同给",
+  ),
+  rules: Scene3dRulesSchema.optional().describe(
+    "玩法规则：给了它（且配了 controls）就有胜负目标——收集计分、判负、限时。必须与 controls 同给，且场景里至少有一个 collectible 或 hazard 实体",
+  ),
 };
 export const Scene3dPayloadSchema = z
   .object(scene3dPayloadShape)
   .superRefine((p, ctx) => {
-    if (p.objects.length === 0 && (p.voxelStructures?.length ?? 0) === 0) {
-      ctx.addIssue({ code: "custom", message: "objects 与 voxelStructures 至少给一个" });
+    if (p.objects.length === 0 && (p.voxelStructures?.length ?? 0) === 0 && !p.map) {
+      ctx.addIssue({ code: "custom", message: "objects、voxelStructures、map 至少给一个" });
     }
     // 出生点必须在活动半径内：否则玩家一开场就贴在圈上，体验是坏的——
     // 这种"参数自相矛盾"在 schema 层拦住，比运行时悄悄钳制更诚实。
@@ -408,6 +485,47 @@ export const Scene3dPayloadSchema = z
         ctx.addIssue({
           code: "custom",
           message: `player 出生点 (x=${x}, z=${z}) 超出 controls.bounds=${p.controls.bounds}`,
+        });
+      }
+    }
+    // rules / map 是玩法构件：没有 controls 就没有输入与主循环，纯展示场景
+    // 挂它们只会让渲染器悄悄忽略——在 schema 层拦，不给模型错下去的机会。
+    if (p.rules && !p.controls) {
+      ctx.addIssue({ code: "custom", message: "rules 必须与 controls 同给" });
+    }
+    if (p.map && !p.controls) {
+      ctx.addIssue({ code: "custom", message: "map 必须与 controls 同给" });
+    }
+    // 地图非空格总数上限（体素 VOXEL_MAX_TOTAL 的地图版）
+    if (p.map) {
+      let count = 0;
+      for (const row of p.map.rows) {
+        for (const ch of row) {
+          if (ch !== "." && ch !== " ") count++;
+        }
+      }
+      if (count > MAP_MAX_ENTITIES) {
+        ctx.addIssue({
+          code: "custom",
+          message: `地图非空格数 ${count} 超过上限 ${MAP_MAX_ENTITIES}`,
+        });
+      }
+    }
+    // rules 需要至少一个目标实体：否则胜利条件永远无法达成——参数自相矛盾
+    // 在 schema 层拦住（自愈循环会把 issue 原样回给模型改）。
+    if (p.rules) {
+      const hasTargets =
+        p.objects.some((o) => o.collectible !== undefined || o.hazard === true) ||
+        (p.map
+          ? Object.values(p.map.legend).some(
+              (t) => t.collectible !== undefined || t.hazard === true,
+            )
+          : false);
+      if (!hasTargets) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "rules 需要至少一个 collectible（收集物）或 hazard（危险物）实体——在 objects 或 map.legend 的模板里给",
         });
       }
     }
@@ -437,6 +555,27 @@ export const SourceBlockSchema = z.object({
   docId: z.string().max(64).describe("来源文档 id，从【用户上下文】的 docId= 里抄"),
 });
 
+// === 10. degraded 块（解析器内部产物，模型不直接产出） ===
+/**
+ * 围栏解析失败的"看得见的降级"：以前失败只是退回 markdown，用户看到一坨
+ * JSON 源码却不知道为什么（原因只进了 telemetry）。现在解析器产出这个块：
+   - reason / issues：失败原因与前几条校验错误（字段路径 + 消息，够定位）；
+ *   - source：围栏原文（封顶截断），修好参数贴回去就能重试。
+ *
+ * 它不在 parser 的 SUPPORTED_KINDS 里——模型写 ```degraded 围栏会被当普通
+ * 文本跳过，这个 kind 只能由解析器生成。reason 取值与 block.degraded 事件
+ * 的 reason 一致（json_parse_failed / bare_array / not_an_object / schema_invalid）。
+ */
+export const DegradedBlockSchema = z.object({
+  kind: z.literal("degraded"),
+  id: z.string(),
+  blockKind: z.string().max(32).describe("原围栏标注的块类型"),
+  reason: z.string().max(64),
+  issues: z.array(z.string().max(160)).max(6).default([]),
+  /** 围栏原文（封顶截断），供用户修参重贴。 */
+  source: z.string().max(8000),
+});
+
 export const BlockSchema = z.discriminatedUnion("kind", [
   MarkdownBlockSchema,
   ComponentBlockSchema,
@@ -447,6 +586,7 @@ export const BlockSchema = z.discriminatedUnion("kind", [
   ArtifactBlockSchema,
   Scene3dBlockSchema,
   SourceBlockSchema,
+  DegradedBlockSchema,
 ]);
 
 export type Block = z.infer<typeof BlockSchema>;
@@ -469,4 +609,7 @@ export type Scene3dObjectT = z.infer<typeof Scene3dObjectSchema>;
 export type VoxelStructureT = z.infer<typeof VoxelStructureSchema>;
 export type Scene3dControlsT = z.infer<typeof Scene3dControlsSchema>;
 export type Scene3dPlayerT = z.infer<typeof Scene3dPlayerSchema>;
+export type Scene3dRulesT = z.infer<typeof Scene3dRulesSchema>;
+export type Scene3dMapT = z.infer<typeof Scene3dMapSchema>;
+export type DegradedBlockT = z.infer<typeof DegradedBlockSchema>;
 export type SourceBlockT = z.infer<typeof SourceBlockSchema>;

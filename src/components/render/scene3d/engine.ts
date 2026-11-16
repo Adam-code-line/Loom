@@ -13,7 +13,12 @@
  * 引擎完全不碰 y。
  */
 
-import type { Scene3dObjectT, Scene3dPlayerT } from "@/lib/chat/blocks-schema";
+import type {
+  Scene3dMapT,
+  Scene3dObjectT,
+  Scene3dPlayerT,
+  Scene3dRulesT,
+} from "@/lib/chat/blocks-schema";
 
 /** 水平面位置。 */
 export interface Vec2 {
@@ -270,4 +275,245 @@ export function deriveCameraRig(
   const height = Math.max(top + base * 0.8, 4.2);
   const dist = Math.max(base * (camera === "follow" ? 0.8 : 1.1), 3.5);
   return { height, dist };
+}
+
+/* ------------------------- 地图字符画展开（G2 批 a） ------------------------- */
+
+/**
+ * 格子地图 → 实体列表：体素「字符画 + 图例」的关卡版（方案 §2.2 / §8.1）。
+ *
+ * 宽容策略与体素一致（§五.1）：行尾短缺 → 右侧空；图例外字符 → 当空位；
+ * 结构级越界（行数/行宽/非空格数）已由 schema 拦截，这里不再重复。
+ *
+ * 坐标约定：**地图以 XZ 原点为中心铺开**——列 c → x = (c − (cols−1)/2)·cell，
+ * 行 r → z = (r − (rows−1)/2)·cell（第一行在北面，z 负方向）。居中而不是
+ * 像 voxel 那样从 origin 起铺，是因为玩家出生点写 [0,0,0] 附近天然就在场内，
+ * 模型不用做任何坐标换算（这也是 schema describe 里承诺的行为）。
+ * 短行不重对齐：列号统一按全图最大列宽算，各行的同一列永远在同一 x 上，
+ * 墙不会因某行短一格而错位。
+ */
+export function parseGameMap(map: Scene3dMapT): Scene3dObjectT[] {
+  const cell = map.cell ?? 1;
+  const cols = Math.max(1, ...map.rows.map((r) => r.length));
+  const out: Scene3dObjectT[] = [];
+  for (let r = 0; r < map.rows.length; r++) {
+    const row = map.rows[r]!;
+    for (let c = 0; c < row.length; c++) {
+      const ch = row[c]!;
+      if (ch === "." || ch === " ") continue;
+      const tpl = map.legend[ch];
+      if (!tpl) continue; // 图例外字符：当空位忽略（宽容策略）
+      out.push({
+        ...tpl,
+        position: [
+          (c - (cols - 1) / 2) * cell,
+          defaultEntityY(tpl),
+          (r - (map.rows.length - 1) / 2) * cell,
+        ],
+      });
+    }
+  }
+  return out;
+}
+
+/** 实体的默认视觉高度：贴在地面上（与 PlayerNode 的 y 约定同源）。 */
+function defaultEntityY(tpl: Omit<Scene3dObjectT, "position">): number {
+  const p = tpl.params ?? {};
+  switch (tpl.geometry) {
+    case "sphere":
+      return p.radius ?? 0.8;
+    case "box":
+      return (p.height ?? 1.2) / 2;
+    case "cylinder":
+    case "cone":
+      return (p.height ?? 1.5) / 2;
+    default:
+      return 0; // plane 贴地；torus/knot 视觉上 0 也可接受
+  }
+}
+
+/** 地图铺开后的 XZ 矩形范围（外接所有格子）。 */
+export interface RectBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export function gameMapBounds(map: Scene3dMapT): RectBounds {
+  const cell = map.cell ?? 1;
+  const cols = Math.max(1, ...map.rows.map((r) => r.length));
+  const hw = (cols * cell) / 2;
+  const hh = (map.rows.length * cell) / 2;
+  return { minX: -hw, maxX: hw, minZ: -hh, maxZ: hh };
+}
+
+/**
+ * 地图外圈的**隐形墙**：4 个紧贴矩形外缘的障碍盒（厚度 0.5，不占玩地）。
+ * 模型忘画边界墙时玩家也出不了场；模型画了边界墙则双重防护，无副作用。
+ * 贴边滑动白拿现成的轴分离 AABB 逻辑（G1 欠账 §七.3 由此了结——地图玩法
+ * 的边界是矩形，比圆形 bounds 的"整轴回退"更自然）。
+ */
+export function rectWalls(rect: RectBounds): ObstacleBox[] {
+  const t = 0.5;
+  return [
+    // 北（z 负方向）
+    { minX: rect.minX - t, maxX: rect.maxX + t, minZ: rect.minZ - t, maxZ: rect.minZ },
+    // 南
+    { minX: rect.minX - t, maxX: rect.maxX + t, minZ: rect.maxZ, maxZ: rect.maxZ + t },
+    // 西
+    { minX: rect.minX - t, maxX: rect.minX, minZ: rect.minZ - t, maxZ: rect.maxZ + t },
+    // 东
+    { minX: rect.maxX, maxX: rect.maxX + t, minZ: rect.minZ - t, maxZ: rect.maxZ + t },
+  ];
+}
+
+/* ------------------------- 游戏状态机（G2 批 b） ------------------------- */
+
+/**
+ * 玩法实体（collectible / hazard）：id 是它在世界对象列表里的序号，
+ * 渲染层用它过滤"已收集"的对象（隐藏消失的收集物）。
+ */
+export interface GameEntityState {
+  id: number;
+  x: number;
+  z: number;
+  r: number;
+  kind: "collectible" | "hazard";
+  value: number; // collectible 的分值；hazard 恒 0
+}
+
+export type GameStatus = "playing" | "won" | "lost";
+
+export interface GameState {
+  pos: Vec2;
+  score: number;
+  status: GameStatus;
+  /** 存活实体（收集掉的会被移出；hazard 只有在判负那一帧才可能离开）。 */
+  remaining: GameEntityState[];
+  /** 限时倒数（秒）；null = 不限时。暂停时不走 stepGame，自然冻结。 */
+  timeLeft: number | null;
+  elapsed: number;
+  /** 以下为世界常量，create 时定格、step 时只读不克隆（obstacles 复用引用）。 */
+  obstacles: ObstacleBox[];
+  bounds?: number;
+  winScore?: number;
+  winCollectAll: boolean;
+}
+
+/** 抽取场景里全部玩法实体（id = 在 objects 里的序号，渲染层据此隐藏）。 */
+export function collectGameEntities(objects: Scene3dObjectT[]): GameEntityState[] {
+  const out: GameEntityState[] = [];
+  for (let i = 0; i < objects.length; i++) {
+    const obj = objects[i]!;
+    if (obj.collectible === undefined && obj.hazard !== true) continue;
+    const p = obj.params ?? {};
+    const r =
+      obj.geometry === "sphere"
+        ? (p.radius ?? 0.8)
+        : obj.geometry === "box"
+          ? Math.min(p.width ?? 1.2, p.depth ?? 1.2) / 2
+          : obj.geometry === "plane"
+            ? 0
+            : (p.radius ?? 0.6);
+    out.push({
+      id: i,
+      x: obj.position?.[0] ?? 0,
+      z: obj.position?.[2] ?? 0,
+      r,
+      kind: obj.hazard === true ? "hazard" : "collectible",
+      value: obj.hazard === true ? 0 : (obj.collectible ?? 0),
+    });
+  }
+  return out;
+}
+
+export function createGameState(
+  spawn: Vec2,
+  entities: GameEntityState[],
+  rules: Scene3dRulesT,
+  ctx: { obstacles: ObstacleBox[]; bounds?: number },
+): GameState {
+  return {
+    pos: { ...spawn },
+    score: 0,
+    status: "playing",
+    remaining: entities.map((e) => ({ ...e })),
+    timeLeft: rules.timeLimit ?? null,
+    elapsed: 0,
+    obstacles: ctx.obstacles,
+    bounds: ctx.bounds,
+    winScore: rules.win.score,
+    winCollectAll: rules.win.collectAll === true,
+  };
+}
+
+/**
+ * 推进一帧：移动（复用 stepPlayer 的轴分离滑动）→ 收集/危险判定 → 限时 → 胜负。
+ * 纯函数：返回新状态，原状态不动（回归断言的前提）；remaining 在无实体
+ * 离场时复用原引用，渲染层可以靠引用变化省重渲染。
+ * 终局（won/lost）后返回**同一引用**——调用方靠它识别"已冻结"，停止派发更新。
+ */
+export function stepGame(
+  state: GameState,
+  input: { x: number; z: number },
+  dt: number,
+  speed: number,
+): GameState {
+  if (state.status !== "playing") return state;
+  const dtc = Math.min(Math.max(dt, 0), MAX_STEP_DT);
+  const pos = stepPlayer(state.pos, input, dt, speed, state.obstacles, state.bounds);
+
+  // 收集 / 危险判定：圆-圆距离（玩家半径 + 实体半径，相切不触发——与贴墙
+  // 站定合法的语义一致）。
+  let score = state.score;
+  let status: GameStatus = "playing";
+  const remaining: GameEntityState[] = [];
+  let removed = false;
+  for (const e of state.remaining) {
+    const d = Math.hypot(pos.x - e.x, pos.z - e.z);
+    if (d < DEFAULT_PLAYER_RADIUS + e.r - CONTACT_EPS) {
+      removed = true;
+      if (e.kind === "hazard") {
+        status = "lost";
+      } else {
+        score += e.value;
+      }
+      continue;
+    }
+    remaining.push(e);
+  }
+
+  // 限时：倒数到 0 判负（同一帧先摸到 hazard 的判负优先——死亡比压哨得分
+  // 更符合直觉）。
+  let timeLeft = state.timeLeft;
+  let elapsed = state.elapsed + dtc;
+  if (timeLeft !== null) {
+    const next = timeLeft - dtc;
+    // 浮点累减尾差：50 次 0.1 累减会剩 ~1e-16，直接判 === 0 永远不成立——
+    // ≤1e-9 视为到点（游戏尺度下不可感知）。
+    timeLeft = next <= 1e-9 ? 0 : next;
+    if (timeLeft === 0 && status === "playing") status = "lost";
+  }
+
+  // 胜利判定（只在没判负时）：分数达标或收集全清。
+  if (status === "playing") {
+    if (state.winScore !== undefined && score >= state.winScore) status = "won";
+    else if (
+      state.winCollectAll &&
+      !remaining.some((e) => e.kind === "collectible")
+    ) {
+      status = "won";
+    }
+  }
+
+  return {
+    ...state,
+    pos,
+    score,
+    status,
+    remaining: removed ? remaining : state.remaining,
+    timeLeft,
+    elapsed,
+  };
 }

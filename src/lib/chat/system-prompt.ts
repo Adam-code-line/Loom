@@ -174,6 +174,8 @@ const FENCE_DOCS: FenceDoc[] = [
 - objects 不要超过 64 个；给 caption 一句话说明视角与各对象含义。
 - 大量同质方块组成的宏观结构（建筑、像素图、晶格）用 payload 的 voxelStructures：每层一行字符串（每字符一个方块，"." 是空位，行间用 \\n 分隔），legend 给字符→颜色，names 给字符→部件中文名；方块坐标由字符位置自动算出，不要写坐标；最多 2 个结构、合计 ≤4096 块，多个结构用 origin 摆放相对位置。
 - **可玩小游戏**：payload 给 controls（move: "wasd"|"arrows"；camera: "topdown"|"follow"；speed 0.5~20 单位/秒；可选 bounds 活动半径）+ player（geometry: "box"|"sphere"|"cylinder"，position 出生点，color）即成为可操控场景——WASD/方向键移动角色，相机自动跟随。objects 里 solid:true 的是玩家碰不到的障碍（地面 plane 不要标）。可玩场景要有地面（大 plane 摊平）和若干 solid 障碍；纯展示场景不要加 controls。
+- **收集玩法**（配 controls 再给 rules）：rules.mode 用 "move"；rules.win 给 {score: 目标分} 或 {collectAll: true}（可并存）；可选 rules.timeLimit（5~600 秒限时，超时判负）。要收集的对象（objects 或 map 图例模板里）标 collectible: 分值，危险物标 hazard: true——rules 场景里至少要有一个这样的实体，否则校验不通过。配了 rules 时 HUD 会显示分数/限时，玩家碰到 collectible 即消失加分、碰到 hazard 即判负。
+- **格子地图**（可选，迷宫/收集关卡这类按格子排布的关卡用）：payload.map 的 rows 每行一个字符串、每字符一格（"." 与空格为空位），legend 给字符→实体模板（geometry/params/color/solid/collectible/hazard 等，**模板里不要写 position**——位置由格子自动算出）。图例键用任意单字符（墙习惯写 "#"，"." 与空格是空位），rows 里的每个字符都要在图例里出现，否则当空位。地图以 XZ 原点为中心铺开（玩家出生点写 [0,0,0] 附近即可），外圈自动有隐形墙，不必再画边界墙。行数 ≤24、行宽 ≤48、非空格 ≤256。
 - 配了 controls 时**不要再写 payload.camera**：机位由引擎按场景尺度自动派生（写死的机位会跑到墙外，画面只剩一面墙）。房间尺寸不要超过 bounds 的两倍，否则相机与墙的关系会很怪。`,
   },
   {

@@ -81,6 +81,8 @@ emit_component），而不是自己手写围栏 JSON —— 工具只要求你�
 不会出现"漏了 kind"、"JSON 写坏"、"把裸 JSON 贴在正文里"这三类手写失误。
 ${toolsAvailable ? "- 想用某个组件但不知道它的 props 长什么样时，先调 describe_component 拿签名（见下面那一节）。\n" : ""}- 调用 emit_* 后本轮回复随即结束，所以结论与解释要在调用**之前**写完。
 - 参数校验失败会收到一段报错：读它、改对、再调一次（可以重试几轮）。这不算失误，改对就行。
+- **scene3d / canvas 没有对应的 emit 工具**（没有 emit_scene3d / emit_canvas）：这两个必须手写围栏，
+  照下面的示例抄结构即可。
 - 当前模型不支持工具时，工具不在你的可用列表里，此时改用下面的手写围栏格式。`;
 }
 
@@ -95,8 +97,8 @@ const FENCE_HEAD = `
 - 每个 JSON 负载都必须带 "kind" 和 "id"（id 用任意短字符串，同一条回复里别重复）。
 - **不要把 JSON 直接写在正文里** —— 没有围栏的 JSON 不是一个块，用户只会看到一坨配置文本。
   内容写得再对，漏了围栏就等于没写。写完自己检查一遍：JSON 是不是在 \`\`\` 之间。
-- JSON 写坏不会报错，只会退化成源码文本显示（用户看到一坨 JSON，你看不到任何提示）。
-  拿不准就用 Markdown 表格或列表。
+- JSON 写坏时服务端会先尝试自动修（漏引号的键名、尾逗号）；**修不了的会显示成一张错误卡片**
+  （用户看到报错原因，你看不到任何提示）。拿不准就用 Markdown 表格或列表。
 - 一次回复里围栏不超过 2 个。`;
 
 const INTERACTION = `
@@ -179,12 +181,12 @@ const FENCE_DOCS: FenceDoc[] = [
 - 大量同质方块组成的宏观结构（建筑、像素图、晶格）用 payload 的 voxelStructures：每层一行字符串（每字符一个方块，"." 是空位，行间用 \\n 分隔），legend 给字符→颜色，names 给字符→部件中文名；方块坐标由字符位置自动算出，不要写坐标；最多 2 个结构、合计 ≤4096 块，多个结构用 origin 摆放相对位置。
 - **先定形态再画**：纯展示（教学 / 结构 / 模型）→ 不要加 controls；用户要"能走动 / 能操控角色"→ controls + player；用户说"**两个房间 / 客厅和厨房 / 推开这扇门到那屋 / 多个房间连通 / 走进去**"→ 必须写成**多房间世界**（见下两条）。
 - **可玩小游戏**：payload 给 controls（move: "wasd"|"arrows"；camera: "topdown"|"follow"；speed 0.5~20 单位/秒；可选 bounds 活动半径）+ player（geometry: "box"|"sphere"|"cylinder"，position 出生点，color）即成为可操控场景——WASD/方向键移动角色，相机自动跟随。objects 里 solid:true 的是玩家碰不到的障碍（地面 plane 不要标）。可玩场景要有地面（大 plane 摊平）和若干 solid 障碍；纯展示场景不要加 controls。
-- **多房间世界（硬规矩：一间房一个块）**：用户要"多个房间互相连通"时，**一个块只能代表一间房**——说两间房就发**两个 scene3d 块**（正好用满"一次最多 2 个围栏"），三间以上先给前两间、剩下的让用户接着说。**绝对不要在一个块里画两间房 / 一堵墙带门洞了事**：那样只能原地转视角，没有"走进去"这回事，等于没做。每个块都给 controls + player + world { id, title } + room { id, title } + doors（id 只能小写字母/数字/连字符；两块 world.id 相同、**room.id 必须不同**——同名会被当成同一间房的重复块，后一块直接失效；doors 的 to.room 指向对方的 room.id，互相指回来就是双向门）。doors[].at 是门在**本块**的落点 [x,z]（与 objects.position 同系），落在墙上留出的缺口中央（墙用两段 box 拼、中间留 ≥2 的缝）。**家具之间、家具与墙之间留 ≥1.2 的通道**（玩家直径约 0.7，摆太挤会把人卡在两件家具中间走不出来）；出生点写在空地上。spawnAt 可省（自动落在目标房的回程门旁）；不要写 to.doc（暂未开放）；doors ≤ 8。最小骨架（客厅块；厨房块保持同一个 world.id，把 room.id 与 doors.to.room 对调，再加自己的家具）：
+- **多房间世界（硬规矩：一间房一个块）**：用户要"多个房间互相连通"时，**一个块只能代表一间房**——说两间房就发**两个 scene3d 块**（正好用满"一次最多 2 个围栏"），三间以上先给前两间、剩下的让用户接着说。**绝对不要在一个块里画两间房 / 一堵墙带门洞了事**：那样只能原地转视角，没有"走进去"这回事，等于没做。每个块都给 controls + player + world { id, title } + room { id, title } + doors（id 只能小写字母/数字/连字符；两块 world.id 相同、**room.id 必须不同**——同名会被当成同一间房的重复块，后一块直接失效；doors 的 to.room 指向对方的 room.id，互相指回来就是双向门）。doors[].at 是门在**本块**的落点 **[x,z]——只有两个数，不要照 objects.position 写成 [x,y,z]**（与 objects.position 的 XZ 同系），落在墙上留出的缺口中央（墙用两段 box 拼、中间留 ≥2 的缝）。**家具之间、家具与墙之间留 ≥1.2 的通道**（玩家直径约 0.7，摆太挤会把人卡在两件家具中间走不出来）；出生点写在空地上。spawnAt 可省（自动落在目标房的回程门旁）；不要写 to.doc（暂未开放）；doors ≤ 8。最小骨架（客厅块；厨房块保持同一个 world.id，把 room.id 与 doors.to.room 对调，再加自己的家具）：
 \`\`\`scene3d
 {"kind":"scene3d","world":{"id":"house","title":"我的家"},"room":{"id":"living","title":"客厅"},
  "controls":{"move":"wasd","camera":"follow"},"player":{"geometry":"sphere","position":[0,0,2]},
  "objects":[{"geometry":"plane","solid":false},{"name":"沙发","geometry":"box","position":[0,0,-3],"params":{"width":3,"height":0.8,"depth":1}}],
- "doors":[{"at":[0,0,-5],"to":{"room":"kitchen"},"label":"通往厨房"}]}
+ "doors":[{"at":[0,-5],"to":{"room":"kitchen"},"label":"通往厨房"}]}
 \`\`\`
   目标房间还没生成时，用户走到门前会看到"让 AI 生成"按钮——只造两间、剩下留给用户点，是正常用法。
 - **条件门（可选，默认不用）**：某扇门要钥匙才开 → 该门写 requires: "red-key"；钥匙由某个房间的 rules.reward { item: "red-key" } 在胜利时入背包（那个房间需要有 rules）。不做条件门就别碰 requires / reward。

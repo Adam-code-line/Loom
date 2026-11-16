@@ -30,7 +30,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 1. 扩展文件**只能** `import { … } from "@/lib/extensions"`。写 `@/lib/extensions/loader` 会成环，
    表现为 `Cannot read properties of undefined (reading 'registerXxx')`。
 2. **改颜色只改 `src/lib/theme/tokens.ts`**。其它任何文件（含 `globals.css`）都不写颜色字面量。
-3. 改完跑 `npx tsc --noEmit` + 相关 `verify/*.ts`。构建通过不等于运行时对——涉及扩展加载的改动要
+3. 改完跑 `npx tsc --noEmit` + 相关 `verify/*.test.ts(x)`。构建通过不等于运行时对——涉及扩展加载的改动要
    真正起一次服务验证（那条循环依赖故障就是在打包后才暴露的）。
 4. 服务端的 QueryClient **必须每次请求新建**（`makeQueryClient()`）。Node 里模块级单例会被所有
    请求共享，用户 A 的对话数据会被用户 B 读到（见 §5.5）。
@@ -52,7 +52,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/*.test.ts`（301 条断言，`pnpm verify` 约 17s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts` |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（615 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
 没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
@@ -92,7 +92,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 17s，301 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，615 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
@@ -102,9 +102,25 @@ pnpm verify:watch            # watch 模式
 Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/projects`（会查库）才算真验证过。
 连不上先跑 `pnpm db:status`，它会直接告诉你该执行哪条命令。
 
-回归脚本在 `verify/` 下，是 **Vitest 测试**（`*.test.ts`，跑法见 §3；断言入口是
-`verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**）。都只依赖 `src/lib/**`
-（`code-block` 例外：它要渲染真实组件，所以 Vite 配了 JSX 自动运行时）。
+回归脚本在 `verify/` 下，是 **Vitest 测试**（`*.test.ts(x)`，跑法见 §3；断言入口是
+`verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**）。大多只依赖 `src/lib/**`；
+两处要真实渲染，Vite 已配 JSX 自动运行时：
+
+- `code-block.test.ts`：渲染 `CodeBlock` 本身；
+- `world-session.ui.test.tsx`：**组件级回归**。文件第一行必须是
+  `// @vitest-environment jsdom`（其余文件仍是 node 环境）。约定：
+  - 只多一个 devDependency **`jsdom`**，**不引 testing-library**——渲染用
+    `react-dom/client`、交互用原生 `dispatchEvent`、断言用 DOM 查询；
+  - R3F 必须 `vi.mock("@react-three/fiber")` 换成占位 div（jsdom 没有 WebGL），
+    用 `[data-testid="viewport"]` 判别"这块在渲染 3D"；
+  - jsdom 缺的浏览器 API 只补两个：`Element.prototype.scrollIntoView`、
+    `IntersectionObserver`；
+  - 这一层专门锁**纯函数照不到的东西**：注册/卸载时序、`useSyncExternalStore`
+    的快照引用、同名块接管、卸载后的 UI 状态。为什么必须有这一层：
+    `docs/世界块能力方案.md` §14.2（前 9 个线上故障里 4 个只有它能抓到）。
+
+`vitest.config.ts` 的 `include` 是 `verify/**/*.test.ts` + `verify/**/*.test.tsx`；
+非测试脚本保持 `.ts` 且不叫 `*.test.ts`（见本节末尾）。
 
 **改环境变量一律走 `withEnv()`**（同一个文件里）。手写清理有两个坑，都出过：
 清理写在最后一行时中途抛错就漏；写回 `process.env.X = before` 而 `before` 是
@@ -129,6 +145,9 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 | `folders.test.ts` | 目录树：排序与层深、父缺失/成环不丢节点、子孙集合、三种移动拒绝、面包屑、order |
 | `diff-search.test.ts` | 版本 diff（增/删/改/移动/超大降级）与切词（中文词 + bigram 兜底、标题加权、标签进索引） |
 | `code-block.test.ts` | 代码围栏渲染成 CodeBlock（不是裸 `pre`）、复制/下载拿到的是原文 |
+| `scene3d-blocks.test.ts` | 3D 场景块：schema 校验、地图编码、门/出生点纯函数、碰撞与脱困（软碰撞、窄缝、`findFreeSpot` 不把人弹到墙外） |
+| `world-session.test.ts` | 世界会话：position/背包/持久化/LRU、注册表（owner 幂等、后注册者接管、卸载校验 owner）、**写入后快照必须换新引用** |
+| `world-session.ui.test.tsx` | **组件级（jsdom）**：两块互通、点「前往」换房且视口跟随、StrictMode 双挂载、同名接管、卸载后卡片门状态刷新 |
 
 **不是测试、不会被 `pnpm verify` 收进去**（所以保持 `.ts` 后缀）：
 `emit-stats.ts`（读日志汇总成功率，`npx tsx verify/emit-stats.ts <日志文件>`）、
@@ -636,6 +655,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/Three.js三维能力方案.md` | 想给项目加 3D 能力时（`scene3d` 声明式场景块 + 与文档系统的结合，**已实施 2026-11-06**，含实施发现回填） |
 | `docs/scene3d体素结构扩展方案.md` | 想让 AI 表达 Minecraft 式方块结构时（scene3d 的体素扩展：ASCII 分层 + 图例，**P1+P2 已实施 2026-11-07**） |
 | `docs/游戏块能力方案.md` | 想在对话/文档里做可玩小游戏块时（scene3d 的交互扩展：世界是数据、规则是参数、引擎在渲染器；**G1 已实施 2026-11-15**，含"空白画面"故障复盘；G2 玩法包/G3 沙箱未实施） |
+| `docs/世界块能力方案.md` | 动多房间 / 门 / 传送 / 世界会话（`src/lib/game/world-session.ts`、`LiveRoom`）时必读：**批 1 已实施并验收 2026-11-16**；§十三 是九轮真实使用复盘（几何容错三层、注册表与快照引用、组件级测试），§十四 是收尾结论与遗留 |
 | `docs/上线前准备方案.md` | 上线/内测前的准备：多用户隔离、chat 防护、环境管理、运维与合规（**P1 已实施 2026-11-08**；**P2 进行中**：临时演示部署 §八 + zod 4 升级 §7.1） |
 | `docs/自托管与SaaS部署方案.md` | 部署形态：自托管怎么实现/将怎么 Docker 化、SaaS 主路（我部署运营、用户即开即用）、两种模式环境变量对照、任务清单 |
 | `docs/上下文系统设计.md` | **阶段四开工方案（P0–P2 已实施 2026-11-15）**：对话→文档→语义化→混合检索→上下文注入对话；做 summary/chunk/向量/注入前必读，外部源只留接口 |

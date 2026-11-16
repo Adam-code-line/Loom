@@ -402,6 +402,53 @@ export const Scene3dRulesSchema = z.object({
     .max(600)
     .optional()
     .describe("限时秒数（5~600）：倒数到 0 判负；不写不限时"),
+  reward: z
+    .object({
+      item: z
+        .string()
+        .min(1)
+        .max(40)
+        .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "道具名只能是小写字母/数字/连字符")
+        .describe("胜利奖励的道具名（进背包，目标房间的门用 requires 引用它）"),
+      count: z.number().int().min(1).max(9).optional().describe("数量，默认 1"),
+    })
+    .optional()
+    .describe("房间胜利后放进背包的道具——跨房间条件门（doors[].requires）的钥匙来源"),
+});
+
+// === 8e. 世界与门（scene3d 的多房间扩展，docs/世界块能力方案.md §二，批 1）===
+/**
+ * 房间标识：**语义 id，绝不复用块 id**（blk_<kind>_<offset> 随消息编辑漂移，
+ * 会话进度、房间注册表都以这个键索引——键不稳，进度全丢）。
+ */
+const ROOM_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const ROOM_ID_MSG = "id 只能是小写字母、数字与连字符（如 my-house / kitchen）";
+
+export const Scene3dWorldSchema = z.object({
+  id: z.string().regex(ROOM_ID_RE, ROOM_ID_MSG).describe("世界 id：同一世界（可跨房间）用同一个 id"),
+  title: z.string().max(40).optional().describe("世界名（卡片标题用）"),
+});
+
+export const Scene3dRoomSchema = z.object({
+  id: z.string().regex(ROOM_ID_RE, ROOM_ID_MSG).describe("房间 id：门的 to.room 按它寻址，同一世界里不得重复"),
+  title: z.string().max(40).optional().describe("房间名（HUD 与房间卡片显示）"),
+});
+
+export const Scene3dDoorSchema = z.object({
+  at: z.tuple([z.number(), z.number()]).describe("门的落点 [x, z]，与 objects.position 的 XZ 同系；放在墙缺口或空地上"),
+  to: z
+    .object({
+      room: z.string().max(64).optional().describe("目标房间 id（同世界内传送）"),
+      doc: z.string().max(64).optional().describe("目标文档 id（跨文档传送，暂未开放，不要写）"),
+    })
+    .describe("传送目标：room 与 doc 恰好给一个"),
+  label: z.string().max(30).optional().describe("靠近门时显示的提示文案（如「通往厨房」）"),
+  spawnAt: z
+    .tuple([z.number(), z.number()])
+    .optional()
+    .describe("进入目标房间后的出生点 [x, z]；缺省自动落在目标房间的回程门旁"),
+  requires: z.string().max(40).optional().describe("开门所需道具名（对应某个房间 rules.reward.item；没有它门纹丝不动）"),
+  consumable: z.boolean().optional().describe("进门是否消耗该道具（默认 false，钥匙留着回头用）"),
 });
 
 /**
@@ -470,6 +517,19 @@ const scene3dPayloadShape = {
   rules: Scene3dRulesSchema.optional().describe(
     "玩法规则：给了它（且配了 controls）就有胜负目标——收集计分、判负、限时。必须与 controls 同给，且场景里至少有一个 collectible 或 hazard 实体",
   ),
+  world: Scene3dWorldSchema.optional().describe(
+    "所属世界：多房间世界时给（与 room 同给）；世界 id 是跨房间会话（背包/位置）的索引",
+  ),
+  room: Scene3dRoomSchema.optional().describe(
+    "本块代表的房间：给了它这个场景就是世界的一间房；rooms 的 doors 数组按 room.id 寻址",
+  ),
+  doors: z
+    .array(Scene3dDoorSchema)
+    .max(8)
+    .optional()
+    .describe(
+      "门列表：玩家走到 at 落点即传送到 to.room 所在的块；目标房间还没生成时门显示为虚掩。必须与 room / controls 同给；每个房间记得给回程门",
+    ),
 };
 export const Scene3dPayloadSchema = z
   .object(scene3dPayloadShape)
@@ -529,6 +589,55 @@ export const Scene3dPayloadSchema = z
         });
       }
     }
+    // === 世界与门的自洽（世界块方案 §二）===
+    // 房间必须能走进去：没有 controls 的"房间"只是一张静态场景图，玩家进不去
+    // （线上复现过：块带 room/doors 却漏了 controls，渲染层在取 controls.camera
+    // 时直接崩）。想要纯展示就干脆别给 room。
+    if (p.room && !p.controls) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "room 必须与 controls 同给：房间是走进去的，没有 controls 玩家走不动（只想展示请去掉 room / world）",
+      });
+    }
+    if (p.doors?.length) {
+      if (!p.room) {
+        ctx.addIssue({
+          code: "custom",
+          message: "doors 需要与 room 同给：门的 to.room 按 room.id 寻址，没有房间 id 门就没有地址",
+        });
+      }
+      if (!p.controls) {
+        ctx.addIssue({
+          code: "custom",
+          message: "doors 必须与 controls 同给：门靠玩家走动触发，纯展示场景挂门不会被触发",
+        });
+      }
+      p.doors.forEach((door, i) => {
+        if (Boolean(door.to.room) === Boolean(door.to.doc)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `doors[${i}].to 的 room 与 doc 恰好给一个（doc 暂未开放，请用 room）`,
+          });
+        }
+        if (door.to.room && door.to.room === p.room?.id) {
+          ctx.addIssue({
+            code: "custom",
+            message: `doors[${i}].to.room 指向房间自己（${door.to.room}）——门应该通往别的房间`,
+          });
+        }
+      });
+    }
+    if (p.world && !p.room) {
+      ctx.addIssue({
+        code: "custom",
+        message: "world 需要与 room 同给：只标世界不标房间的场景无法参与世界会话",
+      });
+    }
+    // reward 是跨房间道具的来源：没有 doors 的房间发奖励也没处用——允许但
+    // 提醒会浪费吗？不拦（后续批次里道具可能有别的用途），只拦"引用不存在
+    // 的道具"这种自相矛盾：requires 引用的道具名应当由某间房的 reward 提供，
+    // 但跨块一致性 schema 管不到，留给运行时提示（方案 §2.3 的同一取舍）。
   });
 
 export const Scene3dBlockSchema = z.object({
@@ -611,5 +720,8 @@ export type Scene3dControlsT = z.infer<typeof Scene3dControlsSchema>;
 export type Scene3dPlayerT = z.infer<typeof Scene3dPlayerSchema>;
 export type Scene3dRulesT = z.infer<typeof Scene3dRulesSchema>;
 export type Scene3dMapT = z.infer<typeof Scene3dMapSchema>;
+export type Scene3dWorldT = z.infer<typeof Scene3dWorldSchema>;
+export type Scene3dRoomT = z.infer<typeof Scene3dRoomSchema>;
+export type Scene3dDoorT = z.infer<typeof Scene3dDoorSchema>;
 export type DegradedBlockT = z.infer<typeof DegradedBlockSchema>;
 export type SourceBlockT = z.infer<typeof SourceBlockSchema>;

@@ -107,6 +107,10 @@ const INTERACTION = `
 - 用户可以**就地编辑**块，编辑会写回消息原文。于是你下一轮看到的块内容可能已经被改过：
   那是用户改的，按改后的内容继续，不要纠正、不要复述原文、也别再生成一份同样的块。
 - 表单提交后，答案同样作为一条用户消息进对话，你接着往下做。
+- **改块**分两种，别混：块内的小改（换文字、改数值、调颜色）用户会自己在界面上改，你确认即可；
+  **结构变了**（改布局、改尺寸、把一间房拆成两间、加门加房间）**必须重新完整写出围栏**——
+  块之间没有继承，消息原文里的旧 JSON 不会因为你描述一句就变。只说"已经改成…了"却没写围栏，
+  是这类任务最常见的失败：用户看到的还是旧的那个块，白等一轮。
 
 所以**顺手给出下一步**：写完一块，接一句"要不要把 X 也画出来 / 展开某一行讲讲"，
 比等用户自己组织语言重问一遍省力得多。`;
@@ -168,13 +172,23 @@ const FENCE_DOCS: FenceDoc[] = [
   {
     kind: "scene3d",
     title: "三维场景",
-    brief: "立体结构 / 几何关系 / 可旋转的 3D 模型",
+    brief: "立体结构 / 可旋转的 3D 模型 / 可走动的房间与多房间世界",
     rules: `- objects 是有限几何体原语：box / sphere / cylinder / cone / torus / knot / plane，靠 position / rotation / scale 摆放组合，**不要写代码、不要引用外部模型**。
 - 颜色用 brand、neutral-0~900 或 6 位 hex；动画 spin（自旋）/ float（浮动，相位随位置自动成波）/ orbit（绕原点公转，需先设好 position）/ wave（plane 专属整面波动，需配 segmentsX/segmentsY 细分），可数组组合（如 ["orbit","spin"]）。
 - objects 不要超过 64 个；给 caption 一句话说明视角与各对象含义。
 - 大量同质方块组成的宏观结构（建筑、像素图、晶格）用 payload 的 voxelStructures：每层一行字符串（每字符一个方块，"." 是空位，行间用 \\n 分隔），legend 给字符→颜色，names 给字符→部件中文名；方块坐标由字符位置自动算出，不要写坐标；最多 2 个结构、合计 ≤4096 块，多个结构用 origin 摆放相对位置。
+- **先定形态再画**：纯展示（教学 / 结构 / 模型）→ 不要加 controls；用户要"能走动 / 能操控角色"→ controls + player；用户说"**两个房间 / 客厅和厨房 / 推开这扇门到那屋 / 多个房间连通 / 走进去**"→ 必须写成**多房间世界**（见下两条）。
 - **可玩小游戏**：payload 给 controls（move: "wasd"|"arrows"；camera: "topdown"|"follow"；speed 0.5~20 单位/秒；可选 bounds 活动半径）+ player（geometry: "box"|"sphere"|"cylinder"，position 出生点，color）即成为可操控场景——WASD/方向键移动角色，相机自动跟随。objects 里 solid:true 的是玩家碰不到的障碍（地面 plane 不要标）。可玩场景要有地面（大 plane 摊平）和若干 solid 障碍；纯展示场景不要加 controls。
-- **收集玩法**（配 controls 再给 rules）：rules.mode 用 "move"；rules.win 给 {score: 目标分} 或 {collectAll: true}（可并存）；可选 rules.timeLimit（5~600 秒限时，超时判负）。要收集的对象（objects 或 map 图例模板里）标 collectible: 分值，危险物标 hazard: true——rules 场景里至少要有一个这样的实体，否则校验不通过。配了 rules 时 HUD 会显示分数/限时，玩家碰到 collectible 即消失加分、碰到 hazard 即判负。
+- **多房间世界（硬规矩：一间房一个块）**：用户要"多个房间互相连通"时，**一个块只能代表一间房**——说两间房就发**两个 scene3d 块**（正好用满"一次最多 2 个围栏"），三间以上先给前两间、剩下的让用户接着说。**绝对不要在一个块里画两间房 / 一堵墙带门洞了事**：那样只能原地转视角，没有"走进去"这回事，等于没做。每个块都给 controls + player + world { id, title } + room { id, title } + doors（id 只能小写字母/数字/连字符；两块 world.id 相同、**room.id 必须不同**——同名会被当成同一间房的重复块，后一块直接失效；doors 的 to.room 指向对方的 room.id，互相指回来就是双向门）。doors[].at 是门在**本块**的落点 [x,z]（与 objects.position 同系），落在墙上留出的缺口中央（墙用两段 box 拼、中间留 ≥2 的缝）。**家具之间、家具与墙之间留 ≥1.2 的通道**（玩家直径约 0.7，摆太挤会把人卡在两件家具中间走不出来）；出生点写在空地上。spawnAt 可省（自动落在目标房的回程门旁）；不要写 to.doc（暂未开放）；doors ≤ 8。最小骨架（客厅块；厨房块保持同一个 world.id，把 room.id 与 doors.to.room 对调，再加自己的家具）：
+\`\`\`scene3d
+{"kind":"scene3d","world":{"id":"house","title":"我的家"},"room":{"id":"living","title":"客厅"},
+ "controls":{"move":"wasd","camera":"follow"},"player":{"geometry":"sphere","position":[0,0,2]},
+ "objects":[{"geometry":"plane","solid":false},{"name":"沙发","geometry":"box","position":[0,0,-3],"params":{"width":3,"height":0.8,"depth":1}}],
+ "doors":[{"at":[0,0,-5],"to":{"room":"kitchen"},"label":"通往厨房"}]}
+\`\`\`
+  目标房间还没生成时，用户走到门前会看到"让 AI 生成"按钮——只造两间、剩下留给用户点，是正常用法。
+- **条件门（可选，默认不用）**：某扇门要钥匙才开 → 该门写 requires: "red-key"；钥匙由某个房间的 rules.reward { item: "red-key" } 在胜利时入背包（那个房间需要有 rules）。不做条件门就别碰 requires / reward。
+- **收集玩法**（含计分 / 限时，**仅当用户明确要"收集金币 / 计分 / 限时 / 输赢"时才给**）：rules.mode 用 "move"；rules.win 给 {score: 目标分} 或 {collectAll: true}（可并存）；可选 rules.timeLimit（5~600 秒限时，超时判负）。要收集的对象（objects 或 map 图例模板里）标 collectible: 分值，危险物标 hazard: true——rules 场景里至少要有一个这样的实体，否则校验不通过。**默认不要给 rules、不要摆 collectible、不要设胜利条件**：用户只是想走动、串房间时，计分与胜负反而更差——能走、能进另一间房本身就是玩法。
 - **格子地图**（可选，迷宫/收集关卡这类按格子排布的关卡用）：payload.map 的 rows 每行一个字符串、每字符一格（"." 与空格为空位），legend 给字符→实体模板（geometry/params/color/solid/collectible/hazard 等，**模板里不要写 position**——位置由格子自动算出）。图例键用任意单字符（墙习惯写 "#"，"." 与空格是空位），rows 里的每个字符都要在图例里出现，否则当空位。地图以 XZ 原点为中心铺开（玩家出生点写 [0,0,0] 附近即可），外圈自动有隐形墙，不必再画边界墙。行数 ≤24、行宽 ≤48、非空格 ≤256。
 - 配了 controls 时**不要再写 payload.camera**：机位由引擎按场景尺度自动派生（写死的机位会跑到墙外，画面只剩一面墙）。房间尺寸不要超过 bounds 的两倍，否则相机与墙的关系会很怪。`,
   },

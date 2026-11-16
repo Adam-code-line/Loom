@@ -380,16 +380,45 @@ function tryParseFence(body: string, kind: string, at: number): Block {
       ...extra,
     });
 
+  const text = body.trim();
   let json: unknown;
+  let parseError: unknown = null;
   try {
-    json = JSON.parse(body.trim());
+    json = JSON.parse(text);
   } catch (e) {
-    degraded("json_parse_failed");
-    // 解析错误消息（"Unexpected token ... at position N"）对定位很有用，
-    // 且不包含大段原文，可以给用户看。
-    return degradedBlock(at, kind, body, "json_parse_failed", [
-      (e instanceof Error ? e.message : "JSON 语法不合法").slice(0, 120),
-    ]);
+    parseError = e;
+  }
+
+  if (parseError !== null) {
+    // 语法错误的第二道：**语义明确的笔误**先修一次再说。
+    //
+    // 线上真实出现过（用户贴的块）：`"params":{"width":1,height:0.8,...}`
+    // ——键名少了一半引号。整块因此降级成"JSON 语法错误"卡片，用户看到的是
+    // "AI 又写坏了"，而实际上这份数据 100% 可恢复。
+    //
+    // 只修两类（其余如缺括号、单引号字符串一律不猜，直接降级）：
+    //   1. 裸键名：`{ width:1 }` → `{ "width":1 }`
+    //   2. 尾逗号：`[1,2,]` / `{"a":1,}` → 去掉
+    // 扫描跳字符串字面量，所以正文里的 `注意: 这里` 不会被误改。
+    const repaired = repairJsonSyntax(text);
+    if (repaired !== null) {
+      try {
+        json = JSON.parse(repaired);
+        console.warn(
+          `[blocks-parser] ${kind} 围栏有笔误（裸键名 / 尾逗号），已自动修复后解析`,
+        );
+      } catch {
+        // 修完还是不合法：按**原始**错误降级（"修复版"的报错对用户没有意义）
+      }
+    }
+    if (json === undefined) {
+      degraded("json_parse_failed");
+      // 解析错误消息（"Unexpected token ... at position N"）对定位很有用，
+      // 且不包含大段原文，可以给用户看。
+      return degradedBlock(at, kind, body, "json_parse_failed", [
+        (parseError instanceof Error ? parseError.message : "JSON 语法不合法").slice(0, 120),
+      ]);
+    }
   }
 
   // 容错 1：AI 偶尔把 canvas 围栏写成裸数组 [{"op":"rect",...},...]，
@@ -446,6 +475,88 @@ function tryParseFence(body: string, kind: string, at: number): Block {
     ]);
   }
   return result.data;
+}
+
+/**
+ * 修两类**语义明确**的 JSON 笔误（只在 `JSON.parse` 失败后调用）：
+ *   1. 裸键名：`{ width:1, height:0.8 }` → `{ "width":1, "height":0.8 }`
+ *   2. 尾逗号：`[1,2,]` / `{"a":1,}` → 去掉
+ *
+ * 这两处之所以能安全修：它们只可能出现在**结构位置**（键名紧跟 `{` 或 `,`；
+ * 尾逗号紧跟 `]` 或 `}`），而扫描会跳过字符串字面量——正文里的
+ * `注意: 这里` 不会被误改。
+ *
+ * **不猜别的**：单引号字符串、缺括号、注释一律返回 null 走降级。猜错的代价是
+ * "看起来渲染成功了，内容却是错的"，比降级更糟。
+ */
+function repairJsonSyntax(src: string): string | null {
+  let out = "";
+  let i = 0;
+  let changed = false;
+  let inString = false;
+
+  while (i < src.length) {
+    const ch = src[i]!;
+
+    if (inString) {
+      out += ch;
+      if (ch === "\\") {
+        out += src[i + 1] ?? "";
+        i += 2;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    // 只有 `{` / `,` 之后才可能是"键名"或"尾逗号"，其余位置一个字都不动。
+    if (ch === "{" || ch === ",") {
+      let j = i + 1;
+      let ws = "";
+      while (j < src.length && /\s/.test(src[j]!)) {
+        ws += src[j]!;
+        j += 1;
+      }
+      // 尾逗号：`,` 之后（跳过空白）直接是 `}` / `]` → 丢掉这个逗号
+      if (ch === "," && (src[j] === "}" || src[j] === "]")) {
+        changed = true;
+        i = j;
+        continue;
+      }
+      out += ch + ws;
+      i = j;
+      // 裸键名：标识符紧跟冒号
+      const ident = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(src.slice(i));
+      if (ident) {
+        let k = i + ident[0].length;
+        let gap = "";
+        while (k < src.length && /\s/.test(src[k]!)) {
+          gap += src[k]!;
+          k += 1;
+        }
+        if (src[k] === ":") {
+          out += `"${ident[0]}"${gap}`;
+          i = k;
+          changed = true;
+          continue;
+        }
+      }
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return changed ? out : null;
 }
 
 /**

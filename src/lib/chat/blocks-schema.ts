@@ -434,8 +434,24 @@ export const Scene3dRoomSchema = z.object({
   title: z.string().max(40).optional().describe("房间名（HUD 与房间卡片显示）"),
 });
 
+/**
+ * XZ 落点：接受 `[x, z]`，也接受模型爱写的 `[x, y, z]`（取 x 与 z，y 忽略）。
+ *
+ * 这不是"猜"：三元的语义是确定的（THREE 的 xyz），模型看着 `objects.position`
+ * 是三元组，顺手把门的落点也写成三元组是高频错误——线上真实发生过
+ * （`"at":[0,0,-5]` 被 z.tuple 判成 "Too big: <= 2 items"，整块降级成
+ * "参数不合法"卡片）。`[0]、[2]` 是这三元组里唯一正确的 XZ 解释。
+ *
+ * 用 preprocess 而不是放宽成 union：归一后下游（引擎、门位换算）只需要处理
+ * 一种形状；也让提示词里写的 `[x, z]` 仍然是"推荐的写法"。
+ */
+const xzTuple = z.preprocess(
+  (v) => (Array.isArray(v) && v.length === 3 ? [v[0], v[2]] : v),
+  z.tuple([z.number(), z.number()]),
+);
+
 export const Scene3dDoorSchema = z.object({
-  at: z.tuple([z.number(), z.number()]).describe("门的落点 [x, z]，与 objects.position 的 XZ 同系；放在墙缺口或空地上"),
+  at: xzTuple.describe("门的落点 [x, z]（两个数，不是 [x,y,z]）；与 objects.position 的 XZ 同系；放在墙缺口或空地上"),
   to: z
     .object({
       room: z.string().max(64).optional().describe("目标房间 id（同世界内传送）"),
@@ -443,10 +459,9 @@ export const Scene3dDoorSchema = z.object({
     })
     .describe("传送目标：room 与 doc 恰好给一个"),
   label: z.string().max(30).optional().describe("靠近门时显示的提示文案（如「通往厨房」）"),
-  spawnAt: z
-    .tuple([z.number(), z.number()])
+  spawnAt: xzTuple
     .optional()
-    .describe("进入目标房间后的出生点 [x, z]；缺省自动落在目标房间的回程门旁"),
+    .describe("进入目标房间后的出生点 [x, z]（两个数）；缺省自动落在目标房间的回程门旁"),
   requires: z.string().max(40).optional().describe("开门所需道具名（对应某个房间 rules.reward.item；没有它门纹丝不动）"),
   consumable: z.boolean().optional().describe("进门是否消耗该道具（默认 false，钥匙留着回头用）"),
 });

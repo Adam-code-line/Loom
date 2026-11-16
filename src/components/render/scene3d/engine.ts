@@ -437,6 +437,81 @@ export function deriveCameraRig(
   return { height, dist };
 }
 
+/* ------------------------- 跟随机位：视线不被墙截断 ------------------------- */
+
+/** 相机注视的高度（与 PlayerNode 的 lookAt 一致）。 */
+const CAMERA_EYE = 0.6;
+/** 低于这个顶高的实体挡不住相机（沙发、茶几），不参与视线计算。 */
+export const CAMERA_OCCLUDER_MIN_TOP = 1;
+/** 视线越过遮挡体顶面的安全余量。 */
+const CAMERA_CLEARANCE = 0.1;
+/** 相机离玩家的最小水平距离：再近 lookAt 接近垂直、近裁剪面会切到角色。 */
+export const CAMERA_MIN_DIST = 0.8;
+
+/** 会挡视线的实体：XZ 投影 + 顶高（墙、高柜）。 */
+export interface CameraOccluder extends ObstacleBox {
+  top: number;
+}
+
+/**
+ * 收集取景遮挡体：`solid` 且比玩家高的实体。
+ *
+ * 为什么必须**从实体算**而不是写死"房间墙高 1.5"：墙高是模型给的
+ * （1.5 / 2 / 4 都见过），写死常量在高层房间里会退回"整屏一面灰墙"。
+ */
+export function collectCameraOccluders(objects: Scene3dObjectT[]): CameraOccluder[] {
+  const out: CameraOccluder[] = [];
+  for (const obj of objects) {
+    if (obj.solid !== true) continue;
+    const box = objectFootprint(obj);
+    if (!box) continue;
+    const { top } = bodyExtent(obj);
+    if (top < CAMERA_OCCLUDER_MIN_TOP) continue;
+    out.push({ ...box, top });
+  }
+  return out;
+}
+
+/**
+ * 跟随相机的**水平后撤距离**：保证"玩家 → 相机"的视线不穿过任何遮挡体的顶面。
+ *
+ * 线上故障（2026-11-16 截图）：玩家走到南墙边，相机在 `z + dist` 处被推到墙外，
+ * 视线从 7 米高降到 0.6 米的过程中，在墙的位置只剩 1.07 米——**低于 1.5 米的墙顶**
+ * → 整屏被墙挡住。`deriveCameraRig` 只保证"相机比墙高"，没保证"视线比墙高"，
+ * 而玩家越贴近墙，视线在墙处越低。
+ *
+ * 解法不是抬相机（贴墙时需要的仰角趋近 90°，会把画面拉成俯视图），而是**拉近**：
+ * 相机离玩家越近，视线越陡，在墙处的高度越高。公式由相似三角形直接得出：
+ *
+ *   视线在墙内侧（距玩家 `gap`）的高度 = EYE + (gap / dz)·(height − EYE)
+ *   要求 ≥ top + 余量  ⟹  dz ≤ gap · (height − EYE) / (top + 余量 − EYE)
+ *
+ * 只统计"玩家正后方那条走廊"的遮挡体（相机 x 与玩家 x 相同），所以侧墙、
+ * 房间另一头的墙不会误触发；没有遮挡体时返回 `rig.dist`，默认观感不变。
+ */
+export function followCameraDistance(
+  player: Vec2,
+  rig: CameraRig,
+  occluders: CameraOccluder[],
+): number {
+  if (occluders.length === 0) return rig.dist;
+  const span = rig.height - CAMERA_EYE;
+  if (span <= 0) return rig.dist;
+
+  let dz = rig.dist;
+  for (const o of occluders) {
+    // 相机 x 恒等于玩家 x：只关心 x 走廊覆盖玩家的那些
+    if (player.x < o.minX - 0.01 || player.x > o.maxX + 0.01) continue;
+    const gap = o.minZ - player.z;
+    if (gap <= 0) continue; // 在身后（或已越过）才有意义
+    const need = o.top + CAMERA_CLEARANCE - CAMERA_EYE;
+    if (need <= 0) continue;
+    const maxDz = (gap * span) / need;
+    dz = Math.min(dz, maxDz);
+  }
+  return Math.min(rig.dist, Math.max(dz, CAMERA_MIN_DIST));
+}
+
 /* ------------------------- 地图字符画展开（G2 批 a） ------------------------- */
 
 /**

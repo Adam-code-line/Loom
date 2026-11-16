@@ -2,6 +2,7 @@ import { logEventOnce } from "@/lib/observability";
 import {
   BlockSchema,
   type Block,
+  type DegradedBlockT,
   type MarkdownBlockT,
 } from "./blocks-schema";
 
@@ -216,14 +217,12 @@ export function parseBlocks(
     const before = source.slice(lastIndex, m.index).trim();
     if (before) blocks.push(reuseMarkdown(bucket, lastIndex, before));
 
-    // 尝试解析 JSON 并匹配 schema（定型后走缓存，不再每帧重解析）
+    // 尝试解析 JSON 并匹配 schema（定型后走缓存，不再每帧重解析）。
+    // 失败不再退回 markdown：产出 degraded 块，把"为什么没渲染"亮给用户
+    // （以前原因只进 telemetry，用户看到的是一坨没有解释的 JSON 源码）。
     const parsed = reuseFence(bucket, m.index, kind, body);
-    if (parsed) {
-      blocks.push(parsed);
-    } else if (allowPending) {
-      // 围栏已闭合但还不是合法 JSON（模型偶尔先补上收尾符）。
-      // 同样先给骨架屏：等这一轮整条消息定稿后再解析一次，
-      // 那时若仍非法，就说明输出真的有问题，会把原文显示出来供排查。
+    if (parsed.kind === "degraded" && allowPending) {
+      // 流式期间坏围栏先给骨架屏（模型偶尔先补收尾符），定稿后再显 degraded
       blocks.push({
         kind: "pending",
         id: `blk_pending_${m.index}`,
@@ -231,8 +230,7 @@ export function parseBlocks(
         received: body.length,
       });
     } else {
-      // 解析失败：把整段围栏降级为 markdown，保留原始文本方便排查
-      blocks.push(reuseMarkdown(bucket, m.index, whole));
+      blocks.push(parsed);
     }
 
     lastIndex = m.index + whole.length;
@@ -294,17 +292,13 @@ function reuseMarkdown(
 }
 
 /**
- * 取（或解析）一个围栏块。解析失败缓存 null，避免每帧对同一段非法 JSON 反复 parse。
+ * 取（或解析）一个围栏块。解析失败产出 degraded 块（也进缓存），
+ * 避免每帧对同一段非法 JSON 反复 parse。
  */
-function reuseFence(
-  bucket: string,
-  at: number,
-  kind: string,
-  body: string,
-): Block | null {
+function reuseFence(bucket: string, at: number, kind: string, body: string): Block {
   const key = `${bucket}|fence:${at}:${kind}`;
   const hit = BLOCK_CACHE.get(key);
-  if (hit && hit.raw === body) return hit.block;
+  if (hit && hit.raw === body && hit.block) return hit.block;
 
   const block = tryParseFence(body, kind, at);
   putCache(key, body, block);
@@ -336,19 +330,48 @@ function findUnclosedFence(
   return { index, kind, body: m[2] ?? "" };
 }
 
+/** degraded 块里保留的围栏原文上限：够看懂结构即可，超长截断。 */
+const DEGRADED_SOURCE_MAX = 6000;
+
 /**
- * 把围栏体解析成对应 kind 的 Block。校验失败返回 null（由调用方决定降级策略）。
+ * 围栏解析失败 → degraded 块：原因 + 校验错误 + 原文，用户不用再"看 JSON 猜"。
+ * reason 与 block.degraded 事件的 reason 一致，两边可以对着查。
+ */
+function degradedBlock(
+  at: number,
+  kind: string,
+  body: string,
+  reason: string,
+  issues: string[],
+): DegradedBlockT {
+  const source =
+    body.length > DEGRADED_SOURCE_MAX
+      ? `${body.slice(0, DEGRADED_SOURCE_MAX)}\n…（原文过长，已截断）`
+      : body;
+  return {
+    kind: "degraded",
+    id: `blk_degraded_${at}`,
+    blockKind: kind,
+    reason,
+    issues: issues.slice(0, 6),
+    source,
+  };
+}
+
+/**
+ * 把围栏体解析成对应 kind 的 Block。解析失败返回 degraded 块（不再返回 null）。
  *
  * `at` 是该围栏在整段文本里的起始偏移，用来生成确定性 id。
  */
-function tryParseFence(body: string, kind: string, at: number): Block | null {
-  // 下面每一处 return null 都是一次**静默降级**：块没了，用户看到一坨源码文本，
-  // 而服务端没有任何记录。所以每处都打一条事件——这是"围栏写得对不对"唯一的度量。
-  // 用 logEventOnce：流式期间同一个围栏会被重解析多次，只记第一次。
+function tryParseFence(body: string, kind: string, at: number): Block {
+  // 下面每一条失败路径都是一次降级：块渲染不成富组件。每处打一条事件
+  // ——这是"围栏写得对不对"唯一的度量。用 logEventOnce：流式期间同一个
+  // 围栏会被重解析多次，只记第一次。
   //
   // 只记结构与原因，**不记 body 内容**：观测事件里不应该出现用户数据
   // （表格里可能有姓名、金额）。排查靠 reason + issues（字段名 + 错误码）就够，
-  // 真要看原文再临时打开也来得及。
+  // 真要看原文再临时打开也来得及。degraded 块的 issues 同样只带字段路径与
+  // 消息，不带字段值。
   const degraded = (reason: string, extra: Record<string, unknown> = {}) =>
     logEventOnce(`${kind}:${at}:${body.length}`, "block.degraded", {
       kind,
@@ -360,9 +383,13 @@ function tryParseFence(body: string, kind: string, at: number): Block | null {
   let json: unknown;
   try {
     json = JSON.parse(body.trim());
-  } catch {
+  } catch (e) {
     degraded("json_parse_failed");
-    return null;
+    // 解析错误消息（"Unexpected token ... at position N"）对定位很有用，
+    // 且不包含大段原文，可以给用户看。
+    return degradedBlock(at, kind, body, "json_parse_failed", [
+      (e instanceof Error ? e.message : "JSON 语法不合法").slice(0, 120),
+    ]);
   }
 
   // 容错 1：AI 偶尔把 canvas 围栏写成裸数组 [{"op":"rect",...},...]，
@@ -375,13 +402,17 @@ function tryParseFence(body: string, kind: string, at: number): Block | null {
       json = { ops: json };
     } else {
       degraded("bare_array");
-      return null;
+      return degradedBlock(at, kind, body, "bare_array", [
+        `${kind} 的围栏体是裸数组：需要 { "kind": …, … } 外壳对象（只有 canvas 支持裸数组自动包装）`,
+      ]);
     }
   }
 
   if (!json || typeof json !== "object") {
     degraded("not_an_object");
-    return null;
+    return degradedBlock(at, kind, body, "not_an_object", [
+      `围栏体不是 JSON 对象（收到的是 ${json === null ? "null" : typeof json}）`,
+    ]);
   }
   // 强制 kind 与磁盘匹配：防 LLM 写错
   (json as Record<string, unknown>).kind = kind;
@@ -401,13 +432,18 @@ function tryParseFence(body: string, kind: string, at: number): Block | null {
   const result = BlockSchema.safeParse(json);
   if (!result.success) {
     // 只记字段名与错误码，不记值 —— 事件里不落用户内容。
-    degraded("schema_invalid", {
-      issues: result.error.issues
-        .slice(0, 3)
-        .map((i) => `${i.path.join(".") || "root"}:${i.code}`)
-        .join(","),
-    });
-    return null;
+    const issueTexts = result.error.issues
+      .slice(0, 3)
+      .map((i) => `${i.path.join(".") || "root"}:${i.code}`)
+      .join(",");
+    degraded("schema_invalid", { issues: issueTexts });
+    // 给用户看的版本带 message（如"图例键必须是单个字符"），比错误码可读得多。
+    return degradedBlock(at, kind, body, "schema_invalid", [
+      ...result.error.issues.slice(0, 3).map((i) => {
+        const path = i.path.join(".") || "根字段";
+        return `${path}：${i.message}`.slice(0, 160);
+      }),
+    ]);
   }
   return result.data;
 }

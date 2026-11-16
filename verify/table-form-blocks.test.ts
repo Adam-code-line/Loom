@@ -93,12 +93,19 @@ check(
       ?.length === 2,
 );
 
-// 坏 JSON 必须降级而不是炸掉整条消息
+// 坏 JSON 必须降级而不是炸掉整条消息。
+// P3 起失败不再是"退回 markdown 裸 JSON"，而是产出 degraded 提示卡
+// （原因 + 原文折叠），正文与它并存。
 const broken = parseBlocks('```table\n{"kind":"table","data":[{"a":1,}\n```\n\n正文');
+const brokenKinds = broken.map((b) => b.kind).join(",");
+const brokenDegraded = broken.find((b) => b.kind === "degraded");
 check(
-  "坏 JSON 的表格降级为文本，不影响其余内容",
-  broken.every((b) => b.kind === "markdown"),
-  broken.map((b) => b.kind).join(","),
+  "坏 JSON 的表格降级为 degraded 提示卡，不影响其余内容",
+  brokenKinds === "degraded,markdown" &&
+    brokenDegraded?.kind === "degraded" &&
+    brokenDegraded.blockKind === "table" &&
+    brokenDegraded.reason === "json_parse_failed",
+  brokenKinds,
 );
 
 // ── 2. 目录 / 区块库：table 是页面积木，form 不是 ───────────────

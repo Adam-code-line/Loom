@@ -156,8 +156,16 @@ check(
 );
 
 check(
-  "坏围栏解析不抛错，退化成 markdown",
-  parseBlocks(brokenDraft.content).every((block) => block.kind === "markdown"),
+  "坏围栏解析不抛错：降级为 degraded 提示卡 + 前后 markdown",
+  (() => {
+    const kinds = parseBlocks(brokenDraft.content).map((block) => block.kind);
+    return (
+      kinds.length === 3 &&
+      kinds[0] === "markdown" &&
+      kinds[1] === "degraded" &&
+      kinds[2] === "markdown"
+    );
+  })(),
   parseBlocks(brokenDraft.content).map((block) => block.kind).join(","),
 );
 

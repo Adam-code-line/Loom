@@ -11,6 +11,7 @@ import { ComponentBlock } from "./ComponentBlock";
 import { ArtifactBlock } from "./ArtifactBlock";
 import { Scene3dBlock } from "./Scene3dBlock";
 import { SourceBlock } from "./SourceBlock";
+import { DegradedBlock } from "./DegradedBlock";
 
 /**
  * BlockScheduler：按 block.kind 路由到对应渲染器。
@@ -69,6 +70,9 @@ export const BlockScheduler = memo(function BlockScheduler({
       return <Scene3dBlock block={block} />;
     case "source":
       return <SourceBlock block={block} />;
+    case "degraded":
+      // 解析器的产物（不是模型产出的 kind）：把"为什么没渲染"亮给用户
+      return <DegradedBlock block={block} />;
     default:
       return null;
   }

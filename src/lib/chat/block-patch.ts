@@ -104,7 +104,8 @@ export function editableProps(block: ParsedBlock): Record<string, unknown> | nul
     case "component":
       return (block.props ?? {}) as Record<string, unknown>;
     default:
-      // pending（还没写完）与 artifact（内部是另一叠块）都不支持就地编辑
+      // pending（还没写完）、artifact（内部是另一叠块）与 degraded（解析失败的
+      // 只读提示，回写会把原文写坏）都不支持就地编辑
       return null;
   }
 }

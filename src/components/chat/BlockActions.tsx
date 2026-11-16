@@ -56,8 +56,11 @@ export function BlockActions({
 }) {
   const { busy, promote } = usePromote();
 
-  // artifact 块自带「提升为工件」入口，不再叠一层；pending 还没成型，无从转换。
-  if (block.kind === "artifact" || block.kind === "pending") return null;
+  // artifact 块自带「提升为工件」入口，不再叠一层；pending 还没成型、degraded
+  // 是解析失败的提示卡，两者都无从转换（也不能编辑）。
+  if (block.kind === "artifact" || block.kind === "pending" || block.kind === "degraded") {
+    return null;
+  }
 
   const draft = draftFromBlock(block);
 

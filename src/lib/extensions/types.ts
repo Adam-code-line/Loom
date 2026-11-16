@@ -38,6 +38,15 @@ export interface BlockSpec<P = unknown> {
 
   /** Optional: category used by the inspector / block library. */
   category?: "content" | "data" | "layout" | "media" | "custom";
+
+  /**
+   * 内部块：由宿主产出（例如解析器的 degraded 卡），模型不直接写这种围栏。
+   *
+   * 用途只有一条——把它们从"示例自检 / 提示词"里排除。它们没有也不该有
+   * example（给了 example 反而会教模型产出它）；其余能力（渲染分发、
+   * 分享页 / 文档页的降级兜底）与普通块完全一样。
+   */
+  internal?: boolean;
 }
 
 /**

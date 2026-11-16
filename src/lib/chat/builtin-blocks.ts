@@ -11,6 +11,7 @@ import {
   ChartBlockSchema,
   ChartPayloadSchema,
   ComponentBlockSchema,
+  DegradedBlockSchema,
   FormPayloadSchema,
   MarkdownBlockSchema,
   MarkdownPayloadSchema,
@@ -25,6 +26,7 @@ import type {
   ChartBlockT,
   ChartPayloadT,
   ComponentBlockT,
+  DegradedBlockT,
   FormBlockT,
   FormPayloadT,
   MarkdownBlockT,
@@ -43,6 +45,7 @@ import { ComponentBlock } from "@/components/render/ComponentBlock";
 import { ArtifactBlock } from "@/components/render/ArtifactBlock";
 import { Scene3dBlock } from "@/components/render/Scene3dBlock";
 import { SourceBlock } from "@/components/render/SourceBlock";
+import { DegradedBlock } from "@/components/render/DegradedBlock";
 
 /**
  * 注册内置 Block。
@@ -365,4 +368,22 @@ export function registerBuiltinBlocks(): void {
     },
   };
   registerBlock(sourceSpec);
+
+  // 10. degraded：解析器内部产物（围栏解析失败的降级卡）。
+  //     internal: true —— 模型不产出这种围栏（也不在 parser 的 SUPPORTED_KINDS 里），
+  //     没有也不该有 example。注册它的理由只有渲染分发的一致性：文档页 / 分享页
+  //     都按 kind 查 Registry 渲染，未注册会退化成"渲染器已不可用"的裸 pre。
+  const degradedSpec: BlockSpec<Omit<DegradedBlockT, "kind" | "id">> = {
+    kind: "degraded",
+    label: "降级提示",
+    description: "围栏解析失败时解析器产出的提示卡（原因 + 原文），模型不直接使用。",
+    category: "custom",
+    internal: true,
+    schema: DegradedBlockSchema.omit({ kind: true, id: true }) as unknown as ZodTypeAny,
+    render: ({ payload }) => {
+      const p = payload as DegradedBlockT;
+      return createElement(DegradedBlock, { block: p });
+    },
+  };
+  registerBlock(degradedSpec);
 }

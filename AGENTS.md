@@ -52,7 +52,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（615 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（622 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
 没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
@@ -92,7 +92,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，615 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，622 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
@@ -520,6 +520,9 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
     不需要每次都跑完整构建（只在新增扩展 / 块 / 页面时）。
 11. **改 `system-prompt.ts` / `block-examples.ts` / `block-catalog.ts` 后必跑**
     `npx vitest run verify/prompt-engineering.test.ts`；不要把"产出整页"写回提示词主线（§5.8）。
+    改提示词里的**手写示例**时，顺手加一条断言锁住它——示例是模型照抄的对象，
+    写错的示例比没有示例更糟（真实故障：示例把 `doors[].at` 写成 `[0,0,-5]`，
+    模型照抄后整块降级，见 `docs/世界块能力方案.md` §13.13）。
 12. **新增"会静默失败的路径"必须打事件**（§5.9）：解析失败、校验失败、预取没命中都要
     `logEvent`，且只记结构与原因。改完跑 `npx vitest run verify/observability.test.ts`。
 

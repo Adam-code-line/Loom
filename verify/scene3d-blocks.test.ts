@@ -20,12 +20,15 @@ import {
 } from "../src/lib/chat/blocks-schema";
 import type { Scene3dMapT, Scene3dObjectT, Scene3dPayloadT } from "../src/lib/chat/blocks-schema";
 import {
+  CAMERA_MIN_DIST,
+  collectCameraOccluders,
   collectGameEntities,
   collectObstacles,
   createGameState,
   DEFAULT_PLAYER_RADIUS,
   deriveCameraRig,
   findFreeSpot,
+  followCameraDistance,
   gameMapBounds,
   MAX_STEP_DT,
   objectFootprint,
@@ -1032,4 +1035,56 @@ check(
   "修不了的语法错（缺括号）仍降级 —— 不猜",
   unrepairable?.kind === "degraded",
   unrepairable?.kind,
+);
+
+/* ---- 10.9 机位：玩家贴墙时视线不能被墙顶截断（2026-11-16 截图）----
+ * 真实故障：走到南墙边，相机在 z+dist 被推到墙外，视线在墙的位置只剩 1.07 米，
+ * 低于 1.5 米的墙顶 → 整屏一面灰墙。deriveCameraRig 只保证"相机比墙高"，
+ * 没保证"视线在墙处比墙顶高"。修法是贴墙时把相机拉近（视线更陡）。 */
+
+const southWall: Scene3dObjectT = {
+  name: "南墙",
+  geometry: "box",
+  position: [0, 0.75, 5],
+  params: { width: 10, height: 1.5, depth: 0.4 },
+  solid: true,
+};
+const wallOccluders = collectCameraOccluders([southWall]);
+const wallRig = deriveCameraRig([southWall], "follow");
+/** 视线在墙内侧（minZ）处的高度：相机 (x, height, z+dz) 到玩家 (x, 0.6, z)。 */
+const sightYAtWall = (playerZ: number, dz: number) => {
+  const t = (4.8 - playerZ) / dz;
+  return 0.6 + t * (wallRig.height - 0.6);
+};
+
+check(
+  "遮挡体收集：solid 的墙进列表（带顶高 1.5）",
+  wallOccluders.length === 1 && wallOccluders[0]!.top === 1.5,
+  JSON.stringify(wallOccluders),
+);
+check(
+  "房间中央：相机不收缩（默认观感不变）",
+  followCameraDistance({ x: 0, z: 0 }, wallRig, wallOccluders) === wallRig.dist,
+);
+const nearWallDz = followCameraDistance({ x: 0, z: 4.35 }, wallRig, wallOccluders);
+check("贴南墙：相机被拉近（视线抬陡）", nearWallDz < wallRig.dist, `${nearWallDz} < ${wallRig.dist}`);
+check(
+  "贴南墙：视线在墙内侧高于墙顶（否则整屏一面墙）",
+  sightYAtWall(4.35, nearWallDz) > 1.5,
+  sightYAtWall(4.35, nearWallDz).toFixed(2),
+);
+check(
+  "侧墙不误伤：x 走廊不覆盖玩家时不收缩",
+  followCameraDistance(
+    { x: 0, z: 2 },
+    wallRig,
+    collectCameraOccluders([
+      { geometry: "box", position: [5, 1, 0], params: { width: 0.4, height: 2, depth: 10 }, solid: true },
+    ]),
+  ) === wallRig.dist,
+);
+check(
+  "贴到极限：不低于最小距离（再近会切到角色）",
+  followCameraDistance({ x: 0, z: 4.75 }, wallRig, wallOccluders) === CAMERA_MIN_DIST,
+  String(CAMERA_MIN_DIST),
 );

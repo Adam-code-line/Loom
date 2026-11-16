@@ -22,6 +22,7 @@ import type {
   VoxelStructureT,
 } from "@/lib/chat/blocks-schema";
 import {
+  collectCameraOccluders,
   collectGameEntities,
   collectObstacles,
   createGameState,
@@ -30,6 +31,7 @@ import {
   entrySpawn,
   findDoorAt,
   findFreeSpot,
+  followCameraDistance,
   gameMapBounds,
   nearestDoor,
   parseGameMap,
@@ -38,6 +40,7 @@ import {
   stepGame,
   stepPlayer,
   unstick,
+  type CameraOccluder,
   type CameraRig,
   type GameStatus,
   type GameState,
@@ -551,6 +554,7 @@ function PlayerNode({
   player,
   controls,
   obstacles,
+  occluders,
   rig,
   activeRef,
   keysRef,
@@ -565,6 +569,8 @@ function PlayerNode({
   player: Scene3dPlayerT;
   controls: Scene3dControlsT;
   obstacles: ReturnType<typeof collectObstacles>;
+  /** 会挡视线的实体（墙/高柜）：每帧算"相机该退多远"用。 */
+  occluders: CameraOccluder[];
   rig: CameraRig;
   activeRef: React.RefObject<boolean>;
   keysRef: React.RefObject<Set<string>>;
@@ -650,13 +656,16 @@ function PlayerNode({
       onDoorNear(doors?.length ? nearestDoor(posRef.current, doors) : null);
     }
     const pos = posRef.current;
+    // 后撤距离每帧按"身后的墙"重算：玩家贴墙时视线会被墙顶截断（线上截图：
+    // 整屏一面墙），拉近相机把视线抬陡即可，见 followCameraDistance 的推导。
+    const dz = followCameraDistance(pos, rig, occluders);
     // 机位：首帧 snap，之后指数平滑跟随（与帧率解耦：exp(-k·dt)）
     if (!framedRef.current) {
-      state.camera.position.set(pos.x, rig.height, pos.z + rig.dist);
+      state.camera.position.set(pos.x, rig.height, pos.z + dz);
       framedRef.current = true;
     } else {
       const t = 1 - Math.exp(-8 * delta);
-      state.camera.position.lerp(CAM_TARGET.set(pos.x, rig.height, pos.z + rig.dist), t);
+      state.camera.position.lerp(CAM_TARGET.set(pos.x, rig.height, pos.z + dz), t);
     }
     state.camera.lookAt(pos.x, 0.6, pos.z);
   });
@@ -1112,6 +1121,8 @@ function GameScene({ block, room }: { block: Scene3dBlockT; room?: RoomCtl }) {
     ],
     [worldObjects, block.map],
   );
+  // 取景遮挡体（solid 且高过玩家）：机位每帧按它算后撤距离，避免贴墙时被墙顶挡住。
+  const occluders = useMemo(() => collectCameraOccluders(worldObjects), [worldObjects]);
   const gameEntities = useMemo(() => collectGameEntities(worldObjects), [worldObjects]);
   const gameEnabled = Boolean(rules) && gameEntities.length > 0;
 
@@ -1193,6 +1204,8 @@ function GameScene({ block, room }: { block: Scene3dBlockT; room?: RoomCtl }) {
     : { x: spawn[0]!, z: spawn[2]! };
   // 机位由场景尺度派生（写死常量会让大房间的相机退到墙外，见 engine.ts 的说明）
   const rig = useMemo(() => deriveCameraRig(worldObjects, controls.camera), [worldObjects, controls.camera]);
+  // 初始机位也用同一套后撤距离：否则首帧会先贴一次墙、再被下面的 snap 纠正（闪一下）
+  const startDz = followCameraDistance(spawnXZ, rig, occluders);
 
   // 游戏状态机（G2 批 b）：配置在首次渲染定格（确定性由引擎保证，重玩走 reset）
   const gameRef = useRef<GameState | null>(null);
@@ -1327,7 +1340,7 @@ function GameScene({ block, room }: { block: Scene3dBlockT; room?: RoomCtl }) {
       className="relative h-[360px] w-full overflow-hidden rounded-lg bg-muted/40 outline-none focus-visible:ring-1 focus-visible:ring-brand/30"
     >
       <Canvas
-        camera={{ position: [spawnXZ.x, rig.height, spawnXZ.z + rig.dist], fov: 50 }}
+        camera={{ position: [spawnXZ.x, rig.height, spawnXZ.z + startDz], fov: 50 }}
         gl={{ alpha: true, antialias: true }}
         dpr={[1, 2]}
         style={{ background: "transparent" }}
@@ -1377,6 +1390,7 @@ function GameScene({ block, room }: { block: Scene3dBlockT; room?: RoomCtl }) {
           player={player}
           controls={controls}
           obstacles={obstacles}
+          occluders={occluders}
           rig={rig}
           activeRef={activeRef}
           keysRef={keysRef}

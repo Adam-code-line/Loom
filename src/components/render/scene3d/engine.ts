@@ -14,11 +14,13 @@
  */
 
 import type {
+  Scene3dDoorT,
   Scene3dMapT,
   Scene3dObjectT,
   Scene3dPlayerT,
   Scene3dRulesT,
 } from "@/lib/chat/blocks-schema";
+import type { WorldRoomDef } from "@/lib/game/world-session";
 
 /** 水平面位置。 */
 export interface Vec2 {
@@ -71,6 +73,10 @@ export function playerRadius(player?: Scene3dPlayerT): number {
 export function objectFootprint(obj: Scene3dObjectT): ObstacleBox | null {
   if (!obj.solid) return null;
   const p = obj.params ?? {};
+  // 地面永远不算障碍：plane 在本格式里就是"地面"（提示词也要求别标 solid，
+  // 但模型经常标）。2D 碰撞没有高度概念，收进来就是把人**整块困在地板里**
+  // ——线上"卡死在墙体"的另一个来源。要挡人请用 box 画墙。
+  if (obj.geometry === "plane") return null;
   const s = obj.scale ?? 1;
   let hx: number;
   let hz: number;
@@ -78,10 +84,6 @@ export function objectFootprint(obj: Scene3dObjectT): ObstacleBox | null {
     case "box":
       hx = ((p.width ?? 1.2) / 2) * s;
       hz = ((p.depth ?? 1.2) / 2) * s;
-      break;
-    case "plane":
-      hx = ((p.width ?? 3) / 2) * s;
-      hz = ((p.height ?? 3) / 2) * s;
       break;
     case "cylinder":
     case "cone":
@@ -117,8 +119,27 @@ function circleHitsBox(px: number, pz: number, r: number, b: ObstacleBox): boole
   return dx * dx + dz * dz < r * r;
 }
 
-function hitsAny(px: number, pz: number, r: number, obstacles: ObstacleBox[]): boolean {
-  return obstacles.some((b) => circleHitsBox(px, pz, r, b));
+/**
+ * 与所有障碍的重叠深度之和（0 = 完全合法）。只用于**比较两个位置哪个更好**
+ * （脱困选方向、移动时判断"有没有陷得更深"），不做精确碰撞。
+ *
+ * 单盒的深度取"沿 x 或 z 推到面外所需距离"的较小者——与 unstick 的候选
+ * 推出方向同一套度量，比较才有意义。
+ */
+export function penetrationDepth(
+  px: number,
+  pz: number,
+  r: number,
+  obstacles: ObstacleBox[],
+): number {
+  let total = 0;
+  for (const b of obstacles) {
+    if (!circleHitsBox(px, pz, r, b)) continue;
+    const dx = Math.min(px - (b.minX - r), b.maxX + r - px);
+    const dz = Math.min(pz - (b.minZ - r), b.maxZ + r - pz);
+    total += Math.max(0, Math.min(dx, dz));
+  }
+  return total;
 }
 
 /**
@@ -129,6 +150,135 @@ function hitsAny(px: number, pz: number, r: number, obstacles: ObstacleBox[]): b
  * 的体验很怪；贴墙位置若仍压进别的障碍（L 形夹角），整轴放弃。
  * dt 钳制 + 输入归一化（斜向不加速）+ bounds 圆形边界都在这里。
  */
+/**
+ * 脱困：把卡在障碍里的玩家推到最近的边界外（XZ 平面）。
+ *
+ * 为什么需要：轴分离移动只接受"候选位置不撞"的位移——**起点本身已经重叠**
+ * 时，四个方向全被拒，玩家原地不动，看起来就是"卡死在墙里"。起点怎么会
+ * 重叠：模型把 player.position 写在家具/墙里；或墙与家具叠成一条窄缝。
+ * 线上真实反馈（"我的人物好像卡死在墙体了，我肯定点了"）就是它。
+ *
+ * 推出方向取四个面里**最近**的那个（最小平移），迭代 4 次——一次推出可能
+ * 又压进相邻的盒子（两段墙的夹角），多推几次才收敛。
+ */
+export function unstick(pos: Vec2, r: number, obstacles: ObstacleBox[]): Vec2 {
+  let { x, z } = pos;
+  let best = penetrationDepth(x, z, r, obstacles);
+  for (let iter = 0; iter < 8; iter++) {
+    if (best <= 0) break;
+    const box = obstacles.find((b) => circleHitsBox(x, z, r, b));
+    if (!box) break;
+    // 四个面各试一次：**只有深度真的变小才采纳**。窄缝（两件家具间距 <
+    // 玩家直径）里"最近面"会把人推给对面那件——第一版就是这么来回弹、
+    // 4 次用完还卡着。采纳条件保证单调下降，最坏情况原地不动，交给移动
+    // 层的软碰撞（stepPlayer 允许"不加深重叠"的移动）把人沿缝挤出去。
+    const cands = [
+      { x: box.minX - r - CONTACT_EPS, z },
+      { x: box.maxX + r + CONTACT_EPS, z },
+      { x, z: box.minZ - r - CONTACT_EPS },
+      { x, z: box.maxZ + r + CONTACT_EPS },
+    ];
+    let moved = false;
+    for (const c of cands) {
+      const d = penetrationDepth(c.x, c.z, r, obstacles);
+      if (d < best - 1e-9) {
+        x = c.x;
+        z = c.z;
+        best = d;
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) break;
+  }
+  return { x, z };
+}
+
+/** 线段 a→b 是否穿过矩形（slab 法）。用于判断"这块空地是不是真走得到"。 */
+function segmentHitsBox(ax: number, az: number, bx: number, bz: number, b: ObstacleBox): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const axes: Array<[number, number, number, number]> = [
+    [ax, dx, b.minX, b.maxX],
+    [az, dz, b.minZ, b.maxZ],
+  ];
+  for (const [p, d, lo, hi] of axes) {
+    if (Math.abs(d) < 1e-9) {
+      if (p < lo || p > hi) return false;
+      continue;
+    }
+    let tA = (lo - p) / d;
+    let tB = (hi - p) / d;
+    if (tA > tB) {
+      const tmp = tA;
+      tA = tB;
+      tB = tmp;
+    }
+    t0 = Math.max(t0, tA);
+    t1 = Math.min(t1, tB);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+/**
+ * 找最近的**合法出生点**：出生点压在障碍里（模型把 player.position 写在沙发上）
+ * 时，从它向外做同心环采样，取第一个"不重叠、在活动半径内、且从锚点看得见"
+ * 的位置。
+ *
+ * 为什么不用 unstick 直接推：最小平移会沿"最近的面"把人推到**墙外**——沙发
+ * 紧贴墙时最近的面就是朝墙那一侧，线上表现是"出生就把人弹到房间外面"。视线
+ * 检查（锚点=房间中心）保证落点在同一间屋里，而不是墙背后那块空地。
+ */
+export function findFreeSpot(
+  pos: Vec2,
+  r: number,
+  obstacles: ObstacleBox[],
+  opts: { anchor?: Vec2; bounds?: number } = {},
+): Vec2 {
+  if (penetrationDepth(pos.x, pos.z, r, obstacles) === 0) return { ...pos };
+  // 锚点自己可能就压在茶几上（房间中心取 objects 平均位置，模型摆得偏时
+  // 会落在家具里）：先把它推到最近空地，否则视线检查从家具内部出发，
+  // 几乎每条线都"穿障碍"，采样全军覆没
+  let anchor = opts.anchor;
+  if (anchor && penetrationDepth(anchor.x, anchor.z, r, obstacles) > 0) {
+    anchor = unstick(anchor, r, obstacles);
+  }
+
+  const legal = (c: Vec2) => {
+    if (penetrationDepth(c.x, c.z, r, obstacles) > 0) return false;
+    if (opts.bounds !== undefined && Math.hypot(c.x, c.z) > opts.bounds) return false;
+    return true;
+  };
+  const visible = (c: Vec2) => {
+    if (!anchor) return true;
+    for (const b of obstacles) {
+      if (segmentHitsBox(anchor.x, anchor.z, c.x, c.z, b)) return false;
+    }
+    return true;
+  };
+
+  // 两轮：先要"看得见"（同一间屋里的空地），全失败再退到"只要不重叠"。
+  // 两级而不是一级，是因为家具密的房间可能找不到一条完全不被挡的视线，
+  // 但绝不能因此回到 unstick 把人推到墙外。
+  for (const strict of [true, false]) {
+    for (let ring = 1; ring <= 14; ring++) {
+      const rad = ring * 0.35;
+      const n = Math.max(8, ring * 8);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const c = { x: pos.x + Math.cos(a) * rad, z: pos.z + Math.sin(a) * rad };
+        if (legal(c) && (!strict || visible(c))) return c;
+      }
+    }
+  }
+  // 附近全被占满（极窄的屋子）：宁可站到房间中心，也不要弹出墙外
+  if (anchor && legal(anchor)) return { ...anchor };
+  return unstick(pos, r, obstacles);
+}
+
 export function stepPlayer(
   pos: Vec2,
   input: { x: number; z: number },
@@ -144,11 +294,20 @@ export function stepPlayer(
   const nz = len > 1 ? input.z / len : input.z;
   const r = DEFAULT_PLAYER_RADIUS;
 
-  let { x, z } = pos;
+  // 先脱困再走：起点与障碍重叠时，下面的轴分离会拒绝一切位移（卡死）
+  let { x, z } = unstick(pos, r, obstacles);
+  // 软碰撞：候选位置的**重叠深度不比当前更深**就接受。
+  //
+  // 硬碰撞（"完全不重叠才许动"）有个无解局面：两件家具的间距小于玩家直径，
+  // 人被夹在缝里，任何一轴的位移都仍然重叠——从此一步都走不了（线上第二次
+  // 卡死就是这样）。改判"不加深"后，沿缝移动深度不变 → 允许移动 → 走到缝口
+  // 自然出去；而正常站立（深度 0）时仍要求深度 0，不会因此穿墙。
+  const depthAt = (px: number, pz: number) => penetrationDepth(px, pz, r, obstacles);
   // X 轴：候选位置 = (x + step·nx, z)
   if (nx !== 0) {
     const cand = x + step * nx;
-    if (!hitsAny(cand, z, r, obstacles)) {
+    const ref = depthAt(x, z);
+    if (depthAt(cand, z) <= ref + 1e-9) {
       x = cand;
     } else {
       let clamped = cand;
@@ -160,13 +319,14 @@ export function stepPlayer(
               : Math.max(clamped, b.maxX + r + CONTACT_EPS);
         }
       }
-      if (!hitsAny(clamped, z, r, obstacles)) x = clamped;
+      if (depthAt(clamped, z) <= ref + 1e-9) x = clamped;
     }
   }
   // Z 轴：同构（用已更新的 x 判定，L 形夹角下两轴依次让位）
   if (nz !== 0) {
     const cand = z + step * nz;
-    if (!hitsAny(x, cand, r, obstacles)) {
+    const ref = depthAt(x, z);
+    if (depthAt(x, cand) <= ref + 1e-9) {
       z = cand;
     } else {
       let clamped = cand;
@@ -178,7 +338,7 @@ export function stepPlayer(
               : Math.max(clamped, b.maxZ + r + CONTACT_EPS);
         }
       }
-      if (!hitsAny(x, clamped, r, obstacles)) z = clamped;
+      if (depthAt(x, clamped) <= ref + 1e-9) z = clamped;
     }
   }
   // 活动半径：以原点为圆心的 XZ 圆。越界回退触发的那一轴（从界内斜着挤
@@ -432,10 +592,14 @@ export function createGameState(
   spawn: Vec2,
   entities: GameEntityState[],
   rules: Scene3dRulesT,
-  ctx: { obstacles: ObstacleBox[]; bounds?: number },
+  ctx: { obstacles: ObstacleBox[]; bounds?: number; anchor?: Vec2 },
 ): GameState {
   return {
-    pos: { ...spawn },
+    // 出生点可能被模型写在家具里：就近找个合法空地（不能直接推——会弹到墙外）
+    pos: findFreeSpot(spawn, DEFAULT_PLAYER_RADIUS, ctx.obstacles, {
+      anchor: ctx.anchor,
+      bounds: ctx.bounds,
+    }),
     score: 0,
     status: "playing",
     remaining: entities.map((e) => ({ ...e })),
@@ -516,4 +680,67 @@ export function stepGame(
     timeLeft,
     elapsed,
   };
+}
+
+/* ------------------------- 门与世界（世界块方案 §三，批 1）-------------------------
+ * 与上面的玩法引擎同纪律：纯函数、无 three / react、确定性——只是这里的
+ * "结果"不是新状态，而是"哪扇门命中了 / 出生点在哪"这类判定值。
+ */
+
+/** 玩家中心与门位的触发距离：踩进圈内即传送（与收集判定的圆距约定同款）。 */
+export const DOOR_TRIGGER_RADIUS = 1.0;
+
+/** 靠近提示距离：圈内显示门的 label / 状态（虚掩、上锁）。 */
+export const DOOR_HINT_RADIUS = 3.5;
+
+/** 缺省出生点与回程门的偏移距离（沿"门 → 房间中心"方向）。 */
+export const ENTRY_OFFSET = 1.5;
+
+/** 命中门触发判定：返回距离最近且在半径内的门；没有则 null。 */
+export function findDoorAt(
+  pos: Vec2,
+  doors: Scene3dDoorT[],
+  radius = DOOR_TRIGGER_RADIUS,
+): Scene3dDoorT | null {
+  let best: Scene3dDoorT | null = null;
+  let bestDist = radius;
+  for (const door of doors) {
+    const dist = Math.hypot(pos.x - door.at[0], pos.z - door.at[1]);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = door;
+    }
+  }
+  return best;
+}
+
+/** 靠近提示：返回半径内最近的门与距离；没有则 null（渲染层的 hint 条用）。 */
+export function nearestDoor(
+  pos: Vec2,
+  doors: Scene3dDoorT[],
+  radius = DOOR_HINT_RADIUS,
+): { door: Scene3dDoorT; dist: number } | null {
+  let best: { door: Scene3dDoorT; dist: number } | null = null;
+  for (const door of doors) {
+    const dist = Math.hypot(pos.x - door.at[0], pos.z - door.at[1]);
+    if (dist <= radius && (best === null || dist < best.dist)) {
+      best = { door, dist };
+    }
+  }
+  return best;
+}
+
+/**
+ * 进入目标房间的出生点（spawnAt 缺省时的自动落点，方案 §2.2）：
+ * 目标房间里有指回来的回程门 → 出生在门位朝房间中心方向偏移 ENTRY_OFFSET
+ * （走进门的自然延续）；没有回程门 → 目标房间的玩家出生点（原点兜底）。
+ */
+export function entrySpawn(target: WorldRoomDef, fromRoomId: string): [number, number] {
+  const back = target.doors.find((d) => d.to.room === fromRoomId);
+  if (!back) return target.spawn;
+  const dx = target.center[0] - back.at[0];
+  const dz = target.center[1] - back.at[1];
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-6) return [back.at[0], back.at[1]];
+  return [back.at[0] + (dx / len) * ENTRY_OFFSET, back.at[1] + (dz / len) * ENTRY_OFFSET];
 }

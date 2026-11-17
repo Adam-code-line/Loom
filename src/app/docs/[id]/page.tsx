@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Download, FileText } from "lucide-react";
+import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
-import { DocActions } from "@/components/docs/DocActions";
 import { DocEditor } from "@/components/docs/DocEditor";
+import { DocMoreMenu } from "@/components/docs/DocMoreMenu";
 import { DocSemanticsPanel } from "@/components/docs/DocSemanticsPanel";
 import { DocShare } from "@/components/docs/DocShare";
 import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
-import { PinToggle } from "@/components/docs/DocRowActions";
 import { TagEditor } from "@/components/docs/TagEditor";
 import { prisma } from "@/lib/db";
 import { sessionUser } from "@/lib/session";
@@ -61,8 +60,10 @@ export default async function DocPage({
 
   const doc = toDoc(row);
 
-  // 来源会话只用来显示一个标题：sourceConversationId 不是外键，
+  // 来源会话用来显示一个标题：sourceConversationId 不是外键，
   // 会话被删了这条链接指向的页面会自己给"会话不存在"，这里不做额外判断。
+  // 闭环说明：文档 → 会话的跳转入口有两处——页头「回到对话」按钮（显式）
+  // 与标题下元信息行的"来源：xxx"（低调）；草稿与正式文档共用本页，两处都对两者生效。
   const source = doc.sourceConversationId
     ? await prisma.conversation.findUnique({
         where: { id: doc.sourceConversationId },
@@ -94,18 +95,24 @@ export default async function DocPage({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <a
-              href={`/api/documents/${doc.id}/export?format=md`}
-              download
-              title="下载 markdown（与正文逐字相同）"
-              className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
-            >
-              <Download className="size-3" />
-              导出
-            </a>
+            {/* 回到对话是文档页的高频动作，单独成键（不收进菜单）；
+                其余低频动作收进两个弹出菜单（DocShare / DocMoreMenu），样式统一不堆叠。 */}
+            {doc.sourceConversationId ? (
+              <Link
+                href={`/c/${doc.sourceConversationId}`}
+                title={
+                  source
+                    ? `回到来源对话「${source.title}」（文档是当时的副本，对话之后的改动不会同步）`
+                    : "回到来源对话（会话可能已被删除）"
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
+              >
+                <MessagesSquare className="size-3" />
+                回到对话
+              </Link>
+            ) : null}
             <DocShare id={doc.id} shareId={doc.shareId} />
-            <PinToggle id={doc.id} pinned={doc.pinned} />
-            <DocActions id={doc.id} inbox={doc.inbox} title={doc.title} />
+            <DocMoreMenu id={doc.id} inbox={doc.inbox} title={doc.title} pinned={doc.pinned} />
           </div>
         </div>
       </header>

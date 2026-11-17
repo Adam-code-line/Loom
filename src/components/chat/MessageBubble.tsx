@@ -5,7 +5,7 @@ import { User2 } from "lucide-react";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import { ThinkingIndicator } from "./ThinkingIndicator";
-import { MessageToArtifactButton, MessageToDocButton } from "./BlockActions";
+import { MessageCopyButton, MessageToArtifactButton, MessageToDocButton } from "./BlockActions";
 import { ChatBlock, MessageBlockContext } from "./ChatBlock";
 import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
 
@@ -43,8 +43,10 @@ export const MessageBubble = memo(function MessageBubble({
 }) {
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
+      // group/msg：复制钮悬浮气泡区域才浮现（含气泡与复制钮本体）。
+      <div className="group/msg flex justify-end">
         <div className="flex max-w-[85%] items-start gap-2">
+          <MessageCopyButton text={message.content} compact />
           <div className="rounded-2xl rounded-br-md border border-foreground/[0.06] bg-secondary px-4 py-2.5 text-sm leading-relaxed text-foreground shadow-panel">
             <p className="whitespace-pre-wrap">{message.content}</p>
           </div>
@@ -57,7 +59,7 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   return (
-    <div className="flex justify-start">
+    <div className="group/msg flex justify-start">
       <div className="max-w-[85%]">
         <AssistantBody
           message={message}
@@ -139,10 +141,12 @@ function AssistantBody({
             {!message.done && (
               <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
             )}
-            {/* 两个出口并列：存成文档（原文，可搜索/导出）与转工件（块，可发布）。
-                只有回答定型后才给——流式途中存下来的是半句话。 */}
+            {/* 动作行：复制原文 / 存成文档（原文，可搜索/导出）/ 转工件（块，可发布）。
+                只有回答定型后才给——流式途中存下来的是半句话。
+                整行悬浮浮现（group/msg）：动作是低频的，常驻会一直抢视觉。 */}
             {message.done ? (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2 opacity-0 transition focus-within:opacity-100 group-hover/msg:opacity-100">
+                <MessageCopyButton text={message.content} />
                 <MessageToDocButton messageId={message.id} />
                 <MessageToArtifactButton blocks={blocks} />
               </div>

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, FilePlus2, FileStack, Loader2, Pencil, X } from "lucide-react";
+import { ArrowUpRight, Check, Copy, FilePlus2, FileStack, Loader2, Pencil, X } from "lucide-react";
 
 import { createAndSave } from "@/lib/artifacts/store";
 import { draftFromBlock, draftFromBlocks } from "@/lib/artifacts/promote";
@@ -39,6 +39,81 @@ function usePromote() {
 
 const CHIP =
   "inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card/95 px-1.5 py-1 text-[11px] font-medium text-foreground shadow-panel backdrop-blur transition hover:border-foreground/25 disabled:cursor-not-allowed disabled:opacity-45";
+
+/**
+ * 整条消息复制（AI 回答与用户消息共用）。
+ *
+ * 复制的是 `message.content` **原文**——与 CodeBlock 复制代码原文同一哲学：
+ * assistant 的 markdown 含块围栏原样带走（贴到别处仍可解析），
+ * user 就是原始输入。出现时机由调用方控制（气泡悬浮时浮现）。
+ *
+ * 剪贴板失败（http 非安全上下文 / 权限拒绝）显式报错，不给假成功。
+ */
+export function MessageCopyButton({
+  text,
+  compact = false,
+}: {
+  text: string;
+  /** 紧凑模式：纯图标圆钮（用户气泡旁），文案靠 title。 */
+  compact?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function copy() {
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setError("复制失败，浏览器可能未授权剪贴板");
+    }
+  }
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={() => void copy()}
+        disabled={!text.trim()}
+        title={error ?? (copied ? "已复制" : "复制这条消息")}
+        aria-label="复制这条消息"
+        className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-0 transition hover:bg-muted/60 hover:text-foreground focus-visible:opacity-100 group-hover/msg:opacity-100 disabled:cursor-not-allowed"
+      >
+        {copied ? (
+          <Check className="size-3.5 text-emerald-600" />
+        ) : (
+          <Copy className="size-3.5" />
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => void copy()}
+        disabled={!text.trim()}
+        title="复制这条回答的原文（markdown 含块围栏，贴到别处仍可解析）"
+        className={CHIP}
+      >
+        {copied ? (
+          <Check className="size-3 text-emerald-600" />
+        ) : (
+          <Copy className="size-3" />
+        )}
+        {copied ? "已复制" : "复制"}
+      </button>
+      {error ? (
+        <span className="mt-2 max-w-40 truncate text-[11px] text-destructive" title={error}>
+          {error}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 /**
  * 单个块的操作条：平时隐藏，鼠标移到块上（或键盘聚焦）时出现。

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Check, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { AlertCircle, Check, Loader2, RefreshCw, Sparkles, X } from "lucide-react";
 
 import type { DocSemantics } from "@/lib/documents/types";
 
@@ -14,8 +14,11 @@ import type { DocSemantics } from "@/lib/documents/types";
  *
  * 生成状态来自落库的 semantics.status（queued / running / ok / failed）：
  * 正式化、编辑、重生成都会经服务端排程，面板对"生成中"自动轮询——
- * 状态到 ok / failed 就 router.refresh() 换新数据。失败显式展示出来
- * （语义字段空着可以，但**静默地空**不行——用户得知道 AI 没生成成功）。
+ * 状态到 ok / failed 就 router.refresh() 换新数据。
+ *
+ * 失败提示是**暂时的**，不是钉在面板上的永久标签：徽章显示 10s 后自动收起，
+ * 也可点 × 手动关掉；"重试"按钮与它的 title 提示保留——失败这个事实
+ * 要让用户知道（静默地空不行），但不需要每次打开文档都再被提醒一遍。
  */
 
 const KIND_LABELS: Record<string, string> = {
@@ -44,6 +47,22 @@ export function DocSemanticsPanel({
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState(semantics.summary);
   const [regenerating, setRegenerating] = useState(false);
+
+  /**
+   * 失败提示的可见窗口：进 failed 状态时显示，10s 后自动收起（或点 × 手动关）。
+   * 每次进入 failed（现场轮询观察到 / 刷新页面读到落库值）都重新计一次窗口——
+   * 提醒一次就够，不做成永久标签。状态离开 failed（重试/成功）时复位。
+   */
+  const [failureVisible, setFailureVisible] = useState(true);
+  useEffect(() => {
+    if (semantics.status !== "failed") {
+      setFailureVisible(true);
+      return;
+    }
+    const timer = setTimeout(() => setFailureVisible(false), 10_000);
+    return () => clearTimeout(timer);
+  }, [semantics.status]);
+  const showFailure = semantics.status === "failed" && failureVisible;
 
   /**
    * 生成中自动轮询：状态进 queued / running（正式化、编辑、重生成都会走到）
@@ -148,17 +167,26 @@ export function DocSemanticsPanel({
               含人工修改（不再自动覆盖）
             </span>
           ) : null}
-          {/* 生成状态徽章：生成中转圈、失败明示——静默地空着不行。 */}
+          {/* 生成状态徽章：生成中转圈；失败只提醒一个窗口期，不是永久标签。 */}
           {generating ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] text-foreground">
               <Loader2 className="size-3 animate-spin" aria-hidden />
               {status === "queued" ? "已排队，即将生成…" : "正在生成…"}
             </span>
           ) : null}
-          {status === "failed" ? (
+          {showFailure ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-[10px] text-destructive">
               <AlertCircle className="size-3" aria-hidden />
               生成失败
+              <button
+                type="button"
+                onClick={() => setFailureVisible(false)}
+                aria-label="关闭失败提示"
+                title="收起这条提示（右上角仍可重试）"
+                className="rounded-full transition hover:bg-destructive/20"
+              >
+                <X className="size-3" aria-hidden />
+              </button>
             </span>
           ) : null}
         </div>
@@ -228,14 +256,16 @@ export function DocSemanticsPanel({
             className="block w-full rounded-lg px-1 py-0.5 text-left text-sm leading-relaxed text-foreground/90 transition hover:bg-muted/50"
           >
             {semantics.summary || (
-              <span className={status === "failed" ? "text-destructive" : "text-muted-foreground"}>
+              <span className={showFailure ? "text-destructive" : "text-muted-foreground"}>
                 {inbox
                   ? "草稿不生成摘要"
-                  : status === "failed"
+                  : showFailure
                     ? "AI 生成失败（可能未配置语义模型或输出异常）——点右上角「重试」再试一次"
                     : generating
                       ? "AI 正在生成摘要与标签…"
-                      : "暂无摘要——保存后 AI 会自动生成"}
+                      : status === "failed"
+                        ? "暂无摘要——上次生成失败过，可点右上角「重试」"
+                        : "暂无摘要——保存后 AI 会自动生成"}
               </span>
             )}
           </button>

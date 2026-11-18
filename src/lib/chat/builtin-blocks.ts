@@ -46,7 +46,7 @@ import { FormBlock } from "@/components/render/FormBlock";
 import { ComponentBlock } from "@/components/render/ComponentBlock";
 import { ArtifactBlock } from "@/components/render/ArtifactBlock";
 import { Scene3dBlock } from "@/components/render/Scene3dBlock";
-import { CanvasAnnotationsEditor } from "@/components/render/CanvasAnnotationsEditor";
+import { CanvasOpListEditor } from "@/components/render/CanvasOpListEditor";
 import {
   ComponentBlockEditor,
   validateComponentDraft,
@@ -156,9 +156,10 @@ export function registerBuiltinBlocks(): void {
     description: "自绘示意图：流程、结构、关系图。ops 支持 rect / circle / line / text / arrow。",
     category: "layout",
     schema: CanvasPayloadSchema as unknown as ZodTypeAny,
-    // 可编辑面（docs/块编辑方案.md §3）：文字标注走自定义编辑器（ops 里
-    // 的 text 图元聚合成列表），自动表单表达不了这种跨条目重组。
-    edit: CanvasAnnotationsEditor,
+    // 可编辑面（docs/块编辑方案.md §3）：ops 数组走自定义编辑器——图元列表
+    // （类型 + 摘要）点选展开正交字段，与画布点选双向联动（P2）；自动表单
+    // 表达不了这种跨条目重组，坐标字段按 §7 不出现在表单里。
+    edit: CanvasOpListEditor,
     editHint:
       "调整布局或增删图元？用「追问」让 AI 重画——坐标是整体算出来的，人手改一处箭头不会跟。",
     example: {

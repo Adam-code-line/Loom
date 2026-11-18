@@ -31,7 +31,7 @@ export default async function SettingsPage() {
   return (
     <div className="min-h-screen bg-transparent">
       <AppHeader
-        back={{ href: "/docs", title: "回到文档列表" }}
+        back={{ href: "/projects", title: "返回上一页", history: true }}
         title="设置"
         maxWidth="max-w-3xl"
       />

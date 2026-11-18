@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 
+import { BackButton } from "@/components/layout/BackButton";
 import { LogoMark } from "@/components/brand/Logo";
 import { HeaderUserArea } from "@/components/auth/HeaderUserArea";
 
@@ -22,8 +23,13 @@ export function AppHeader({
   actions,
   maxWidth = "max-w-6xl",
 }: {
-  /** 返回键（左端 size-7 圆角方块）；不传不渲染。 */
-  back?: { href: string; title: string };
+  /**
+   * 返回键（左端 size-7 圆角方块）；不传不渲染。
+   * - 默认固定档：`<Link href>`——适用于**有唯一父级**的页面（阅读页 → 列表）；
+   * - `history: true` 历史回退档：退到真实来路（无唯一父级的页面，如设置页
+   *   可能从对话/文档/工件任意页经用户菜单进入），外链直落时回落到 href。
+   */
+  back?: { href: string; title: string; history?: boolean };
   /** 标题前放 LogoMark（列表页用，阅读页不放）。 */
   logo?: boolean;
   /** 左槽标题（truncate，长标题不挤掉右槽）。 */
@@ -40,13 +46,17 @@ export function AppHeader({
       <div className={`mx-auto flex h-14 ${maxWidth} items-center justify-between gap-3 px-4`}>
         <div className="flex min-w-0 items-center gap-3">
           {back ? (
-            <Link
-              href={back.href}
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-foreground/12 bg-card text-muted-foreground transition hover:text-foreground"
-              title={back.title}
-            >
-              <ArrowLeft className="size-3.5" />
-            </Link>
+            back.history ? (
+              <BackButton fallbackHref={back.href} title={back.title} />
+            ) : (
+              <Link
+                href={back.href}
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-foreground/12 bg-card text-muted-foreground transition hover:text-foreground"
+                title={back.title}
+              >
+                <ArrowLeft className="size-3.5" />
+              </Link>
+            )
           ) : null}
           {logo ? <LogoMark size={24} /> : null}
           <span className="truncate text-sm font-medium text-foreground">{title}</span>

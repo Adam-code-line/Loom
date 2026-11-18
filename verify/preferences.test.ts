@@ -57,3 +57,10 @@ check(
   "三个 app 页收编（不再手写 header 壳），对话页留自己的形态",
   docsPageSrc.includes("<AppHeader") && docPageSrc.includes("<AppHeader") && settingsSrc.includes("<AppHeader") && !readFileSync("src/components/chat/ChatPanel.tsx", "utf8").includes("<AppHeader"),
 );
+check(
+  "设置页返回走历史回退（无唯一父级，从任意页经用户菜单进入；外链直落回落兜底路由），文档两处父级明确仍用固定 Link",
+  settingsSrc.includes("history: true") &&
+    readFileSync("src/components/layout/BackButton.tsx", "utf8").includes("router.back()") &&
+    docPageSrc.includes('back={{ href: "/docs"') &&
+    !headerSrc.includes("router.back()"),
+);

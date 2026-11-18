@@ -1,11 +1,13 @@
 "use client";
 
-import { memo, useMemo } from "react";
-import { User2 } from "lucide-react";
+import { memo, useMemo, useState } from "react";
+import { MessageSquareText, User2 } from "lucide-react";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
+import { useBlockContext } from "@/components/render/block-context";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { MessageCopyButton, MessageToArtifactButton, MessageToDocButton } from "./BlockActions";
+import { AskPanel } from "./AskPanel";
 import { ChatBlock, MessageBlockContext } from "./ChatBlock";
 import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
 
@@ -28,10 +30,13 @@ import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
  */
 export const MessageBubble = memo(function MessageBubble({
   message,
+  userQuestion,
   onPatchBlock,
   streamStatus,
 }: {
   message: ChatMessage;
+  /** 这条回答对应的用户输入（紧邻的前一条 user 消息原文），整段追问的引用用。 */
+  userQuestion?: string;
   /** 就地编辑一个块：由 ChatPanel 实现（写回消息原文）。 */
   onPatchBlock?: PatchBlockFn;
   /**
@@ -60,13 +65,14 @@ export const MessageBubble = memo(function MessageBubble({
 
   return (
     <div className="group/msg flex justify-start">
-      {/* 编辑并排布局：块进入编辑态时（后代 `.block-editing`，见 ChatBlock），
-          气泡整体左移 42%（约等于让出"自身宽度的一半多一点"，与右侧同宽面板
-          合起来大致居中对称）；面板本身由 ChatBlock 锚在块旁侧。
+      {/* 侧板并排布局：编辑/追问面板打开时（后代 `.block-aside`，见 ChatBlock
+          与下方动作行），气泡整体左移 42%（约等于让出"自身宽度的一半多一点"，
+          与右侧同宽面板合起来大致居中对称）；面板本身锚在块/动作行旁侧。
           2xl 起才生效——更窄的视口放不下"气泡+等宽面板"两栏，维持覆盖式回退。 */}
-      <div className="max-w-[85%] transition-transform duration-300 ease-out motion-reduce:transition-none has-[.block-editing]:2xl:-translate-x-[42%]">
+      <div className="max-w-[85%] transition-transform duration-300 ease-out motion-reduce:transition-none has-[.block-aside]:2xl:-translate-x-[42%]">
         <AssistantBody
           message={message}
+          userQuestion={userQuestion}
           onPatchBlock={onPatchBlock}
           streamStatus={streamStatus}
         />
@@ -91,14 +97,25 @@ export const MessageBubble = memo(function MessageBubble({
  */
 function AssistantBody({
   message,
+  userQuestion,
   onPatchBlock,
   streamStatus,
 }: {
   message: ChatMessage;
+  /** 这条回答对应的用户输入，整段追问的引用说明用。 */
+  userQuestion?: string;
   onPatchBlock?: PatchBlockFn;
   /** 服务端状态帧：只在等待态（waiting）时被 ThinkingIndicator 消费。 */
   streamStatus?: ChatStreamStatus | null;
 }) {
+  const ctx = useBlockContext();
+  const [asking, setAsking] = useState(false);
+  const canAsk = Boolean(ctx.sendFollowUp) && ctx.canAsk;
+  // 整段追问**不贴全文**：上一轮问答本来就在对话历史里（每次发送都带上），
+  // 再贴一遍只是浪费 token。引用的语义由一句引导语承担，问题在面板里补。
+  const askQuote = userQuestion
+    ? `上一轮我问了「${userQuestion.length > 80 ? userQuestion.slice(0, 80) + "…" : userQuestion}」，就你这条回答继续讨论：`
+    : "就你上一条回答继续讨论：";
   // pending 只在流式期间开：没写完的围栏标记成"生成中"占位，避免裸代码刷屏。
   // 一旦 done（本轮结束或历史消息），解析器回到原语义——
   // 那时若围栏仍未闭合，说明模型输出有问题，宁可把原文显示出来让人排查，
@@ -145,14 +162,46 @@ function AssistantBody({
             {!message.done && (
               <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
             )}
-            {/* 动作行：复制原文 / 存成文档（原文，可搜索/导出）/ 转工件（块，可发布）。
+            {/* 动作行：复制原文 / 追问（整段）/ 存成文档 / 转工件。
                 只有回答定型后才给——流式途中存下来的是半句话。
-                整行悬浮浮现（group/msg）：动作是低频的，常驻会一直抢视觉。 */}
+                整行悬浮浮现（group/msg）：动作是低频的，常驻会一直抢视觉；
+                追问面板打开时强制常亮且挂 `.block-aside`（气泡左移的标记，
+                面板锚在动作行右下，2xl+ 与气泡并排）。 */}
             {message.done ? (
-              <div className="mt-2 flex flex-wrap items-center gap-2 opacity-0 transition focus-within:opacity-100 group-hover/msg:opacity-100">
+              <div
+                className={`relative mt-2 flex flex-wrap items-center gap-2 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100 ${
+                  asking ? "block-aside opacity-100" : "opacity-0"
+                }`}
+              >
                 <MessageCopyButton text={message.content} />
+                {canAsk ? (
+                  <button
+                    type="button"
+                    onClick={() => setAsking((v) => !v)}
+                    title={
+                      asking
+                        ? "收起追问面板"
+                        : "就这条回答向 AI 追问（上下文已在对话里，不用复制粘贴）"
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-xs font-medium text-foreground shadow-panel transition hover:border-foreground/25"
+                  >
+                    <MessageSquareText className="size-3" />
+                    {asking ? "收起" : "追问"}
+                  </button>
+                ) : null}
                 <MessageToDocButton messageId={message.id} />
                 <MessageToArtifactButton blocks={blocks} />
+                {asking ? (
+                  <div className="panel-pop absolute right-0 top-8 z-30 w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:top-0 2xl:ml-6 2xl:w-full">
+                    <AskPanel
+                      quote={askQuote}
+                      quoteLabel="上一轮回答"
+                      busy={!ctx.canAsk}
+                      onSend={(prompt) => ctx.sendFollowUp?.(prompt)}
+                      onClose={() => setAsking(false)}
+                    />
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </>

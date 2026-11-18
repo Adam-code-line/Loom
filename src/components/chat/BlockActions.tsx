@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, Check, Copy, FilePlus2, FileStack, Loader2, Pencil, X } from "lucide-react";
+import { ArrowUpRight, Check, Copy, FilePlus2, FileStack, Loader2, MessageSquareText, Pencil, X } from "lucide-react";
 
 import { createAndSave } from "@/lib/artifacts/store";
 import { draftFromBlock, draftFromBlocks } from "@/lib/artifacts/promote";
@@ -121,13 +121,19 @@ export function MessageCopyButton({
 export function BlockActions({
   block,
   editing,
+  asking,
   onToggleEdit,
+  onToggleAsk,
 }: {
   block: ParsedBlock;
   /** 编辑面板当前是否展开，用于把按钮显示成"关闭"。 */
   editing?: boolean;
+  /** 追问面板当前是否展开。 */
+  asking?: boolean;
   /** 该块支持就地编辑时才传（pending / artifact 没有可编辑的属性）。 */
   onToggleEdit?: () => void;
+  /** 当前环境支持追问面板时才传（预览 / 分享页没有对话可发，不渲染按钮）。 */
+  onToggleAsk?: () => void;
 }) {
   const { busy, promote } = usePromote();
 
@@ -140,10 +146,10 @@ export function BlockActions({
   const draft = draftFromBlock(block);
 
   return (
-    // 展开编辑面板时保持常亮：否则鼠标一移开，面板还在、按钮却消失了。
+    // 展开编辑/追问面板时保持常亮：否则鼠标一移开，面板还在、按钮却消失了。
     <div
       className={`absolute right-1.5 top-1.5 z-10 flex items-center gap-1 transition-opacity focus-within:opacity-100 group-hover/block:opacity-100 ${
-        editing ? "opacity-100" : "opacity-0"
+        editing || asking ? "opacity-100" : "opacity-0"
       }`}
     >
       {onToggleEdit ? (
@@ -163,6 +169,26 @@ export function BlockActions({
             <Pencil className="size-3" />
           )}
           {editing ? "收起" : "编辑"}
+        </button>
+      ) : null}
+
+      {onToggleAsk ? (
+        <button
+          type="button"
+          onClick={onToggleAsk}
+          title={
+            asking
+              ? "收起追问面板"
+              : "就这一块向 AI 追问（引用块的当前内容，不用复制粘贴）"
+          }
+          className={CHIP}
+        >
+          {asking ? (
+            <X className="size-3" />
+          ) : (
+            <MessageSquareText className="size-3" />
+          )}
+          {asking ? "收起" : "追问"}
         </button>
       ) : null}
 

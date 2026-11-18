@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { editableProps } from "@/lib/chat/block-patch";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
+import { getBlock } from "@/lib/extensions/registry";
 import { BlockScheduler } from "@/components/render/BlockScheduler";
 import { BlockEditPanel } from "@/components/render/BlockEditPanel";
 import {
@@ -13,36 +14,100 @@ import {
   type BlockContextValue,
 } from "@/components/render/block-context";
 
+import { AskPanel } from "./AskPanel";
 import { BlockActions } from "./BlockActions";
 
 /**
- * 对话里的一个块：渲染 + 操作条 + 锚定编辑浮层。
+ * 追问引用：把块的**当前版本**拟成一条消息里的引用。
  *
- * "编辑中"这个状态放在这一层而不是 BlockActions 里：操作条是绝对定位的浮层，
- * 编辑面板也是浮层（见下），两者与块本体不是同一个容器层级。
+ * 用重新序列化的 payload 而不是围栏原文：就地编辑过的块，历史里的原文
+ * 已经过时，引用当前版本才准确（编辑回写 message.content，下一轮模型
+ * 看到的就是它，但引用明确指着"这个块"，比"上一条回答"更不易错位）。
+ * markdown 块直接贴 source；pending / degraded 没有追问价值，返回 null。
+ */
+function askQuoteFor(block: ParsedBlock): { label: string; quote: string } | null {
+  if (block.kind === "pending" || block.kind === "degraded" || block.kind === "artifact") {
+    return null;
+  }
+  const spec = getBlock(block.kind);
+  const label = spec?.label ?? block.kind;
+  if (block.kind === "markdown") {
+    return {
+      label,
+      quote: `引用你上一条回答里的这段内容：\n\n${block.source}`,
+    };
+  }
+  const props = editableProps(block);
+  if (!props) return null;
+  return {
+    label,
+    quote: `引用你上一条回答里的这个「${label}」块：\n\n\`\`\`${block.kind}\n${JSON.stringify(props, null, 2)}\n\`\`\``,
+  };
+}
+
+/**
+ * 对话里的一个块：渲染 + 操作条 + 锚定浮层（编辑 / 追问共用）。
+ *
+ * "面板打开"这个状态放在这一层而不是 BlockActions 里：操作条是绝对定位的
+ * 浮层，面板也是浮层（见下），两者与块本体不是同一个容器层级。
+ * 编辑与追问互斥——同一个槽位，一次只显示一个。
  */
 export function ChatBlock({ block }: { block: ParsedBlock }) {
   const [editing, setEditing] = useState(false);
+  const [asking, setAsking] = useState(false);
   const canEdit = editableProps(block) !== null;
+  const ctx = useBlockContext();
+  const askQuote = useMemo(() => askQuoteFor(block), [block]);
+  const canAsk = Boolean(ctx.sendFollowUp) && ctx.canAsk && askQuote !== null;
 
   return (
-    /* editing 时挂 `block-editing` 标记类：消息气泡层用
-       `has-[.block-editing]` 感知它，把气泡整体左移（编辑并排布局，见下）。 */
-    <div className={"group/block relative" + (editing ? " block-editing" : "")}>
+    /* 面板（编辑或追问）打开时挂 `block-aside` 标记类：消息气泡层用
+       `has-[.block-aside]` 感知它，把气泡整体左移（编辑并排布局，见下）。 */
+    <div
+      className={
+        "group/block relative" + (editing || asking ? " block-aside" : "")
+      }
+    >
       <BlockScheduler block={block} />
       <BlockActions
         block={block}
         editing={editing}
-        onToggleEdit={canEdit ? () => setEditing((v) => !v) : undefined}
+        asking={asking}
+        onToggleEdit={
+          canEdit
+            ? () => {
+                setAsking(false);
+                setEditing((v) => !v);
+              }
+            : undefined
+        }
+        onToggleAsk={
+          canAsk
+            ? () => {
+                setEditing(false);
+                setAsking((v) => !v);
+              }
+            : undefined
+        }
       />
-      {editing ? (
+      {editing || asking ? (
         /* 锚定浮层（方案 docs/块编辑方案.md §5）：不作为流内元素把后面的内容顶下去。
            小屏覆盖在块右下（与文档页 DocBlock 同款）；2xl+ 与气泡**并排**——
            `w-full` 就是块（=气泡内容）的宽度，`left-full` 排到右侧，配合气泡层
            的左移（-42%）两栏大致居中对称。块与面板等宽是几何上自动成立的：
            面板的包含块就是块本身。 */
         <div className="panel-pop absolute right-0 top-9 z-30 max-h-[min(70vh,32rem)] w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:right-auto 2xl:top-0 2xl:ml-6 2xl:w-full">
-          <BlockEditor block={block} onClose={() => setEditing(false)} />
+          {editing ? (
+            <BlockEditor block={block} onClose={() => setEditing(false)} />
+          ) : (
+            <AskPanel
+              quote={askQuote!.quote}
+              quoteLabel={askQuote!.label}
+              busy={!ctx.canAsk}
+              onSend={(prompt) => ctx.sendFollowUp?.(prompt)}
+              onClose={() => setAsking(false)}
+            />
+          )}
         </div>
       ) : null}
     </div>

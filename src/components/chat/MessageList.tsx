@@ -238,6 +238,19 @@ export function MessageList({
     return () => cancelAnimationFrame(id);
   }, [messages, isStreaming, scrollRef]);
 
+  // 每条 assistant 回答对应的用户输入（紧邻它的前一条 user 消息原文）：
+  // 整段追问面板的引用说明用。一次遍历建表，渲染时 O(1) 查。
+  // （必须在 early return 之前——hooks 不能条件化。）
+  const askedWith = useMemo(() => {
+    const map = new Map<string, string>();
+    let last = "";
+    for (const msg of messages) {
+      if (msg.role === "user") last = msg.content;
+      else if (msg.role === "assistant") map.set(msg.id, last);
+    }
+    return map;
+  }, [messages]);
+
   if (messages.length === 0) return null;
 
   return (
@@ -252,6 +265,7 @@ export function MessageList({
         <MessageBubble
           key={m.id}
           message={m}
+          userQuestion={askedWith.get(m.id)}
           onPatchBlock={onPatchBlock}
           streamStatus={m.done === false ? streamStatus : undefined}
         />

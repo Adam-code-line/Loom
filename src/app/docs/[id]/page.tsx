@@ -11,7 +11,7 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { TagEditor } from "@/components/docs/TagEditor";
 import { prisma } from "@/lib/db";
-import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
 import { formatRelativeTime } from "@/lib/format";
@@ -65,6 +65,13 @@ export default async function DocPage({
 
   const doc = toDoc(row);
   const isOwner = row.ownerId === user.id;
+  // 有效角色（P1 角色收敛）：决定页面渲染哪些写控件。**只管 UI**——服务端
+  // 各写路由的 edit/owner 闸不依赖它（藏按钮不算权限，§七末行）。
+  // canEdit = owner 或 edit 档接收者（PATCH 的闸门口径）。
+  const role = await effectiveDocRole(await loadVisibility(user.id), doc.id, row.ownerId);
+  const canEdit = role === "owner" || role === "edit";
+  // 评论能力（§5.1）：comment 档及以上（owner/edit 天然包含）；view 只能看评论流。
+  const canComment = role === "owner" || role === "edit" || role === "comment";
 
   // 来源会话用来显示一个标题：sourceConversationId 不是外键，
   // 会话被删了这条链接指向的页面会自己给"会话不存在"，这里不做额外判断。
@@ -122,32 +129,41 @@ export default async function DocPage({
                 回到对话
               </Link>
             ) : null}
-            <DocShare id={doc.id} shareId={doc.shareId} />
+            {/* 公开链接发布 = 写动作（edit 档）：view/comment 接收者不渲染（P1 收敛）。 */}
+            {canEdit ? <DocShare id={doc.id} shareId={doc.shareId} /> : null}
             {/* 成员/团队授权（团队协作 §七）：仅 owner 渲染；接收者看到的是
                 「与我共享」入口，授权管理面不随文档角色下发。 */}
             <DocTeamShare id={doc.id} isOwner={row.ownerId === user.id} />
-            <DocMoreMenu id={doc.id} inbox={doc.inbox} title={doc.title} pinned={doc.pinned} />
+            <DocMoreMenu
+              id={doc.id}
+              inbox={doc.inbox}
+              title={doc.title}
+              pinned={doc.pinned}
+              isOwner={isOwner}
+            />
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-3xl px-4 py-10">
-        <DocTitle id={doc.id} title={doc.title} />
+        <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />
 
-        {/* AI 语义面板（P0）：摘要 / 类型 / 建议标签。草稿不生成，不渲染。 */}
+        {/* AI 语义面板（P0）：摘要 / 类型 / 建议标签。草稿不生成，不渲染；
+            人工修改类动作随 canEdit 收敛（P1）。 */}
         {doc.semantics && !doc.inbox ? (
           <DocSemanticsPanel
             id={doc.id}
             semantics={doc.semantics}
             tags={doc.tags}
             inbox={doc.inbox}
+            canEdit={canEdit}
           />
         ) : null}
 
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
           <span>更新于 {formatRelativeTime(doc.updatedAt)}</span>
           <span aria-hidden>·</span>
-          <TagEditor id={doc.id} tags={doc.tags} />
+          <TagEditor id={doc.id} tags={doc.tags} readOnly={!canEdit} />
           {doc.sourceConversationId && isOwner ? (
             <>
               <span aria-hidden>·</span>
@@ -170,6 +186,9 @@ export default async function DocPage({
             docId={doc.id}
             initialContent={doc.content}
             initialUpdatedAt={doc.updatedAt}
+            readOnly={!canEdit}
+            canComment={canComment}
+            canViewComments
           />
         </div>
 

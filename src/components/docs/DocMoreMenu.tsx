@@ -34,11 +34,18 @@ export function DocMoreMenu({
   inbox,
   title,
   pinned,
+  isOwner = true,
 }: {
   id: string;
   inbox: boolean;
   title: string;
   pinned: boolean;
+  /**
+   * 是否 owner（团队协作 P0 收敛）。菜单里除「导出 markdown」（view 档可读）
+   * 外全是 owner 动作：置顶/移出草稿是**个人整理**（§3.2——接收者不落库、
+   * 不动别人的整理视图），删除是所有权动作（owner-only，§4.3）。
+   */
+  isOwner?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -143,24 +150,26 @@ export function DocMoreMenu({
               导出 markdown
             </a>
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => void run("pin", () => patch({ pinned: !pinned }))}
-              disabled={busy !== null}
-              className={`${ITEM} text-foreground disabled:cursor-wait disabled:opacity-50`}
-            >
-              {busy === "pin" ? (
-                <Loader2 className={`${ITEM_ICON} animate-spin`} />
-              ) : pinned ? (
-                <PinOff className={ITEM_ICON} />
-              ) : (
-                <Pin className={ITEM_ICON} />
-              )}
-              {pinned ? "取消置顶" : "置顶"}
-            </button>
+            {isOwner ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void run("pin", () => patch({ pinned: !pinned }))}
+                disabled={busy !== null}
+                className={`${ITEM} text-foreground disabled:cursor-wait disabled:opacity-50`}
+              >
+                {busy === "pin" ? (
+                  <Loader2 className={`${ITEM_ICON} animate-spin`} />
+                ) : pinned ? (
+                  <PinOff className={ITEM_ICON} />
+                ) : (
+                  <Pin className={ITEM_ICON} />
+                )}
+                {pinned ? "取消置顶" : "置顶"}
+              </button>
+            ) : null}
 
-            {inbox ? (
+            {inbox && isOwner ? (
               <button
                 type="button"
                 role="menuitem"
@@ -178,23 +187,27 @@ export function DocMoreMenu({
               </button>
             ) : null}
 
-            <div className="my-0.5 border-t border-foreground/[0.08]" aria-hidden />
+            {isOwner ? (
+              <>
+                <div className="my-0.5 border-t border-foreground/[0.08]" aria-hidden />
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => void remove()}
-              disabled={busy !== null}
-              title="删除这份文档"
-              className={`${ITEM} text-destructive hover:bg-destructive/10 disabled:cursor-wait disabled:opacity-50`}
-            >
-              {busy === "delete" ? (
-                <Loader2 className="size-3 shrink-0 animate-spin" />
-              ) : (
-                <Trash2 className="size-3 shrink-0" />
-              )}
-              删除
-            </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void remove()}
+                  disabled={busy !== null}
+                  title="删除这份文档"
+                  className={`${ITEM} text-destructive hover:bg-destructive/10 disabled:cursor-wait disabled:opacity-50`}
+                >
+                  {busy === "delete" ? (
+                    <Loader2 className="size-3 shrink-0 animate-spin" />
+                  ) : (
+                    <Trash2 className="size-3 shrink-0" />
+                  )}
+                  删除
+                </button>
+              </>
+            ) : null}
           </div>
         </>
       ) : null}

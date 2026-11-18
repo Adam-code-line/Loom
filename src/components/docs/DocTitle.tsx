@@ -14,7 +14,16 @@ import { Check, Pencil, X } from "lucide-react";
  * 保存成功后 `router.refresh()` 让 RSC 重新取数（与项目页删除按钮同一套），
  * 不维护本地副本——文档的正文、块数、更新时间都来自服务端那一份。
  */
-export function DocTitle({ id, title }: { id: string; title: string }) {
+export function DocTitle({
+  id,
+  title,
+  readOnly = false,
+}: {
+  id: string;
+  title: string;
+  /** 只读（团队协作 P0 收敛）：view/comment 接收者改名会撞 PATCH 的 edit 闸，铅笔不渲染。 */
+  readOnly?: boolean;
+}) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(title);
@@ -59,14 +68,16 @@ export function DocTitle({ id, title }: { id: string; title: string }) {
         <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-foreground">
           {title}
         </h1>
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          title="改标题"
-          className="mt-1.5 shrink-0 rounded-md p-1 text-muted-foreground opacity-0 transition hover:bg-muted/60 hover:text-foreground focus-visible:opacity-100 group-hover/title:opacity-100"
-        >
-          <Pencil className="size-3.5" />
-        </button>
+        {!readOnly ? (
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            title="改标题"
+            className="mt-1.5 shrink-0 rounded-md p-1 text-muted-foreground opacity-0 transition hover:bg-muted/60 hover:text-foreground focus-visible:opacity-100 group-hover/title:opacity-100"
+          >
+            <Pencil className="size-3.5" />
+          </button>
+        ) : null}
       </div>
     );
   }

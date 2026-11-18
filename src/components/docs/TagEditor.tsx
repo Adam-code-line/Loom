@@ -14,7 +14,19 @@ import { Loader2, Plus, X } from "lucide-react";
  * 筛选走 `/docs?tag=`，SQL 侧用 `tags contains "\"tag\""`（带引号，
  * 否则 `a` 会命中 `ab`）。这一层由列表页负责，这里只管改标签。
  */
-export function TagEditor({ id, tags }: { id: string; tags: string[] }) {
+/**
+ * `readOnly`（团队协作 P0 收敛）：标签属于 owner 的个人整理体系（§3.2），
+ * view/comment 接收者不渲染增删控件，徽章退化为纯展示。
+ */
+export function TagEditor({
+  id,
+  tags,
+  readOnly = false,
+}: {
+  id: string;
+  tags: string[];
+  readOnly?: boolean;
+}) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [value, setValue] = useState("");
@@ -61,19 +73,21 @@ export function TagEditor({ id, tags }: { id: string; tags: string[] }) {
           <a href={`/docs?tag=${encodeURIComponent(tag)}`} className="hover:text-foreground">
             #{tag}
           </a>
-          <button
-            type="button"
-            disabled={busy}
-            title="移除标签"
-            onClick={() => void write(tags.filter((item) => item !== tag))}
-            className="opacity-0 transition hover:text-destructive group-hover/tag:opacity-100"
-          >
-            <X className="size-2.5" />
-          </button>
+          {!readOnly ? (
+            <button
+              type="button"
+              disabled={busy}
+              title="移除标签"
+              onClick={() => void write(tags.filter((item) => item !== tag))}
+              className="opacity-0 transition hover:text-destructive group-hover/tag:opacity-100"
+            >
+              <X className="size-2.5" />
+            </button>
+          ) : null}
         </span>
       ))}
 
-      {adding ? (
+      {readOnly ? null : adding ? (
         <span className="inline-flex items-center gap-1 rounded border border-foreground/12 bg-card px-1.5 py-0.5">
           <input
             autoFocus

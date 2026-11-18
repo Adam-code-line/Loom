@@ -104,6 +104,29 @@ check(
   (docDetailSrc.match(/doc\.sourceConversationId && isOwner/g) ?? []).length >= 3,
 );
 
+// 写控件按角色收敛（P1）：服务端闸不变，UI 不再渲染会撞 404 的死键。
+const editorSrc = readFileSync("src/components/docs/DocEditor.tsx", "utf8");
+check(
+  "DocEditor readOnly：写入口条件渲染 + canPatch 关闭 + 块透传",
+  editorSrc.includes("readOnly = false") &&
+    editorSrc.includes("canPatch: !readOnly") &&
+    editorSrc.includes("readOnly={readOnly}"),
+);
+check(
+  "access.ts 有 effectiveDocRole（UI 收敛的角色计算，闸门仍在谓词层）",
+  readFileSync("src/lib/documents/access.ts", "utf8").includes("effectiveDocRole"),
+);
+check(
+  "文档页用 effectiveDocRole 计算 canEdit 并下发（标题/语义/标签/编辑器/菜单）",
+  docDetailSrc.includes("effectiveDocRole") &&
+    (docDetailSrc.match(/readOnly=\{!canEdit\}|canEdit=\{canEdit\}/g) ?? []).length >= 4,
+);
+check(
+  "DocMoreMenu 置顶/移出草稿/删除门在 isOwner（导出仍 view 可用）",
+  readFileSync("src/components/docs/DocMoreMenu.tsx", "utf8").match(/isOwner \?|\bisOwner &&/g) !== null &&
+    readFileSync("src/components/docs/DocMoreMenu.tsx", "utf8").includes("isOwner = true"),
+);
+
 /* ── 3. 个人视图不被污染 ───────────────────────────────────── */
 const listSrc = readFileSync("src/app/api/documents/route.ts", "utf8");
 const docsPageSrc = readFileSync("src/app/docs/page.tsx", "utf8");

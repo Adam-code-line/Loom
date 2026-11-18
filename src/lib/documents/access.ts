@@ -45,6 +45,42 @@ export interface Visibility {
   teamIds: string[];
 }
 
+/**
+ * 查看者在这篇文档上的**有效角色**（UI 收敛用，P1）：
+ * owner 顶格；否则取其 user/team 授权里最宽的一档；无授权 = null。
+ *
+ * 注意分工：**权限闸门永远在谓词/路由层**（§4.2），这个函数只回答
+ * "页面该渲染哪些控件"——服务端不信任它的结果，点了不该点的按钮照样 404。
+ */
+export type EffectiveRole = "owner" | ShareRole;
+
+export async function effectiveDocRole(
+  v: Visibility,
+  documentId: string,
+  ownerId: string,
+): Promise<EffectiveRole | null> {
+  if (ownerId === v.userId) return "owner";
+  const shares = await prisma.documentShare.findMany({
+    where: {
+      documentId,
+      OR: [
+        { subjectType: "user", subjectId: v.userId },
+        { subjectType: "team", subjectId: { in: v.teamIds } },
+      ],
+    },
+    select: { role: true },
+  });
+  if (shares.length === 0) return null;
+  // 本人 + 多团队叠加授权时取最宽的一档（偏序最大值）。
+  return shares.reduce<ShareRole>(
+    (best, s) =>
+      ROLE_ORDER.indexOf(s.role as ShareRole) > ROLE_ORDER.indexOf(best)
+        ? (s.role as ShareRole)
+        : best,
+    "view",
+  );
+}
+
 /** 预取团队 id（Prisma 路需要；SQL 路用子查询，不经过这里）。 */
 export async function loadVisibility(userId: string): Promise<Visibility> {
   const memberships = await prisma.member.findMany({

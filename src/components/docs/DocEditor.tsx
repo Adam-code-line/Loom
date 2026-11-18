@@ -1,11 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Code2, Loader2, RotateCcw } from "lucide-react";
+import { AlertTriangle, Check, Code2, Loader2, MessageSquare, RotateCcw } from "lucide-react";
 
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
-import { parseBlocks } from "@/lib/chat/blocks-parser";
+import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
+import { blockHash } from "@/lib/documents/comment-anchor";
+
+import { DocComments } from "./DocComments";
 import {
   appendBlock,
   deleteBlock,
@@ -39,10 +42,23 @@ export function DocEditor({
   docId,
   initialContent,
   initialUpdatedAt,
+  readOnly = false,
+  canComment = false,
+  canViewComments = false,
 }: {
   docId: string;
   initialContent: string;
   initialUpdatedAt: number;
+  /**
+   * 只读（团队协作 P0 收敛）：view/comment 接收者没有 edit 档，服务端
+   * PATCH 会 404——写入口（插入菜单 / 源码模式 / 块操作条 / 就地编辑）
+   * 全部不渲染，块退化为纯阅读视图；版本抽屉（view 可读）保留。
+   */
+  readOnly?: boolean;
+  /** 评论能力（§5.1）：comment 档及以上——能发、能锚定到块。 */
+  canComment?: boolean;
+  /** 能打开评论流（§5.1：view 档可读不可写）——可见文档恒 true。 */
+  canViewComments?: boolean;
 }) {
   const {
     content,
@@ -89,6 +105,28 @@ export function DocEditor({
 
   const blocks = useMemo(() => parseBlocks(content, { messageId: docId }), [content, docId]);
 
+  // 评论锚点的"当前序列"（团队协作 §5.1）：与块解析同源（scanBlockSpans），
+  // hash 只在内容真正变化时重算。面板的失配判定和发表的锚点三元组都用它。
+  const { spanKinds, spanHashes } = useMemo(() => {
+    const spans = scanBlockSpans(content);
+    return {
+      spanKinds: spans.map((s) => s.kind),
+      spanHashes: spans.map((s) => blockHash(s.raw)),
+    };
+  }, [content]);
+
+  /** 评论面板开关 + "从第 N 块进面板"的预填锚点。 */
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [draftAnchorSeq, setDraftAnchorSeq] = useState<number | null>(null);
+
+  const commentBlock = useCallback((seq: number) => {
+    setCommentsOpen(true);
+    setDraftAnchorSeq(seq);
+  }, []);
+
+  /** 面板消费掉预填锚点后回调置空（hooks 规矩：稳定引用，不进条件渲染）。 */
+  const consumeDraftAnchor = useCallback(() => setDraftAnchorSeq(null), []);
+
   function insertBelow(blockId: string, entry: InsertableBlock) {
     pendingInsertRef.current = {
       afterId: blockId,
@@ -125,7 +163,8 @@ export function DocEditor({
       // 文档里没有对话可追问：点击图表 → 什么也不发生（决策 #5）。
       ask: () => {},
       canAsk: false,
-      canPatch: true,
+      // 只读视角（view/comment 接收者）：图表/表格不给就地编辑入口。
+      canPatch: !readOnly,
       // 文档页看到的都是已定稿内容，不做流式尾段降级。
       streaming: false,
       // 文档页同样可建立世界会话，但与环境隔离（surface 前缀进存储键，
@@ -137,35 +176,57 @@ export function DocEditor({
         update(patchBlockContent(content, block, props));
       },
     }),
-    [blocks, content, update],
+    [blocks, content, update, readOnly],
   );
 
   return (
     <div>
       {/* 工具条：左边是"加东西"，右边是"存到哪了" */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-2 print:hidden">
-        <div className="flex items-center gap-1.5">
-          {/* 这里语义是"加到文末"；想插在某块后面，用那一块操作条里的 + 号。 */}
-          <InsertBlockMenu
-            onPick={(entry) => update(appendBlock(content, entry.markdown))}
-          />
+        {/* 只读视角没有写入口：插入菜单与源码模式都不出现（历史/保存态保留，
+            版本抽屉 view 档可读）。 */}
+        {!readOnly ? (
+          <div className="flex items-center gap-1.5">
+            {/* 这里语义是"加到文末"；想插在某块后面，用那一块操作条里的 + 号。 */}
+            <InsertBlockMenu
+              onPick={(entry) => update(appendBlock(content, entry.markdown))}
+            />
 
-          <button
-            type="button"
-            onClick={() => setSourceMode((v) => !v)}
-            title="直接编辑 markdown 原文（块渲染不出来时从这里改）"
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-              sourceMode
-                ? "border-foreground/25 bg-foreground/[0.06] text-foreground"
-                : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
-            }`}
-          >
-            <Code2 className="size-3" />
-            {sourceMode ? "回到预览" : "源码"}
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setSourceMode((v) => !v)}
+              title="直接编辑 markdown 原文（块渲染不出来时从这里改）"
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                sourceMode
+                  ? "border-foreground/25 bg-foreground/[0.06] text-foreground"
+                  : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
+              }`}
+            >
+              <Code2 className="size-3" />
+              {sourceMode ? "回到预览" : "源码"}
+            </button>
+          </div>
+        ) : null}
 
         <div className="flex items-center gap-3">
+          {/* 评论开关：能看文档就能看评论流（view 只读）；「与我共享」接收者
+              虽然 readOnly，面板是旁注不是写动作，不撞权限。 */}
+          {canViewComments ? (
+            <button
+              type="button"
+              onClick={() => setCommentsOpen((v) => !v)}
+              title="块级评论"
+              aria-expanded={commentsOpen}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                commentsOpen
+                  ? "border-brand/50 bg-brand/10 text-foreground"
+                  : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
+              }`}
+            >
+              <MessageSquare className="size-3" />
+              评论
+            </button>
+          ) : null}
           {/* 块数从当前内容实时数：首屏那份是服务端算的，编辑一次就不准了。 */}
           {!sourceMode ? (
             <span className="text-[11px] text-muted-foreground">{blocks.length} 块</span>
@@ -179,6 +240,19 @@ export function DocEditor({
           <SaveIndicator status={status} error={error} conflict={Boolean(conflictDoc)} />
         </div>
       </div>
+
+      {/* 块级评论流（团队协作 §5.1）：canComment 档可写，view 只读。 */}
+      {commentsOpen && canViewComments ? (
+        <DocComments
+          docId={docId}
+          canEdit={!readOnly}
+          canComment
+          spanKinds={spanKinds}
+          currentHashes={spanHashes}
+          draftAnchorSeq={draftAnchorSeq}
+          onDraftAnchorConsumed={consumeDraftAnchor}
+        />
+      ) : null}
 
       {conflictDoc ? (
         <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/[0.06] px-3 py-2 text-xs leading-relaxed text-foreground">
@@ -218,17 +292,21 @@ export function DocEditor({
         </div>
       ) : blocks.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-foreground/15 p-8 text-center">
-          <p className="text-sm text-muted-foreground">
-            这份文档还没有内容。可以
-            <button
-              type="button"
-              onClick={() => update(appendBlock(content, "## 小标题\n\n正文"))}
-              className="mx-1 font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-            >
-              插入一段正文
-            </button>
-            ，或者切到「源码」直接写。
-          </p>
+          {readOnly ? (
+            <p className="text-sm text-muted-foreground">这份文档还没有内容。</p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              这份文档还没有内容。可以
+              <button
+                type="button"
+                onClick={() => update(appendBlock(content, "## 小标题\n\n正文"))}
+                className="mx-1 font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+              >
+                插入一段正文
+              </button>
+              ，或者切到「源码」直接写。
+            </p>
+          )}
         </div>
       ) : (
         <BlockContextProvider value={context}>
@@ -237,6 +315,9 @@ export function DocEditor({
               <DocBlock
                 key={block.id}
                 block={block}
+                readOnly={readOnly}
+                canComment={canComment}
+                onComment={canComment ? () => commentBlock(index) : undefined}
                 canMoveUp={index > 0}
                 canMoveDown={index < blocks.length - 1}
                 onMove={(direction) => update(moveBlock(content, block.id, direction))}

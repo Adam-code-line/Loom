@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, MessageSquare, Pencil, Trash2 } from "lucide-react";
 
 import { BlockScheduler } from "@/components/render/BlockScheduler";
 import { BlockEditPanel } from "@/components/render/BlockEditPanel";
@@ -36,6 +36,9 @@ export function DocBlock({
   flash = false,
   autoEdit = false,
   onAutoEditHandled,
+  readOnly = false,
+  canComment = false,
+  onComment,
 }: {
   block: ParsedBlock;
   canMoveUp: boolean;
@@ -50,6 +53,17 @@ export function DocBlock({
   /** 插入围栏块之后自动打开编辑面板。 */
   autoEdit?: boolean;
   onAutoEditHandled?: () => void;
+  /**
+   * 只读（团队协作 P0 收敛）：view/comment 接收者没有 edit 档，整条悬浮
+   * 操作条（编辑/插入/移动/删除）不渲染——块退化为纯阅读视图。
+   */
+  readOnly?: boolean;
+  /**
+   * 块级评论入口（团队协作 §5.1，P1）：评论是旁注不是写动作——comment 档
+   * 及以上都有，**不受 readOnly 连坐**（接收者也要能锚定评论到块）。
+   */
+  canComment?: boolean;
+  onComment?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
@@ -111,8 +125,25 @@ export function DocBlock({
     >
       <BlockScheduler block={block} />
 
-      {/* 没有 backdrop-blur：`backdrop-filter` 会成为 fixed 子元素的包含块，
+      {/* 只读接收者的评论泡：唯一的悬浮控件（评论是旁注不是写动作）。 */}
+      {readOnly && canComment && onComment ? (
+        <button
+          type="button"
+          onClick={onComment}
+          title="评论这一块"
+          aria-label="评论这一块"
+          className="pointer-events-none absolute right-1 top-1 rounded-md border border-foreground/12 bg-card/95 p-0.5 shadow-panel transition group-hover/docblock:pointer-events-auto group-hover/docblock:opacity-100 print:hidden opacity-0"
+        >
+          <MessageSquare className="size-3.5 text-muted-foreground" />
+        </button>
+      ) : null}
+
+      {/* 只读视角（view/comment 接收者）不渲染操作条：连 hover 都不出现，
+          编辑面板自然永不打开。工具条整体条件渲染而非逐按钮 disabled——
+          没有写权限时按钮全是死键，藏掉比灰掉干净。
+          没有 backdrop-blur：`backdrop-filter` 会成为 fixed 子元素的包含块，
           菜单那层铺满视口的遮罩就会塌成工具条大小，点外面关不掉。 */}
+      {!readOnly ? (
       <div
         data-block-toolbar
         className={`pointer-events-none absolute right-1 top-1 flex items-center gap-0.5 rounded-md border border-foreground/12 bg-card/95 p-0.5 shadow-panel transition group-hover/docblock:pointer-events-auto group-hover/docblock:opacity-100 group-focus-within/docblock:pointer-events-auto group-focus-within/docblock:opacity-100 print:hidden ${
@@ -126,6 +157,12 @@ export function DocBlock({
             active={editing}
           >
             <Pencil className="size-3" />
+          </ToolButton>
+        ) : null}
+
+        {canComment && onComment ? (
+          <ToolButton label="评论这一块" onClick={onComment}>
+            <MessageSquare className="size-3" />
           </ToolButton>
         ) : null}
 
@@ -148,6 +185,7 @@ export function DocBlock({
           <Trash2 className="size-3" />
         </ToolButton>
       </div>
+      ) : null}
 
       {editing ? (
         <div

@@ -37,11 +37,17 @@ export function DocSemanticsPanel({
   semantics,
   tags,
   inbox,
+  canEdit = true,
 }: {
   id: string;
   semantics: DocSemantics;
   tags: string[];
   inbox: boolean;
+  /**
+   * 可编辑（团队协作 P0 收敛）：改类型/摘要/采纳标签/重生成全是 PATCH 写动作
+   * （edit 档才放行）。view/comment 接收者面板退化为纯展示。
+   */
+  canEdit?: boolean;
 }) {
   const router = useRouter();
   const [editingSummary, setEditingSummary] = useState(false);
@@ -150,18 +156,22 @@ export function DocSemanticsPanel({
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
           <Sparkles className="size-3 text-brand" />
           <span>AI 语义</span>
-          <select
-            value={semantics.docKind}
-            onChange={(e) => void changeKind(e.target.value)}
-            className="rounded-md border border-foreground/12 bg-background/60 px-1.5 py-0.5 text-[11px] text-foreground outline-none transition focus:border-primary/60"
-            aria-label="文档类型"
-          >
-            {KIND_OPTIONS.map((kind) => (
-              <option key={kind || "none"} value={kind}>
-                {KIND_LABELS[kind] ?? kind}
-              </option>
-            ))}
-          </select>
+          {canEdit ? (
+            <select
+              value={semantics.docKind}
+              onChange={(e) => void changeKind(e.target.value)}
+              className="rounded-md border border-foreground/12 bg-background/60 px-1.5 py-0.5 text-[11px] text-foreground outline-none transition focus:border-primary/60"
+              aria-label="文档类型"
+            >
+              {KIND_OPTIONS.map((kind) => (
+                <option key={kind || "none"} value={kind}>
+                  {KIND_LABELS[kind] ?? kind}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span>{KIND_LABELS[semantics.docKind] ?? (semantics.docKind || "未分类")}</span>
+          )}
           {semantics.summaryManual || semantics.aiTagsManual || semantics.docKindManual ? (
             <span className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-[10px]">
               含人工修改（不再自动覆盖）
@@ -190,28 +200,30 @@ export function DocSemanticsPanel({
             </span>
           ) : null}
         </div>
-        <button
-          type="button"
-          onClick={() => void regenerate()}
-          disabled={regenerating || generating || inbox}
-          title={
-            inbox
-              ? "草稿不生成语义字段"
-              : generating
-                ? "正在生成中"
-                : status === "failed"
-                  ? "上次生成失败，点这里重试"
-                  : "按当前内容重新生成 AI 摘要与标签"
-          }
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition hover:text-foreground disabled:cursor-wait disabled:opacity-50"
-        >
-          {regenerating || generating ? (
-            <Loader2 className="size-3 animate-spin" />
-          ) : (
-            <RefreshCw className="size-3" />
-          )}
-          {regenerating ? "生成中…" : status === "failed" ? "重试" : "重新生成"}
-        </button>
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={() => void regenerate()}
+            disabled={regenerating || generating || inbox}
+            title={
+              inbox
+                ? "草稿不生成语义字段"
+                : generating
+                  ? "正在生成中"
+                  : status === "failed"
+                    ? "上次生成失败，点这里重试"
+                    : "按当前内容重新生成 AI 摘要与标签"
+            }
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition hover:text-foreground disabled:cursor-wait disabled:opacity-50"
+          >
+            {regenerating || generating ? (
+              <Loader2 className="size-3 animate-spin" />
+            ) : (
+              <RefreshCw className="size-3" />
+            )}
+            {regenerating ? "生成中…" : status === "failed" ? "重试" : "重新生成"}
+          </button>
+        ) : null}
       </div>
 
       {/* 摘要 */}
@@ -245,7 +257,7 @@ export function DocSemanticsPanel({
               </button>
             </div>
           </div>
-        ) : (
+        ) : canEdit ? (
           <button
             type="button"
             onClick={() => {
@@ -269,6 +281,14 @@ export function DocSemanticsPanel({
               </span>
             )}
           </button>
+        ) : (
+          <div className="rounded-lg px-1 py-0.5 text-sm leading-relaxed text-foreground/90">
+            {semantics.summary || (
+              <span className={showFailure ? "text-destructive" : "text-muted-foreground"}>
+                {inbox ? "草稿不生成摘要" : status === "failed" ? "暂无摘要" : "暂无摘要"}
+              </span>
+            )}
+          </div>
         )}
       </div>
 
@@ -278,6 +298,17 @@ export function DocSemanticsPanel({
           <span className="text-[11px] text-muted-foreground">建议标签：</span>
           {semantics.aiTags.map((tag) => {
             const accepted = !pendingTags.includes(tag);
+            // 只读视角：徽章退化为静态展示（采纳是 PATCH 写动作）。
+            if (!canEdit) {
+              return (
+                <span
+                  key={tag}
+                  className="rounded-full border border-foreground/12 bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                >
+                  {tag}
+                </span>
+              );
+            }
             return (
               <button
                 key={tag}
@@ -295,7 +326,7 @@ export function DocSemanticsPanel({
               </button>
             );
           })}
-          {pendingTags.length > 1 ? (
+          {canEdit && pendingTags.length > 1 ? (
             <button
               type="button"
               onClick={() => void acceptTags(pendingTags)}

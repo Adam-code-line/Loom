@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
+import { maybeSendDigestEmail } from "@/lib/documents/email-digest";
 
 /**
  * 协作活动流写入（docs/团队协作方案.md §5.2，P1）。
@@ -46,6 +47,11 @@ export async function notifyActivity(input: NotifyInput): Promise<void> {
       documentId: input.documentId,
       reason: e instanceof Error ? e.message.slice(0, 200) : String(e),
     });
+  }
+  // 邮件摘要（批次④）：mention / comment 触达式防抖，一小时一封；未配
+  // Key 静默跳过。fire-and-forget——不等它，主链路延迟零感知。
+  if (input.type === "mention" || input.type === "comment") {
+    void maybeSendDigestEmail(input.targetId);
   }
 }
 

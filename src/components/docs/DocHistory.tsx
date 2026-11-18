@@ -11,6 +11,8 @@ interface RevisionItem {
   note: string;
   createdAt: number;
   chars: number;
+  /** 谁存的这版（团队协作 P1）；旧数据/系统路径没署名的为 null。 */
+  author: string | null;
 }
 
 /**
@@ -203,6 +205,7 @@ export function DocHistory({
                             {item.note}
                           </div>
                           <div className="mt-0.5 text-[10px] text-muted-foreground">
+                            {item.author ? `${item.author} · ` : ""}
                             {formatRelativeTime(item.createdAt)} · {item.chars} 字
                           </div>
                         </button>

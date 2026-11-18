@@ -33,8 +33,18 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const rows = await prisma.documentRevision.findMany({
     where: { documentId: id },
     orderBy: { createdAt: "desc" },
-    select: { id: true, note: true, createdAt: true, content: true },
+    select: { id: true, note: true, createdAt: true, content: true, authorId: true },
   });
+
+  // 署名批量解析（revision 与 user 不建外键关系，与评论/活动同一待遇）。
+  const authorIds = [...new Set(rows.map((r) => r.authorId).filter((v): v is string => Boolean(v)))];
+  const authors = authorIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: authorIds } },
+        select: { id: true, name: true, email: true },
+      })
+    : [];
+  const nameById = new Map(authors.map((u) => [u.id, u.name || u.email || "（用户已注销）"]));
 
   return Response.json({
     revisions: rows.map((row) => ({
@@ -42,6 +52,7 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       note: row.note,
       createdAt: row.createdAt.getTime(),
       chars: row.content.length,
+      author: row.authorId ? (nameById.get(row.authorId) ?? "（用户已注销）") : null,
     })),
   });
 });
@@ -60,7 +71,8 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   if (!owned) return jsonError(`文档不存在：${id}`, 404);
 
   const note = (body?.note ?? "").trim().slice(0, 60) || MANUAL_NOTE;
-  const row = await snapshotDocument(id, note);
+  // 署名（P1 批次④）：手动存版本的人可能是 edit 档接收者，不止 owner。
+  const row = await snapshotDocument(id, note, user.id);
   if (!row) return jsonError(`文档不存在：${id}`, 404);
 
   return Response.json(

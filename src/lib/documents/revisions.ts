@@ -14,10 +14,17 @@ import { deriveDocumentBlocks } from "@/lib/db-mappers";
 export const MANUAL_NOTE = "手动版本";
 export const MAX_AUTO_REVISIONS = 30;
 
-/** 存一条当前内容的快照；文档不存在时返回 null（调用方决定报 404 还是忽略）。 */
+/**
+ * 存一条当前内容的快照；文档不存在时返回 null（调用方决定报 404 还是忽略）。
+ *
+ * `authorId`（团队协作 P1）：**谁**存的这版——owner 自己存也记名（版本抽屉
+ * 显示"谁"，将来多人编辑时这条链路已经就位）；从对话定稿/发布/回滚这些
+ * 系统路径也传当时操作的用户 id，不留匿名行。
+ */
 export async function snapshotDocument(
   documentId: string,
   note: string,
+  authorId?: string,
 ): Promise<{ id: string; createdAt: Date } | null> {
   const doc = await prisma.document.findUnique({
     where: { id: documentId },
@@ -31,6 +38,7 @@ export async function snapshotDocument(
       content: doc.content,
       blocks: deriveDocumentBlocks(doc.content),
       note,
+      authorId: authorId ?? null,
     },
     select: { id: true, createdAt: true },
   });

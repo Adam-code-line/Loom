@@ -60,7 +60,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     }),
   ]);
 
-  await snapshotDocument(doc.id, "发布");
+  await snapshotDocument(doc.id, "发布", user.id);
 
   return Response.json({
     shareId,

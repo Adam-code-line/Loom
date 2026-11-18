@@ -171,7 +171,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
     const row = await prisma.document.create({
       data: { ...docWriteData(doc), ownerId: user.id },
     });
-    await snapshotDocument(row.id, "定稿");
+    await snapshotDocument(row.id, "定稿", user.id);
     scheduleSemantics(row.id, 0);
     return Response.json({ document: toDoc(row) }, { status: 201 });
   }
@@ -259,7 +259,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
 
   const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: user.id } });
   // 定稿这一刻存一条版本：之后无论怎么改，"最初从对话里定下来的样子"都能找回来。
-  await snapshotDocument(row.id, "定稿");
+  await snapshotDocument(row.id, "定稿", user.id);
   // 定稿即生成语义字段（§3.2 的触发点①）：响应不等它，后台异步跑。
   scheduleSemantics(row.id, 0);
   return Response.json({ document: toDoc(row) }, { status: 201 });

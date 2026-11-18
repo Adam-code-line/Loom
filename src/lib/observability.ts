@@ -76,7 +76,10 @@ export type LoomEvent =
    * 协作活动流写失败（团队协作方案 §5.2）：活动是旁路，写失败不阻塞
    * 主写入点但必须留痕——排查"通知没到"从这里进。
    */
-  | "collab.activity_write_failed";
+  | "collab.activity_write_failed"
+  | "collab.email_digest_sent"
+  | "collab.email_digest_failed"
+  | "collab.email_digest_skipped";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 

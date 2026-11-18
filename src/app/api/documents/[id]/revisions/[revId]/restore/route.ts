@@ -48,7 +48,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     );
   }
 
-  await snapshotDocument(id, "回滚前");
+  await snapshotDocument(id, "回滚前", user.id);
 
   const updated = await prisma.document.update({
     where: { id },

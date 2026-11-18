@@ -166,6 +166,36 @@ check(
     readFileSync("src/app/docs/[id]/page.tsx", "utf8").includes("<ActivityBell />"),
 );
 
+/* ── 3.9 修订署名 + 防抖邮件（批次④） ────────────────────────── */
+const revSrc = readFileSync("src/lib/documents/revisions.ts", "utf8");
+check("snapshotDocument 带 authorId（owner 存版也记名）", revSrc.includes("authorId: authorId ?? null"));
+const revRouteSrc = readFileSync("src/app/api/documents/[id]/revisions/route.ts", "utf8");
+check(
+  "手动版本署名（可能是 edit 档接收者）+ GET 批量解析作者",
+  revRouteSrc.includes("snapshotDocument(id, note, user.id)") && revRouteSrc.includes("nameById"),
+);
+check(
+  "五处快照调用点全传操作者（定稿×2 / 回滚 / 发布 / 手动）",
+  (readFileSync("src/app/api/documents/route.ts", "utf8").match(/snapshotDocument\([^)]*, user\.id\)/g) ?? []).length >= 2 &&
+    readFileSync("src/app/api/documents/[id]/revisions/[revId]/restore/route.ts", "utf8").includes('"回滚前", user.id') &&
+    readFileSync("src/app/api/documents/[id]/publish/route.ts", "utf8").includes('"发布", user.id'),
+);
+check(
+  "版本抽屉显示署名（无署名的旧行降级不显示）",
+  readFileSync("src/components/docs/DocHistory.tsx", "utf8").includes("item.author ?"),
+);
+
+const digestSrc = readFileSync("src/lib/documents/email-digest.ts", "utf8");
+check(
+  "邮件摘要只对 mention/comment + 一小时防抖窗口 + 未配 Key 静默跳过",
+  digestSrc.includes('in: ["comment", "mention"]') && digestSrc.includes("DIGEST_WINDOW_MS") && digestSrc.includes("collab.email_digest_skipped"),
+);
+check("邮件发送成功/失败 logEvent 留痕", digestSrc.includes("collab.email_digest_sent") && digestSrc.includes("collab.email_digest_failed"));
+check(
+  "触发挂在 notifyActivity 且 fire-and-forget（主链路零感知）",
+  actSrc.includes("void maybeSendDigestEmail(input.targetId)") && actSrc.includes('"mention" || input.type === "comment"'),
+);
+
 /* ── 4. 表与迁移 ─────────────────────────────────────────────── */
 check("schema 有 DocumentComment / DocumentActivity / Revision.authorId", (() => {
   const schema = readFileSync("prisma/schema.prisma", "utf8");

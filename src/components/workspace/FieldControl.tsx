@@ -82,7 +82,7 @@ function FieldInput({
             // 还原成 undefined 才等于"没动"。
             onChange(e.target.value === "" && field.optional ? undefined : e.target.value)
           }
-          rows={3}
+          rows={10}
           className={cn(CONTROL_CLASS, "resize-y leading-relaxed")}
         />
       );

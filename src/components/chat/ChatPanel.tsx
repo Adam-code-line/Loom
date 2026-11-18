@@ -257,8 +257,12 @@ function ChatStream({
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       {/* 中部对话流（可滚动）。ref 交给 MessageList：跟随滚动需要读
-          scrollHeight / clientHeight，而滚动容器是这里，不是列表本身。 */}
-      <main ref={mainRef} className="flex-1 overflow-y-auto px-4">
+          scrollHeight / clientHeight，而滚动容器是这里，不是列表本身。
+          overflow-x: clip——块编辑面板并排布局的过渡动画里，面板的起始位置
+          在气泡右侧（气泡还没左移），会瞬时伸出容器右缘；clip 让超界内容
+          直接裁掉（视觉上面板从右缘滑入），而不是把整个页面撑出一条用不上的
+          横向滚动条。clip 不影响纵向滚动（与 auto 组合是合法的）。 */}
+      <main ref={mainRef} className="flex-1 overflow-y-auto px-4 [overflow-x:clip]">
         {stream.messages.length === 0 ? (
           <EmptyState onPick={onPickPrompt} />
         ) : (

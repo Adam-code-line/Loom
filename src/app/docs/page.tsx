@@ -12,6 +12,7 @@ import { prisma } from "@/lib/db";
 import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
 import { sessionUser } from "@/lib/session";
 import { ActivityBell } from "@/components/docs/ActivityBell";
+import { UserMenu } from "@/components/auth/UserMenu";
 import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { searchDocumentIds } from "@/lib/documents/search";
@@ -278,6 +279,7 @@ export default async function DocsPage({
               />
             </form>
             <ActivityBell />
+            <UserMenu />
           </div>
         </div>
       </header>

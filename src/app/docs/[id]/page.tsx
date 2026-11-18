@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
+import { UserMenu } from "@/components/auth/UserMenu";
 import { DocEditor } from "@/components/docs/DocEditor";
 import { DocMoreMenu } from "@/components/docs/DocMoreMenu";
 import { DocSemanticsPanel } from "@/components/docs/DocSemanticsPanel";
@@ -143,6 +144,7 @@ export default async function DocPage({
               isOwner={isOwner}
             />
             <ActivityBell />
+            <UserMenu />
           </div>
         </div>
       </header>

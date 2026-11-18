@@ -8,7 +8,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { LogoMark } from "@/components/brand/Logo";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { HeaderUserArea } from "@/components/auth/HeaderUserArea";
 import { LiveDemo } from "@/components/landing/LiveDemo";
 import { LiveBlockCard } from "@/components/landing/LiveBlockCard";
 import { arrowIcon as ArrowRight, landing } from "@/content/landing";
@@ -78,7 +78,7 @@ function Header() {
               {item.label}
             </Link>
           ))}
-          <ThemeToggle />
+          <HeaderUserArea />
           <Button asChild size="sm">
             <Link href={cta.href}>
               {cta.label} <ArrowRight className="size-4" />

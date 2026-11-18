@@ -176,7 +176,8 @@ src/
 │   ├── projects/                对话列表 + 文档区 + 工件列表
 │   ├── p/[shareId]/             公开分享（服务端组件，读快照；工件与文档共用一条路由）
 │   ├── login/                   邮箱魔法链接登录（better-auth；开发期未配发信时链接在服务端日志）
-│   ├── settings/extensions/     扩展管理
+│   ├── settings/                设置总页（账号/外观/块偏好/扩展四 section，外观与块偏好占位）
+│   │   └── extensions/         扩展管理
 │   └── api/                     chat / models / conversations(+messages) / documents(+revisions/publish/export) / folders / artifacts / publish / extensions / auth
 ├── content/
 │   └── landing.ts                  首页全部文案（改首页文字只改这里）

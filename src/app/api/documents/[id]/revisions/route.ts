@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
 import { MANUAL_NOTE, snapshotDocument } from "@/lib/documents/revisions";
 
@@ -21,8 +22,10 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
 
+  // 看版本 = 读内容：view 及以上（团队协作 §4.3）。
+  const vis = await loadVisibility(user.id);
   const doc = await prisma.document.findFirst({
-    where: { id, ownerId: user.id },
+    where: { id, ...docVisibleWhere(vis) },
     select: { id: true },
   });
   if (!doc) return jsonError(`文档不存在：${id}`, 404);
@@ -48,9 +51,10 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const { id } = await ctx.params;
   const body = (await readJson(req)) as Partial<{ note: string }> | null;
 
-  // 先验归属再快照（snapshotDocument 按 id 写，得保证这个 id 是你的）。
+  // 先验 edit 权限再快照（snapshotDocument 按 id 写，得保证有权写这份文档）。
+  const vis = await loadVisibility(user.id);
   const owned = await prisma.document.findFirst({
-    where: { id, ownerId: user.id },
+    where: { id, ...docVisibleWhere(vis, "edit") },
     select: { id: true },
   });
   if (!owned) return jsonError(`文档不存在：${id}`, 404);

@@ -17,7 +17,11 @@ async function main() {
   }
   const vector = await embedText(query);
   console.log(`查询：「${query}」  dim=${vector.length}`);
-  const hits = await searchChunkVectors(vector, process.argv[3] ?? ownerId, 3);
+  const hits = await searchChunkVectors(
+    vector,
+    { userId: process.argv[3] ?? ownerId, teamIds: [] },
+    3,
+  );
   for (const hit of hits) {
     console.log(`  score=${hit.score.toFixed(4)}  kind=${hit.kind}  ${hit.text.slice(0, 50).replace(/\n/g, " ")}`);
   }

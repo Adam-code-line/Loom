@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, route } from "@/lib/api";
+import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
 
 /**
@@ -29,8 +30,10 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const format = new URL(req.url).searchParams.get("format") ?? "md";
   if (format !== "md") return jsonError("目前只支持 format=md", 400);
 
+  // 导出 = 拿走全文：view 及以上（团队协作 §4.3；能读就能导出，权限不分家）。
+  const vis = await loadVisibility(user.id);
   const doc = await prisma.document.findFirst({
-    where: { id, ownerId: user.id },
+    where: { id, ...docVisibleWhere(vis) },
     select: { title: true, content: true },
   });
   if (!doc) return jsonError(`文档不存在：${id}`, 404);

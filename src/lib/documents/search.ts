@@ -5,6 +5,7 @@ import { searchChunkVectors, type ChunkHit } from "@/lib/context/vector-store";
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 import { uniqueTokens } from "@/lib/search/tokenize";
+import { docVisibleSql, type Visibility } from "@/lib/documents/access";
 
 /**
  * 文档检索（服务端）。
@@ -21,8 +22,15 @@ import { uniqueTokens } from "@/lib/search/tokenize";
  */
 
 export interface DocSearchFilters {
-  /** 归属过滤：传了就只搜这个用户的文档（上线前准备方案 §1.3）。 */
+  /** 归属过滤：传了就只搜这个用户的文档（上线前准备方案 §1.3）。
+   *  个人列表（/docs 主列表、草稿）用它——共享文档不混进个人整理视图。 */
   ownerId?: string;
+  /**
+   * 共享可见集过滤（团队协作方案 §四/§八）：传了就**取代** ownerId——
+   * 在"我的 + 共享给我的"全集里搜，谓词进 SQL（topK/count 在可见集内取满）。
+   * AI 上下文注入链用它；个人浏览不用。
+   */
+  visibility?: Visibility;
   inbox?: boolean;
   /** 已展开成"自己 + 子目录"的 id 列表；空数组表示不限。 */
   folderIds?: string[];
@@ -84,7 +92,7 @@ export function fuseRanks(
 /** 向量路：查询文本 → chunk topK → 文档级聚合（docId 按最佳片段名次排序）。 */
 async function vectorDocRanking(
   query: string,
-  ownerId: string,
+  vis: Visibility,
 ): Promise<{ docIds: string[]; hits: Map<string, ChunkHit[]> }> {
   if (!embeddingAvailable()) return { docIds: [], hits: new Map() };
   let queryVector: number[];
@@ -97,7 +105,7 @@ async function vectorDocRanking(
     });
     return { docIds: [], hits: new Map() };
   }
-  const chunkHits = await searchChunkVectors(queryVector, ownerId, VECTOR_K);
+  const chunkHits = await searchChunkVectors(queryVector, vis, VECTOR_K);
   const hits = new Map<string, ChunkHit[]>();
   for (const hit of chunkHits) {
     const list = hits.get(hit.documentId) ?? [];
@@ -122,8 +130,11 @@ export async function searchDocumentIds(
   const conditions: Prisma.Sql[] = [
     Prisma.sql`to_tsvector('simple'::regconfig, "searchText") @@ plainto_tsquery('simple'::regconfig, ${tokens})`,
   ];
-  // 归属过滤（上线前准备方案 §1.3）：检索永远只在当前用户的文档里搜。
-  if (filters.ownerId) {
+  // 归属过滤（上线前准备方案 §1.3）：个人浏览只搜自己的文档。
+  // 共享路（visibility）取代它：谓词进 SQL——"ownerId=我 OR 共享给我"（团队协作 §4.2）。
+  if (filters.visibility) {
+    conditions.push(docVisibleSql(filters.visibility.userId));
+  } else if (filters.ownerId) {
     conditions.push(Prisma.sql`"ownerId" = ${filters.ownerId}`);
   }
   if (typeof filters.inbox === "boolean") {
@@ -169,7 +180,11 @@ export async function searchDocumentIds(
   let vectorDocIds: string[] = [];
   let vectorHits = new Map<string, ChunkHit[]>();
   try {
-    const ranked = await vectorDocRanking(query, filters.ownerId ?? "");
+    const ranked = await vectorDocRanking(
+      query,
+      // 个人浏览路：teamIds 空 → 谓词退化为纯 ownerId（与旧语义一致）。
+      filters.visibility ?? { userId: filters.ownerId ?? "", teamIds: [] },
+    );
     vectorDocIds = ranked.docIds;
     vectorHits = ranked.hits;
   } catch (e) {

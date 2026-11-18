@@ -10,6 +10,7 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { TagEditor } from "@/components/docs/TagEditor";
 import { prisma } from "@/lib/db";
+import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
 import { formatRelativeTime } from "@/lib/format";
@@ -34,11 +35,14 @@ export default async function DocPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  // 归属过滤：别人的文档按"不存在"处理。
+  // 可见性过滤（团队协作 §四）：别人的文档按"不存在"处理——共享给我的可见。
   // 会话失效（cookie 过期 / 换库后的旧 cookie）→ 送登录页而非 404，保证可恢复。
   const user = await sessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/docs/${id}`)}`);
-  const row = await prisma.document.findFirst({ where: { id, ownerId: user.id } });
+  const vis = await loadVisibility(user.id);
+  const row = await prisma.document.findFirst({
+    where: { id, ...docVisibleWhere(vis) },
+  });
 
   if (!row) {
     return (

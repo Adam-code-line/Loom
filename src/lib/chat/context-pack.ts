@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { searchDocumentIds } from "@/lib/documents/search";
 
 import { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
@@ -15,8 +16,9 @@ import { renderContextPack, contextPackBudgetChars } from "./context-pack-render
  * 为了 verify 不拉进数据库依赖）。预算按字符算（中文 ≈2 字符/token 的
  * 保守换算，默认 4500 字符 ≈ 3K token），`CONTEXT_PACK_MAX_CHARS` 可调。
  *
- * 只在服务端调用（/api/chat）：检索带 ownerId 过滤（§八-4），不进客户端
- * 缓存结构（§八-6）。
+ * 只在服务端调用（/api/chat）：检索带可见性谓词（团队协作方案 §四——
+ * 共享后"我的 + 共享给我的"全集内注入，**别人的私有片段绝不能进对话**），
+ * 不进客户端缓存结构（§八-6）。
  */
 
 export { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
@@ -29,16 +31,18 @@ const MAX_DOCS = 3;
  * 组包入口：查询文本 + 用户 → 混合检索 → 文档行取数 → 渲染。
  *
  * 检索失败 / 空结果都返回 { text: null }——L0 闸门，调用方据此跳过注入。
- * 归属过滤双保险：检索带 ownerId，取文档行再用 prisma 的 owner+inbox 过滤一次
- * （检索层的 SQL 与这里的查询是两条路径，不共用 WHERE，各自都带归属条件）。
+ * 可见性过滤双保险：检索路带可见性 SQL 谓词（visibility 取代 ownerId），
+ * 取文档行再用 Prisma 谓词过滤一次——检索层的 SQL 与这里的查询是两条路径，
+ * 不共用 WHERE，各自都带完整谓词（§4.2：谓词进查询，禁止先查后判）。
  */
 export async function buildContextPack(
   query: string,
   ownerId: string,
 ): Promise<import("./context-pack-render").ContextPack> {
+  const vis = await loadVisibility(ownerId);
   const search = await searchDocumentIds(
     query,
-    { ownerId, inbox: false },
+    { visibility: vis, inbox: false },
     { skip: 0, take: 10, sort: "relevance" },
   );
   if (search.ids.length === 0) {
@@ -47,7 +51,7 @@ export async function buildContextPack(
 
   const docIds = search.ids.slice(0, MAX_DOCS);
   const docs = await prisma.document.findMany({
-    where: { id: { in: docIds }, ownerId, inbox: false },
+    where: { id: { in: docIds }, inbox: false, ...docVisibleWhere(vis) },
     select: { id: true, title: true, docKind: true, aiTags: true, summary: true },
   });
   if (docs.length === 0) {

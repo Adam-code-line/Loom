@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
+import { docVisibleSql, docVisibleWhere, type Visibility } from "@/lib/documents/access";
 import { logEvent } from "@/lib/observability";
 import {
   cosineSimilarity,
@@ -117,11 +118,12 @@ export async function persistDocVector(documentId: string, vector: number[], has
 
 /**
  * 片段级向量检索：query 向量 vs chunk 向量，取 top K。
- * ownerId 永远经 join Document 过滤（chunk 表没有 ownerId，这条不能丢）。
+ * 可见性谓词永远经 join Document 过滤（chunk 表没有 ownerId，这条不能丢）；
+ * 共享后谓词升级为"我的 OR 共享给我的"（团队协作方案 §八）。
  */
 export async function searchChunkVectors(
   queryVector: number[],
-  ownerId: string,
+  vis: Visibility,
   k: number,
 ): Promise<ChunkHit[]> {
   const config = embeddingConfig();
@@ -135,7 +137,7 @@ export async function searchChunkVectors(
             1 - (c."embeddingVec" <=> ${toVectorLiteral(queryVector)}::vector) AS score
           FROM "DocumentChunk" c
           JOIN "Document" d ON d."id" = c."documentId"
-          WHERE d."ownerId" = ${ownerId} AND d."inbox" = false AND c."embeddingVec" IS NOT NULL
+          WHERE ${docVisibleSql(vis.userId, "view", '"d"')} AND d."inbox" = false AND c."embeddingVec" IS NOT NULL
           ORDER BY c."embeddingVec" <=> ${toVectorLiteral(queryVector)}::vector
           LIMIT ${k}`,
     );
@@ -147,14 +149,14 @@ export async function searchChunkVectors(
       stage: "search",
       reason: e instanceof Error ? e.message.slice(0, 200) : String(e),
     });
-    return searchChunkVectorsInProcess(queryVector, ownerId, k);
+    return searchChunkVectorsInProcess(queryVector, vis, k);
   }
 }
 
-/** 进程内 brute-force：载入当前用户的全部带向量 chunk，JS 算余弦（单人规模 <100ms）。 */
-async function searchChunkVectorsInProcess(queryVector: number[], ownerId: string, k: number): Promise<ChunkHit[]> {
+/** 进程内 brute-force：载入可见集内全部带向量 chunk，JS 算余弦（单人规模 <100ms）。 */
+async function searchChunkVectorsInProcess(queryVector: number[], vis: Visibility, k: number): Promise<ChunkHit[]> {
   const rows = await prisma.documentChunk.findMany({
-    where: { document: { ownerId, inbox: false }, embedding: { not: null } },
+    where: { document: { AND: [docVisibleWhere(vis)], inbox: false }, embedding: { not: null } },
     select: { documentId: true, seq: true, kind: true, text: true, embedding: true },
   });
   const hits: ChunkHit[] = [];
@@ -179,12 +181,12 @@ async function searchChunkVectorsInProcess(queryVector: number[], ownerId: strin
  */
 export async function relatedDocsByVector(
   targetVector: number[],
-  ownerId: string,
+  vis: Visibility,
   excludeId: string,
   k: number,
 ): Promise<RelatedDocHit[]> {
   const docs = await prisma.document.findMany({
-    where: { ownerId, inbox: false, docEmbedding: { not: null }, id: { not: excludeId } },
+    where: { AND: [docVisibleWhere(vis)], inbox: false, docEmbedding: { not: null }, id: { not: excludeId } },
     select: { id: true, docEmbedding: true },
   });
   const hits: RelatedDocHit[] = [];

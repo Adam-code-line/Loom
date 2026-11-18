@@ -2,6 +2,7 @@ import { jsonError, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { toDocSummary } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
+import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { logEvent } from "@/lib/observability";
 import { embedText, embeddingAvailable } from "@/lib/context/embedding";
 import { relatedDocsByVector } from "@/lib/context/vector-store";
@@ -38,7 +39,13 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       docEmbeddingHash: true,
     },
   });
-  if (!doc || doc.ownerId !== user.id) return jsonError("文档不存在", 404);
+  // 目标文档自身必须可见（view 及以上——共享给我的文档也能看它的相关文档）。
+  const vis = await loadVisibility(user.id);
+  const visible = await prisma.document.findFirst({
+    where: { id, ...docVisibleWhere(vis) },
+    select: { id: true },
+  });
+  if (!doc || !visible) return jsonError("文档不存在", 404);
   if (doc.inbox) return Response.json({ related: [] });
 
   let vector = (() => {
@@ -69,11 +76,12 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   }
   if (!vector) return Response.json({ related: [] });
 
-  const hits = await relatedDocsByVector(vector, user.id, id, RELATED_K);
+  const hits = await relatedDocsByVector(vector, vis, id, RELATED_K);
   if (hits.length === 0) return Response.json({ related: [] });
 
+  // 取行同样带谓词：向量候选集已过滤，这里是第二道（防御式，§4.2）。
   const rows = await prisma.document.findMany({
-    where: { id: { in: hits.map((h) => h.id) } },
+    where: { id: { in: hits.map((h) => h.id) }, ...docVisibleWhere(vis) },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
   const related = hits

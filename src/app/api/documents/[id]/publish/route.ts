@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, route } from "@/lib/api";
+import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
 import { newShareId } from "@/lib/db-mappers";
 import { snapshotDocument } from "@/lib/documents/revisions";
@@ -26,8 +27,10 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
 
+  // 发布 = 写动作：edit 权限或 owner（团队协作 §4.3）。
+  const vis = await loadVisibility(user.id);
   const doc = await prisma.document.findFirst({
-    where: { id, ownerId: user.id },
+    where: { id, ...docVisibleWhere(vis, "edit") },
     select: { id: true, title: true, content: true, blocks: true, shareId: true },
   });
   if (!doc) return jsonError(`文档不存在：${id}`, 404);

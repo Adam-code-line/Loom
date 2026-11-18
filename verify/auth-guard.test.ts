@@ -86,7 +86,9 @@ check(
 );
 
 // ── 3. 归属过滤的关键路径抽查 ────────────────────────────────────────
-// 过了登录闸不等于带了 ownerId——抽查最容易被漏的"id 型路由"。
+// 过了登录闸不等于带了归属过滤——抽查最容易被漏的"id 型路由"。
+// 团队协作 P0 后文档路由的归属从裸 ownerId 升级为可见性谓词
+// （lib/documents/access.ts），两种写法都算过了闸。
 const OWNERSHIP_SPOTS = [
   "src/app/api/conversations/[id]/route.ts",
   "src/app/api/conversations/[id]/messages/route.ts",
@@ -97,12 +99,12 @@ const OWNERSHIP_SPOTS = [
 ];
 const missingOwner = OWNERSHIP_SPOTS.filter((file) => {
   const src = readFileSync(file, "utf8");
-  return !src.includes("ownerId");
+  return !src.includes("ownerId") && !src.includes("docVisibleWhere");
 });
 check(
-  `归属过滤抽查（${OWNERSHIP_SPOTS.length} 个 id 型路由都带 ownerId）`,
+  `归属过滤抽查（${OWNERSHIP_SPOTS.length} 个 id 型路由都带 ownerId 或可见性谓词）`,
   missingOwner.length === 0,
-  `缺 ownerId：${missingOwner.join("、")}`,
+  `缺归属过滤：${missingOwner.join("、")}`,
 );
 
 // chat 的钱包防护：输入上限与限流必须在场。

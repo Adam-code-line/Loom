@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
 import { buildSearchText } from "@/lib/search/tokenize";
@@ -33,7 +34,12 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
-  const row = await prisma.document.findFirst({ where: { id, ownerId: user.id } });
+  // 可见性谓词（团队协作 §四）：我的 OR 共享给我的（view 及以上）；
+  // 无权 = 查无此行 = 404（项目惯例无 403）。
+  const vis = await loadVisibility(user.id);
+  const row = await prisma.document.findFirst({
+    where: { id, ...docVisibleWhere(vis) },
+  });
   if (!row) return jsonError(`文档不存在：${id}`, 404);
   return Response.json({ document: toDoc(row) });
 });
@@ -111,11 +117,15 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     typeof body?.content === "string" ||
     Array.isArray(body?.tags) ||
     typeof body?.summary === "string";
-  const needsCurrent = typeof body?.baseUpdatedAt === "number" || touchesSearch;
-  const current = needsCurrent
-    ? await prisma.document.findFirst({ where: { id, ownerId: user.id } })
-    : null;
-  if (needsCurrent && !current) return jsonError(`文档不存在：${id}`, 404);
+  // 归属闸（团队协作 §4.3）：edit 权限或 owner 才能 PATCH——谓词进查询。
+  // **无条件先读当前行**：此前只在改标题/正文/标签时才读，只改 pinned/inbox/
+  // folderId 的 PATCH 直接 update({ where: { id } })，绕过了归属检查（共享后
+  // 就是"view 权限者改别人文档"的提权洞）；现在闸在读取这关，一视同仁。
+  const vis = await loadVisibility(user.id);
+  const current = await prisma.document.findFirst({
+    where: { id, ...docVisibleWhere(vis, "edit") },
+  });
+  if (!current) return jsonError(`文档不存在：${id}`, 404);
 
   if (current && typeof body?.baseUpdatedAt === "number") {
     if (current.updatedAt.getTime() !== body.baseUpdatedAt) {

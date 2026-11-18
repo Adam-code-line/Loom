@@ -117,6 +117,55 @@ check(
 );
 check("评论按钮带未解决徽标", editorSrc2.includes("unresolvedCount"));
 
+/* ── 3.8 活动流 + 铃铛（批次③） ──────────────────────────────── */
+const actSrc = readFileSync("src/lib/documents/activity.ts", "utf8");
+check(
+  "notifyActivity 自跳过 + 旁路失败 logEvent 留痕（可观测性规矩）",
+  actSrc.includes("input.targetId === input.actorId") && actSrc.includes("collab.activity_write_failed"),
+);
+check("ActivityType 含 revoke（撤共享也是事件）", actSrc.includes('"shared" | "revoke"'));
+
+const sharesSrc = readFileSync("src/app/api/documents/[id]/shares/route.ts", "utf8");
+check(
+  "授共享写入点：只发新授（改档不重复吵），team 对象通知全体在队成员",
+  sharesSrc.includes("if (!existed)") && sharesSrc.includes("member.findMany") && sharesSrc.includes('type: "shared"'),
+);
+const shareDelSrc = readFileSync("src/app/api/documents/[id]/shares/[shareId]/route.ts", "utf8");
+check(
+  "撤共享写入点：revoke 只发 user 对象（团队授权不点名个人）",
+  shareDelSrc.includes('type: "revoke"') && shareDelSrc.includes("subjectType === \"user\""),
+);
+const docPatchSrc = readFileSync("src/app/api/documents/[id]/route.ts", "utf8");
+check(
+  "接收者编辑写入点：正文真变化才发 edit 给 owner",
+  docPatchSrc.includes('type: "edit"') && docPatchSrc.includes("body.content !== current.content"),
+);
+
+const actsApiSrc = readFileSync("src/app/api/activities/route.ts", "utf8");
+check(
+  "活动 GET：target=我 + 未读封顶 99 + actor/标题服务端解析（前端不做 id 猜谜）",
+  actsApiSrc.includes("targetId: user.id") && actsApiSrc.includes("Math.min(unreadCount, 99)") && actsApiSrc.includes("nameById") && actsApiSrc.includes("titleById"),
+);
+check("POST markAllRead 全量标已读（updateMany）", actsApiSrc.includes("markAllRead") && actsApiSrc.includes("updateMany"));
+
+const bellSrc = readFileSync("src/components/docs/ActivityBell.tsx", "utf8");
+check(
+  "铃铛 60s 轮询 + 关闭时才统一已读（打开期间未读状态可见）+ 项跳文档页",
+  bellSrc.includes("refetchInterval: 60_000") &&
+    bellSrc.includes("markAllRead: true") &&
+    bellSrc.includes("wasOpen") &&
+    bellSrc.includes("router.push(`/docs/${item.documentId}`)"),
+);
+check(
+  "未读行红点 + 字重 + 底色高亮（已读弱化）",
+  bellSrc.includes("bg-brand/[0.06]") && bellSrc.includes("font-medium") && bellSrc.includes("bg-transparent"),
+);
+check(
+  "铃铛挂在 /docs 与文档详情两处页头",
+  readFileSync("src/app/docs/page.tsx", "utf8").includes("<ActivityBell />") &&
+    readFileSync("src/app/docs/[id]/page.tsx", "utf8").includes("<ActivityBell />"),
+);
+
 /* ── 4. 表与迁移 ─────────────────────────────────────────────── */
 check("schema 有 DocumentComment / DocumentActivity / Revision.authorId", (() => {
   const schema = readFileSync("prisma/schema.prisma", "utf8");

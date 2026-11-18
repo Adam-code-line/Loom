@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
 import { docVisibleWhere, isShareRole, loadVisibility } from "@/lib/documents/access";
+import { notifyActivity, notifyActivities } from "@/lib/documents/activity";
 import { requireUser } from "@/lib/session";
 
 /**
@@ -74,7 +75,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   // 仅 owner（§4.3）：授共享的权力不随文档角色下发。
   const doc = await prisma.document.findUnique({
     where: { id },
-    select: { id: true, ownerId: true },
+    select: { id: true, ownerId: true, title: true },
   });
   if (!doc || doc.ownerId !== user.id) return jsonError(`文档不存在：${id}`, 404);
 
@@ -101,6 +102,14 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   }
   if (!subjectId) return jsonError("缺少授予对象（subjectId 或 email）");
 
+  // 新授 vs 改档：活动只发"新授"（改档不重复吵接收者，面板里看得到新档位）。
+  const existed = await prisma.documentShare.findUnique({
+    where: {
+      documentId_subjectType_subjectId: { documentId: id, subjectType: body.subjectType, subjectId },
+    },
+    select: { id: true },
+  });
+
   const share = await prisma.documentShare.upsert({
     where: {
       documentId_subjectType_subjectId: { documentId: id, subjectType: body.subjectType, subjectId },
@@ -114,6 +123,37 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       grantedById: user.id,
     },
   });
+
+  // 活动流（§5.2 写入点）：user 对象直接通知本人；team 对象通知**全体在队
+  // 成员**（他们从此都能看到这篇文档）。改档不通知。
+  if (!existed) {
+    const payload = { role: body.role, docTitle: doc.title };
+    if (body.subjectType === "user") {
+      await notifyActivity({
+        type: "shared",
+        documentId: id,
+        actorId: user.id,
+        targetId: subjectId,
+        payload,
+      });
+    } else {
+      const members = await prisma.member.findMany({
+        where: { organizationId: subjectId },
+        select: { userId: true },
+      });
+      await notifyActivities(
+        members
+          .filter((m) => m.userId !== user.id)
+          .map((m) => ({
+            type: "shared" as const,
+            documentId: id,
+            actorId: user.id,
+            targetId: m.userId,
+            payload,
+          })),
+      );
+    }
+  }
 
   return Response.json(
     { share: { id: share.id, subjectType: share.subjectType, role: share.role } },

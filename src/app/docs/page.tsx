@@ -11,6 +11,7 @@ import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
 import { prisma } from "@/lib/db";
 import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
 import { sessionUser } from "@/lib/session";
+import { ActivityBell } from "@/components/docs/ActivityBell";
 import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { searchDocumentIds } from "@/lib/documents/search";
@@ -262,19 +263,22 @@ export default async function DocsPage({
             <span className="text-xs text-muted-foreground">{formalTotal} 份</span>
           </div>
 
-          {/* 搜索用原生 GET 表单：回车即提交，URL 可分享、可后退，不需要客户端状态。
-              隐藏字段把当前目录 / 标签带上，否则搜一次就把筛选丢了。 */}
-          <form action="/docs" className="relative">
-            {activeFolder ? <input type="hidden" name="folder" value={activeFolder} /> : null}
-            {tag ? <input type="hidden" name="tag" value={tag} /> : null}
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
-              name="q"
-              defaultValue={q}
-              placeholder="搜索标题与正文"
-              className="w-44 rounded-lg border border-foreground/12 bg-background/60 py-1.5 pl-7 pr-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60 sm:w-64"
-            />
-          </form>
+          <div className="flex items-center gap-2">
+            {/* 搜索用原生 GET 表单：回车即提交，URL 可分享、可后退，不需要客户端状态。
+                隐藏字段把当前目录 / 标签带上，否则搜一次就把筛选丢了。 */}
+            <form action="/docs" className="relative">
+              {activeFolder ? <input type="hidden" name="folder" value={activeFolder} /> : null}
+              {tag ? <input type="hidden" name="tag" value={tag} /> : null}
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                name="q"
+                defaultValue={q}
+                placeholder="搜索标题与正文"
+                className="w-44 rounded-lg border border-foreground/12 bg-background/60 py-1.5 pl-7 pr-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60 sm:w-64"
+              />
+            </form>
+            <ActivityBell />
+          </div>
         </div>
       </header>
 

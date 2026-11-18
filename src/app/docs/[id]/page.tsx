@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
+import { ActivityBell } from "@/components/docs/ActivityBell";
 import { DocEditor } from "@/components/docs/DocEditor";
 import { DocMoreMenu } from "@/components/docs/DocMoreMenu";
 import { DocSemanticsPanel } from "@/components/docs/DocSemanticsPanel";
@@ -141,6 +142,7 @@ export default async function DocPage({
               pinned={doc.pinned}
               isOwner={isOwner}
             />
+            <ActivityBell />
           </div>
         </div>
       </header>

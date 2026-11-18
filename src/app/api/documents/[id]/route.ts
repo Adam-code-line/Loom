@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { notifyActivity } from "@/lib/documents/activity";
 import { jsonError, readJson, route } from "@/lib/api";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
@@ -155,6 +156,17 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     // 正式化是它第一次获得语义/切片的时机——不排的话 AI 字段永远不会出现。
     if (typeof body?.content === "string" || body?.inbox === false) {
       scheduleSemantics(id, SEMANTICS_DEBOUNCE_MS);
+    }
+    // 活动流（§5.2 写入点）：接收者改了正文 → 通知 owner。owner 自己编辑
+    // 不发（target === actor 跳过）；标题等元信息变更不进活动流（太碎）。
+    if (typeof body?.content === "string" && body.content !== current.content) {
+      await notifyActivity({
+        type: "edit",
+        documentId: id,
+        actorId: user.id,
+        targetId: current.ownerId,
+        payload: { docTitle: row.title },
+      });
     }
     return Response.json({ document: toDoc(row) });
   } catch (e) {

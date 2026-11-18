@@ -231,9 +231,27 @@
     animation: shuttle-line 7s linear infinite;
   }
 
+  /* panel-pop：块编辑面板的弹出动画（方案 docs/块编辑方案.md §5）。
+     表单是瞬态浮层，动画只表达"从这里长出来"——不做退出动画，
+     关闭是瞬时的，退出动画只会拖慢操作感。 */
+  @keyframes panel-pop {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  .panel-pop {
+    animation: panel-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .woven-char,
-    .shuttle-rule {
+    .shuttle-rule,
+    .panel-pop {
       animation: none;
     }
   }

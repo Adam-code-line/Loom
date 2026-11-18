@@ -152,7 +152,7 @@ export function DocBlock({
       {editing ? (
         <div
           ref={panelRef}
-          className="absolute right-0 top-9 z-30 max-h-[min(70vh,32rem)] w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg"
+          className="panel-pop absolute right-0 top-9 z-30 max-h-[min(70vh,32rem)] w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg"
         >
           <BlockEditPanel
             variant="popover"

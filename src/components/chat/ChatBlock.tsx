@@ -16,10 +16,10 @@ import {
 import { BlockActions } from "./BlockActions";
 
 /**
- * 对话里的一个块：渲染 + 操作条 + 就地编辑面板。
+ * 对话里的一个块：渲染 + 操作条 + 锚定编辑浮层。
  *
  * "编辑中"这个状态放在这一层而不是 BlockActions 里：操作条是绝对定位的浮层，
- * 编辑面板必须落在消息流里（会把后面的内容顶下去），两者不是同一个容器。
+ * 编辑面板也是浮层（见下），两者与块本体不是同一个容器层级。
  */
 export function ChatBlock({ block }: { block: ParsedBlock }) {
   const [editing, setEditing] = useState(false);
@@ -34,7 +34,13 @@ export function ChatBlock({ block }: { block: ParsedBlock }) {
         onToggleEdit={canEdit ? () => setEditing((v) => !v) : undefined}
       />
       {editing ? (
-        <BlockEditor block={block} onClose={() => setEditing(false)} />
+        /* 锚定浮层（方案 docs/块编辑方案.md §5）：不再作为流内元素把后面的内容顶下去。
+           小屏覆盖在块右下（与文档页 DocBlock 同款）；xl+ 挂到块旁侧的留白——
+           对话列 max-w-3xl 居中，xl 边距 ≥16rem，块右缘到视口边最少 ~23rem，
+           放得下 w-80(20rem)+ml-4 的面板，纯媒体查询分支、不用 JS 测量。 */
+        <div className="panel-pop absolute right-0 top-9 z-30 max-h-[min(70vh,32rem)] w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg xl:left-full xl:right-auto xl:top-0 xl:ml-4 xl:w-80">
+          <BlockEditor block={block} onClose={() => setEditing(false)} />
+        </div>
       ) : null}
     </div>
   );
@@ -43,11 +49,13 @@ export function ChatBlock({ block }: { block: ParsedBlock }) {
 /**
  * 对话里的编辑面板：表单本体在 `render/BlockEditPanel`（文档页共用），
  * 这一层只负责把"保存"接到消息的 patch 上——写回 `message.content`。
+ * 容器（上面那个 div）已经给了卡片样式，这里用 popover 变体去掉内边距外壳。
  */
 function BlockEditor({ block, onClose }: { block: ParsedBlock; onClose: () => void }) {
   const ctx = useBlockContext();
   return (
     <BlockEditPanel
+      variant="popover"
       block={block}
       onClose={onClose}
       onSave={(props) => ctx.patch(block.id, props)}

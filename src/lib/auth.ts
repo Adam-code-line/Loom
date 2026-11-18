@@ -16,7 +16,7 @@
  */
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { magicLink } from "better-auth/plugins";
+import { magicLink, organization } from "better-auth/plugins";
 
 import { prisma } from "@/lib/db";
 
@@ -66,5 +66,9 @@ export const auth = betterAuth({
     magicLink({
       sendMagicLink: ({ email, url }) => sendMagicLinkEmail(email, url),
     }),
+    // 团队协作方案 §3.1：团队/成员/邀请三张表 + RBAC 全由插件管理，
+    // 应用侧只读（建队/邀请/角色管理走 better-auth 客户端 API，不自写路由）。
+    // 角色即插件默认的 owner / admin / member，与方案的团队角色设计一致。
+    organization(),
   ],
 });

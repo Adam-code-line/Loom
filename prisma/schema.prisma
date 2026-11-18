@@ -49,6 +49,7 @@ model User {
 
   sessions      Session[]
   accounts      Account[]
+  memberships   Member[]
 
   // 数据归属（上线前准备方案 §1.2）：删用户即删其全部数据。
   conversations Conversation[]
@@ -101,6 +102,55 @@ model Verification {
   updatedAt  DateTime @updatedAt
 
   @@index([identifier])
+}
+
+// === 团队协作（docs/团队协作方案.md §3.1）════════════════════════════════
+//
+// 下面三张表由 better-auth 的 organization 插件全权管理（建/邀/角色/过期），
+// 应用侧只读；字段名与插件默认映射严格对齐，不要自作主张改列名——
+// 与上方四张 better-auth 表同一待遇。团队角色 owner/admin/member 即插件默认值。
+model Organization {
+  id        String   @id
+  name      String
+  slug      String   @unique
+  logo      String?
+  metadata  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members    Member[]
+  invitations Invitation[]
+}
+
+model Member {
+  id             String   @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// owner | admin | member（better-auth 默认三档）
+  role           String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([userId])
+}
+
+model Invitation {
+  id             String   @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  role           String
+  /// pending | accepted | rejected | canceled
+  status         String
+  expiresAt      DateTime
+  inviterId      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([email])
 }
 
 /// 模型配置：用户在「模型设置」里启用的 Provider / Model 组合。
@@ -280,6 +330,7 @@ model Document {
   revisions   DocumentRevision[]
   snapshots   DocSnapshot[]
   chunks      DocumentChunk[]
+  shares      DocumentShare[]
   ownerId     String
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -305,6 +356,30 @@ model DocSnapshot {
   createdAt  DateTime @default(now())
 
   @@index([documentId, createdAt])
+}
+
+/// 文档共享授权：单篇文档 → 授给一个用户或一个团队（docs/团队协作方案.md §3.3）。
+///
+/// 授权是元数据不是派生数据，写路径只有「授 / 撤」两个动作，无重算问题。
+/// 共享的最小单元是文档：ownerId 原样不动（所有者永远最高权限），
+/// 接收者侧不落库任何东西——共享文档经可见性谓词（lib/documents/access.ts）
+/// 自然混进详情/检索/注入，并出现在「与我共享」视图里。
+model DocumentShare {
+  id          String   @id @default(cuid())
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// 授予对象类型：user | team
+  subjectType String
+  /// user → User.id；team → Organization.id（better-auth organization 表）
+  subjectId   String
+  /// view | comment | edit（偏序：edit ⊇ comment ⊇ view）
+  role        String
+  /// 谁授的（审计用，不建外键）
+  grantedById String
+  createdAt   DateTime @default(now())
+
+  @@unique([documentId, subjectType, subjectId])
+  @@index([subjectType, subjectId])
 }
 
 /// 文档修订：整份快照，只在"定稿 / 手动快照 / 发布 / 导入"时写一行。

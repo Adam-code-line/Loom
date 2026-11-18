@@ -46,8 +46,8 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 语言 | TypeScript 5.6，`strict: true` | 路径别名 `@/* → src/*`、`~/* → 项目根` |
 | 样式 | Tailwind 3.4 + CSS 变量 + `tailwindcss-animate` | shadcn 风格（`components.json`） |
 | 图标 | lucide-react | |
-| 校验 | Zod 3 | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生 |
-| LLM | Vercel AI SDK 3 + `@ai-sdk/{openai,anthropic,google}` | 另有自写的 OpenAI-兼容适配，覆盖任意网关 |
+| 校验 | Zod 4（4.6） | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生。JSON Schema 出口用原生 `z.toJSONSchema()`（128 行手写包装器已随 2026-11-08 升级删除，见 `docs/上线前准备方案.md` §7.1）。**写 schema 必须用 zod 4 语法**：`z.record` 双参必填、表单派生走 `def.type` / `def.entries` / `z.toJSONSchema` 等公共 API，禁止 `_def.typeName` 这类 zod 3 私有内部 |
+| LLM | 自研 Provider 层：OpenAI-compatible REST 适配，覆盖任意网关 | Vercel AI SDK 3 与 `@ai-sdk/*` 是脚手架遗留的 0-import 死依赖，已于 2026-11-08 移除（同 §7.1），不要在代码里重新引入 |
 | Embedding | **Ollama 自托管**（OpenAI-兼容 `/v1/embeddings` 端点，自写 fetch，**不引 SDK**） | 本地配 `nomic-embed-text` / `bge-m3`；配置 `CUSTOM_OPENAI_EMBEDDING_URL/MODEL/DIM`（云端 OpenAI 兼容网关同样可用）。**DIM 必须部署期定死**（换模型 = 全量重算，有幂等回填脚本）；向量主路 pgvector HNSW、降级进程内余弦。见 `docs/上下文系统实现记录.md` §3 |
 | 数据 | Prisma 5 + PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，`docker-compose.yml`） | 15 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5），指向 `localhost:5433`（避开 Windows 服务版 PG 的 5432）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |

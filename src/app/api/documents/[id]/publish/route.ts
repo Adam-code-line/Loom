@@ -4,6 +4,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
 import { newShareId } from "@/lib/db-mappers";
 import { snapshotDocument } from "@/lib/documents/revisions";
+import { freezeBlockPrefsJson } from "@/lib/preferences/server";
 
 /**
  * POST /api/documents/[id]/publish
@@ -38,6 +39,9 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const shareId = doc.shareId ?? newShareId();
   const publishedAt = new Date();
 
+  // 快照冻结偏好（§6，期⑤）：冻结发布者的块偏好（文档分享与工件同一语义）。
+  const frozenPrefs = await freezeBlockPrefsJson(user.id);
+
   await prisma.$transaction([
     prisma.docSnapshot.upsert({
       where: { shareId },
@@ -47,11 +51,13 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
         title: doc.title,
         content: doc.content,
         blocks: doc.blocks,
+        prefs: frozenPrefs,
       },
       update: {
         title: doc.title,
         content: doc.content,
         blocks: doc.blocks,
+        prefs: frozenPrefs,
       },
     }),
     prisma.document.update({

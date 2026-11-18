@@ -32,22 +32,29 @@ export const blockPrefScope = (kind: string) => `block:${kind}`;
 interface PrefsState {
   /** hydrate 完成？完成前块渲染器应走内置默认（宁可短暂默认，不留第二份真相）。 */
   loaded: boolean;
+  /** 分享页冻结门（§6 期⑤）：快照冻结的作者偏好已注入后，不再从 /api/prefs
+   *  拉取——登录访客自己的偏好不能覆盖"链接冻结的那一刻"。 */
+  frozen: boolean;
   /** scope → 偏好体（JSON.parse 后的对象）。 */
   prefs: Record<string, Record<string, unknown>>;
   /** 正在进行的 PUT（scope → promise），供排重：同一 scope 连续写只发最后一份？ */
   pending: Record<string, boolean>;
   hydrate: () => Promise<void>;
+  /** 分享页注入冻结偏好（与 hydrate 互斥，frozen 优先）。 */
+  freeze: (prefs: Record<string, Record<string, unknown>>) => void;
   setPref: (scope: string, value: Record<string, unknown>) => Promise<void>;
   clearPref: (scope: string) => Promise<void>;
 }
 
 export const usePrefsStore = create<PrefsState>()((set, get) => ({
   loaded: false,
+  frozen: false,
   prefs: {},
   pending: {},
 
   hydrate: async () => {
-    if (get().loaded) return;
+    // 冻结门：分享页已经用快照里的作者偏好，访客的 /api/prefs 不能再盖上来。
+    if (get().frozen || get().loaded) return;
     try {
       const res = await fetch("/api/prefs");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -59,6 +66,10 @@ export const usePrefsStore = create<PrefsState>()((set, get) => ({
       set({ loaded: true });
     }
   },
+
+  /** 分享页挂载时注入快照冻结的作者偏好（§6）。只在客户端 effect 里调——
+   *  服务端渲染期间 setState 会污染模块级单例（跨请求串偏好），见规矩①。 */
+  freeze: (prefs) => set({ prefs, frozen: true, loaded: true }),
 
   setPref: async (scope, value) => {
     const before = get().prefs;

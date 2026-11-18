@@ -262,6 +262,9 @@ model Snapshot {
   description String   @default("")
   themeId     String
   blocks      String // JSON，发布瞬间的快照
+  /// 发布瞬间冻结的作者块偏好（{ "block:<kind>": 偏好体 } 的 JSON，可空）。
+  /// §6 快照冻结偏好：链接发出去后不随作者改偏好漂移，旧快照无此字段走默认。
+  prefs       String?
   views       Int      @default(0)
   createdAt   DateTime @default(now())
 
@@ -356,6 +359,8 @@ model DocSnapshot {
   title      String
   content    String
   blocks     String   @default("[]")
+  /// 发布瞬间冻结的发布者块偏好（同 Snapshot.prefs，§6）。
+  prefs      String?
   views      Int      @default(0)
   createdAt  DateTime @default(now())
 

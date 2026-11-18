@@ -75,3 +75,48 @@ export async function getAppearanceCssFor(userId: string): Promise<string | null
     return null;
   }
 }
+
+/* ── 快照冻结偏好（§6，期⑤）──────────────────────────────────────── */
+
+/** 冻结进快照的形状：scope → 偏好体（只收 block: 前缀，appearance 不冻结——
+ *  环境主题是访客自己的，冻结了反而把作者的色板强加给所有人）。 */
+export type FrozenPrefs = Record<string, Record<string, unknown>>;
+
+/**
+ * 发布快照用：读发布者的全部块偏好并压成一个 JSON 串（Snapshot.prefs /
+ * DocSnapshot.prefs 的字段值）。无块偏好返回 null（旧快照该列就是 NULL，
+ * 访客走渲染器内置默认）。坏 json 单条降级，不拖死发布。
+ */
+export async function freezeBlockPrefsJson(userId: string): Promise<string | null> {
+  const rows = await prisma.userPref.findMany({
+    where: { userId, scope: { startsWith: "block:" } },
+    select: { scope: true, json: true },
+  });
+  const prefs: FrozenPrefs = {};
+  for (const r of rows) {
+    try {
+      const v = JSON.parse(r.json) as unknown;
+      if (v && typeof v === "object" && !Array.isArray(v)) prefs[r.scope] = v as Record<string, unknown>;
+    } catch {
+      // 坏 json 单条降级：少冻一条偏好好过发布失败。
+    }
+  }
+  return Object.keys(prefs).length > 0 ? JSON.stringify(prefs) : null;
+}
+
+/** 分享页用：解析快照冻结串（不信任存储内容：非对象/坏 json/非 block scope 全滤掉）。 */
+export function parseFrozenPrefs(json: string | null | undefined): FrozenPrefs {
+  if (!json) return {};
+  try {
+    const v = JSON.parse(json) as Record<string, unknown>;
+    const out: FrozenPrefs = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (k.startsWith("block:") && val && typeof val === "object" && !Array.isArray(val)) {
+        out[k] = val as Record<string, unknown>;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}

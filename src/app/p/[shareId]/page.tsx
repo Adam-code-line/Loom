@@ -5,6 +5,7 @@ import { FileText, Layers, Sparkles } from "lucide-react";
 
 import { prisma } from "@/lib/db";
 import { parseBlockNodes } from "@/lib/db-mappers";
+import { FrozenPrefsSync } from "@/components/share/FrozenPrefsSync";
 import { SharedArtifact } from "@/components/share/SharedArtifact";
 import { SharedDoc } from "@/components/share/SharedDoc";
 
@@ -99,6 +100,8 @@ export default async function SharePage({ params }: Props) {
         </header>
 
         <main>
+          {/* 快照冻结偏好（§6）：有则注入作者的块偏好（客户端挂载后生效）。 */}
+          <FrozenPrefsSync prefsJson={docSnapshot.prefs} />
           <SharedDoc content={docSnapshot.content} />
         </main>
 
@@ -148,6 +151,10 @@ export default async function SharePage({ params }: Props) {
       </header>
 
       <main>
+        {/* 快照冻结偏好（§6）：有则注入作者的块偏好；themeId 是旧链接的
+            兼容通路（§7.3），两套并存——prefs 优先的语义在渲染端天然成立
+            （偏好 fill-missing 只接管默认值，主题 vars 铺的是容器环境）。 */}
+        <FrozenPrefsSync prefsJson={artifactSnapshot.prefs} />
         <SharedArtifact blocks={blocks} themeId={artifactSnapshot.themeId} />
       </main>
 

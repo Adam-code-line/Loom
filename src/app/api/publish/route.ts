@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { newShareId } from "@/lib/db-mappers";
+import { freezeBlockPrefsJson } from "@/lib/preferences/server";
 
 /**
  * POST /api/publish  把工件发布成一条可分享的只读快照。
@@ -39,6 +40,11 @@ export const POST = route(async (req: Request): Promise<Response> => {
   const shareId = artifact.shareId ?? newShareId();
   const publishedAt = new Date();
 
+  // 快照冻结偏好（§6，期⑤）：发布那一刻把发布者的块偏好冻进快照，
+  // 访客看到的块配色 = 作者的偏好；链接不随作者之后改偏好漂移。
+  // themeId 保留（§7.3 兼容旧链接），新字段 prefs 是偏好真源。
+  const frozenPrefs = await freezeBlockPrefsJson(user.id);
+
   const snapshot = await prisma.snapshot.upsert({
     where: { shareId },
     create: {
@@ -48,12 +54,14 @@ export const POST = route(async (req: Request): Promise<Response> => {
       description: artifact.description,
       themeId: artifact.themeId,
       blocks: artifact.blocks,
+      prefs: frozenPrefs,
     },
     update: {
       title: artifact.name,
       description: artifact.description,
       themeId: artifact.themeId,
       blocks: artifact.blocks,
+      prefs: frozenPrefs,
     },
   });
 

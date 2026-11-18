@@ -26,7 +26,9 @@ export function ChatBlock({ block }: { block: ParsedBlock }) {
   const canEdit = editableProps(block) !== null;
 
   return (
-    <div className="group/block relative">
+    /* editing 时挂 `block-editing` 标记类：消息气泡层用
+       `has-[.block-editing]` 感知它，把气泡整体左移（编辑并排布局，见下）。 */
+    <div className={"group/block relative" + (editing ? " block-editing" : "")}>
       <BlockScheduler block={block} />
       <BlockActions
         block={block}
@@ -34,11 +36,12 @@ export function ChatBlock({ block }: { block: ParsedBlock }) {
         onToggleEdit={canEdit ? () => setEditing((v) => !v) : undefined}
       />
       {editing ? (
-        /* 锚定浮层（方案 docs/块编辑方案.md §5）：不再作为流内元素把后面的内容顶下去。
-           小屏覆盖在块右下（与文档页 DocBlock 同款）；xl+ 挂到块旁侧的留白——
-           对话列 max-w-3xl 居中，xl 边距 ≥16rem，块右缘到视口边最少 ~23rem，
-           放得下 w-80(20rem)+ml-4 的面板，纯媒体查询分支、不用 JS 测量。 */
-        <div className="panel-pop absolute right-0 top-9 z-30 max-h-[min(70vh,32rem)] w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg xl:left-full xl:right-auto xl:top-0 xl:ml-4 xl:w-80">
+        /* 锚定浮层（方案 docs/块编辑方案.md §5）：不作为流内元素把后面的内容顶下去。
+           小屏覆盖在块右下（与文档页 DocBlock 同款）；2xl+ 与气泡**并排**——
+           `w-full` 就是块（=气泡内容）的宽度，`left-full` 排到右侧，配合气泡层
+           的左移（-42%）两栏大致居中对称。块与面板等宽是几何上自动成立的：
+           面板的包含块就是块本身。 */
+        <div className="panel-pop absolute right-0 top-9 z-30 max-h-[min(70vh,32rem)] w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:right-auto 2xl:top-0 2xl:ml-6 2xl:w-full">
           <BlockEditor block={block} onClose={() => setEditing(false)} />
         </div>
       ) : null}

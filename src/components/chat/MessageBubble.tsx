@@ -60,7 +60,11 @@ export const MessageBubble = memo(function MessageBubble({
 
   return (
     <div className="group/msg flex justify-start">
-      <div className="max-w-[85%]">
+      {/* 编辑并排布局：块进入编辑态时（后代 `.block-editing`，见 ChatBlock），
+          气泡整体左移 42%（约等于让出"自身宽度的一半多一点"，与右侧同宽面板
+          合起来大致居中对称）；面板本身由 ChatBlock 锚在块旁侧。
+          2xl 起才生效——更窄的视口放不下"气泡+等宽面板"两栏，维持覆盖式回退。 */}
+      <div className="max-w-[85%] transition-transform duration-300 ease-out motion-reduce:transition-none has-[.block-editing]:2xl:-translate-x-[42%]">
         <AssistantBody
           message={message}
           onPatchBlock={onPatchBlock}

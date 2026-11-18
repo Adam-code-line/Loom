@@ -41,7 +41,7 @@ check(
 );
 check("规矩③：写路径本地先行（乐观）→ PUT，失败回滚", storeSrc.includes("乐观") && storeSrc.includes("失败回滚"));
 check("消费入口是 selector 订阅（usePref 单 scope，其它偏好变化不重渲染）", storeSrc.includes("export function usePref(scope") && storeSrc.includes("usePrefsStore((s) => s.prefs[scope])"));
-check("hydrate 幂等（loaded 门），失败置 loaded 防止消费点重试打爆接口", storeSrc.includes("if (get().loaded) return") && storeSrc.includes("loaded: true"));
+check("hydrate 幂等（loaded 门 + frozen 门：分享页冻结偏好后不再拉 /api/prefs），失败置 loaded 防止消费点重试打爆接口", storeSrc.includes("if (get().frozen || get().loaded) return") && storeSrc.includes("loaded: true"));
 
 const menuSrc = readFileSync("src/components/auth/UserMenu.tsx", "utf8");
 check("hydrate 挂 UserMenu（唯一出现在所有登录页头的客户端组件）且判登录态", menuSrc.includes("useHydratePreferences(!isPending && Boolean(session?.user))"));

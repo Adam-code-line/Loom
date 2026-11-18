@@ -52,11 +52,12 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 数据 | Prisma 5 + PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，`docker-compose.yml`） | 15 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5），指向 `localhost:5433`（避开 Windows 服务版 PG 的 5432）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
+| 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用 `mode.ts` 内联脚本先例；③ 旧手写单例（`artifacts/store.ts` 等）不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
 | 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（609 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
-**没有**的东西：没有全局状态管理库（服务端数据走 Query，本地 UI 状态用模块级缓存 + 订阅）、
-没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
+**没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
+全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
 
 > 2026-10-30 已从 SQLite 迁到本机 PostgreSQL（记录见 `docs/对话缓存方案.md` §12）。
 > 原 `data/app.db` 已停用，保留作备份。业务代码一行没改。

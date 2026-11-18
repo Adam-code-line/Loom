@@ -47,6 +47,10 @@ import { ComponentBlock } from "@/components/render/ComponentBlock";
 import { ArtifactBlock } from "@/components/render/ArtifactBlock";
 import { Scene3dBlock } from "@/components/render/Scene3dBlock";
 import { CanvasAnnotationsEditor } from "@/components/render/CanvasAnnotationsEditor";
+import {
+  ComponentBlockEditor,
+  validateComponentDraft,
+} from "@/components/render/ComponentBlockEditor";
 import { SourceBlock } from "@/components/render/SourceBlock";
 import { DegradedBlock } from "@/components/render/DegradedBlock";
 
@@ -226,6 +230,11 @@ export function registerBuiltinBlocks(): void {
   registerBlock(formSpec);
 
   // 6. component：白名单 React 组件，按 blockKind 二次查 Registry。
+  //
+  // 编辑（docs/块编辑方案.md §3 委托编辑）：自己的两个协议字段都不以原始
+  // 形态给用户改——blockKind 只读（改了等于换组件），props 委托给目标块的
+  // editSchema 渲染；保存闸门经 editValidate 用目标块全量 schema 校验 props
+  //（产出 schema 的 props 是 z.record(z.any())，拦不住写坏内层的值）。
   const componentSpec: BlockSpec<Omit<ComponentBlockT, "kind" | "id">> = {
     kind: "component",
     label: "组件",
@@ -237,6 +246,8 @@ export function registerBuiltinBlocks(): void {
       kind: true,
       id: true,
     }) as unknown as ZodTypeAny,
+    edit: ComponentBlockEditor,
+    editValidate: validateComponentDraft,
     example: {
       blockKind: "pricing-card",
       props: {

@@ -1,5 +1,6 @@
 import { scanBlockSpans } from "./blocks-parser";
 import type { ParsedBlock } from "./blocks-parser";
+import { getBlock } from "@/lib/extensions/registry";
 
 /**
  * 「把某个块改掉」的回调签名。
@@ -101,8 +102,21 @@ export function editableProps(block: ParsedBlock): Record<string, unknown> | nul
       const { kind: _k, id: _i, ...rest } = block as unknown as Record<string, unknown>;
       return rest;
     }
-    case "component":
-      return (block.props ?? {}) as Record<string, unknown>;
+    case "component": {
+      // 委托编辑（docs/块编辑方案.md §3）：编辑面板的表单字段来自 component 的
+      // 内容层 schema（blockKind + props 两个 key），所以这里必须返回**外层结构**
+      // ——此前返回内层 payload，面板按外层 key 取值全落空，表现为
+      // "Block Kind 空、Props 显示 null"（值其实一直都在，是取错了层）。
+      const b = block as unknown as { blockKind?: unknown; props?: unknown };
+      const blockKind = typeof b.blockKind === "string" ? b.blockKind : "";
+      // 未注册的组件：渲染本身就是占位卡，编辑无从委托——不给编辑入口，
+      // 而不是让用户面对一个改了也没用的表单。
+      if (!getBlock(blockKind)) return null;
+      return {
+        blockKind,
+        props: (b.props ?? {}) as Record<string, unknown>,
+      };
+    }
     default:
       // pending（还没写完）、artifact（内部是另一叠块）与 degraded（解析失败的
       // 只读提示，回写会把原文写坏）都不支持就地编辑

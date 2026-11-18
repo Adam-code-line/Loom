@@ -36,13 +36,25 @@ export interface BlockSpec<P = unknown> {
   /**
    * 自定义编辑器（docs/块编辑方案.md §3）：完全接管编辑面板的表单区，
    * 供自动表单表达不了的重组形态用（canvas 的文字标注散在 ops 数组里，
-   * 聚合成"标注列表"比逐条 JSON 好编辑得多）。
+   * 聚合成"标注列表"比逐条 JSON 好编辑得多；component 的委托编辑）。
    *
-   * 面板仍持有草稿与保存闸门（safeParse + diffProps），自定义编辑器只
-   * 负责把 draft 改出来——通过 `setField` 写回顶层字段（如 `ops` 整组
-   * 替换），不绕过校验。
+   * 面板仍持有草稿与保存闸门（safeParse + diffProps + editValidate），
+   * 自定义编辑器只负责把 draft 改出来——通过 `setField` 写回顶层字段
+   * （如 `ops` 整组替换），不绕过校验。
    */
   edit?: ComponentType<CustomBlockEditorProps>;
+
+  /**
+   * 自定义编辑器的**追加校验**（保存闸门，docs/块编辑方案.md §4）。
+   *
+   * 为什么 schema 校验不够：component 的 props 在产出 schema 里是
+   * `z.record(z.any())`——任何内层值都能过；但写回去的 props 在下一轮解析时
+   * 会被目标块的 schema 拒绝，整块退化成源码。声明了 editValidate 的 spec，
+   * 面板在 schema 校验**之后**追加调用它，返回的字段级报错（键与面板
+   * errors 一致，可用 `props.${field}` 指向委托层字段）与 schema 报错合并
+   * 展示、同样拦住保存。返回 null / 空对象 = 通过。
+   */
+  editValidate?: (draft: Record<string, unknown>) => Record<string, string> | null;
 
   /**
    * 编辑面板底部的追问引导（docs/块编辑方案.md §8-3）：可编辑面收窄后，
@@ -86,6 +98,12 @@ export interface CustomBlockEditorProps {
   draft: Record<string, unknown>;
   /** 写回一个顶层字段（如 "ops" 整组替换）。面板负责报错清理。 */
   setField: (key: string, next: unknown) => void;
+  /**
+   * 保存闸门产生的字段级报错（key → 消息）。自动表单的键就是字段 key；
+   * 委托编辑这类嵌套形态用 `props.${field}` 指向内层字段。编辑器自行决定
+   * 展示位置（面板的汇总条始终会显示总数）。
+   */
+  errors?: Record<string, string>;
 }
 
 /**

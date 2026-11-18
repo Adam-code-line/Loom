@@ -73,9 +73,15 @@ export function BlockEditPanel({
   function update(key: string, next: unknown) {
     setDraft((prev) => ({ ...prev, [key]: next }));
     setErrors((prev) => {
-      if (!(key in prev)) return prev;
+      // 改动任一字段即清对应报错。委托编辑的报错键是 `props.${field}`
+      //（见 ComponentBlockEditor），用户改内层字段时写回的是顶层 key "props"
+      // ——所以除精确键外，还要清掉以 `key.` 为前缀的嵌套键。
+      const keys = Object.keys(prev).filter(
+        (k) => k === key || k.startsWith(`${key}.`),
+      );
+      if (keys.length === 0) return prev;
       const next = { ...prev };
-      delete next[key];
+      for (const k of keys) delete next[k];
       return next;
     });
   }
@@ -96,6 +102,16 @@ export function BlockEditPanel({
         if (!next[key]) next[key] = issue.message;
       }
       setErrors(next);
+      return;
+    }
+    // 闸 ③（可选）：spec.editValidate——schema 拦不住的"语义层"校验。
+    // 目前只有 component 的委托编辑在用：props 在产出 schema 里是
+    // z.record(z.any())，任何内层值都能过，但写回去会被目标块的 schema
+    // 拒绝、整块退化成源码。报错键约定 `props.${field}`，与委托编辑器的
+    // 展示位对齐（见 ComponentBlockEditor）。
+    const extra = spec.editValidate?.(draft) ?? null;
+    if (extra && Object.keys(extra).length > 0) {
+      setErrors((prev) => ({ ...prev, ...extra }));
       return;
     }
     onSave(diff);
@@ -128,7 +144,7 @@ export function BlockEditPanel({
       </div>
 
       {CustomEditor ? (
-        <CustomEditor draft={draft} setField={update} />
+        <CustomEditor draft={draft} setField={update} errors={errors} />
       ) : (
         <div className="space-y-3">
           {fields.map((field) => (

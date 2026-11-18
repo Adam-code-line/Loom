@@ -78,18 +78,28 @@ export async function getAppearanceCssFor(userId: string): Promise<string | null
 
 /* ── 快照冻结偏好（§6，期⑤）──────────────────────────────────────── */
 
-/** 冻结进快照的形状：scope → 偏好体（只收 block: 前缀，appearance 不冻结——
- *  环境主题是访客自己的，冻结了反而把作者的色板强加给所有人）。 */
+/**
+ * 冻结进快照的形状：scope → 偏好体。范围 = `block:*` + `appearance`。
+ *
+ * appearance 为什么也冻（2026-11-18 修复"分享页主题不是发布时的"）：
+ * 分享页要呈现的是**发布那一刻的样子**——外观换装走 AppearanceSync 消费
+ * store 的 appearance scope，把作者的色板一并冻进去，分享页注入后自动
+ * 呈现，无需新机制。（早期版本只冻 block:* 的"访客环境自决"口径已按
+ * 产品拍板废弃：分享链接是内容的一部分，主题跟着内容走。）
+ */
 export type FrozenPrefs = Record<string, Record<string, unknown>>;
 
 /**
- * 发布快照用：读发布者的全部块偏好并压成一个 JSON 串（Snapshot.prefs /
- * DocSnapshot.prefs 的字段值）。无块偏好返回 null（旧快照该列就是 NULL，
- * 访客走渲染器内置默认）。坏 json 单条降级，不拖死发布。
+ * 发布快照用：读发布者的块偏好 + 外观色板并压成一个 JSON 串
+ * （Snapshot.prefs / DocSnapshot.prefs 的字段值）。无任何可冻偏好返回 null
+ * （旧快照该列就是 NULL，访客走渲染器内置默认）。坏 json 单条降级，不拖死发布。
  */
 export async function freezeBlockPrefsJson(userId: string): Promise<string | null> {
   const rows = await prisma.userPref.findMany({
-    where: { userId, scope: { startsWith: "block:" } },
+    where: {
+      userId,
+      OR: [{ scope: { startsWith: "block:" } }, { scope: "appearance" }],
+    },
     select: { scope: true, json: true },
   });
   const prefs: FrozenPrefs = {};
@@ -104,14 +114,15 @@ export async function freezeBlockPrefsJson(userId: string): Promise<string | nul
   return Object.keys(prefs).length > 0 ? JSON.stringify(prefs) : null;
 }
 
-/** 分享页用：解析快照冻结串（不信任存储内容：非对象/坏 json/非 block scope 全滤掉）。 */
+/** 分享页用：解析快照冻结串（不信任存储内容：非对象/坏 json/范围外 scope 全滤掉）。 */
 export function parseFrozenPrefs(json: string | null | undefined): FrozenPrefs {
   if (!json) return {};
   try {
     const v = JSON.parse(json) as Record<string, unknown>;
     const out: FrozenPrefs = {};
     for (const [k, val] of Object.entries(v)) {
-      if (k.startsWith("block:") && val && typeof val === "object" && !Array.isArray(val)) {
+      const allowed = k === "appearance" || k.startsWith("block:");
+      if (allowed && val && typeof val === "object" && !Array.isArray(val)) {
         out[k] = val as Record<string, unknown>;
       }
     }

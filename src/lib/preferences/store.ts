@@ -42,6 +42,13 @@ interface PrefsState {
   hydrate: () => Promise<void>;
   /** 分享页注入冻结偏好（与 hydrate 互斥，frozen 优先）。 */
   freeze: (prefs: Record<string, Record<string, unknown>>) => void;
+  /**
+   * 离开分享页时解除冻结（FrozenPrefsSync 卸载时调）。**必须配对**：
+   * store 是模块级单例，App Router 内导航不重载模块——只 freeze 不解冻，
+   * 用户从分享页回到自己的页面后 hydrate 会被永久拦死，自己的偏好再也
+   * 拉不进来（整个应用"被冻结"的故障，2026-11-18 修复）。
+   */
+  unfreeze: () => void;
   setPref: (scope: string, value: Record<string, unknown>) => Promise<void>;
   clearPref: (scope: string) => Promise<void>;
 }
@@ -70,6 +77,9 @@ export const usePrefsStore = create<PrefsState>()((set, get) => ({
   /** 分享页挂载时注入快照冻结的作者偏好（§6）。只在客户端 effect 里调——
    *  服务端渲染期间 setState 会污染模块级单例（跨请求串偏好），见规矩①。 */
   freeze: (prefs) => set({ prefs, frozen: true, loaded: true }),
+
+  /** 回自己的页面：清掉冻结态，hydrate 通路恢复（重置成"未加载"）。 */
+  unfreeze: () => set({ prefs: {}, frozen: false, loaded: false }),
 
   setPref: async (scope, value) => {
     const before = get().prefs;
@@ -111,9 +121,18 @@ export function usePref(scope: string): Record<string, unknown> | undefined {
   return usePrefsStore((s) => s.prefs[scope]);
 }
 
-/** 登录后 hydrate 一次（幂等）；放 useSyncExternalStore 外面跑，失败静默降级。 */
+/**
+ * 登录后 hydrate 一次（幂等）；放 useSyncExternalStore 外面跑，失败静默降级。
+ *
+ * 订阅 `frozen / loaded` 而不是只依赖 `enabled`：从分享页回到应用内页面时
+ * FrozenPrefsSync 的卸载清理会 unfreeze（loaded 归 false），本钩子要能
+ * **重新触发** hydrate——否则用户自己的偏好永远拉不回来（正是 2026-11-18
+ * "文档页被冻结"故障的第二半）。hydrate 自身幂等，重复触发无害。
+ */
 export function useHydratePreferences(enabled: boolean): void {
+  const frozen = usePrefsStore((s) => s.frozen);
+  const loaded = usePrefsStore((s) => s.loaded);
   useEffect(() => {
-    if (enabled) void usePrefsStore.getState().hydrate();
-  }, [enabled]);
+    if (enabled && !frozen && !loaded) void usePrefsStore.getState().hydrate();
+  }, [enabled, frozen, loaded]);
 }

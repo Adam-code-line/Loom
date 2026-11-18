@@ -64,17 +64,22 @@ export default async function DocPage({
   }
 
   const doc = toDoc(row);
+  const isOwner = row.ownerId === user.id;
 
   // 来源会话用来显示一个标题：sourceConversationId 不是外键，
   // 会话被删了这条链接指向的页面会自己给"会话不存在"，这里不做额外判断。
   // 闭环说明：文档 → 会话的跳转入口有两处——页头「回到对话」按钮（显式）
-  // 与标题下元信息行的"来源：xxx"（低调）；草稿与正式文档共用本页，两处都对两者生效。
-  const source = doc.sourceConversationId
-    ? await prisma.conversation.findUnique({
-        where: { id: doc.sourceConversationId },
-        select: { id: true, title: true },
-      })
-    : null;
+  // 与标题下元信息行的"来源：xxx"（低调）；草稿与正式文档共用本页。
+  // **仅 owner 渲染、仅 owner 查标题**（团队协作 P0 修正）：对话始终私有
+  // （方案 §3.2），接收者开 /c/<来源id> 必然"会话不存在"——入口跟着权限走；
+  // 会话标题对接收者也不可查（泄漏 owner 私有会话的标题）。
+  const source =
+    doc.sourceConversationId && isOwner
+      ? await prisma.conversation.findUnique({
+          where: { id: doc.sourceConversationId },
+          select: { id: true, title: true },
+        })
+      : null;
 
   return (
     <div className="min-h-screen bg-transparent">
@@ -101,8 +106,9 @@ export default async function DocPage({
 
           <div className="flex items-center gap-1.5">
             {/* 回到对话是文档页的高频动作，单独成键（不收进菜单）；
-                其余低频动作收进两个弹出菜单（DocShare / DocMoreMenu），样式统一不堆叠。 */}
-            {doc.sourceConversationId ? (
+                其余低频动作收进两个弹出菜单（DocShare / DocTeamShare / DocMoreMenu）。
+                仅 owner：接收者没有来源会话的访问权（对话私有），入口不渲染。 */}
+            {doc.sourceConversationId && isOwner ? (
               <Link
                 href={`/c/${doc.sourceConversationId}`}
                 title={
@@ -142,7 +148,7 @@ export default async function DocPage({
           <span>更新于 {formatRelativeTime(doc.updatedAt)}</span>
           <span aria-hidden>·</span>
           <TagEditor id={doc.id} tags={doc.tags} />
-          {doc.sourceConversationId ? (
+          {doc.sourceConversationId && isOwner ? (
             <>
               <span aria-hidden>·</span>
               <span>

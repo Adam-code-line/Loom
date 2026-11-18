@@ -95,6 +95,14 @@ check(
   "chat 注入链用 loadVisibility 预取团队（Prisma 路需要）",
   readFileSync("src/lib/chat/context-pack.ts", "utf8").includes("loadVisibility"),
 );
+// 接收者视角的入口收敛：来源会话是 owner 私有的（对话始终私有，§3.2），
+// 「回到对话」按钮 / 「来源：」行 / 会话标题查询都必须门在 isOwner 后——
+// 否则接收者点入口撞"会话不存在"404，标题查询还泄漏 owner 私有会话名。
+const docDetailSrc = readFileSync("src/app/docs/[id]/page.tsx", "utf8");
+check(
+  "文档页来源入口与标题查询仅 owner（doc.sourceConversationId && isOwner）",
+  (docDetailSrc.match(/doc\.sourceConversationId && isOwner/g) ?? []).length >= 3,
+);
 
 /* ── 3. 个人视图不被污染 ───────────────────────────────────── */
 const listSrc = readFileSync("src/app/api/documents/route.ts", "utf8");

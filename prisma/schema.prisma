@@ -69,6 +69,8 @@ model Session {
   userAgent String?
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// organization 插件的"当前激活团队"（切换团队上下文时插件写入；未激活为空）。
+  activeOrganizationId String?
 
   @@index([userId])
 }

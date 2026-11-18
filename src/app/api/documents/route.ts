@@ -3,15 +3,24 @@ import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { docWriteData, toDoc, toDocSummary } from "@/lib/db-mappers";
 import { scheduleSemantics } from "@/lib/context/semantics";
-import { composeDraft, composeConversationDraft, conversationSection, mergeIntoDoc, appendSection } from "@/lib/documents/compose";
+import { composeDraft, composeConversationDraft, conversationSection, mergeIntoDoc, appendSection, titleFromAnswer } from "@/lib/documents/compose";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { searchDocumentIds } from "@/lib/documents/search";
 import { createDoc } from "@/lib/documents/types";
 import type { Doc } from "@/lib/documents/types";
+import { scanBlockSpans } from "@/lib/chat/blocks-parser";
 
 /**
  * GET  /api/documents?q=   文档列表（不含正文，只给摘要）
- * POST /api/documents      从一条消息「存为文档」
+ * POST /api/documents      存为文档（四种形态，按 body 字段分派）：
+ *
+ *   1. { conversationId }         整会话定稿（增量补全）
+ *   2. { messageId }              整条回答定稿
+ *   3. { messageId, blockId }     单块定稿（工件退役 §7.1 的块级补位：
+ *                                 服务端按 blockId 定位原始围栏保真入库，
+ *                                 去重键 messageId#blockId，同消息多块可分别进同一草稿）
+ *   4. { title, content }         直接写入（工件转文档等迁移路径的落库点，
+ *                                 内容由调用方给齐，服务端只做归属/非空校验）
  *
  * 为什么定稿放在服务端：标题、提问取舍、Inbox 去重都要读库
  * （这条消息的 role、它的上一条用户消息、这个会话已有的草稿），
@@ -25,6 +34,26 @@ export const dynamic = "force-dynamic";
 
 /** 列表上限：个人文档规模，一屏够用；真要分页是 P2 的事。 */
 const LIST_LIMIT = 200;
+
+/**
+ * 直接写入的落库（形态④）：与定稿同款（建稿 → 版本快照 → 语义调度）。
+ * 由 to-document 端点与块级迁移路径共用，规则不抄两份。
+ */
+async function createDocumentDirect(
+  userId: string,
+  title: string,
+  content: string,
+): Promise<Doc> {
+  const doc = createDoc({
+    title: title.trim().slice(0, 40) || "未命名文档",
+    content,
+    inbox: false,
+  });
+  const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: userId } });
+  await snapshotDocument(row.id, "定稿", userId);
+  scheduleSemantics(row.id, 0);
+  return toDoc(row);
+}
 
 export const GET = route(async (req: Request): Promise<Response> => {
   const user = await requireUser(req);
@@ -73,16 +102,36 @@ export const POST = route(async (req: Request): Promise<Response> => {
   const body = (await readJson(req)) as Partial<{
     messageId: string;
     conversationId: string;
+    blockId: string;
+    title: string;
+    content: string;
     inbox: boolean;
     includePrompt: boolean;
   }> | null;
+
+  // === 形态④：直接写入（工件转文档等迁移路径）。 ===
+  if (body && typeof body.content === "string" && !body.messageId && !body.conversationId) {
+    const content = body.content.trim();
+    if (!content) return jsonError("content 不能为空", 422);
+    const doc = await createDocumentDirect(
+      user.id,
+      typeof body.title === "string" ? body.title : "未命名文档",
+      content,
+    );
+    return Response.json({ document: doc }, { status: 201 });
+  }
+
+  // === 形态③：单块定稿（块级「存为文档」）。 ===
+  if (body && typeof body.messageId === "string" && typeof body.blockId === "string") {
+    return saveSingleBlock(user.id, body.messageId, body.blockId, body.inbox ?? true);
+  }
 
   if (
     !body ||
     (typeof body.messageId !== "string" && typeof body.conversationId !== "string")
   ) {
     return jsonError(
-      "缺少必要字段：messageId（单条定稿）或 conversationId（整会话定稿）",
+      "缺少必要字段：messageId（单条定稿）/ conversationId（整会话定稿）/ content（直接写入）",
     );
   }
 
@@ -264,3 +313,87 @@ export const POST = route(async (req: Request): Promise<Response> => {
   scheduleSemantics(row.id, 0);
   return Response.json({ document: toDoc(row) }, { status: 201 });
 });
+
+/**
+ * 形态③：单块定稿（工件退役 §7.1 的块级「存为文档」落库）。
+ *
+ * 按 blockId 定位块的**原始围栏**（scanBlockSpans 的 raw 保真入库）——
+ * 块 id 是确定性的（blk_<kind>_<offset>，偏移相对该消息），服务端重解析
+ * 就能找回去，客户端不用传原文。已知的去重口径（注释在案，不静默处理）：
+ *   - 整条消息已存过（sourceMessageIds 命中 messageId）→ 再存单块视为已收，
+ *     不重复追加；
+ *   - 反向（先存单块再存整条）整条分支只查 messageId 键，会把已收的块再灌
+ *     一遍——P0 接受该限制（块级键是 P0 新增，历史草稿里不存在）。
+ */
+async function saveSingleBlock(
+  userId: string,
+  messageId: string,
+  blockId: string,
+  inbox: boolean,
+): Promise<Response> {
+  const message = await prisma.message.findFirst({
+    where: { id: messageId, conversation: { ownerId: userId } },
+    include: { conversation: { select: { id: true, title: true } } },
+  });
+  if (!message) return jsonError(`消息不存在：${messageId}`, 404);
+
+  const spans = scanBlockSpans(message.content);
+  const span = spans.find((s) => (s.kind ? `blk_${s.kind}_${s.start}` : `blk_md_${s.start}`) === blockId);
+  if (!span) {
+    return jsonError("块不存在：消息内容可能已经变过，刷新后再试", 404);
+  }
+  const section = span.raw.trim();
+  if (!section) return jsonError("这一块没有可保存的内容", 422);
+
+  // 草稿去重键：messageId#blockId（同一条消息的多个块可分别进同一份草稿）。
+  const blockKey = `${messageId}#${blockId}`;
+  if (inbox) {
+    const existing = await prisma.document.findFirst({
+      where: { ownerId: userId, inbox: true, sourceConversationId: message.conversationId },
+      orderBy: { updatedAt: "desc" },
+    });
+
+    if (existing) {
+      const prevIds = JSON.parse(existing.sourceMessageIds) as string[];
+      // 整条消息已经存过：内容已在草稿里，单块再存不再追加。
+      if (prevIds.includes(messageId) || prevIds.includes(blockKey)) {
+        return Response.json({ document: toDoc(existing), appended: false });
+      }
+      const merged = mergeIntoDoc(
+        { content: existing.content, sourceMessageIds: prevIds },
+        blockKey,
+        section,
+      );
+      const next: Doc = {
+        ...toDoc(existing),
+        content: merged.content,
+        sourceMessageIds: merged.sourceMessageIds,
+      };
+      const write = docWriteData(next);
+      const row = await prisma.document.update({
+        where: { id: existing.id },
+        data: {
+          content: write.content,
+          blocks: write.blocks,
+          searchText: write.searchText,
+          sourceMessageIds: write.sourceMessageIds,
+        },
+      });
+      return Response.json({ document: toDoc(row), appended: true }, { status: 201 });
+    }
+  }
+
+  // 没有草稿 → 新建一份。标题取块内容，取不到用会话标题兜底（titleFromAnswer
+  // 会滤掉围栏行/JSON 行，纯块内容不会取到 "chart" 这种垃圾标题）。
+  const doc = createDoc({
+    title: titleFromAnswer(section, message.conversation.title || "未命名文档"),
+    content: section,
+    inbox,
+    sourceConversationId: message.conversation.id,
+    sourceMessageIds: [blockKey],
+  });
+  const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: userId } });
+  await snapshotDocument(row.id, "定稿", userId);
+  scheduleSemantics(row.id, 0);
+  return Response.json({ document: toDoc(row) }, { status: 201 });
+}

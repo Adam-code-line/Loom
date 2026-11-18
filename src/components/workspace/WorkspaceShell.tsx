@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, Trash2 } from "lucide-react";
+import { ArrowLeft, FileOutput, Layers, Loader2, Trash2 } from "lucide-react";
 
 import { LogoMark } from "@/components/brand/Logo";
 
@@ -47,6 +47,35 @@ export function WorkspaceShell({
   const router = useRouter();
   const [removing, setRemoving] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [converting, setConverting] = useState(false);
+
+  /**
+   * 一键转文档（§7.2 期⑤）：存量工件迁移到文档体系的出口。服务端
+   * 序列化 → 建文档 → **删工件**（用户拍板转完即删）一个事务完成。
+   * 已发布工件的分享链接会随删除级联失效——发布过就先确认。
+   */
+  async function toDocument() {
+    if (converting || !artifact) return;
+    const published = Boolean(artifact.shareId || artifact.publishedAt);
+    const msg = published
+      ? `把「${artifact.name}」转成文档并删除该工件？注意：它已发布，分享链接会随之失效。`
+      : `把「${artifact.name}」转成文档并删除该工件？内容会原样搬进文档。`;
+    if (!window.confirm(msg)) return;
+    setConverting(true);
+    try {
+      const res = await fetch(`/api/artifacts/${artifact.id}/to-document`, { method: "POST" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { document?: { id?: string } };
+      if (!data.document?.id) throw new Error("服务端没有返回文档 id");
+      router.push(`/docs/${data.document.id}`);
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "转换失败");
+      setConverting(false);
+    }
+  }
 
   if (!artifact) {
     return (
@@ -60,7 +89,7 @@ export function WorkspaceShell({
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             它可能已被删除，或者链接不完整。工件是从对话里收藏来的——
-            回到对话，让 AI 产出内容，再点块上的「转工件」即可。
+            该入口已退役，现在回到对话用「存为文档」沉淀内容即可。
           </p>
           <Link
             href="/c/new"
@@ -121,25 +150,20 @@ export function WorkspaceShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="hidden sm:inline">主题</span>
-              <select
-                value={artifact.themeId}
-                onChange={(e) =>
-                  updateArtifact(artifact.id, (prev) => ({
-                    ...prev,
-                    themeId: e.target.value,
-                  }))
-                }
-                className="cursor-pointer rounded-lg border border-foreground/12 bg-card px-2 py-1 text-xs text-foreground shadow-panel outline-none focus:border-primary/60"
-              >
-                {PREVIEW_THEMES.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <button
+              type="button"
+              onClick={() => void toDocument()}
+              disabled={converting}
+              title="把整个工件转成一篇文档并删除该工件（存量迁移出口；已发布的分享链接会随之失效）"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-foreground/12 bg-card px-2 py-1.5 text-xs font-medium text-foreground shadow-panel transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-50"
+            >
+              {converting ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <FileOutput className="size-3.5" />
+              )}
+              转为文档
+            </button>
 
             <PublishControl artifactId={artifact.id} />
 
@@ -160,8 +184,8 @@ export function WorkspaceShell({
       <main className="min-h-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-3xl px-4 py-6">
           <p className="mb-4 text-xs text-muted-foreground">
-            这一页只是存住你从对话里收藏的块：想加内容就回到对话，
-            让 AI 产出后点块上的「转工件」。
+            存量工件仓库（工件入口已退役，不再新增）：右上角「转为文档」
+            可把这里的内容迁进文档体系。
           </p>
 
           {artifact.blocks.length === 0 ? (

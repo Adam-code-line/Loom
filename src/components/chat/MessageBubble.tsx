@@ -6,7 +6,7 @@ import { parseBlocks } from "@/lib/chat/blocks-parser";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import { useBlockContext } from "@/components/render/block-context";
 import { ThinkingIndicator } from "./ThinkingIndicator";
-import { MessageCopyButton, MessageToArtifactButton, MessageToDocButton } from "./BlockActions";
+import { MessageCopyButton, MessageToDocButton } from "./BlockActions";
 import { AskPanel } from "./AskPanel";
 import { ChatBlock, MessageBlockContext } from "./ChatBlock";
 import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
@@ -155,14 +155,14 @@ function AssistantBody({
               {blocks.map((b) => (
                 // ChatBlock 一个块一层 group/block：悬停只亮"这一块"的操作条，
                 // 不会整条消息一起亮起来。单块（纯文字回复）同样走它——
-                // 一段话也能就地编辑、也能单独存成工件。
+                // 一段话也能就地编辑、也能单独存成文档。
                 <ChatBlock key={b.id} block={b} />
               ))}
             </div>
             {!message.done && (
               <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-foreground/40 align-middle" />
             )}
-            {/* 动作行：复制原文 / 追问（整段）/ 存成文档 / 转工件。
+            {/* 动作行：复制原文 / 追问（整段）/ 存成文档。
                 只有回答定型后才给——流式途中存下来的是半句话。
                 整行悬浮浮现（group/msg）：动作是低频的，常驻会一直抢视觉；
                 追问面板打开时强制常亮且挂 `.block-aside`（气泡左移的标记，
@@ -190,7 +190,6 @@ function AssistantBody({
                   </button>
                 ) : null}
                 <MessageToDocButton messageId={message.id} />
-                <MessageToArtifactButton blocks={blocks} />
                 {asking ? (
                   <div className="panel-pop absolute right-0 top-8 z-30 w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:top-0 2xl:ml-6 2xl:w-full">
                     <AskPanel

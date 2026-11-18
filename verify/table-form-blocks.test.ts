@@ -7,12 +7,13 @@
  *   1. ```table / ```form 围栏能被解析成对应块（协议层 id 被重写成偏移 id）
  *   2. 目录：table 是页面积木（进 layout 清单），form 不是
  *   3. 就地编辑：两种块的可编辑属性都不含 kind / id；回写能生效
- *   4. 转工件：table → table 区块；form → 放弃（页面里没有接收方）
+ *   4. 序列化保真：table 节点经 serializeArtifactToMarkdown 还原后可重新解析
+ *      （工件退役后的迁移通道口径，§7.2）
  *   5. 提示词里教了模型怎么用
  */
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { editableProps, patchBlockContent } from "../src/lib/chat/block-patch";
-import { draftFromBlock } from "../src/lib/artifacts/promote";
+import { serializeArtifactToMarkdown } from "../src/lib/artifacts/serialize";
 import { getBlock } from "../src/lib/extensions/registry";
 import { listLayoutBlockEntries } from "../src/lib/chat/block-catalog";
 import { zodToFields } from "../src/lib/schema/inspector-fields";
@@ -136,15 +137,22 @@ check(
     ?.title === "改过的标题",
 );
 
-// ── 4. 转工件 ──────────────────────────────────────────────────
-const tableDraft = draftFromBlock(table!);
+// ── 4. 序列化保真（工件退役后的迁移通道口径）────────────────────
+// 转工件链路已退役（§7.1）；改锁 serializeArtifactToMarkdown 的还原质量：
+// 工件节点（props = 块 payload 去 kind/id）序列化回围栏后必须能原样解析回来。
+const { kind: _k, id: _i, ...tableProps } = table as unknown as Record<string, unknown>;
+const tableFence = serializeArtifactToMarkdown([
+  { id: "blk_table_0", kind: "table", props: tableProps },
+]);
+const reparsed = parseBlocks(tableFence).find((b) => b.kind === "table") as
+  | { title?: string; data?: unknown[] }
+  | undefined;
 check(
-  "table 能转成工件区块",
-  tableDraft?.blocks?.[0]?.kind === "table" &&
-    !("id" in (tableDraft?.blocks?.[0]?.props as Record<string, unknown>)),
-  tableDraft?.name,
+  "表格工件节点序列化后能重新解析出 table 块（标题与数据都在）",
+  reparsed?.title === (table as unknown as { title?: string }).title &&
+    Array.isArray(reparsed?.data) &&
+    reparsed?.data?.length === (table as unknown as { data?: unknown[] }).data?.length,
 );
-check("form 不转工件", draftFromBlock(form!) === null);
 
 // ── 5. 提示词 ──────────────────────────────────────────────────
 const prompt = buildChatSystemPrompt();

@@ -79,6 +79,16 @@ export interface BlockContextValue {
    * 缺省按 "shared" 处理：所有既有 Provider 调用点不传也自动安全。
    */
   surface?: "chat" | "document" | "shared";
+
+  /**
+   * 块所在的对话消息 id（工件退役 §7.1，期⑤）。
+   *
+   * 块级「存为文档」要用它定位服务端的源消息（块的原始围栏按
+   * messageId#blockId 去重进会话草稿）。对话流由 MessageBlockContext
+   * 绑定；文档页 / 预览 / 分享页不传——没有源消息，块级存文档按钮
+   * 自然不渲染（与 sendFollowUp 同款降级）。
+   */
+  messageId?: string;
 }
 
 /** 默认上下文：什么都做不了。用于工作台预览 / 分享页 / SSR。 */

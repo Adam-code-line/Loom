@@ -1,41 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, Check, Copy, FilePlus2, FileStack, Loader2, MessageSquareText, Pencil, X } from "lucide-react";
+import { Check, Copy, FilePlus2, FileStack, Loader2, MessageSquareText, Pencil, X } from "lucide-react";
 
-import { createAndSave } from "@/lib/artifacts/store";
-import { draftFromBlock, draftFromBlocks } from "@/lib/artifacts/promote";
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
-import type { Artifact } from "@/lib/artifacts/types";
+import { useBlockContext } from "@/components/render/block-context";
 
 /**
- * 对话里"块"的操作入口：转成工件（去工作台编辑、复用）。
+ * 对话里"块"的操作入口（工件退役 §7.1 后的形态）：
  *
- * 这是本项目的核心主张：对话不是终点，里面的每一块（一段话、一张图）
- * 都是可复用的积木——能单独存成工件、能在工作台里改、能被页面引用。
+ *   - 编辑 / 追问：就地交互（与块编辑方案共用）；
+ *   - 存为文档：把**这一块**的原始围栏存进本会话的文档草稿（messageId
+ *     由 BlockContext 提供；预览 / 分享页没有源消息，按钮自然不渲染）。
  *
- * 注意这里**不是**"导出成一个页面文件"：转出来的仍然是同样的块，
- * 保持对话里原本的样子与尺寸，只是换了个容器（工件），
- * 以便单独编辑和复用。
+ * 「转工件」入口已退役：收藏与沉淀统一走文档（原工件能力里唯一不重叠的
+ * "页面级主题"随 themeId 迁移一并退役，见方案 §7.3）。
  */
-
-/** 落库 + 跳转工作台。跳转前必须等 POST 完成：工作台是按 id 查库的。 */
-function usePromote() {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-
-  async function promote(draft: Partial<Artifact> | null): Promise<void> {
-    if (!draft || busy) return;
-    setBusy(true);
-    // 跳转后本组件会被卸载，所以这里不需要再 setBusy(false)；
-    // 保持 busy 可以挡住跳转途中的重复点击。
-    const artifact = await createAndSave(draft);
-    router.push(`/workspace/${artifact.id}`);
-  }
-
-  return { busy, promote };
-}
 
 const CHIP =
   "inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card/95 px-1.5 py-1 text-[11px] font-medium text-foreground shadow-panel backdrop-blur transition hover:border-foreground/25 disabled:cursor-not-allowed disabled:opacity-45";
@@ -135,15 +116,13 @@ export function BlockActions({
   /** 当前环境支持追问面板时才传（预览 / 分享页没有对话可发，不渲染按钮）。 */
   onToggleAsk?: () => void;
 }) {
-  const { busy, promote } = usePromote();
+  const ctx = useBlockContext();
 
-  // artifact 块自带「提升为工件」入口，不再叠一层；pending 还没成型、degraded
+  // artifact 块走自己的「存为文档」入口；pending 还没成型、degraded
   // 是解析失败的提示卡，两者都无从转换（也不能编辑）。
   if (block.kind === "artifact" || block.kind === "pending" || block.kind === "degraded") {
     return null;
   }
-
-  const draft = draftFromBlock(block);
 
   return (
     // 展开编辑/追问面板时保持常亮：否则鼠标一移开，面板还在、按钮却消失了。
@@ -192,40 +171,80 @@ export function BlockActions({
         </button>
       ) : null}
 
+      {ctx.messageId ? <BlockToDocButton block={block} messageId={ctx.messageId} /> : null}
+    </div>
+  );
+}
+
+/**
+ * 单块「存为文档」（§7.1 补位）：把这一块的**原始围栏**存进本会话的
+ * 文档草稿。服务端按 messageId 重解析消息、按 blockId 定位原始 span——
+ * 保真入库，不重新序列化（就地编辑过的块，用户改的就是原文）。
+ */
+function BlockToDocButton({ block, messageId }: { block: ParsedBlock; messageId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageId, blockId: block.id, inbox: true }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { document?: { id?: string } };
+      if (!data.document?.id) throw new Error("服务端没有返回文档 id");
+      router.push(`/docs/${data.document.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "保存失败");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1">
       <button
         type="button"
-        onClick={() => void promote(draft)}
-        disabled={!draft || busy}
-        title={
-          draft
-            ? "把这一块单独存成工件，去工作台编辑与复用"
-            : "这一块还无法折算成工件（内容为空或区块未注册）"
-        }
+        onClick={() => void save()}
+        disabled={busy}
+        title="把这一块单独存进本会话的文档草稿（原文原样入库，可在文档页移出草稿正式化）"
         className={CHIP}
       >
         {busy ? (
           <Loader2 className="size-3 animate-spin" />
         ) : (
-          <ArrowUpRight className="size-3" />
+          <FilePlus2 className="size-3" />
         )}
-        转工件
+        存为文档
       </button>
-    </div>
+      {error ? (
+        <span className="mt-2 max-w-40 truncate text-[11px] text-destructive" title={error}>
+          {error}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
 /**
  * 整条回答 → 文档（P0 的核心入口）。
  *
- * 与「转工件」的分工：
- *   - 转工件 = 把块收进一个**页面**（带主题、可发布、逐块精修）；
- *   - 存为文档 = 把这条回答的**原文**存成一篇稿子（markdown + 围栏，可搜索、可导出）。
+ * 存为文档 = 把这条回答的**原文**存成一篇稿子（markdown + 围栏，可搜索、可导出）。
+ * 工件退役后（§7.1）它是消息级唯一的"沉淀"入口；块级的同款按钮见 BlockActions。
  *
  * 第一次点会建一份**本会话的草稿**（inbox），之后在同一会话里再点会**追加**进那份
  * （服务端按 messageId 去重，重复点不会灌两遍）。草稿在 /docs 里单独一组，
  * 觉得可以了就点「移出草稿」正式化（决策 #1：隐式收集篮 + 显式定稿）。
  *
- * 为什么跳转：与「转工件」保持一致，用户点完要能看到结果；留在对话里
+ * 为什么跳转：与其它保存动作保持一致，用户点完要能看到结果；留在对话里
  * 只能弹一句"已保存"，还得自己去列表里找。
  */
 export function MessageToDocButton({ messageId }: { messageId: string }) {
@@ -348,35 +367,3 @@ export function ConversationToDocButton({
   );
 }
 
-/**
- * 整条消息 → 一个工件（多个块）。
- *
- * 文字变 text 区块、图表变 chart 区块，按对话里的顺序拼起来，
- * 每块保持原本的渲染尺寸——所以得到的是"一组可在页面里展示的块"，
- * 而不是把一段对话压成一个整页文件。
- *
- * 至少 2 个区块才出现：只有 1 块时，用块级那个「转工件」就够了。
- */
-export function MessageToArtifactButton({ blocks }: { blocks: ParsedBlock[] }) {
-  const { busy, promote } = usePromote();
-  const draft = useMemo(() => draftFromBlocks(blocks), [blocks]);
-
-  if (!draft || (draft.blocks?.length ?? 0) < 2) return null;
-
-  return (
-    <button
-      type="button"
-      onClick={() => void promote(draft)}
-      disabled={busy}
-      title="把这条回复里的文字与图表按原顺序收集成工件，可在工作台里逐块编辑"
-      className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
-    >
-      {busy ? (
-        <Loader2 className="size-3 animate-spin" />
-      ) : (
-        <ArrowUpRight className="size-3" />
-      )}
-      整条转工件
-    </button>
-  );
-}

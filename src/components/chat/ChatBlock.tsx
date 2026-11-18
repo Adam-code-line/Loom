@@ -154,6 +154,7 @@ export function MessageBlockContext({
   const value = useMemo<BlockContextValue>(
     () => ({
       ...parent,
+      messageId,
       patch: (blockId, props) => onPatchBlock?.(messageId, blockId, props),
       canPatch: Boolean(onPatchBlock),
       streaming: streaming ?? parent.streaming,

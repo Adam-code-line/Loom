@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 
 import type { Artifact, ArtifactBlockNode } from "./types";
-import { createArtifact } from "./types";
 
 /**
  * 工件仓库（浏览器侧缓存 + 服务端持久化）。
@@ -181,31 +180,6 @@ function scheduleSave(id: string) {
       void flushArtifact(id);
     }, SAVE_DELAY_MS),
   );
-}
-
-/**
- * 新建工件并落库。
- * 先本地入缓存并返回 id，调用方可以立刻跳转到工作台；写库在后台完成。
- */
-export async function createAndSave(
-  partial?: Partial<Artifact>,
-): Promise<Artifact> {
-  const artifact = createArtifact(partial);
-  replace(artifact);
-  loaded = true;
-  emit();
-
-  const data = await request<{ artifact: Artifact }>("/api/artifacts", {
-    method: "POST",
-    body: JSON.stringify(artifact),
-  });
-  // 服务端可能规范化了字段（比如空名字兜底），以它返回的为准。
-  if (data?.artifact) {
-    replace(data.artifact);
-    lastSavedAt = Date.now();
-    emit();
-  }
-  return getArtifact(artifact.id) ?? artifact;
 }
 
 /**

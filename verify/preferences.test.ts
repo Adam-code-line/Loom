@@ -1,0 +1,59 @@
+import { readFileSync } from "node:fs";
+
+import { check } from "./_harness";
+
+/* ── 偏好层（块个性化定制方案 §12.5，期②）────────────────────────── */
+
+// scope 语法是纯函数，直接跑行为断言；其余（API/存储/store）静态锁关键口径。
+import { isValidPrefScope } from "@/lib/preferences/server";
+
+check("scope 白名单：appearance 通过", isValidPrefScope("appearance"));
+check("scope 白名单：block:<kind> 通过（连字符/下标/数字）", isValidPrefScope("block:scene3d") && isValidPrefScope("block:form"));
+check("scope 白名单：自由串 / 冒号注入 / 大写拒绝", !isValidPrefScope("chart") && !isValidPrefScope("block:a/b") && !isValidPrefScope("Block:chart"));
+
+/* ── 存储与 API 口径 ─────────────────────────────────────────────── */
+const serverSrc = readFileSync("src/lib/preferences/server.ts", "utf8");
+check(
+  "写路径整份覆盖 + version 自增（字段级合并语义归调用方）",
+  serverSrc.includes("update: { json, version: { increment: 1 } }"),
+);
+check("唯一键(userId, scope) 在 schema（一张表两个用途）", readFileSync("prisma/schema.prisma", "utf8").includes("@@unique([userId, scope])"));
+check("手写纯增量迁移存在（不 migrate dev / 不 db push）", readFileSync("prisma/migrations/20261118150000_user_pref/migration.sql", "utf8").includes("CREATE TABLE IF NOT EXISTS \"UserPref\""));
+
+const apiSrc = readFileSync("src/app/api/prefs/route.ts", "utf8");
+check("GET 全量下发 + 坏 json 单条降级不拖死响应", apiSrc.includes("getUserPrefs") && apiSrc.includes("单条坏 json 降级"));
+const scopeApiSrc = readFileSync("src/app/api/prefs/[scope]/route.ts", "utf8");
+check(
+  "PUT 校验 json 必须是对象 + scope 非法 400 + DELETE 清除",
+  scopeApiSrc.includes("json 字段必须是对象") && scopeApiSrc.includes("jsonError") && scopeApiSrc.includes("DELETE"),
+);
+
+/* ── zustand store 三条规矩（方案 §12.4）────────────────────────── */
+const storeSrc = readFileSync("src/lib/preferences/store.ts", "utf8");
+check(" zustand create（v5 函数式调用）", storeSrc.includes('create<PrefsState>()'));
+check(
+  "规矩①：服务端是 source of truth，store 只是渲染合并快照（注释在案）",
+  storeSrc.includes("source of truth") && storeSrc.includes("快照"),
+);
+check(
+  "规矩②：不用 persist（主题真相在 localStorage + DOM class，不存第二份）",
+  storeSrc.includes("不用 persist") && storeSrc.includes("mode.ts"),
+);
+check("规矩③：写路径本地先行（乐观）→ PUT，失败回滚", storeSrc.includes("乐观") && storeSrc.includes("失败回滚"));
+check("消费入口是 selector 订阅（usePref 单 scope，其它偏好变化不重渲染）", storeSrc.includes("export function usePref(scope") && storeSrc.includes("usePrefsStore((s) => s.prefs[scope])"));
+check("hydrate 幂等（loaded 门），失败置 loaded 防止消费点重试打爆接口", storeSrc.includes("if (get().loaded) return") && storeSrc.includes("loaded: true"));
+
+const menuSrc = readFileSync("src/components/auth/UserMenu.tsx", "utf8");
+check("hydrate 挂 UserMenu（唯一出现在所有登录页头的客户端组件）且判登录态", menuSrc.includes("useHydratePreferences(!isPending && Boolean(session?.user))"));
+
+/* ── AppHeader 收编 ─────────────────────────────────────────────── */
+const headerSrc = readFileSync("src/components/layout/AppHeader.tsx", "utf8");
+check("AppHeader 右槽固定 HeaderUserArea（统一入口 + 登录态感知）", headerSrc.includes("<HeaderUserArea />"));
+check("对话页/landing 不强制收编（不为抽而抽，注释在案）", headerSrc.includes("不为抽而抽"));
+const docsPageSrc = readFileSync("src/app/docs/page.tsx", "utf8");
+const docPageSrc = readFileSync("src/app/docs/[id]/page.tsx", "utf8");
+const settingsSrc = readFileSync("src/app/settings/page.tsx", "utf8");
+check(
+  "三个 app 页收编（不再手写 header 壳），对话页留自己的形态",
+  docsPageSrc.includes("<AppHeader") && docPageSrc.includes("<AppHeader") && settingsSrc.includes("<AppHeader") && !readFileSync("src/components/chat/ChatPanel.tsx", "utf8").includes("<AppHeader"),
+);

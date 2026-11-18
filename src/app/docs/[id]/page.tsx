@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
-import { UserMenu } from "@/components/auth/UserMenu";
+import { AppHeader } from "@/components/layout/AppHeader";
 import { DocEditor } from "@/components/docs/DocEditor";
 import { DocMoreMenu } from "@/components/docs/DocMoreMenu";
 import { DocSemanticsPanel } from "@/components/docs/DocSemanticsPanel";
@@ -92,28 +92,21 @@ export default async function DocPage({
 
   return (
     <div className="min-h-screen bg-transparent">
-      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08] print:hidden">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link
-              href="/docs"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-foreground/12 bg-card text-muted-foreground transition hover:text-foreground"
-              title="回到文档列表"
-            >
-              <ArrowLeft className="size-3.5" />
-            </Link>
-            <span className="truncate text-sm font-medium text-foreground">文档</span>
+      <AppHeader
+        back={{ href: "/docs", title: "回到文档列表" }}
+        title="文档"
+        titleExtra={
+          <>
             {doc.inbox ? (
               <span className="shrink-0 rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
                 草稿
               </span>
             ) : null}
-            {doc.pinned ? (
-              <span className="shrink-0 text-[10px] text-brand">置顶</span>
-            ) : null}
-          </div>
-
-          <div className="flex items-center gap-1.5">
+            {doc.pinned ? <span className="shrink-0 text-[10px] text-brand">置顶</span> : null}
+          </>
+        }
+        actions={
+          <>
             {/* 回到对话是文档页的高频动作，单独成键（不收进菜单）；
                 其余低频动作收进两个弹出菜单（DocShare / DocTeamShare / DocMoreMenu）。
                 仅 owner：接收者没有来源会话的访问权（对话私有），入口不渲染。 */}
@@ -144,10 +137,9 @@ export default async function DocPage({
               isOwner={isOwner}
             />
             <ActivityBell />
-            <UserMenu />
-          </div>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       <main className="mx-auto max-w-3xl px-4 py-10">
         <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />

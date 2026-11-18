@@ -7,6 +7,7 @@ import { Check, LogOut, Monitor, Moon, Settings, Sun } from "lucide-react";
 
 import { useTheme } from "@/lib/hooks/use-theme";
 import { authClient } from "@/lib/auth-client";
+import { useHydratePreferences } from "@/lib/preferences/store";
 import type { ThemeMode } from "@/lib/theme/mode";
 
 /**
@@ -29,6 +30,9 @@ export function UserMenu() {
   const router = useRouter();
   const { data: session, isPending } = authClient.useSession();
   const { mode, mounted: themeMounted, setTheme } = useTheme();
+  // 偏好 hydrate：UserMenu 挂在所有登录可见的页头（期②定案），登录后
+  // 拉一次全量偏好写进 zustand store，供块渲染合并消费。
+  useHydratePreferences(!isPending && Boolean(session?.user));
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 

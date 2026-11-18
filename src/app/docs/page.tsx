@@ -2,9 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
-import { ArrowLeft, ChevronLeft, ChevronRight, FileText, MessageSquare, Search, X } from "lucide-react";
-
-import { LogoMark } from "@/components/brand/Logo";
+import { ChevronLeft, ChevronRight, FileText, MessageSquare, Search, X } from "lucide-react";
 import { DocList } from "@/components/docs/DocList";
 import { DocRowActions } from "@/components/docs/DocRowActions";
 import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
@@ -12,7 +10,7 @@ import { prisma } from "@/lib/db";
 import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
 import { sessionUser } from "@/lib/session";
 import { ActivityBell } from "@/components/docs/ActivityBell";
-import { UserMenu } from "@/components/auth/UserMenu";
+import { AppHeader } from "@/components/layout/AppHeader";
 import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { searchDocumentIds } from "@/lib/documents/search";
@@ -249,22 +247,13 @@ export default async function DocsPage({
 
   return (
     <div className="min-h-screen bg-transparent">
-      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08] print:hidden">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="inline-flex size-7 items-center justify-center rounded-lg border border-foreground/12 bg-card text-muted-foreground transition hover:text-foreground"
-              title="回到首页"
-            >
-              <ArrowLeft className="size-3.5" />
-            </Link>
-            <LogoMark size={24} />
-            <span className="text-sm font-medium text-foreground">文档</span>
-            <span className="text-xs text-muted-foreground">{formalTotal} 份</span>
-          </div>
-
-          <div className="flex items-center gap-2">
+      <AppHeader
+        back={{ href: "/", title: "回到首页" }}
+        logo
+        title="文档"
+        titleExtra={<span className="shrink-0 text-xs text-muted-foreground">{formalTotal} 份</span>}
+        actions={
+          <>
             {/* 搜索用原生 GET 表单：回车即提交，URL 可分享、可后退，不需要客户端状态。
                 隐藏字段把当前目录 / 标签带上，否则搜一次就把筛选丢了。 */}
             <form action="/docs" className="relative">
@@ -279,10 +268,9 @@ export default async function DocsPage({
               />
             </form>
             <ActivityBell />
-            <UserMenu />
-          </div>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       <main className="mx-auto max-w-6xl px-4 py-8">
         <div className="grid gap-6 lg:grid-cols-[190px_minmax(0,1fr)]">

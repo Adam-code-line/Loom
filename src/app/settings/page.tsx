@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, Blocks, Palette, Puzzle, User } from "lucide-react";
 
+import { AppHeader } from "@/components/layout/AppHeader";
 import { sessionUser } from "@/lib/session";
 
 /**
@@ -41,20 +42,11 @@ export default async function SettingsPage() {
 
   return (
     <div className="min-h-screen bg-transparent">
-      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08] print:hidden">
-        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/docs"
-              className="inline-flex size-7 items-center justify-center rounded-lg border border-foreground/12 bg-card text-muted-foreground transition hover:text-foreground"
-              title="回到文档列表"
-            >
-              <ArrowLeft className="size-3.5" />
-            </Link>
-            <span className="text-sm font-medium text-foreground">设置</span>
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        back={{ href: "/docs", title: "回到文档列表" }}
+        title="设置"
+        maxWidth="max-w-3xl"
+      />
 
       <main className="mx-auto max-w-3xl px-4 py-10">
         {/* 账号卡：只读展示（better-auth 管理的登录态，应用侧不改字段）。 */}

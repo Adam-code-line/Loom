@@ -453,6 +453,22 @@ model DocumentActivity {
   @@index([targetId, readAt, createdAt])
 }
 
+/// 通用用户偏好（docs/块个性化定制方案.md §12.5）：一张表两个用途，
+/// scope = "appearance"（主题覆写）或 "block:<kind>"（块偏好，对应
+/// §3 的 BlockPrefs.kinds[kind]）。json 是偏好体；version 供导入导出
+/// 与将来的并发控制（偏好是低频小数据，写路径用 last-write-wins）。
+model UserPref {
+  id        String   @id @default(cuid())
+  userId    String
+  scope     String
+  json      String   @default("{}")
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, scope])
+}
+
 /// 文档切片：块围栏天然就是 RAG 的分块结果（docs/上下文系统设计.md §3.3）。
 ///
 /// **派生表，重建式**：content 变了就删掉该文档全部 chunk 重写，不做增量 diff

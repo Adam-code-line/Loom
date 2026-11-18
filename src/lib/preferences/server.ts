@@ -1,0 +1,56 @@
+import { prisma } from "@/lib/db";
+
+/**
+ * 用户偏好的服务端读写层（块个性化定制方案 §12.5）。
+ *
+ * 一张 `UserPref` 表两个用途，scope 区分：
+ *   - "appearance"：主题覆写（品牌色板等，期③的落点）；
+ *   - "block:<kind>"：块偏好（对应方案 §3 的 BlockPrefs.kinds[kind]）。
+ *
+ * 约定：
+ *   - **source of truth 在这张表**；客户端 zustand store（`./store.ts`）
+ *     只是渲染合并需要的快照，规矩见方案 §12.4；
+ *   - 写路径 last-write-wins + version 自增（低频小数据，不上乐观锁，
+ *     方案 §8 拍板；version 供将来导入导出与并发诊断）；
+ *   - scope 校验白名单化：appearance 固定 + block: 前缀 + kind 字符集
+ *     （kind 名来自 builtin-blocks：markdown/chart/canvas/table/form/
+ *     component/scene3d 全部落在这个集合里）。
+ */
+
+/** scope 语法：appearance 或 block:<kind>。 */
+export function isValidPrefScope(scope: string): boolean {
+  return scope === "appearance" || /^block:[a-z0-9_-]+$/.test(scope);
+}
+
+export interface PrefRow {
+  scope: string;
+  json: string;
+  version: number;
+}
+
+/** 该用户全部偏好（登录后 hydrate 用，一次拿齐）。 */
+export async function getUserPrefs(userId: string): Promise<PrefRow[]> {
+  return prisma.userPref.findMany({
+    where: { userId },
+    select: { scope: true, json: true, version: true },
+  });
+}
+
+/**
+ * upsert 一条偏好（整份覆盖 scope 的 json——调用方传合并后的完整偏好体，
+ * 不在这里做字段级合并：合并语义（fill-missing 等）是调用方的职责）。
+ */
+export async function upsertUserPref(userId: string, scope: string, json: string): Promise<PrefRow> {
+  if (!isValidPrefScope(scope)) throw new Error(`非法偏好 scope: ${scope}`);
+  return prisma.userPref.upsert({
+    where: { userId_scope: { userId, scope } },
+    update: { json, version: { increment: 1 } },
+    create: { userId, scope, json },
+    select: { scope: true, json: true, version: true },
+  });
+}
+
+/** 清除一条偏好（偏好管理界面"清除"的落点）。 */
+export async function deleteUserPref(userId: string, scope: string): Promise<void> {
+  await prisma.userPref.deleteMany({ where: { userId, scope } });
+}

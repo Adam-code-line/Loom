@@ -37,6 +37,18 @@ export interface BlockContextValue {
   canAsk: boolean;
 
   /**
+   * 从面板里**直接发送**一轮追问（气泡旁的追问面板 / 块工具条的「追问」）。
+   *
+   * 与 `ask` 的分工：ask 是"替用户把话拟好塞进输入框"，适合一次点击的
+   * 微追问（点图表数据点）；sendFollowUp 是"用户在面板里自己把话写完"，
+   * 面板本身就是确认环节，点发送即发——用户不必再把引用复制去输入栏。
+   *
+   * **可选**：只有对话流实现它。文档页 / 分享页 / 工作台预览不传，
+   * 消费方读到 undefined 就不渲染追问入口（自然降级，无需逐处判断）。
+   */
+  sendFollowUp?: (prompt: string) => void;
+
+  /**
    * 就地改一个块的属性：写回消息原文（见 lib/chat/block-patch.ts）。
    *
    * 传的是块 id（`blk_chart_<offset>`），而不是块对象——渲染器拿到的块

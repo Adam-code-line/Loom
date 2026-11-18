@@ -243,6 +243,10 @@ function ChatStream({
         setAskDraft({ text: prompt, nonce: nonceRef.current });
       },
       canAsk: !isStreaming,
+      // 追问面板用：用户在面板里写完问题、点发送即发（面板本身就是确认环节）。
+      sendFollowUp: (prompt: string) => {
+        void sendMessage(prompt);
+      },
       patch: () => {},
       canPatch: false,
       // 面板级兜底：气泡会用自己的 message.done 覆盖它，这里只是给

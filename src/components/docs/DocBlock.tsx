@@ -39,6 +39,8 @@ export function DocBlock({
   readOnly = false,
   canComment = false,
   onComment,
+  inlineComments,
+  onOpenComments,
 }: {
   block: ParsedBlock;
   canMoveUp: boolean;
@@ -64,6 +66,13 @@ export function DocBlock({
    */
   canComment?: boolean;
   onComment?: () => void;
+  /**
+   * 块旁淡显行（§5.1）：锚定到这块的未解决评论前几条，小字弱化不喧宾。
+   * "旁注"要让人不点开面板也看得见讨论在进行——但视觉分量必须低于正文。
+   */
+  inlineComments?: Array<{ id: string; author: string; body: string; moved: boolean }>;
+  /** 点淡显行 / "还有 N 条"时打开评论面板（有 canComment 才传）。 */
+  onOpenComments?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
@@ -124,6 +133,46 @@ export function DocBlock({
       }`}
     >
       <BlockScheduler block={block} />
+
+      {/* 块右侧旁注评论列（§5.1"旁注"形态）：绝对定位在块内容右外侧——
+          主内容列 max-w-3xl（768px），xl 屏（≥1280px）两侧各留 ~230px 空白，
+          15rem 旁注列刚好放得下；更窄的屏旁注隐藏（面板里看全量）。
+          淡显三件套：11px 小字 + 低对比 + 左侧细条；pointer-events 穿透，
+          只有评论行本身可点。前 2 条 + 折叠计数；不参与打印、不进 a11y 树主线。 */}
+      {inlineComments && inlineComments.length > 0 ? (
+        <aside
+          aria-label="这一块的评论"
+          className="pointer-events-none absolute left-full top-0 z-10 ml-3 hidden w-60 xl:block print:hidden"
+        >
+          <div className="space-y-0.5 border-l-2 border-foreground/[0.08] pl-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
+            {inlineComments.slice(0, 2).map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={onOpenComments}
+                disabled={!onOpenComments}
+                title={`${c.author}：${c.body}`}
+                className="pointer-events-auto block max-w-full truncate text-left transition disabled:cursor-default hover:text-foreground"
+              >
+                <span className={c.moved ? "italic" : undefined}>
+                  {c.author}
+                  {c.moved ? "（已移动）" : ""}：
+                </span>
+                {c.body}
+              </button>
+            ))}
+            {inlineComments.length > 2 && onOpenComments ? (
+              <button
+                type="button"
+                onClick={onOpenComments}
+                className="pointer-events-auto block transition hover:text-foreground"
+              >
+                还有 {inlineComments.length - 2} 条评论…
+              </button>
+            ) : null}
+          </div>
+        </aside>
+      ) : null}
 
       {/* 只读接收者的评论泡：唯一的悬浮控件（评论是旁注不是写动作）。 */}
       {readOnly && canComment && onComment ? (

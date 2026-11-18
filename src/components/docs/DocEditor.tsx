@@ -6,9 +6,9 @@ import { AlertTriangle, Check, Code2, Loader2, MessageSquare, RotateCcw } from "
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
-import { blockHash } from "@/lib/documents/comment-anchor";
+import { blockHash, resolveAnchor } from "@/lib/documents/comment-anchor";
 
-import { DocComments } from "./DocComments";
+import { DocComments, useDocComments, type CommentItem } from "./DocComments";
 import {
   appendBlock,
   deleteBlock,
@@ -127,6 +127,33 @@ export function DocEditor({
   /** 面板消费掉预填锚点后回调置空（hooks 规矩：稳定引用，不进条件渲染）。 */
   const consumeDraftAnchor = useCallback(() => setDraftAnchorSeq(null), []);
 
+  // 评论数据源：面板与块旁淡显行共用（能看文档就能看评论，恒拉取）。
+  const commentsData = useDocComments(docId, canViewComments);
+  const unresolvedCount = commentsData.items.filter((c) => !c.resolved).length;
+
+  /**
+   * 块旁淡显行（§5.1 的"旁注"形态）：未解决、锚定到块、且对位成功（located /
+   * moved）的评论按 seq 分组；失配的与已解决的不上块旁（面板里有全量）。
+   */
+  const inlineBySeq = useMemo(() => {
+    const map = new Map<number, Array<{ id: string; author: string; body: string; moved: boolean }>>();
+    if (!canViewComments) return map;
+    for (const item of commentsData.items) {
+      if (item.resolved || !item.anchor) continue;
+      const ra = resolveAnchor(item.anchor, spanHashes);
+      if (ra.status === "lost") continue;
+      const list = map.get(ra.seq) ?? [];
+      list.push({
+        id: item.id,
+        author: item.author,
+        body: item.body,
+        moved: ra.status === "moved",
+      });
+      map.set(ra.seq, list);
+    }
+    return map;
+  }, [canViewComments, commentsData.items, spanHashes]);
+
   function insertBelow(blockId: string, entry: InsertableBlock) {
     pendingInsertRef.current = {
       afterId: blockId,
@@ -210,7 +237,8 @@ export function DocEditor({
 
         <div className="flex items-center gap-3">
           {/* 评论开关：能看文档就能看评论流（view 只读）；「与我共享」接收者
-              虽然 readOnly，面板是旁注不是写动作，不撞权限。 */}
+              虽然 readOnly，面板是旁注不是写动作，不撞权限。未解决计数做
+              徽标——不点开面板也知道有讨论在进行。 */}
           {canViewComments ? (
             <button
               type="button"
@@ -225,6 +253,11 @@ export function DocEditor({
             >
               <MessageSquare className="size-3" />
               评论
+              {unresolvedCount > 0 ? (
+                <span className="rounded-full bg-brand/15 px-1.5 text-[10px] text-foreground">
+                  {unresolvedCount}
+                </span>
+              ) : null}
             </button>
           ) : null}
           {/* 块数从当前内容实时数：首屏那份是服务端算的，编辑一次就不准了。 */}
@@ -251,6 +284,7 @@ export function DocEditor({
           currentHashes={spanHashes}
           draftAnchorSeq={draftAnchorSeq}
           onDraftAnchorConsumed={consumeDraftAnchor}
+          data={commentsData}
         />
       ) : null}
 
@@ -318,6 +352,8 @@ export function DocEditor({
                 readOnly={readOnly}
                 canComment={canComment}
                 onComment={canComment ? () => commentBlock(index) : undefined}
+                inlineComments={inlineBySeq.get(index)}
+                onOpenComments={canComment ? () => commentBlock(index) : undefined}
                 canMoveUp={index > 0}
                 canMoveDown={index < blocks.length - 1}
                 onMove={(direction) => update(moveBlock(content, block.id, direction))}

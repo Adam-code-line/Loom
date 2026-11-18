@@ -8,9 +8,8 @@ import { resolveAnchor } from "@/lib/documents/comment-anchor";
 /**
  * 块级评论流（团队协作方案 §5.1 / §十一-3，P1 批次②）。
  *
- * 一个面板管全部交互：列表（锚点对位）、发表（可锚定到块 + @ 提及）、
- * resolved 标记（owner/edit）。不引评论线程（P1 扁平列表），不引分页
- * （单文档评论量级有限，方案 §5.1 的新评审口径）。
+ * 取数在 `useDocComments` hook 里，由 `DocEditor` 持有——**面板与块旁侧的
+ * 淡显行共用同一份数据**（一次 GET，两个消费面），发表/标解决后 reload 一起刷新。
  *
  * 锚点显示三态（§十一-1 定案的降级路径）：
  *   - 原位（seq 处 hash 相同）→ 可点击滚到那块；
@@ -28,6 +27,50 @@ export interface CommentItem {
   resolved: boolean;
   createdAt: number;
   mine: boolean;
+}
+
+export interface DocCommentsData {
+  items: CommentItem[];
+  mentionOptions: Array<{ id: string; label: string }>;
+  loading: boolean;
+  error: string | null;
+  setError: (message: string | null) => void;
+  reload: () => Promise<void>;
+}
+
+/**
+ * 评论数据源。`enabled=false`（无评论权，如分享页）时不发请求、恒为空。
+ */
+export function useDocComments(docId: string, enabled = true): DocCommentsData {
+  const [items, setItems] = useState<CommentItem[]>([]);
+  const [mentionOptions, setMentionOptions] = useState<Array<{ id: string; label: string }>>([]);
+  const [loading, setLoading] = useState(enabled);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    if (!enabled) return;
+    try {
+      const res = await fetch(`/api/documents/${docId}/comments`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        comments: CommentItem[];
+        mentionOptions: Array<{ id: string; label: string }>;
+      };
+      setItems(data.comments);
+      setMentionOptions(data.mentionOptions);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "评论加载失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [docId, enabled]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  return { items, mentionOptions, loading, error, setError, reload };
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -52,6 +95,7 @@ export function DocComments({
   currentHashes,
   draftAnchorSeq,
   onDraftAnchorConsumed,
+  data,
 }: {
   docId: string;
   /** resolved 标记是 owner/edit 的权力（§5.1）。 */
@@ -65,38 +109,15 @@ export function DocComments({
   /** 从某块的「评论」按钮进来时预填的锚点 seq。 */
   draftAnchorSeq: number | null;
   onDraftAnchorConsumed: () => void;
+  /** DocEditor 持有的数据源（与块旁淡显行共用）。 */
+  data: DocCommentsData;
 }) {
-  const [items, setItems] = useState<CommentItem[]>([]);
-  const [mentionOptions, setMentionOptions] = useState<Array<{ id: string; label: string }>>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { items, mentionOptions, loading, error, setError, reload } = data;
 
   const [draft, setDraft] = useState("");
   const [mentions, setMentions] = useState<Set<string>>(new Set());
   const [anchorSeq, setAnchorSeq] = useState<number | null>(null);
   const [posting, setPosting] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/documents/${docId}/comments`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        comments: CommentItem[];
-        mentionOptions: Array<{ id: string; label: string }>;
-      };
-      setItems(data.comments);
-      setMentionOptions(data.mentionOptions);
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "评论加载失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [docId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   // 从块上的「评论」按钮进来：面板预填"锚定到第 N 块"。
   useEffect(() => {
@@ -127,13 +148,13 @@ export function DocComments({
         }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `HTTP ${res.status}`);
+        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(payload.error ?? `HTTP ${res.status}`);
       }
       setDraft("");
       setMentions(new Set());
       setAnchorSeq(null);
-      await load();
+      await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "评论发送失败");
     } finally {
@@ -142,15 +163,14 @@ export function DocComments({
   }
 
   async function toggleResolved(item: CommentItem) {
-    setItems((list) =>
-      list.map((c) => (c.id === item.id ? { ...c, resolved: !c.resolved } : c)),
-    );
+    // 乐观更新；失败 reload 回 truth（数据源是共享的，块旁淡显也会跟着回）。
     const res = await fetch(`/api/documents/${docId}/comments/${item.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ resolved: !item.resolved }),
     });
-    if (!res.ok) void load(); // 乐观更新失败就回 truth
+    await reload();
+    if (!res.ok) setError("状态更新失败");
   }
 
   function scrollToSeq(seq: number) {
@@ -188,7 +208,11 @@ export function DocComments({
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter") void post();
             }}
             rows={2}
-            placeholder={anchorSeq !== null ? `评论第 ${anchorSeq + 1} 块…（Ctrl+⏎ 发送）` : "评论这篇文档…（Ctrl+⏎ 发送）"}
+            placeholder={
+              anchorSeq !== null
+                ? `评论第 ${anchorSeq + 1} 块…（Ctrl+⏎ 发送）`
+                : "评论这篇文档…（Ctrl+⏎ 发送）"
+            }
             className="w-full rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-1.5 text-sm text-foreground outline-none transition focus:border-primary/60"
           />
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -204,7 +228,9 @@ export function DocComments({
                 <X className="size-3" />
               </button>
             ) : (
-              <span className="text-[11px] text-muted-foreground">整篇评论（点某块的 💬 可锚定）</span>
+              <span className="text-[11px] text-muted-foreground">
+                整篇评论（点某块的 💬 可锚定）
+              </span>
             )}
 
             {/* @ 提及：表单选人（§十一-3 收窄口径），候选 = owner + 授权对象。 */}
@@ -260,9 +286,7 @@ export function DocComments({
           <Loader2 className="size-3 animate-spin" /> 加载中…
         </p>
       ) : items.length === 0 ? (
-        <p className="mt-3 text-[11px] text-muted-foreground">
-          还没有评论。
-        </p>
+        <p className="mt-3 text-[11px] text-muted-foreground">还没有评论。</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {items.map((item, index) => {

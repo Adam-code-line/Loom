@@ -75,7 +75,7 @@ check(
   "面板提及候选来自服务端 mentionOptions（表单选人，不解析正文，§十一-3）",
   panelSrc.includes("mentionOptions") && panelSrc.includes("mentions: [...mentions]"),
 );
-check("resolved 乐观更新失败回 truth", panelSrc.includes("if (!res.ok) void load()"));
+check("resolved 更新后统一 reload 回 truth（共享数据源一起刷）", panelSrc.includes("await reload()") && panelSrc.includes("setError(\"状态更新失败\")"));
 
 const editorSrc2 = readFileSync("src/components/docs/DocEditor.tsx", "utf8");
 check(
@@ -95,6 +95,27 @@ check(
   "GET 下发提及候选（owner + user 授权对象；接收者不能调 owner/edit 闸的 /shares）",
   commentsRouteSrc.includes("mentionOptions") && commentsRouteSrc.includes("subjectType: \"user\""),
 );
+
+/* ── 3.7 块旁淡显评论（批次②打磨） ────────────────────────────── */
+check(
+  "评论取数是共享 hook（面板与块旁淡显行一次 GET 两个消费面）",
+  panelSrc.includes("export function useDocComments") && editorSrc2.includes("useDocComments(docId, canViewComments)"),
+);
+check(
+  "块旁只挂未解决且对位成功的评论（resolved/整篇/lost 不上块旁）",
+  editorSrc2.includes("item.resolved || !item.anchor") && editorSrc2.includes("ra.status === \"lost\"") && editorSrc2.includes("continue"),
+);
+const blockSrc2 = readFileSync("src/components/docs/DocBlock.tsx", "utf8");
+check(
+  "淡显旁注在块右侧（left-full 绝对定位，xl 屏显示）+ 小字弱化 + 前 2 条 + 折叠计数",
+  blockSrc2.includes("left-full") &&
+    blockSrc2.includes("hidden w-60 xl:block") &&
+    blockSrc2.includes("text-muted-foreground/80") &&
+    blockSrc2.includes("slice(0, 2)") &&
+    blockSrc2.includes("还有") &&
+    blockSrc2.includes("print:hidden"),
+);
+check("评论按钮带未解决徽标", editorSrc2.includes("unresolvedCount"));
 
 /* ── 4. 表与迁移 ─────────────────────────────────────────────── */
 check("schema 有 DocumentComment / DocumentActivity / Revision.authorId", (() => {

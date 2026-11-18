@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Blocks, Puzzle, User } from "lucide-react";
+import { ArrowLeft, Puzzle, User } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppearancePanel } from "@/components/settings/AppearancePanel";
+import { BlockPrefsPanel } from "@/components/settings/BlockPrefsPanel";
 import { sessionUser } from "@/lib/session";
 
 /**
@@ -24,13 +25,6 @@ export default async function SettingsPage() {
       title: "扩展",
       desc: "块、供应商、工具与扩展包的启停管理",
       ready: true,
-    },
-    {
-      href: null,
-      icon: Blocks,
-      title: "块偏好",
-      desc: "把就地调好的块样式设为全局默认（§12.5 偏好存储的落点）",
-      ready: false,
     },
   ] as const;
 
@@ -70,6 +64,11 @@ export default async function SettingsPage() {
         {/* 外观与主题：预设色板选择（期③真面板，SSR 注入 + 客户端实时换装）。 */}
         <div className="mt-4">
           <AppearancePanel />
+        </div>
+
+        {/* 块偏好：色板/结构偏好/按类型开关（期④真面板；取参默认在编辑面板就地设）。 */}
+        <div className="mt-4">
+          <BlockPrefsPanel />
         </div>
 
         <div className="mt-4 space-y-3">

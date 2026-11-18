@@ -163,7 +163,12 @@ check(
 check(
   "调色板里没有 0x / rgb() 之类歧义形式（词汇表封闭）",
   Object.keys(SCENE3D_PALETTE).every(
-    (k) => k === "brand" || k === "brand-strong" || /^neutral-\d{1,3}$/.test(k),
+    (k) =>
+      k === "brand" ||
+      k === "brand-strong" ||
+      // brand-\d 与用户块偏好的色板词汇表（tokens.ts PALETTE_TOKEN_HEX）对齐
+      //（期④）：提示词教模型写的就是这些名字，封闭性不变、只是家族扩了一族。
+      /^(brand|neutral)-\d{1,3}$/.test(k),
   ),
 );
 

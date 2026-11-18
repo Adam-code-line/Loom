@@ -307,10 +307,14 @@ ${noSignature}
  *   以及要不要注入"整页提案"那一节（只在明确要页面时）。
  * @param toolsAvailable 本轮模型能不能调工具（ModelInfo.supportsTools）。
  *   决定组件那一节的兜底措辞：能调工具时允许"先取签名再用"，不能时一律禁用未给签名的 kind。
+ * @param blockPrefs 用户的块偏好节（blockPrefsPromptSection 的产物，可为
+ *   null）。生成注入是结构类偏好的唯一通路（块个性化方案 §4.2）——渲染层
+ *   只能事后纠正视觉 token，纠正不了"节点圆角/流程横排"这类结构。
  */
 export function buildChatSystemPrompt(
   userText?: string,
   toolsAvailable = false,
+  blockPrefs?: string | null,
 ): string {
   const text = userText ?? "";
   const picks = selectLayoutBlockKinds(text);
@@ -348,6 +352,13 @@ ${describeComponentBlocks(componentDetail)}`;
   // 整页提案：只有用户明确要一张页面时才教，否则模型会把每个问题都答成落地页。
   if (PAGE_INTENT.test(text)) {
     parts.push(pageSection(picks));
+  }
+
+  // 用户的块偏好（§4.2）：总量由 blockPrefsPromptSection 封顶（~200 token），
+  // 关闭的 kind 不进。排在规则之后、整页提案之前——它是对 USAGE_RULES 的
+  // 用户级补充，不该压过围栏文档本身的格式规则。
+  if (blockPrefs) {
+    parts.push(blockPrefs);
   }
 
   const result = parts.join("\n");

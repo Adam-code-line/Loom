@@ -61,8 +61,20 @@ import {
 } from "@/lib/game/world-session";
 import { buildVoxelGeometries, expandVoxelStructure, type VoxelMeshData } from "@/lib/chat/voxel";
 import { resolveScene3dColor } from "@/lib/theme/scene3d";
+import { parseBlockKindPref, userPaletteHex } from "@/lib/preferences/block-defaults";
+import { blockPrefScope, usePref } from "@/lib/preferences/store";
 import { logEvent } from "@/lib/observability";
 import { useBlockContext } from "../block-context";
+
+/**
+ * 用户块偏好的色板（块个性化方案 §4.1）：只接管"没指定颜色"的系列色回落，
+ * 模型显式给的具名色/hex 永远优先。各消费组件各自 selector 订阅——
+ * scene3d 偏好变化只重渲染相关网格，不惊动整个场景树。
+ */
+function useScene3dUserPalette(): readonly string[] | undefined {
+  const raw = usePref(blockPrefScope("scene3d"));
+  return userPaletteHex(parseBlockKindPref(raw)) ?? undefined;
+}
 
 /**
  * scene3d 的真正画布 —— three / R3F / drei 的唯一聚居地。
@@ -243,7 +255,8 @@ function ObjectNode({
   const group = useRef<Group>(null);
   const mesh = useRef<Mesh>(null);
   const clock = useRef(0);
-  const color = resolveScene3dColor(obj.color, index);
+  const userPalette = useScene3dUserPalette();
+  const color = resolveScene3dColor(obj.color, index, userPalette);
 
   const clickable = ctx.canAsk && Boolean(obj.name) && interactive;
   const hover = useAskHover(clickable, armedCountRef, resetKey);
@@ -365,7 +378,8 @@ function VoxelGroup({
   resetKey?: unknown;
 }) {
   const ctx = useBlockContext();
-  const color = resolveScene3dColor(colorName, fallbackIndex);
+  const userPalette = useScene3dUserPalette();
+  const color = resolveScene3dColor(colorName, fallbackIndex, userPalette);
 
   const geometry = useMemo(() => {
     const g = new BufferGeometry();
@@ -428,9 +442,10 @@ function VoxelStructureNode({
   /** 游戏状态信号：翻转时清掉上膛（暂停那一刻的悬停不该被继承）。 */
   resetKey?: unknown;
 }) {
+  const userPalette = useScene3dUserPalette();
   const groups = useMemo(
-    () => [...buildVoxelGeometries(structure, index * 8).entries()],
-    [structure, index],
+    () => [...buildVoxelGeometries(structure, index * 8, userPalette ?? undefined).entries()],
+    [structure, index, userPalette],
   );
 
   return (
@@ -578,6 +593,7 @@ function PlayerNode({
   roomCenter?: [number, number];
 }) {
   const group = useRef<Group>(null);
+  const userPalette = useScene3dUserPalette();
   const spawn = player.position ?? [0, 0, 0];
   const startPos = spawnOverride ?? { x: spawn[0]!, z: spawn[2]! };
   // 出生点若落在家具里（模型常把它写在沙发上），就近找一块**同一间屋内**的
@@ -654,7 +670,7 @@ function PlayerNode({
       : player.geometry === "box"
         ? (p.height ?? 0.8) / 2
         : (p.height ?? 0.9) / 2;
-  const color = resolveScene3dColor(player.color, 0);
+  const color = resolveScene3dColor(player.color, 0, userPalette);
   const r = playerRadius(player);
 
   return (

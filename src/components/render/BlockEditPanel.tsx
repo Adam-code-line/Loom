@@ -7,6 +7,8 @@ import { getBlock } from "@/lib/extensions/registry";
 import { zodToFields } from "@/lib/schema/inspector-fields";
 import { diffProps, editableProps } from "@/lib/chat/block-patch";
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
+import { PREF_FIELDS, parseBlockKindPref } from "@/lib/preferences/block-defaults";
+import { blockPrefScope, usePref, usePrefsStore } from "@/lib/preferences/store";
 import { FieldControl } from "@/components/workspace/FieldControl";
 import { clearSelection } from "./canvas-selection";
 
@@ -64,6 +66,14 @@ export function BlockEditPanel({
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const spec = getBlock(block.kind);
+  // 「设为默认」（块个性化方案 §5.1）：把当前块 payload 里与偏好面相交的
+  // 字段写进 block:<kind> 偏好——用户看着真实块调好样式，一键全局生效。
+  // 只有声明了偏好字段的块类型显示（canvas/scene3d 的 payload 是纯数据，
+  // 没有可固化字段，它们的通道是色板与结构偏好，在设置页编辑）。
+  const prefFields = PREF_FIELDS[block.kind];
+  const existingPref = parseBlockKindPref(usePref(blockPrefScope(block.kind)));
+  const setPref = usePrefsStore((s) => s.setPref);
+  const [savedDefault, setSavedDefault] = useState(false);
   // 表单来源：自定义编辑器 > editSchema > 全量 schema（校验恒用全量，见 §4 注释）。
   const CustomEditor = spec?.edit;
   const fields = useMemo(
@@ -91,6 +101,24 @@ export function BlockEditPanel({
       for (const k of keys) delete next[k];
       return next;
     });
+  }
+
+  async function setAsDefault() {
+    if (!prefFields?.length) return;
+    // 取**当前完整样式**与偏好面的交集（不是 diff）：§5.1 的语义是"这套
+    // 样式"成为默认——用户可能只改了图表类型，但轴键的当前值也是他要的。
+    const defaults: Record<string, unknown> = {};
+    for (const f of prefFields) {
+      if (draft[f] !== undefined) defaults[f] = draft[f];
+    }
+    if (Object.keys(defaults).length === 0) return;
+    // 保留既有的 palette/structural，只更新 defaults（不同入口各管一段）。
+    await setPref(blockPrefScope(block.kind), {
+      ...(existingPref ?? {}),
+      defaults,
+      enabled: true,
+    });
+    setSavedDefault(true);
   }
 
   function save() {
@@ -187,7 +215,25 @@ export function BlockEditPanel({
         </p>
       ) : null}
 
-      <div className="mt-3 flex items-center justify-end gap-2">
+      <div className="mt-3 flex items-center justify-between gap-2">
+        {prefFields?.length ? (
+          <button
+            type="button"
+            onClick={() => void setAsDefault()}
+            disabled={savedDefault}
+            title="此后 AI 产出的同类块会优先采用这套取参（已有手动编辑的块不受影响）"
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs transition ${
+              savedDefault
+                ? "text-brand"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Check className="size-3" />
+            {savedDefault ? "已设为此类块的默认" : "把这套样式设为此类块的默认"}
+          </button>
+        ) : (
+          <span />
+        )}
         <button
           type="button"
           onClick={onClose}

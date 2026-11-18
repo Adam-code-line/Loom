@@ -15,6 +15,8 @@ import {
 import { useChatStream } from "@/lib/hooks/use-chat-stream";
 import { useConversationSync } from "@/lib/hooks/use-conversation-sync";
 import { buildChatSystemPrompt } from "@/lib/chat/system-prompt";
+import { blockPrefsPromptSection } from "@/lib/preferences/block-defaults";
+import { usePrefsStore } from "@/lib/preferences/store";
 import {
   ModelSwitcher,
   defaultModelOption,
@@ -107,7 +109,14 @@ function ChatStream({
   // 第一轮问文案、第五轮问落地页，需要的清单不一样。
   // useCallback 固定引用，避免每次渲染都让 useChatStream 的 sendMessage 重建。
   const buildPrompt = useCallback(
-    (userText: string) => buildChatSystemPrompt(userText, supportsTools),
+    (userText: string) =>
+      buildChatSystemPrompt(
+        userText,
+        supportsTools,
+        // 块偏好节（§4.2）：发送那一刻从 store 取快照——getState 而非订阅，
+        // 用户中途改偏好下一轮就生效，且不因偏好变化重建 stream 回调。
+        blockPrefsPromptSection(usePrefsStore.getState().prefs),
+      ),
     // 变了必须重建：提示词的兜底条款里有"能不能调工具"这一支。
     [supportsTools],
   );

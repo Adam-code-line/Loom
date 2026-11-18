@@ -2,6 +2,8 @@
 
 import type { CanvasBlockT, CanvasOp } from "@/lib/chat/blocks-schema";
 import { normalizeColor } from "@/lib/chat/canvas-color";
+import { parseBlockKindPref, userPaletteHex } from "@/lib/preferences/block-defaults";
+import { blockPrefScope, usePref } from "@/lib/preferences/store";
 import { useCanvasSelection } from "./canvas-selection";
 
 /**
@@ -30,8 +32,41 @@ const INK = "hsl(var(--foreground))";
 /** 选中高亮：品牌色。画布里只有选中态用它，语义"你正选中这个图元"。 */
 const SELECTED = "hsl(var(--ring))";
 
+/**
+ * 用户偏好的色板在本渲染器里的取法（块个性化方案 §4.1）：
+ * 色板 hex 按序替换"没给颜色/颜色写坏时"的 fallback——palette[0] 接管
+ * 节点填充、[1] 描边、[2] 连线、[3] 箭头；模型显式给出的合法 fill/stroke
+ * 永远优先（fill-missing 语义，normalizeColor 只拦坏值）。
+ * 结构偏好不在这走——结构是 AI 算出来的，唯一通路是提示词注入（§4.2）。
+ */
+interface CanvasPalette {
+  fill: string;
+  stroke: string;
+  line: string;
+  arrow: string;
+}
+
+function canvasPalette(prefRaw: Record<string, unknown> | undefined): CanvasPalette | null {
+  const hexes = userPaletteHex(parseBlockKindPref(prefRaw));
+  if (!hexes) return null;
+  return {
+    fill: hexes[0],
+    stroke: hexes[1] ?? hexes[0],
+    line: hexes[2] ?? hexes[0],
+    arrow: hexes[3] ?? hexes[0],
+  };
+}
+
 export function CanvasBlock({ block }: { block: CanvasBlockT }) {
   const { width = 640, height = 360, ops } = block;
+  // 用户块偏好（selector 订阅）：色板接管 fallback 色；没设偏好用内置变量。
+  const palette = canvasPalette(usePref(blockPrefScope("canvas")));
+  const fb: CanvasPalette = palette ?? {
+    fill: NODE_FILL,
+    stroke: DEFAULT_STROKE,
+    line: DEFAULT_LINE,
+    arrow: ARROW_COLOR,
+  };
   // component 块委托渲染的画布 payload 里没有 id（协议字段不进内容层），
   // 无处挂选中总线——降级为纯展示，不给交互。
   const selectable = typeof block.id === "string" && block.id.length > 0;
@@ -58,7 +93,7 @@ export function CanvasBlock({ block }: { block: CanvasBlockT }) {
             mode: selected === i ? "selected" : hover === i ? "hover" : "idle",
             onSelect: () => selectOp(block.id, selected === i ? undefined : i),
             onHover: (on) => hoverOp(block.id, on ? i : undefined),
-          }),
+          }, fb),
         )}
       </svg>
     </div>
@@ -103,7 +138,7 @@ function cursor(it: OpInteraction) {
  * 模型给的 fill / stroke 经 normalizeColor 归一化后照样生效。
  * 选中态把描边/文字换成品牌色（几何一字不动——§7：点选只定位，不移动）。
  */
-function renderOp(op: CanvasOp, key: number, it: OpInteraction) {
+function renderOp(op: CanvasOp, key: number, it: OpInteraction, fb: CanvasPalette) {
   switch (op.op) {
     case "rect":
       return (
@@ -114,10 +149,10 @@ function renderOp(op: CanvasOp, key: number, it: OpInteraction) {
           width={op.w}
           height={op.h}
           style={{
-            fill: op.fill ? normalizeColor(op.fill, NODE_FILL) : "none",
+            fill: op.fill ? normalizeColor(op.fill, fb.fill) : "none",
             stroke: it.mode === "selected" ? SELECTED : op.stroke
-              ? normalizeColor(op.stroke, DEFAULT_STROKE)
-              : DEFAULT_STROKE,
+              ? normalizeColor(op.stroke, fb.stroke)
+              : fb.stroke,
             cursor: cursor(it),
           }}
           strokeWidth={shapeWidth(it.mode, 1)}
@@ -132,10 +167,10 @@ function renderOp(op: CanvasOp, key: number, it: OpInteraction) {
           cy={op.cy}
           r={op.r}
           style={{
-            fill: op.fill ? normalizeColor(op.fill, NODE_FILL) : "none",
+            fill: op.fill ? normalizeColor(op.fill, fb.fill) : "none",
             stroke: it.mode === "selected" ? SELECTED : op.stroke
-              ? normalizeColor(op.stroke, DEFAULT_STROKE)
-              : DEFAULT_STROKE,
+              ? normalizeColor(op.stroke, fb.stroke)
+              : fb.stroke,
             cursor: cursor(it),
           }}
           strokeWidth={shapeWidth(it.mode, 1)}
@@ -152,8 +187,8 @@ function renderOp(op: CanvasOp, key: number, it: OpInteraction) {
             y2={op.y2}
             style={{
               stroke: it.mode === "selected" ? SELECTED : op.stroke
-                ? normalizeColor(op.stroke, DEFAULT_LINE)
-                : DEFAULT_LINE,
+                ? normalizeColor(op.stroke, fb.line)
+                : fb.line,
               pointerEvents: "none",
             }}
             strokeWidth={shapeWidth(it.mode, 1)}
@@ -180,7 +215,7 @@ function renderOp(op: CanvasOp, key: number, it: OpInteraction) {
           style={{
             fill: it.mode === "selected" ? SELECTED : op.fill
               ? normalizeColor(op.fill, INK)
-              : DEFAULT_STROKE,
+              : fb.stroke,
             cursor: cursor(it),
           }}
           fontFamily="Inter, sans-serif"
@@ -195,8 +230,8 @@ function renderOp(op: CanvasOp, key: number, it: OpInteraction) {
         it.mode === "selected"
           ? SELECTED
           : op.stroke
-            ? normalizeColor(op.stroke, ARROW_COLOR)
-            : ARROW_COLOR;
+            ? normalizeColor(op.stroke, fb.arrow)
+            : fb.arrow;
       return (
         <g key={key}>
           <line

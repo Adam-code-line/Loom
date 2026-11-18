@@ -462,6 +462,23 @@ export function deriveBrandHex(p: BrandPalette): Record<BrandStep, string> {
  * 色阶精确换装（lMul 只在这里生效）。默认色板的输出 ≡ APP_TOKENS
  * （由测试锁定），但调用方对默认色板直接跳过注入（appearanceCss 返回 null）。
  */
+/**
+ * 表面系变量（大面积填色）与它们的饱和阻尼：在色相旋转之外**再压一档
+ * 饱和**。同样的 S=40%，放在蓝灰上是"冷灰"，放到红/紫等色相上观感就是
+ * "粉墙/紫墙"——大面积铺开会浓得喧宾夺主（用户实测反馈）。压到 40% 后
+ * 各色相的底色都回到"带一丝色温的中性"档位。小面积元素（边框、次级
+ * 文本、图表灰阶）不在此列——色相个性恰恰该留在它们身上。
+ */
+export const SURFACE_VARS: readonly string[] = [
+  "--background",
+  "--card",
+  "--popover",
+  "--surface-bar",
+  "--canvas-node",
+];
+
+const SURFACE_SAT_DAMP = 0.4;
+
 export function deriveAppearanceTokens(p: BrandPalette): {
   light: Record<string, string>;
   dark: Record<string, string>;
@@ -470,7 +487,11 @@ export function deriveAppearanceTokens(p: BrandPalette): {
   const brand = deriveBrandHsl(p);
   const map = (src: Record<string, string>) =>
     Object.fromEntries(
-      Object.entries(src).map(([k, v]) => [k, isBlueFamily(v) ? rotateTriplet(v, dh, p.satMul) : v]),
+      Object.entries(src).map(([k, v]) => {
+        if (!isBlueFamily(v)) return [k, v];
+        const rotated = rotateTriplet(v, dh, p.satMul);
+        return [k, SURFACE_VARS.includes(k) ? rotateTriplet(rotated, 0, SURFACE_SAT_DAMP) : rotated];
+      }),
     );
   const light = map(APP_TOKENS.light);
   const dark = map(APP_TOKENS.dark);
@@ -507,4 +528,30 @@ export function appearanceCss(paletteId: string): string | null {
     block(":root:not([data-loom-default-palette])", t.light),
     block("html.dark:not([data-loom-default-palette])", t.dark),
   ].join("");
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+ * 用户块偏好的调色板词汇表（块个性化定制方案 §3 规矩 3：只收 token 不收 hex）
+ *
+ * palette 条目 = 本表的键（brand-50…900 / neutral-0…900）。词汇表与
+ * scene3d 的具名调色板（SCENE3D_PALETTE）刻意同名——用户偏好进提示词时
+ * 写的就是这些名字，模型产出对象色也用这些名字，渲染端必然可解析。
+ * ─────────────────────────────────────────────────────────────────────── */
+
+export const PALETTE_TOKEN_HEX: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(BRAND_HEX).map(([step, hex]) => [`brand-${step}`, hex])),
+  ...Object.fromEntries(Object.entries(NEUTRAL_HEX).map(([step, hex]) => [`neutral-${step}`, hex])),
+};
+
+/**
+ * 校验并解析用户色板：非法条目直接滤掉（偏好层不信任存储内容，§8
+ * last-write-wins 意味着旧版本/手改过的 json 可能混进坏值），全非法返回
+ * null（调用方回落内置默认）。顺序即系列取色顺序。
+ */
+export function paletteHexFromIds(entries: unknown): string[] | null {
+  if (!Array.isArray(entries)) return null;
+  const out = entries
+    .filter((e): e is string => typeof e === "string" && Boolean(PALETTE_TOKEN_HEX[e]))
+    .map((e) => PALETTE_TOKEN_HEX[e]);
+  return out.length > 0 ? out : null;
 }

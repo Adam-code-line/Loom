@@ -9,6 +9,7 @@ import {
   DEFAULT_PALETTE_ID,
   BRAND_HSL,
   APP_TOKENS,
+  SURFACE_VARS,
   appearanceCss,
   deriveAppearanceTokens,
   deriveBrandHsl,
@@ -51,9 +52,15 @@ check(
   (Object.keys(BRAND_HSL) as unknown as Array<keyof typeof BRAND_HSL>).every((k) => deriveBrandHsl(cosmos)[k] === BRAND_HSL[k]),
 );
 check(
-  "默认色板 token ≡ APP_TOKENS（结构色不被旋转变味）",
-  Object.entries(APP_TOKENS.light).every(([k, v]) => deriveAppearanceTokens(cosmos).light[k] === v) &&
-    Object.entries(APP_TOKENS.dark).every(([k, v]) => deriveAppearanceTokens(cosmos).dark[k] === v),
+  "默认色板 token ≡ APP_TOKENS（表面系除外——阻尼对任何色板恒定生效，但默认板不注入、渲染无影响）",
+  Object.entries(APP_TOKENS.light).every(
+    ([k, v]) =>
+      SURFACE_VARS.includes(k) || deriveAppearanceTokens(cosmos).light[k] === v,
+  ) &&
+    Object.entries(APP_TOKENS.dark).every(
+      ([k, v]) =>
+        SURFACE_VARS.includes(k) || deriveAppearanceTokens(cosmos).dark[k] === v,
+    ),
 );
 check("功能色不被色相旋转劫持（destructive/success/warning 原样）", deriveAppearanceTokens(APPEARANCE_PALETTES.find((p) => p.id === "violet")!).light["--destructive"] === APP_TOKENS.light["--destructive"]);
 
@@ -104,4 +111,31 @@ check(
 check(
   "mode.ts 只剩格式层（类型 + 存储键，无 DOM 操作——读写收编后不并存两套实现）",
   !readFileSync("src/lib/theme/mode.ts", "utf8").includes("documentElement"),
+);
+
+/* ── Logo 跟随色板（色板换装的最后一处"局外人"）──────────────────── */
+const logoSrc = readFileSync("src/components/brand/Logo.tsx", "utf8");
+check(
+  "LogoMark 内联 SVG + fill 走 var(--brand)（<img> 隔离文档吃不到 CSS 变量，写死 #3E69EA 的旧实现退役）",
+  logoSrc.includes("hsl(var(--brand))") && !logoSrc.includes("logo-icon.svg") && !/#[0-9a-fA-F]{6}/.test(logoSrc),
+);
+
+/* ── 表面系压饱和（用户反馈：换色板后大面积底色太浓）──────────────── */
+const ember = APPEARANCE_PALETTES.find((x) => x.id === "ember")!;
+const emberTokens = deriveAppearanceTokens(ember);
+const satOf = (t: string) => parseFloat(t.split(/\s+/)[1] ?? "");
+// 背景/卡片/顶栏：旋转后饱和度 ≤ 默认表的 40%（0.4 阻尼），大面积不再浓；
+check(
+  "表面系（background/card/popover/surface-bar）饱和度被阻尼压档",
+  ["--background", "--card", "--popover", "--surface-bar"].every((k) => {
+    const base = satOf(APP_TOKENS.light[k]);
+    const got = satOf(emberTokens.light[k]);
+    return got <= base * 0.4 + 0.05 && got > 0;
+  }),
+);
+// 小面积元素保留色相个性：边框/图表灰阶不被阻尼（只随色相旋转与全局 satMul）。
+check(
+  "小面积元素（border/chart-grid）不被表面阻尼",
+  satOf(emberTokens.light["--border"]) > satOf(APP_TOKENS.light["--border"]) * 0.5 &&
+    satOf(emberTokens.light["--chart-grid"]) > satOf(APP_TOKENS.light["--chart-grid"]) * 0.5,
 );

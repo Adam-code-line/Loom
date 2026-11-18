@@ -20,6 +20,12 @@ import { BRAND_HEX, NEUTRAL_HEX } from "./tokens";
 export const SCENE3D_PALETTE: Record<string, string> = {
   brand: BRAND_HEX[500],
   "brand-strong": BRAND_HEX[700],
+  // brand-50…900：与 tokens.ts 的 PALETTE_TOKEN_HEX（用户块偏好色板的
+  // 词汇表）同名同值——用户偏好进提示词时写的就是这些名字，模型产出
+  // 对象色用同一词汇，渲染端必然可解析。
+  ...Object.fromEntries(
+    Object.entries(BRAND_HEX).map(([step, hex]) => [`brand-${step}`, hex]),
+  ),
   ...Object.fromEntries(
     Object.entries(NEUTRAL_HEX).map(([step, hex]) => [`neutral-${step}`, hex]),
   ),
@@ -50,11 +56,18 @@ const HEX_RE = /^#[0-9a-fA-F]{6}$/;
  *   - 其余（写错的名字、奇怪的字符串）→ **不报错**，回落到系列色——
  *     与 blocks-parser 的降级哲学一致：模型写坏一个字段不该让整块场景挂掉。
  */
-export function resolveScene3dColor(name: string | undefined, seriesIndex: number): string {
+export function resolveScene3dColor(
+  name: string | undefined,
+  seriesIndex: number,
+  /** 用户块偏好的色板（hex 序列）：只接管"没指定颜色"的回落分支——
+   * 具名/hex 是模型或用户的显式意图，永远优先（fill-missing 语义）。 */
+  userPalette?: readonly string[],
+): string {
   if (name) {
     const named = SCENE3D_PALETTE[name];
     if (named) return named;
     if (HEX_RE.test(name)) return name;
   }
-  return SCENE3D_SERIES[seriesIndex % SCENE3D_SERIES.length];
+  const series = userPalette && userPalette.length > 0 ? userPalette : SCENE3D_SERIES;
+  return series[seriesIndex % series.length];
 }

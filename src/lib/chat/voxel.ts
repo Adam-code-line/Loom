@@ -170,6 +170,8 @@ function hexToRgb(hex: string): [number, number, number] {
 export function buildVoxelGeometries(
   s: VoxelStructureT,
   fallbackIndex = 0,
+  /** 用户块偏好的色板（hex），透传给 resolveScene3dColor 的回落分支。 */
+  userPalette?: readonly string[],
 ): Map<string, VoxelMeshData> {
   const cells = expandVoxelStructure(s);
   const origin = s.origin ?? [0, 0, 0];
@@ -188,7 +190,7 @@ export function buildVoxelGeometries(
   const rgbOf = (colorName: string): [number, number, number] => {
     let rgb = baseRgb.get(colorName);
     if (!rgb) {
-      rgb = hexToRgb(resolveScene3dColor(colorName, fallbackIndex));
+      rgb = hexToRgb(resolveScene3dColor(colorName, fallbackIndex, userPalette));
       baseRgb.set(colorName, rgb);
     }
     return rgb;

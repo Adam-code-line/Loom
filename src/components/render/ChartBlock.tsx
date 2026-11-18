@@ -3,6 +3,12 @@
 import { useState } from "react";
 
 import type { ChartBlockT } from "@/lib/chat/blocks-schema";
+import {
+  applyBlockDefaults,
+  parseBlockKindPref,
+  userPaletteHex,
+} from "@/lib/preferences/block-defaults";
+import { blockPrefScope, usePref } from "@/lib/preferences/store";
 import { useBlockContext } from "./block-context";
 
 /**
@@ -38,8 +44,20 @@ const SERIES = [
 ] as const;
 
 /** 第 i 个数据系列的颜色。回退值必须是 HSL 分量，写成 hex 会让 hsl() 解析失败。 */
-function seriesColor(i: number): string {
+function seriesColor(i: number, palette: string[] | null): string {
+  // 用户色板（块偏好）优先，按序循环；没设偏好回落中性灰阶 CSS 变量。
+  if (palette && palette.length > 0) return palette[i % palette.length];
   return `hsl(var(${SERIES[i % SERIES.length]}, 222 47% 11%))`;
+}
+
+/**
+ * 本组件树共用的一块用户偏好快照。
+ * selector 订阅（zustand）：只有 chart 偏好变化时这些组件重渲染——
+ * 其它块/外观偏好变了与图表无关，不该惊动这里。
+ */
+function useChartPref() {
+  const raw = usePref(blockPrefScope("chart"));
+  return parseBlockKindPref(raw);
 }
 const GRID = "hsl(var(--chart-grid, 214 32% 91%))";
 const AXIS_LABEL = "hsl(var(--chart-axis, 215 20% 65%))";
@@ -47,7 +65,11 @@ const AXIS_LABEL = "hsl(var(--chart-axis, 215 20% 65%))";
 const HOVER_BAND = "hsl(var(--foreground, 222 47% 11%) / 0.06)";
 
 export function ChartBlock({ block }: { block: ChartBlockT }) {
-  const { chartType, title, data } = block;
+  // 渲染合并（§4.1）：用户偏好 fill-missing 补缺（chartType/xKey/yKeys…），
+  // 块 props 已有的值（含就地编辑过的）不动。老内容立即换装。
+  const pref = useChartPref();
+  const merged = applyBlockDefaults("chart", block, pref) as ChartBlockT;
+  const { chartType, title, data } = merged;
   if (!Array.isArray(data) || data.length === 0) {
     return <Empty title={title} reason="没有数据" />;
   }
@@ -58,10 +80,10 @@ export function ChartBlock({ block }: { block: ChartBlockT }) {
         <div className="mb-2 text-sm font-medium text-foreground">{title}</div>
       )}
       <div className="overflow-x-auto">
-        {chartType === "line" && <LineChart block={block} />}
-        {chartType === "bar" && <BarChart block={block} />}
-        {chartType === "pie" && <PieChart block={block} />}
-        {chartType === "radar" && <RadarChart block={block} />}
+        {chartType === "line" && <LineChart block={merged} />}
+        {chartType === "bar" && <BarChart block={merged} />}
+        {chartType === "pie" && <PieChart block={merged} />}
+        {chartType === "radar" && <RadarChart block={merged} />}
       </div>
     </div>
   );
@@ -79,6 +101,7 @@ function Empty({ title, reason }: { title?: string; reason: string }) {
 /* ---------- 折线图 ---------- */
 function LineChart({ block }: { block: ChartBlockT }) {
   const { data, xKey, yKeys = [] } = block;
+  const palette = userPaletteHex(useChartPref());
   // hook 必须早于下面的 early return，否则条件返回会打乱 hook 顺序。
   const ctx = useBlockContext();
   const [hover, setHover] = useState<number | null>(null);
@@ -175,7 +198,7 @@ function LineChart({ block }: { block: ChartBlockT }) {
       ))}
       {/* 数据线 + 圆点 */}
       {yKeys.map((k, ki) => {
-        const color = seriesColor(ki);
+        const color = seriesColor(ki, palette);
         const path = data
           .map((d, i) => `${i === 0 ? "M" : "L"}${xAt(i)},${yAt(Number(d[k]))}`)
           .join(" ");
@@ -227,7 +250,7 @@ function LineChart({ block }: { block: ChartBlockT }) {
           rows={yKeys.map((k, ki) => ({
             key: k,
             value: formatNum(Number(data[hover][k])),
-            color: seriesColor(ki),
+            color: seriesColor(ki, palette),
           }))}
         />
       ) : null}
@@ -238,6 +261,7 @@ function LineChart({ block }: { block: ChartBlockT }) {
 /* ---------- 柱状图 ---------- */
 function BarChart({ block }: { block: ChartBlockT }) {
   const { data, xKey, yKeys = [] } = block;
+  const palette = userPaletteHex(useChartPref());
   const ctx = useBlockContext();
   const [hover, setHover] = useState<number | null>(null);
   if (!xKey || yKeys.length === 0) {
@@ -304,7 +328,7 @@ function BarChart({ block }: { block: ChartBlockT }) {
             {yKeys.map((k, ki) => {
               const v = Number(d[k]);
               if (!Number.isFinite(v)) return null;
-              const color = seriesColor(ki);
+              const color = seriesColor(ki, palette);
               const x = groupX + ki * barW;
               const top = yAt(v);
               return (
@@ -358,7 +382,7 @@ function BarChart({ block }: { block: ChartBlockT }) {
           rows={yKeys.map((k, ki) => ({
             key: k,
             value: formatNum(Number(data[hover][k])),
-            color: seriesColor(ki),
+            color: seriesColor(ki, palette),
           }))}
         />
       ) : null}
@@ -458,6 +482,7 @@ function ChartTooltip({
 /* ---------- 饼图 ---------- */
 function PieChart({ block }: { block: ChartBlockT }) {
   const { data, nameKey, valueKey } = block;
+  const palette = userPaletteHex(useChartPref());
   if (!nameKey || !valueKey) {
     return <Empty title={block.title} reason="饼图需要 nameKey 与 valueKey" />;
   }
@@ -483,7 +508,7 @@ function PieChart({ block }: { block: ChartBlockT }) {
     return {
       label: String(d[nameKey] ?? ""),
       value: v,
-      color: seriesColor(i),
+      color: seriesColor(i, palette),
       path: arcPath(cx, cy, r, start, end),
     };
   });
@@ -538,6 +563,7 @@ function arcPath(
 /* ---------- 雷达图 ---------- */
 function RadarChart({ block }: { block: ChartBlockT }) {
   const { data, yKeys = [] } = block;
+  const palette = userPaletteHex(useChartPref());
   if (yKeys.length === 0 || data.length === 0) {
     return (
       <Empty title={block.title} reason="雷达图需要 yKeys 和至少 1 行数据" />
@@ -593,7 +619,7 @@ function RadarChart({ block }: { block: ChartBlockT }) {
           );
         })}
         {yKeys.map((k, ki) => {
-          const color = seriesColor(ki);
+          const color = seriesColor(ki, palette);
           const points = data
             .map((d, i) => {
               const v = Number(d[k]);

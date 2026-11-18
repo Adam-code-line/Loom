@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { CustomBlockEditorProps } from "@/lib/extensions/types";
 import { hoverOp, selectOp, useCanvasSelection } from "./canvas-selection";
@@ -73,6 +73,23 @@ export function CanvasOpListEditor({ draft, setField, blockId }: CustomBlockEdit
     setSelected(selected === i ? undefined : i);
   }
 
+  // 选中行变化 → 把该行滚进可视区（画布点选定位到列表的另一半联动）。
+  // 用 "nearest"：从列表点选时行本来就可见，不会产生多余滚动；从画布
+  // 点选时才真正把面板滚过去。面板没打开时 ref 为空，自然 no-op。
+  const rowRefs = useRef(new Map<number, HTMLDivElement>());
+  useEffect(() => {
+    if (selected === undefined) return;
+    const row = rowRefs.current.get(selected);
+    if (!row) return;
+    const reduceMotion = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    row.scrollIntoView({
+      block: "nearest",
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }, [selected]);
+
   function patchOp(at: number, patch: Record<string, unknown>) {
     // 浅拷贝替换该条 op，其余条目原样保留（坐标等一字不动）。
     const next = ops.map((op, i) => (i === at ? { ...op, ...patch } : op));
@@ -106,6 +123,10 @@ export function CanvasOpListEditor({ draft, setField, blockId }: CustomBlockEdit
             return (
               <div
                 key={idx}
+                ref={(el) => {
+                  if (el) rowRefs.current.set(idx, el);
+                  else rowRefs.current.delete(idx);
+                }}
                 onMouseEnter={() => blockId && hoverOp(blockId, idx)}
                 onMouseLeave={() => blockId && hoverOp(blockId, undefined)}
               >

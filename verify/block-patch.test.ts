@@ -8,9 +8,11 @@
  *   2. chart 围栏改属性：JSON 重写、未知字段保留、块 id（偏移）保持稳定
  *   3. 不支持的围栏（```ts）不参与切分：整段仍是 markdown，回写不出错
  *   4. editableProps 取出的可编辑属性不含协议层字段
+ *   5. 编辑表单：markdown 正文必须是多行，且只有 source 一个字段
+ *   6. diffProps（docs/块编辑方案.md §4 闸②）：只保留真正改过的字段
  */
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
-import { editableProps, patchBlockContent } from "../src/lib/chat/block-patch";
+import { diffProps, editableProps, patchBlockContent } from "../src/lib/chat/block-patch";
 import { MarkdownPayloadSchema } from "../src/lib/chat/blocks-schema";
 import { getBlock } from "../src/lib/extensions/registry";
 import { zodToFields } from "../src/lib/schema/inspector-fields";
@@ -124,4 +126,60 @@ check(
   "markdown 区块的表单里没有 kind / id",
   mdSpecFields.length === 1 && mdSpecFields[0] === "source",
   mdSpecFields.join(","),
+);
+
+// ── 6. diffProps：幽灵默认值防线（docs/块编辑方案.md §4）────────
+// 保存时只合并真正改过的字段。若这里回归（比如把没变的可选字段也写回），
+// scene3d 的 scale/opacity 就会被表单占位值覆盖，块退化成源码。
+
+check(
+  "只保留变了的字段",
+  JSON.stringify(diffProps(
+    { title: "原图", color: "brand", scale: 2 },
+    { title: "新图", color: "brand", scale: 3 },
+  )) === JSON.stringify({ title: "新图", scale: 3 }),
+);
+
+check(
+  "无改动返回空对象（面板据此直接关闭不写回）",
+  Object.keys(diffProps({ a: 1, b: "x" }, { a: 1, b: "x" })).length === 0,
+);
+
+// 用户**真的在空字段里填了值**是真改动，必须写回。（没碰的字段根本不进
+// diff：Panel 的 draft 从 editableProps(block) 拷贝而来，不含不存在的键。）
+check(
+  "原缺、草稿有 → 视为改动写回",
+  JSON.stringify(diffProps({ width: 10 }, { width: 10, scale: 2 })) ===
+    JSON.stringify({ scale: 2 }),
+);
+
+check(
+  "原缺、草稿 undefined → 等价，不写回（undefined 与缺键同为 JSON null）",
+  Object.keys(diffProps({ width: 10 }, { width: 10, scale: undefined })).length === 0,
+);
+
+check(
+  "原有值被清空 → 是改动（写回 undefined，序列化时该键被删除）",
+  (() => {
+    const d = diffProps({ color: "brand" }, { color: undefined });
+    return Object.keys(d).length === 1 && "color" in d;
+  })(),
+);
+
+check(
+  "嵌套对象/数组：内容变了才算变",
+  (() => {
+    const same = diffProps(
+      { data: [{ a: 1 }, { a: 2 }] },
+      { data: [{ a: 1 }, { a: 2 }] },
+    );
+    const changed = diffProps(
+      { data: [{ a: 1 }, { a: 2 }] },
+      { data: [{ a: 1 }, { a: 3 }] },
+    );
+    return (
+      Object.keys(same).length === 0 &&
+      JSON.stringify(changed) === JSON.stringify({ data: [{ a: 1 }, { a: 3 }] })
+    );
+  })(),
 );

@@ -1096,6 +1096,19 @@ function GameScene({ block, room }: { block: Scene3dBlockT; room?: RoomCtl }) {
   const keysRef = useRef<Set<string>>(new Set());
   const activeRef = useRef(false);
 
+  // payload 里的 player 变了（就地编辑改了出生点/角色声明）→ 自动复位一次。
+  // 出生点是挂载期快照（PlayerNode 的 posRef 只在挂载与 resetNonce 变化时取
+  // freeStart），不 bump 的话"编辑 player 后原地不动"——快照字段生效的唯一通路。
+  // 用签名比对而不是对象引用：player = block.player ?? defaultPlayer()，
+  // 默认值每次渲染都是新对象，靠引用变化会无意义地连环复位。
+  const playerSig = JSON.stringify(player);
+  const playerSigRef = useRef(playerSig);
+  useEffect(() => {
+    if (playerSigRef.current === playerSig) return;
+    playerSigRef.current = playerSig;
+    setResetNonce((n) => n + 1);
+  }, [playerSig]);
+
   const active = focused && !offscreen && !hidden;
 
   // activeRef 同步给 Canvas 内部的 useFrame（ref 穿 R3F 边界比 state 稳）。

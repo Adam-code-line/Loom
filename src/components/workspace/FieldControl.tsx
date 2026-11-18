@@ -76,22 +76,33 @@ function FieldInput({
       return (
         <textarea
           value={typeof value === "string" ? value : ""}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) =>
+            // 清空 = 删字段（可选时）：编辑面板靠 diffProps 判断"真改过"，
+            // 可选字段从"不存在"被用户清成空串也会算改过并写回 ""——
+            // 还原成 undefined 才等于"没动"。
+            onChange(e.target.value === "" && field.optional ? undefined : e.target.value)
+          }
           rows={3}
           className={cn(CONTROL_CLASS, "resize-y leading-relaxed")}
         />
       );
 
     case "number": {
-      const num = typeof value === "number" ? value : Number(value ?? 0);
+      const hasValue = typeof value === "number" && Number.isFinite(value);
       return (
         <input
           type="number"
-          value={Number.isFinite(num) ? num : 0}
+          // 缺失的可选字段显示**空**而不是 0：0 是真值，写回去就是幽灵默认值
+          // （scale: 0 会让 3D 对象消失）。保存前的 schema 校验是兜底，这里是源头。
+          value={hasValue ? value : ""}
           min={field.min}
           max={field.max}
           step={field.step}
           onChange={(e) => {
+            if (e.target.value === "") {
+              onChange(undefined);
+              return;
+            }
             const next = Number(e.target.value);
             onChange(Number.isFinite(next) ? next : 0);
           }}
@@ -160,7 +171,9 @@ function FieldInput({
         <input
           type="text"
           value={typeof value === "string" ? value : ""}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) =>
+            onChange(e.target.value === "" && field.optional ? undefined : e.target.value)
+          }
           className={CONTROL_CLASS}
         />
       );
@@ -193,7 +206,12 @@ function ArrayControl({
   function addItem() {
     const empty = isObjectArray
       ? Object.fromEntries(
-          (field.itemFields ?? []).map((f) => [f.key, readFieldValue({}, f)]),
+          (field.itemFields ?? [])
+            // 只预填**必填**或带真默认值的字段；可选无默认的留缺失——
+            // readFieldValue 会给 number 编造 min??0、给字符串编造 ""，
+            // 全量预填等于把幽灵默认值写进新增项（scale:0、opacity:0 那类）。
+            .filter((f) => !f.optional || f.defaultValue !== undefined)
+            .map((f) => [f.key, readFieldValue({}, f)]),
         )
       : field.itemKind === "number"
         ? 0

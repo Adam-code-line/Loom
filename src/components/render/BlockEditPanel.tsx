@@ -5,7 +5,7 @@ import { Check, X } from "lucide-react";
 
 import { getBlock } from "@/lib/extensions/registry";
 import { zodToFields } from "@/lib/schema/inspector-fields";
-import { editableProps } from "@/lib/chat/block-patch";
+import { diffProps, editableProps } from "@/lib/chat/block-patch";
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
 import { FieldControl } from "@/components/workspace/FieldControl";
 
@@ -20,8 +20,11 @@ import { FieldControl } from "@/components/workspace/FieldControl";
  *   - **草稿 + 显式保存**，而不是改一个字就写回。写回会重写正文，
  *     进而触发一次自动保存；逐字保存等于每敲一个键发一次请求，
  *     还会把写了一半的 JSON 塞进历史。
- *   - 保存时提交**整份草稿**而不是只提交改动字段：块的属性是一个整体，
- *     部分更新容易留下"标题改了、旧数据还在"的错位。
+ *   - 保存时先做**两道闸**（方案 docs/块编辑方案.md §4）：
+ *     ① `spec.schema.safeParse(draft)`——schema 本来就是"内容层"（不含
+ *     kind/id），校验失败就把违规字段标红、不回写，消灭"写坏 → 整块退化
+ *     成源码"这一类问题；② `diffProps`——只提交真正改过的字段，表单控件
+ *     对缺失可选字段显示的占位值（0 / 空串）不会被灌回 payload。
  *
  * 这里**不碰存储**：`onSave` 由调用方决定写到哪（对话写回 message.content，
  * 文档写回 document.content），面板只负责"改出一个新 props"。
@@ -43,12 +46,46 @@ export function BlockEditPanel({
   variant?: "inline" | "popover";
 }) {
   // 面板每次打开都是新挂载（外层的 editing 切换），所以按挂载时的块内容建草稿即可。
-  const [draft, setDraft] = useState<Record<string, unknown>>(
-    () => editableProps(block) ?? {},
-  );
+  // original 留一份挂载时的快照：保存时 diffProps 用它判定"哪些字段真的被改过"。
+  const original = useMemo(() => editableProps(block) ?? {}, [block]);
+  const [draft, setDraft] = useState<Record<string, unknown>>(() => ({ ...original }));
+  /** 保存被 schema 拒绝时的字段级报错（key → 首条消息）；改动任一字段即清空。 */
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const spec = getBlock(block.kind);
   const fields = useMemo(() => (spec ? zodToFields(spec.schema) : []), [spec]);
+
+  function update(key: string, next: unknown) {
+    setDraft((prev) => ({ ...prev, [key]: next }));
+    setErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function save() {
+    if (!spec) return onClose();
+    // 闸 ②：没有实质改动就不写回——写回等价内容也会让整条消息的块重解析。
+    const diff = diffProps(original, draft);
+    if (Object.keys(diff).length === 0) return onClose();
+    // 闸 ①：schema 校验。校验对象是**完整 draft** 而不是 diff——diff 只是
+    // 增量，拿它校验会因缺必填字段误报；draft 是"原 payload + 改动"，
+    // 与 patch 合并后的结果一致，校验它才对。
+    const parsed = spec.schema.safeParse(draft);
+    if (!parsed.success) {
+      const next: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] ?? "");
+        if (!next[key]) next[key] = issue.message;
+      }
+      setErrors(next);
+      return;
+    }
+    onSave(diff);
+    onClose();
+  }
 
   const shell =
     variant === "popover"
@@ -76,14 +113,24 @@ export function BlockEditPanel({
 
       <div className="space-y-3">
         {fields.map((field) => (
-          <FieldControl
-            key={field.key}
-            field={field}
-            value={draft[field.key]}
-            onChange={(next) => setDraft((prev) => ({ ...prev, [field.key]: next }))}
-          />
+          <div key={field.key}>
+            <FieldControl
+              field={field}
+              value={draft[field.key]}
+              onChange={(next) => update(field.key, next)}
+            />
+            {errors[field.key] ? (
+              <p className="mt-1 text-[11px] text-destructive">{errors[field.key]}</p>
+            ) : null}
+          </div>
         ))}
       </div>
+
+      {Object.keys(errors).length > 0 ? (
+        <p className="mt-3 text-[11px] text-destructive">
+          有 {Object.keys(errors).length} 个字段未通过校验，修改后才能保存（原文不会被写坏）。
+        </p>
+      ) : null}
 
       <div className="mt-3 flex items-center justify-end gap-2">
         <button

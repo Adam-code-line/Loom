@@ -110,6 +110,35 @@ export function editableProps(block: ParsedBlock): Record<string, unknown> | nul
   }
 }
 
+/**
+ * 草稿 → 真正要写回的字段：与原 props 逐 key 深比较，只保留**变了的**。
+ *
+ * 为什么必须有这一步——编辑面板的 draft 是"原 props + 用户改动"的合集，
+ * 直接整份写回会把表单控件的**幽灵默认值**灌进 payload：可选 number 字段
+ * 原本不存在，控件显示 0，用户只是路过就把它写成 `scale: 0`（违反 schema，
+ * 整块退化成源码）。diff 之后，没碰过的字段一个都不会被写回。
+ *
+ * 相等判定用 JSON 序列化比较：payload 值域是 JSON 兼容的，嵌套对象/数组
+ * 都能比；JSON 控件里用户重新格式化的对象即使语义相同也会判"变了"——
+ * 变了就写回，写回的又是等价值，无害。
+ */
+export function diffProps(
+  original: Record<string, unknown>,
+  draft: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(draft)) {
+    if (!deepEqualJson(draft[key], original[key])) out[key] = draft[key];
+  }
+  return out;
+}
+
+/** JSON 语义的深比较：undefined 与"字段不存在"视为相等。 */
+function deepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
 /** 从块 id 里取出起始偏移：blk_chart_12 → 12。 */
 function offsetOf(id: string): number | null {
   const m = /^blk_.+_(\d+)$/.exec(id);

@@ -1,0 +1,55 @@
+import { prisma } from "@/lib/db";
+import { logEvent } from "@/lib/observability";
+
+/**
+ * 协作活动流写入（docs/团队协作方案.md §5.2，P1）。
+ *
+ * 唯一的写入口：各真实写入点（授/撤共享、发评论、接收者编辑落库、
+ * @ 提及、标记 resolved）**顺手**调一行——与"派生数据在写入点一起算"
+ * 同一哲学，没有后台扫表的另一个系统。
+ *
+ * 收敛细节：
+ *   - actor 自己不给自己的动作发通知（target === actor 跳过）；
+ *   - 同一 target 同一文档的重复通知由调用方去重（这里只做单行写入）；
+ *   - 活动行随文档删除级联消失，无清理负担。
+ */
+
+export type ActivityType = "shared" | "comment" | "edit" | "mention" | "resolve";
+
+export interface NotifyInput {
+  type: ActivityType;
+  documentId: string;
+  /** 谁做的 */
+  actorId: string;
+  /** 给谁看的 */
+  targetId: string;
+  /** JSON 负载：评论摘要、块定位等（对象 → JSON 字符串存 payload 列） */
+  payload?: Record<string, unknown>;
+}
+
+export async function notifyActivity(input: NotifyInput): Promise<void> {
+  if (input.targetId === input.actorId) return;
+  try {
+    await prisma.documentActivity.create({
+      data: {
+        type: input.type,
+        documentId: input.documentId,
+        actorId: input.actorId,
+        targetId: input.targetId,
+        payload: JSON.stringify(input.payload ?? {}),
+      },
+    });
+  } catch (e) {
+    // 活动流是旁路：写失败不阻塞主写入点，但必须留痕（可观测性规矩）。
+    logEvent("collab.activity_write_failed", {
+      type: input.type,
+      documentId: input.documentId,
+      reason: e instanceof Error ? e.message.slice(0, 200) : String(e),
+    });
+  }
+}
+
+/** 批量版：多个 target 一句话发完（如 @ 多人）。 */
+export async function notifyActivities(inputs: NotifyInput[]): Promise<void> {
+  await Promise.all(inputs.map(notifyActivity));
+}

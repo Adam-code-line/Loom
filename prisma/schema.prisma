@@ -333,6 +333,8 @@ model Document {
   snapshots   DocSnapshot[]
   chunks      DocumentChunk[]
   shares      DocumentShare[]
+  comments    DocumentComment[]
+  activities  DocumentActivity[]
   ownerId     String
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -396,9 +398,59 @@ model DocumentRevision {
   blocks     String   @default("[]")
   /// "定稿" / "手动快照" / "发布" / "导入"
   note       String   @default("")
+  /// 谁存的这版（团队协作 §4.3，P1）：多人编辑时版本抽屉要能看出归属。
+  authorId   String?
   createdAt  DateTime @default(now())
 
   @@index([documentId, createdAt])
+}
+
+/// 文档评论（团队协作方案 §5.1，P1）：块级旁注，不改 content。
+///
+/// 块定位用**锚点三元组**（blockSeq + blockKind + blockHash）而不是块 id——
+/// §十一-1 已验证：块 id 是字符偏移的位置型 id（blk_md_<at>），任何前置编辑
+/// 都会漂移。锚点失配时评论降级为整篇评论（渲染层按 kind+hash 对位）。
+/// blockSeq 等为空 = 整篇评论（不挂块）。
+model DocumentComment {
+  id         String   @id @default(cuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// 锚点：块在块序列中的下标（创建时）
+  blockSeq   Int?
+  /// 锚点：块类型（围栏 kind 或 markdown）
+  blockKind  String?
+  /// 锚点：块原文哈希（失配检测的依据）
+  blockHash  String?
+  authorId   String
+  body       String
+  /// 结构化提及（§十一-3：表单选人，不解析正文）：JSON 数组，元素是 User.id
+  mentions   String   @default("[]")
+  resolved   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([documentId, createdAt])
+}
+
+/// 协作活动流（团队协作方案 §5.2，P1）：给相关人的"发生了什么"。
+///
+/// 只在真实写入点顺手写一行（授共享 / 发评论 / 接收者编辑 / @ / resolve），
+/// 与"派生数据在写入点一起算"同一哲学——没有后台扫表的另一个系统。
+/// 拉取走 TanStack Query 轮询（§十），不做实时推送。
+model DocumentActivity {
+  id         String    @id @default(cuid())
+  /// shared / comment / edit / mention / resolve
+  type       String
+  documentId String
+  document   Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  actorId    String
+  /// 给谁看的（被共享者 / 被 @ 的人 / owner）
+  targetId   String
+  /// JSON：评论摘要、块定位等
+  payload    String    @default("{}")
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([targetId, readAt, createdAt])
 }
 
 /// 文档切片：块围栏天然就是 RAG 的分块结果（docs/上下文系统设计.md §3.3）。

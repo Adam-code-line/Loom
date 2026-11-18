@@ -71,7 +71,12 @@ export type LoomEvent =
    * 更诚实的指标）。由容器焦点状态迁移驱动，不节流。
    */
   | "game.session"
-  | "game.travel";
+  | "game.travel"
+  /**
+   * 协作活动流写失败（团队协作方案 §5.2）：活动是旁路，写失败不阻塞
+   * 主写入点但必须留痕——排查"通知没到"从这里进。
+   */
+  | "collab.activity_write_failed";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 

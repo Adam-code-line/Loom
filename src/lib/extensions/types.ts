@@ -104,6 +104,12 @@ export interface CustomBlockEditorProps {
    * 展示位置（面板的汇总条始终会显示总数）。
    */
   errors?: Record<string, string>;
+  /**
+   * 块实例 id（对话/文档里唯一）。需要"编辑面板 ↔ 块本体"联动状态的编辑器
+   * （canvas 图元选中总线）拿它当 key；component 委托渲染的画布没有实例 id，
+   * 编辑器据此降级为本地态。
+   */
+  blockId?: string;
 }
 
 /**

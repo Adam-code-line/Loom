@@ -49,7 +49,7 @@ export function validateComponentDraft(
   return out;
 }
 
-export function ComponentBlockEditor({ draft, setField, errors }: CustomBlockEditorProps) {
+export function ComponentBlockEditor({ draft, setField, errors, blockId }: CustomBlockEditorProps) {
   const blockKind = typeof draft.blockKind === "string" ? draft.blockKind : "";
   const target = getBlock(blockKind);
 
@@ -88,7 +88,7 @@ export function ComponentBlockEditor({ draft, setField, errors }: CustomBlockEdi
       </p>
 
       {TargetEditor ? (
-        <TargetEditor draft={inner} setField={setInner} errors={errors} />
+        <TargetEditor draft={inner} setField={setInner} errors={errors} blockId={blockId} />
       ) : (
         <div className="space-y-3">
           {zodToFields(target.editSchema ?? target.schema).map((field) => (

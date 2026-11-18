@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, MessageSquareText, X } from "lucide-react";
 
 import { getBlock } from "@/lib/extensions/registry";
@@ -8,6 +8,7 @@ import { zodToFields } from "@/lib/schema/inspector-fields";
 import { diffProps, editableProps } from "@/lib/chat/block-patch";
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
 import { FieldControl } from "@/components/workspace/FieldControl";
+import { clearSelection } from "./canvas-selection";
 
 /**
  * 就地编辑面板（对话与文档共用）。
@@ -69,6 +70,12 @@ export function BlockEditPanel({
     () => (spec ? zodToFields(spec.editSchema ?? spec.schema) : []),
     [spec],
   );
+
+  // 面板关闭（卸载）时清掉该块的图元选中态——否则画布上的品牌色高亮会滞留。
+  useEffect(() => {
+    if (!block.id) return;
+    return () => clearSelection(block.id);
+  }, [block.id]);
 
   function update(key: string, next: unknown) {
     setDraft((prev) => ({ ...prev, [key]: next }));
@@ -144,7 +151,12 @@ export function BlockEditPanel({
       </div>
 
       {CustomEditor ? (
-        <CustomEditor draft={draft} setField={update} errors={errors} />
+        <CustomEditor
+          draft={draft}
+          setField={update}
+          errors={errors}
+          blockId={block.id}
+        />
       ) : (
         <div className="space-y-3">
           {fields.map((field) => (

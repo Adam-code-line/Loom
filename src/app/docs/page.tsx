@@ -9,6 +9,7 @@ import { DocList } from "@/components/docs/DocList";
 import { DocRowActions } from "@/components/docs/DocRowActions";
 import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
 import { prisma } from "@/lib/db";
+import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
 import { sessionUser } from "@/lib/session";
 import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
@@ -186,6 +187,16 @@ export default async function DocsPage({
 
   const drafts = draftRows.map(toDocSummary);
   const docs = formalRows.map(toDocSummary);
+
+  // 「与我共享」（团队协作 §3.2/§七）：谓词反查，接收者侧不落库任何东西。
+  // 它是独立于个人整理视图的一块——主列表的 ownerId 过滤刻意不动（回归有锁）。
+  const vis = await loadVisibility(user.id);
+  const sharedRows = await prisma.document.findMany({
+    where: { ...sharedWithMeWhere(vis), inbox: false },
+    orderBy: { updatedAt: "desc" },
+    take: 20,
+  });
+  const sharedDocs = sharedRows.map(toDocSummary);
 
   const tagCounts = new Map<string, number>();
   for (const row of tagRows) {
@@ -417,6 +428,17 @@ export default async function DocsPage({
                     />
                   )}
                 />
+              </DocSection>
+            ) : null}
+
+            {sharedDocs.length > 0 ? (
+              <DocSection
+                title="与我共享"
+                hint="别人授给你的文档；检索与 AI 上下文注入也会带上它们"
+                className="mt-10"
+              >
+                {/* 接收者不做目录/置顶等个人整理动作（§3.2：不落库），无 actions。 */}
+                <DocList docs={sharedDocs} sourceTitles={sourceTitles} />
               </DocSection>
             ) : null}
 

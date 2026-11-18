@@ -100,16 +100,18 @@ check(
 const listSrc = readFileSync("src/app/api/documents/route.ts", "utf8");
 const docsPageSrc = readFileSync("src/app/docs/page.tsx", "utf8");
 check(
-  "个人列表检索仍按 ownerId（共享文档不混进个人整理视图）",
-  listSrc.includes("ownerId") && !listSrc.includes("docVisible"),
+  "个人列表检索仍按 ownerId（可见集谓词不混进个人检索）",
+  listSrc.includes("ownerId") && !listSrc.includes("docVisibleWhere") && !listSrc.includes("docVisibleSql"),
 );
 check(
-  "/docs 页面仍是个人视图（谓词留给「与我共享」反查）",
-  docsPageSrc.includes("ownerId") && !docsPageSrc.includes("docVisibleWhere"),
+  "/docs 主列表仍按 ownerId；共享只经 sharedWithMeWhere 反查进「与我共享」块",
+  docsPageSrc.includes("ownerId") &&
+    !docsPageSrc.includes("docVisibleWhere") &&
+    docsPageSrc.includes("sharedWithMeWhere"),
 );
 check(
-  "「与我共享」反查的 SQL 不被复用到个人列表",
-  !listSrc.includes("sharedWithMeWhere") && !docsPageSrc.includes("sharedWithMeWhere"),
+  "个人列表不出现「与我共享」反查（它是 /docs 与 /api/shares 的专属）",
+  !listSrc.includes("sharedWithMeWhere"),
 );
 
 /* ── 附：Prisma where 结构可编译为合法查询参数 ─────────────── */

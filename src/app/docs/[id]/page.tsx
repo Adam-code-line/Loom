@@ -6,6 +6,7 @@ import { DocEditor } from "@/components/docs/DocEditor";
 import { DocMoreMenu } from "@/components/docs/DocMoreMenu";
 import { DocSemanticsPanel } from "@/components/docs/DocSemanticsPanel";
 import { DocShare } from "@/components/docs/DocShare";
+import { DocTeamShare } from "@/components/docs/DocTeamShare";
 import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { TagEditor } from "@/components/docs/TagEditor";
@@ -116,6 +117,9 @@ export default async function DocPage({
               </Link>
             ) : null}
             <DocShare id={doc.id} shareId={doc.shareId} />
+            {/* 成员/团队授权（团队协作 §七）：仅 owner 渲染；接收者看到的是
+                「与我共享」入口，授权管理面不随文档角色下发。 */}
+            <DocTeamShare id={doc.id} isOwner={row.ownerId === user.id} />
             <DocMoreMenu id={doc.id} inbox={doc.inbox} title={doc.title} pinned={doc.pinned} />
           </div>
         </div>

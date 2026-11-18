@@ -1,5 +1,5 @@
+import type { ComponentType, ReactNode } from "react";
 import type { ZodTypeAny } from "zod";
-import type { ReactNode } from "react";
 
 /**
  * BlockSpec is the extension anchor for any block the AI can emit.
@@ -18,6 +18,37 @@ export interface BlockSpec<P = unknown> {
 
   /** Zod schema validating the block's payload. */
   schema: ZodTypeAny;
+
+  /**
+   * 可编辑面（docs/块编辑方案.md §3，P1）：一个比 `schema` **更窄**的 Zod
+   * schema，只声明"允许用户就地改的字段"。编辑面板用它生成表单，未声明
+   * 则回退全量 schema。
+   *
+   * 为什么是独立 schema 而不是字段黑名单：收窄往往伴随**形状变化**
+   * （scene3d 的 objects 条目只留 name/color/scale 等正交字段，剔除
+   * position/params），声明一份窄 schema 比在渲染层做字段过滤诚实得多，
+   * Zod 自己保证"列出来的字段都是合法形状"。
+   *
+   * 只影响人的编辑界面；AI 产出端 schema 恒为全量——产出与编辑各司其职。
+   */
+  editSchema?: ZodTypeAny;
+
+  /**
+   * 自定义编辑器（docs/块编辑方案.md §3）：完全接管编辑面板的表单区，
+   * 供自动表单表达不了的重组形态用（canvas 的文字标注散在 ops 数组里，
+   * 聚合成"标注列表"比逐条 JSON 好编辑得多）。
+   *
+   * 面板仍持有草稿与保存闸门（safeParse + diffProps），自定义编辑器只
+   * 负责把 draft 改出来——通过 `setField` 写回顶层字段（如 `ops` 整组
+   * 替换），不绕过校验。
+   */
+  edit?: ComponentType<CustomBlockEditorProps>;
+
+  /**
+   * 编辑面板底部的追问引导（docs/块编辑方案.md §8-3）：可编辑面收窄后，
+   * 告诉用户"结构性的修改去哪"。按块类型写不同的示例话术。
+   */
+  editHint?: string;
 
   /**
    * Pure renderer. Receives the validated payload.
@@ -47,6 +78,14 @@ export interface BlockSpec<P = unknown> {
    * 分享页 / 文档页的降级兜底）与普通块完全一样。
    */
   internal?: boolean;
+}
+
+/** 自定义编辑器（BlockSpec.edit）拿到的 props：面板持有草稿，编辑器只改它。 */
+export interface CustomBlockEditorProps {
+  /** 面板的当前草稿（内容层 props + 用户改动）。只读，改动经 setField。 */
+  draft: Record<string, unknown>;
+  /** 写回一个顶层字段（如 "ops" 整组替换）。面板负责报错清理。 */
+  setField: (key: string, next: unknown) => void;
 }
 
 /**

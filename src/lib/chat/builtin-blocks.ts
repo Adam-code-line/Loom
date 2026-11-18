@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import type { ReactNode } from "react";
+import { z } from "zod";
 import type { ZodTypeAny } from "zod";
 
 import { registerBlock } from "@/lib/extensions/registry";
@@ -15,6 +16,7 @@ import {
   FormPayloadSchema,
   MarkdownBlockSchema,
   MarkdownPayloadSchema,
+  Scene3dObjectSchema,
   Scene3dPayloadSchema,
   SourceBlockSchema,
   TablePayloadSchema,
@@ -44,6 +46,7 @@ import { FormBlock } from "@/components/render/FormBlock";
 import { ComponentBlock } from "@/components/render/ComponentBlock";
 import { ArtifactBlock } from "@/components/render/ArtifactBlock";
 import { Scene3dBlock } from "@/components/render/Scene3dBlock";
+import { CanvasAnnotationsEditor } from "@/components/render/CanvasAnnotationsEditor";
 import { SourceBlock } from "@/components/render/SourceBlock";
 import { DegradedBlock } from "@/components/render/DegradedBlock";
 
@@ -149,6 +152,11 @@ export function registerBuiltinBlocks(): void {
     description: "自绘示意图：流程、结构、关系图。ops 支持 rect / circle / line / text / arrow。",
     category: "layout",
     schema: CanvasPayloadSchema as unknown as ZodTypeAny,
+    // 可编辑面（docs/块编辑方案.md §3）：文字标注走自定义编辑器（ops 里
+    // 的 text 图元聚合成列表），自动表单表达不了这种跨条目重组。
+    edit: CanvasAnnotationsEditor,
+    editHint:
+      "调整布局或增删图元？用「追问」让 AI 重画——坐标是整体算出来的，人手改一处箭头不会跟。",
     example: {
       width: 640,
       height: 360,
@@ -302,6 +310,29 @@ export function registerBuiltinBlocks(): void {
       "可旋转缩放的 3D 场景：需要展示立体结构、几何关系、空间布局、分子或机械结构时用它。objects 用有限几何体原语（box/sphere/cylinder/cone/torus/knot/plane）加位置、颜色、动画组合声明；大量同质方块组成的宏观结构（建筑、像素图、晶格）用 voxelStructures 的分层字符画表达。用户想要**可玩的小游戏**（走动、操控角色、闯关）时在 payload 里给 controls（输入/相机/速度）+ player（角色声明），objects 里 solid:true 的几何体是玩家碰不到的障碍。用户要**多个房间互相连通**（推开这扇门走到另一间房）时，一个块只画一间房，用 world + room + doors 把多个块连成一个世界——不要在一个块里画两间房。不要写代码或引用外部模型。",
     category: "layout",
     schema: Scene3dPayloadSchema as unknown as ZodTypeAny,
+    // 可编辑面（docs/块编辑方案.md §3）：只暴露正交字段——对象的名字/颜色/
+    // 缩放/透明度/线框 + 场景说明。position/rotation/params/animation/
+    // controls/map/doors 全不进表单：几何与引擎参数是耦合的，走追问。
+    // 用 pick 从产出 schema 挑字段——编辑面永远不与产出面漂移。
+    editSchema: z
+      .object({
+        caption: z.string().optional(),
+        objects: z
+          .array(
+            Scene3dObjectSchema.pick({
+              name: true,
+              color: true,
+              scale: true,
+              opacity: true,
+              wireframe: true,
+            }),
+          )
+          .max(64)
+          .optional(),
+      })
+      .describe("三维场景的可编辑面：正交字段 only") as unknown as ZodTypeAny,
+    editHint:
+      "改位置、加物体、调动画/相机是结构修改——用块工具条的「追问」让 AI 调整。",
     example: {
       caption: "太阳系俯视：地球绕太阳公转，底座是体素观星台（可拖拽旋转视角）",
       camera: { position: [0, 6, 9], target: [0, 0, 0] },

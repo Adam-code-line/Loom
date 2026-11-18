@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, MessageSquareText, X } from "lucide-react";
 
 import { getBlock } from "@/lib/extensions/registry";
 import { zodToFields } from "@/lib/schema/inspector-fields";
@@ -12,19 +12,29 @@ import { FieldControl } from "@/components/workspace/FieldControl";
 /**
  * 就地编辑面板（对话与文档共用）。
  *
- * 表单**不是写死的**：从 BlockSpec.schema（Zod）派生，和工作台检视器用的是
+ * 表单**不是写死的**：从 BlockSpec 的 schema 派生，和工作台检视器用的是
  * 同一套 `zodToFields` + `FieldControl`。所以以后新增一个块类型，只要带
  * schema，对话里与文档里的就地编辑就自动都有，不用再写一遍控件。
+ *
+ * 表单来源三级（docs/块编辑方案.md §3，P1）：
+ *   1. `spec.edit`——自定义编辑器完全接管（canvas 的标注列表这类跨条目
+ *      重组形态，自动表单表达不了）；
+ *   2. `spec.editSchema`——收窄的可编辑面（scene3d 只留正交字段），未声明
+ *      回退全量 schema。"schema 是 AI 的界面，editSchema 才是人的界面"；
+ *   3. 全量 schema——chart/table/form 这类数据本就是用户的块。
+ *   收窄或接管的块在底部显示 `editHint`：结构性的修改引导去追问。
  *
  * 两个刻意的设计：
  *   - **草稿 + 显式保存**，而不是改一个字就写回。写回会重写正文，
  *     进而触发一次自动保存；逐字保存等于每敲一个键发一次请求，
  *     还会把写了一半的 JSON 塞进历史。
- *   - 保存时先做**两道闸**（方案 docs/块编辑方案.md §4）：
+ *   - 保存时先做**两道闸**（方案 §4）：
  *     ① `spec.schema.safeParse(draft)`——schema 本来就是"内容层"（不含
  *     kind/id），校验失败就把违规字段标红、不回写，消灭"写坏 → 整块退化
  *     成源码"这一类问题；② `diffProps`——只提交真正改过的字段，表单控件
  *     对缺失可选字段显示的占位值（0 / 空串）不会被灌回 payload。
+ *     校验始终用**全量 schema**：editSchema 只决定表单长什么样，
+ *     写回的数据必须仍满足产出契约。
  *
  * 这里**不碰存储**：`onSave` 由调用方决定写到哪（对话写回 message.content，
  * 文档写回 document.content），面板只负责"改出一个新 props"。
@@ -53,7 +63,12 @@ export function BlockEditPanel({
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const spec = getBlock(block.kind);
-  const fields = useMemo(() => (spec ? zodToFields(spec.schema) : []), [spec]);
+  // 表单来源：自定义编辑器 > editSchema > 全量 schema（校验恒用全量，见 §4 注释）。
+  const CustomEditor = spec?.edit;
+  const fields = useMemo(
+    () => (spec ? zodToFields(spec.editSchema ?? spec.schema) : []),
+    [spec],
+  );
 
   function update(key: string, next: unknown) {
     setDraft((prev) => ({ ...prev, [key]: next }));
@@ -92,7 +107,8 @@ export function BlockEditPanel({
       ? "p-3"
       : "mt-2 rounded-lg border border-foreground/12 bg-foreground/[0.02] p-3";
 
-  if (fields.length === 0) {
+  // 没有任何表单来源（无 schema 且无自定义编辑器）才显示无法编辑的空态。
+  if (!CustomEditor && fields.length === 0) {
     return (
       <div className={`${shell} text-xs leading-relaxed text-muted-foreground`}>
         这个块没有声明 Zod schema，无法生成编辑表单。为它的 BlockSpec 补上
@@ -111,24 +127,35 @@ export function BlockEditPanel({
         <code className="font-mono text-[10px] text-muted-foreground">{block.kind}</code>
       </div>
 
-      <div className="space-y-3">
-        {fields.map((field) => (
-          <div key={field.key}>
-            <FieldControl
-              field={field}
-              value={draft[field.key]}
-              onChange={(next) => update(field.key, next)}
-            />
-            {errors[field.key] ? (
-              <p className="mt-1 text-[11px] text-destructive">{errors[field.key]}</p>
-            ) : null}
-          </div>
-        ))}
-      </div>
+      {CustomEditor ? (
+        <CustomEditor draft={draft} setField={update} />
+      ) : (
+        <div className="space-y-3">
+          {fields.map((field) => (
+            <div key={field.key}>
+              <FieldControl
+                field={field}
+                value={draft[field.key]}
+                onChange={(next) => update(field.key, next)}
+              />
+              {errors[field.key] ? (
+                <p className="mt-1 text-[11px] text-destructive">{errors[field.key]}</p>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
 
       {Object.keys(errors).length > 0 ? (
         <p className="mt-3 text-[11px] text-destructive">
           有 {Object.keys(errors).length} 个字段未通过校验，修改后才能保存（原文不会被写坏）。
+        </p>
+      ) : null}
+
+      {spec?.editHint ? (
+        <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+          <MessageSquareText className="mt-0.5 size-3 shrink-0" />
+          {spec.editHint}
         </p>
       ) : null}
 
@@ -143,10 +170,7 @@ export function BlockEditPanel({
         </button>
         <button
           type="button"
-          onClick={() => {
-            onSave(draft);
-            onClose();
-          }}
+          onClick={save}
           className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-xs font-medium text-foreground shadow-panel transition hover:border-foreground/25"
         >
           <Check className="size-3" />

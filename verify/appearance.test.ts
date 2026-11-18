@@ -1,0 +1,107 @@
+import { readFileSync } from "node:fs";
+
+import { check } from "./_harness";
+
+/* ── 外观偏好层（块个性化定制方案 §12.3，期③）────────────────────── */
+
+import {
+  APPEARANCE_PALETTES,
+  DEFAULT_PALETTE_ID,
+  BRAND_HSL,
+  APP_TOKENS,
+  appearanceCss,
+  deriveAppearanceTokens,
+  deriveBrandHsl,
+} from "../src/lib/theme/tokens";
+
+/* ── WCAG 对比度（真计算：色板换装的红线在这里把守） ─────────────── */
+function relLuminance(hex: string): number {
+  const n = hex.replace("#", "");
+  const chan = (i: number) => {
+    const c = parseInt(n.slice(i * 2, i * 2 + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * chan(0) + 0.7152 * chan(1) + 0.0722 * chan(2);
+}
+function contrastVsWhite(hex: string): number {
+  return (1.05) / (relLuminance(hex) + 0.05);
+}
+
+check("预设色板 ≥5 个、id 唯一、默认在列", APPEARANCE_PALETTES.length >= 5 && new Set(APPEARANCE_PALETTES.map((p) => p.id)).size === APPEARANCE_PALETTES.length && APPEARANCE_PALETTES.some((p) => p.id === DEFAULT_PALETTE_ID));
+
+for (const p of APPEARANCE_PALETTES) {
+  const scale = deriveBrandHsl(p);
+  const tokens = deriveAppearanceTokens(p);
+  // 白字 on --primary：按钮/文字档，红线 AA。
+  check(
+    `${p.label}: 白字 on 600 档 ≥ 4.5:1（实测 ${contrastVsWhite(scale[600]).toFixed(2)}）`,
+    contrastVsWhite(scale[600]) >= 4.5,
+  );
+  // 白字 on --brand：只承载 Logo 圆点小图标（非正文），红线 3:1。
+  check(
+    `${p.label}: 白字 on 品牌 vivid/400 ≥ 3:1（实测 ${contrastVsWhite(tokens.light["--brand"]).toFixed(2)} / ${contrastVsWhite(tokens.dark["--brand"]).toFixed(2)}）`,
+    contrastVsWhite(tokens.light["--brand"]) >= 3 && contrastVsWhite(tokens.dark["--brand"]) >= 3,
+  );
+}
+
+/* ── 恒等变换锁定：默认色板 ≡ 既有手调表（重构不出痕） ───────────── */
+const cosmos = APPEARANCE_PALETTES.find((p) => p.id === DEFAULT_PALETTE_ID)!;
+check(
+  "默认色板色阶 ≡ BRAND_HSL（逐档恒等）",
+  (Object.keys(BRAND_HSL) as unknown as Array<keyof typeof BRAND_HSL>).every((k) => deriveBrandHsl(cosmos)[k] === BRAND_HSL[k]),
+);
+check(
+  "默认色板 token ≡ APP_TOKENS（结构色不被旋转变味）",
+  Object.entries(APP_TOKENS.light).every(([k, v]) => deriveAppearanceTokens(cosmos).light[k] === v) &&
+    Object.entries(APP_TOKENS.dark).every(([k, v]) => deriveAppearanceTokens(cosmos).dark[k] === v),
+);
+check("功能色不被色相旋转劫持（destructive/success/warning 原样）", deriveAppearanceTokens(APPEARANCE_PALETTES.find((p) => p.id === "violet")!).light["--destructive"] === APP_TOKENS.light["--destructive"]);
+
+/* ── 注入行为 ───────────────────────────────────────────────────── */
+check("默认色板不注入（appearanceCss = null，默认表即真相）", appearanceCss(DEFAULT_PALETTE_ID) === null);
+const css = appearanceCss("violet") ?? "";
+check(
+  "覆写 CSS 用 :not(...) 提权（与注入顺序无关地压过默认表）+ 明暗双块",
+  css.includes(":root:not([data-loom-default-palette])") && css.includes("html.dark:not([data-loom-default-palette])"),
+);
+check("未知色板 / 坏值降级为 null（客户端回落默认表）", appearanceCss("nope") === null && appearanceCss("") === null);
+check("--loom-accent 跟随色板（工件选区与应用聚焦环不脱钩）", css.includes("--loom-accent"));
+
+/* ── 接线：SSR 首绘注入 + 客户端实时换装 ─────────────────────────── */
+const layoutSrc = readFileSync("src/app/layout.tsx", "utf8");
+check(
+  "root layout async + SSR 注入（首绘无闪变，匿名不注入）",
+  layoutSrc.includes("getAppearanceCssFor(user.id)") && layoutSrc.includes('id="loom-appearance"'),
+);
+const syncSrc = readFileSync("src/components/theme/AppearanceSync.tsx", "utf8");
+check(
+  "AppearanceSync：未 hydrate 不碰标签（不闪回默认）+ 默认色板清空覆写",
+  syncSrc.includes("if (!loaded) return") && syncSrc.includes("appearanceCss(palette)"),
+);
+const panelSrc = readFileSync("src/components/settings/AppearancePanel.tsx", "utf8");
+check(
+  "外观面板：小样与真实变量同源（deriveBrandHex）+ 乐观写 appearance 偏好",
+  panelSrc.includes("deriveBrandHex(p)") && panelSrc.includes("setPref(APPEARANCE_SCOPE"),
+);
+const serverSrc = readFileSync("src/lib/preferences/server.ts", "utf8");
+check("服务端助手读 appearance scope + 坏 json 降级 null", serverSrc.includes('scope: "appearance"') && serverSrc.includes("catch"));
+
+/* ── ③b：next-themes 收编 mode.ts ───────────────────────────────── */
+const providerSrc = readFileSync("src/components/providers/ThemeProvider.tsx", "utf8");
+check(
+  "ThemeProvider：attribute=class（.dark 变量表口径）+ storageKey 沿用 loom-theme（老用户选择存活）",
+  providerSrc.includes('attribute="class"') && providerSrc.includes("THEME_STORAGE_KEY"),
+);
+const useThemeSrc = readFileSync("src/lib/hooks/use-theme.ts", "utf8");
+check(
+  "use-theme 是 next-themes 的形状适配层（{mode,resolved,mounted,setTheme}，消费点零改动）",
+  useThemeSrc.includes("useNextTheme") && useThemeSrc.includes("setTheme: (next: ThemeMode)"),
+);
+check(
+  "手写防闪烁脚本退役（layout 不再内联 THEME_BOOTSTRAP_SCRIPT，改挂 ThemeProvider）",
+  !layoutSrc.includes("THEME_BOOTSTRAP_SCRIPT") && layoutSrc.includes("<ThemeProvider>"),
+);
+check(
+  "mode.ts 只剩格式层（类型 + 存储键，无 DOM 操作——读写收编后不并存两套实现）",
+  !readFileSync("src/lib/theme/mode.ts", "utf8").includes("documentElement"),
+);

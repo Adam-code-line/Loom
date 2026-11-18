@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { QueryProvider } from "@/components/providers/QueryProvider";
+import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { ExtensionsBootstrap } from "@/components/ExtensionsBootstrap";
-import { THEME_BOOTSTRAP_SCRIPT } from "@/lib/theme/mode";
+import { AppearanceSync } from "@/components/theme/AppearanceSync";
+import { getAppearanceCssFor } from "@/lib/preferences/server";
+import { sessionUser } from "@/lib/session";
 
 export const metadata: Metadata = {
   title: "Loom · Weave any conversation into any interface",
@@ -10,32 +13,46 @@ export const metadata: Metadata = {
     "Loom is an extensible, multi-LLM Chat platform with first-class rich block rendering and generative UI artifacts.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  /*
+   * 用户色板 SSR 注入（块个性化定制方案 §12.3）：登录用户直读偏好，
+   * 把覆写 CSS 在首次绘制之前写进 head——和下面明暗 bootstrap 脚本同一
+   * 个理由：等客户端 hydrate 再换装，每次刷新都会"默认蓝闪一下"。
+   * 匿名访问（登录页 / 发布页）拿不到偏好 → 不注入 → 默认表。
+   * 注入的 CSS 用 :not(...) 提权选择器，压过 Tailwind addBase 的默认表，
+   * 与注入顺序无关；客户端实时换装由 <AppearanceSync> 接管同一个标签。
+   */
+  const user = await sessionUser();
+  const userAppearanceCss = user ? await getAppearanceCssFor(user.id) : null;
+
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        {userAppearanceCss ? (
+          <style id="loom-appearance" dangerouslySetInnerHTML={{ __html: userAppearanceCss }} />
+        ) : null}
         {/*
-          决定明暗的那段脚本，**必须在首次绘制之前同步执行**。
-
-          放在 React 里做就来不及了：等组件挂载、hydrate 完之后再决定，用户会
-          先看到一帧浅色再跳成深色（深色用户每次刷新都闪一下）。它只做一件事：
-          读存储 → 给 <html> 挂 dark 类。逻辑与 lib/theme/mode.ts 保持一致。
-
-          它改了 <html> 的 class，所以服务端渲染结果与客户端 DOM 不同——
-          上面那个 suppressHydrationWarning 正是为此存在的，别删。
+          明暗防闪烁脚本由 next-themes 自注入（收编了 mode.ts 手写时代的
+          首屏脚本，storageKey 仍是 loom-theme），必须赶在首次绘制之前同步
+          执行。它改 <html> 的 class，服务端渲染结果与客户端 DOM 不同——
+          suppressHydrationWarning 正是为此存在的，别删。
         */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
       </head>
       <body className="min-h-screen font-sans">
-        {/* Query Provider 放在最外层：切换对话不重挂它，缓存才活得下来。 */}
+        {/* Query Provider 放在最外层：切换对话不重挂它，缓存才活得下来。
+            ThemeProvider（next-themes）在其内：明暗模式三态 + 防闪烁。 */}
         <QueryProvider>
-          {/* 浏览器侧的扩展注册表初始化入口（服务端由 instrumentation.ts 负责） */}
-          <ExtensionsBootstrap />
-          {children}
+          <ThemeProvider>
+            {/* 浏览器侧的扩展注册表初始化入口（服务端由 instrumentation.ts 负责） */}
+            <ExtensionsBootstrap />
+            {/* 偏好 → 色板覆写的客户端实时同步（SSR 注入的上游，见组件注释） */}
+            <AppearanceSync />
+            {children}
+          </ThemeProvider>
         </QueryProvider>
       </body>
     </html>

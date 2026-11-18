@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Blocks, Palette, Puzzle, User } from "lucide-react";
+import { ArrowLeft, Blocks, Puzzle, User } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
+import { AppearancePanel } from "@/components/settings/AppearancePanel";
 import { sessionUser } from "@/lib/session";
 
 /**
@@ -23,13 +24,6 @@ export default async function SettingsPage() {
       title: "扩展",
       desc: "块、供应商、工具与扩展包的启停管理",
       ready: true,
-    },
-    {
-      href: null,
-      icon: Palette,
-      title: "外观与主题",
-      desc: "品牌色板、明暗模式（后续期落点，块个性化方案 §12.3）",
-      ready: false,
     },
     {
       href: null,
@@ -72,6 +66,11 @@ export default async function SettingsPage() {
             </div>
           </div>
         </section>
+
+        {/* 外观与主题：预设色板选择（期③真面板，SSR 注入 + 客户端实时换装）。 */}
+        <div className="mt-4">
+          <AppearancePanel />
+        </div>
 
         <div className="mt-4 space-y-3">
           {sections.map(({ href, icon: Icon, title, desc, ready }) => {

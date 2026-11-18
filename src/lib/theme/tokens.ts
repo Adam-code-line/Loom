@@ -372,3 +372,139 @@ export function baseCssVars(): Record<string, Record<string, string>> {
     ".dark": APP_TOKENS.dark,
   };
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+ * 用户外观偏好层（块个性化定制方案 §12.3，期③）
+ *
+ * 用户选一个预设色板 → 从 BRAND_HSL/APP_TOKENS 派生出整套覆写变量 →
+ * 以高优先级 CSS 覆盖默认表（layout SSR 内联 + AppearanceSync 客户端同步）。
+ *
+ * 派生策略（Radix 思路的极简版）：
+ *   - **色相旋转**：默认表里所有"蓝灰家族"（H∈[210,235]）的变量按
+ *     dh = 目标色相 − 222 整体旋转；功能色（红/绿/黄，H=0/142/38）与
+ *     非颜色值（radius）原样保留。这样结构中性色与品牌色保持同一色相
+ *     家族（tokens.ts 顶注的设计原则），换色板是"整套换装"而不是
+ *     "只有按钮换色"。
+ *   - **饱和度倍率**（satMul）：玄墨这类近中性色板整体压饱和；
+ *   - **亮度倍率**（lMul）：**只作用于品牌色阶**——青/绿这类高亮度色相
+ *     在 L52% 上白字对比度只有 ~2.9:1（实测），必须整体压暗才守得住
+ *     按钮白字的 AA；所以预设清单里不放青/绿（放了的都用 lMul 校过）。
+ *
+ * 对比度红线（verify/appearance.test.ts 逐色板断言）：
+ *   - 白字 on --primary（600 档，承载按钮/文字）≥ 4.5:1；
+ *   - 白字 on --brand（不承载正文，只有 Logo 圆点小图标）≥ 3:1。
+ * ─────────────────────────────────────────────────────────────────────── */
+
+/** 一个预设色板 = 对默认表的一次确定性变换。 */
+export interface BrandPalette {
+  id: string;
+  label: string;
+  /** 目标主色相（HSL H）。222 = 宇宙蓝（默认，恒等变换）。 */
+  hue: number;
+  /** 饱和度倍率（作用：品牌色阶 + 蓝灰家族结构色）。 */
+  satMul: number;
+  /** 亮度倍率（**只作用品牌色阶**，见顶部说明）。 */
+  lMul: number;
+}
+
+export const DEFAULT_PALETTE_ID = "cosmos";
+
+/** 预设色板（P1 只做预设，自由取色见方案 §10 的"不做"决定）。 */
+export const APPEARANCE_PALETTES: BrandPalette[] = [
+  { id: "cosmos", label: "宇宙蓝", hue: 222, satMul: 1, lMul: 1 },
+  { id: "indigo", label: "靛蓝", hue: 245, satMul: 1, lMul: 1 },
+  { id: "violet", label: "黛紫", hue: 268, satMul: 1, lMul: 1 },
+  { id: "ember", label: "绛红", hue: 349, satMul: 1, lMul: 1 },
+  { id: "ochre", label: "赭金", hue: 30, satMul: 0.9, lMul: 0.75 },
+  { id: "graphite", label: "玄墨", hue: 220, satMul: 0.55, lMul: 0.94 },
+];
+
+/** 保留一位小数、去掉多余尾零：92 → "92"，39.6 → "39.6"。 */
+function mul10(v: number, mul: number): number {
+  return Math.round(v * mul * 10) / 10;
+}
+
+/** 对单个 HSL 分量串做色相旋转 + 饱和/亮度倍率（默认倍率 = 恒等变换）。 */
+function rotateTriplet(t: string, dh: number, satMul: number, lMul = 1): string {
+  const [h, s, l] = t.split(/\s+/).map((p) => parseFloat(p));
+  const H = Math.round(((h + dh) % 360 + 360) % 360);
+  const S = mul10(s, satMul);
+  const L = mul10(l, lMul);
+  return `${H} ${S}% ${L}%`;
+}
+
+/** 蓝灰家族判定：色相落在 210–235 的分量串参与旋转（功能色不参与）。 */
+function isBlueFamily(t: string): boolean {
+  const h = parseFloat(t.split(/\s+/)[0] ?? "");
+  return h >= 210 && h <= 235;
+}
+
+/** 某色板的品牌 10 级色阶（默认色板 = 恒等变换，逐字符等于 BRAND_HSL）。 */
+export function deriveBrandHsl(p: BrandPalette): Record<BrandStep, string> {
+  const dh = p.hue - BRAND_HUE;
+  const out = {} as Record<BrandStep, string>;
+  for (const step of Object.keys(BRAND_HSL) as unknown as BrandStep[]) {
+    out[step] = rotateTriplet(BRAND_HSL[step], dh, p.satMul, p.lMul);
+  }
+  return out;
+}
+
+/** 同一色阶的 hex 形式（喂不进 CSS 变量的位置：--loom-accent、色板预览小样）。 */
+export function deriveBrandHex(p: BrandPalette): Record<BrandStep, string> {
+  const hsl = deriveBrandHsl(p);
+  const out = {} as Record<BrandStep, string>;
+  for (const step of Object.keys(hsl) as unknown as BrandStep[]) out[step] = hslTripletToHex(hsl[step]);
+  return out;
+}
+
+/**
+ * 某色板的完整明暗覆写表：结构色旋转色相/压饱和，品牌驱动 token 用
+ * 色阶精确换装（lMul 只在这里生效）。默认色板的输出 ≡ APP_TOKENS
+ * （由测试锁定），但调用方对默认色板直接跳过注入（appearanceCss 返回 null）。
+ */
+export function deriveAppearanceTokens(p: BrandPalette): {
+  light: Record<string, string>;
+  dark: Record<string, string>;
+} {
+  const dh = p.hue - BRAND_HUE;
+  const brand = deriveBrandHsl(p);
+  const map = (src: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(src).map(([k, v]) => [k, isBlueFamily(v) ? rotateTriplet(v, dh, p.satMul) : v]),
+    );
+  const light = map(APP_TOKENS.light);
+  const dark = map(APP_TOKENS.dark);
+  // 品牌驱动 token 精确换装：--primary/--ring/--info 用 600（按钮白字档），
+  // --brand 用 vivid（浅）/400（深，深色下提亮保对比的既有规律）。
+  light["--primary"] = brand[600];
+  light["--ring"] = brand[600];
+  light["--info"] = brand[600];
+  light["--brand"] = rotateTriplet(BRAND_VIVID, dh, p.satMul, p.lMul);
+  dark["--primary"] = brand[600];
+  dark["--ring"] = brand[600];
+  dark["--brand"] = brand[400];
+  // 工件预览的"选区跟随品牌色"那个变量（PREVIEW_TOKEN_DEFAULTS 里唯一
+  // 跟随品牌的），也跟着换装——否则工件内选中色与应用聚焦环脱钩。
+  light["--loom-accent"] = hslTripletToHex(brand[600]);
+  return { light, dark };
+}
+
+/**
+ * 色板覆写 CSS。选择器用 :not(...) 提权，保证**无论注入顺序**都压过
+ * Tailwind addBase 的 `:root`/`.dark` 默认表（0-2-0 / 0-3-0 > 0-1-0）；
+ * 两块之间靠特异性分胜负（html.dark 块更高），与顺序无关。
+ * 默认色板返回 null——不注入任何 CSS，默认表就是最终真相。
+ */
+export function appearanceCss(paletteId: string): string | null {
+  const p = APPEARANCE_PALETTES.find((x) => x.id === paletteId);
+  if (!p || p.id === DEFAULT_PALETTE_ID) return null;
+  const t = deriveAppearanceTokens(p);
+  const block = (sel: string, vars: Record<string, string>) =>
+    `${sel}{${Object.entries(vars)
+      .map(([k, v]) => `${k}:${v}`)
+      .join(";")}}`;
+  return [
+    block(":root:not([data-loom-default-palette])", t.light),
+    block("html.dark:not([data-loom-default-palette])", t.dark),
+  ].join("");
+}

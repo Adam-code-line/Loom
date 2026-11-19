@@ -43,7 +43,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 层 | 选型 | 备注 |
 | --- | --- | --- |
 | 框架 | Next.js 15（App Router + Turbopack dev） | React 19 |
-| 语言 | TypeScript 5.6，`strict: true` | 路径别名 `@/* → src/*`、`~/* → 项目根` |
+| 语言 | TypeScript 6.0，`strict: true`（TS6 起默认） | 路径别名 `@/* → src/*`、`~/* → 项目根`；`noUncheckedSideEffectImports` 默认开，普通 `*.css` 的声明在 `src/global.d.ts`（Next 只声明了 `*.module.css`） |
 | 样式 | Tailwind 3.4 + CSS 变量 + `tailwindcss-animate` | shadcn 风格（`components.json`） |
 | 图标 | lucide-react | |
 | 校验 | Zod 4（4.6） | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生。JSON Schema 出口用原生 `z.toJSONSchema()`（128 行手写包装器已随 2026-11-08 升级删除，见 `docs/上线前准备方案.md` §7.1）。**写 schema 必须用 zod 4 语法**：`z.record` 双参必填、表单派生走 `def.type` / `def.entries` / `z.toJSONSchema` 等公共 API，禁止 `_def.typeName` 这类 zod 3 私有内部 |

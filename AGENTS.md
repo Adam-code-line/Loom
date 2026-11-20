@@ -52,7 +52,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 数据 | Prisma 5 + PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，`docker-compose.yml`） | 15 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5），指向 `localhost:5433`（避开 Windows 服务版 PG 的 5432）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
-| 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用 `mode.ts` 内联脚本先例；③ 旧手写单例（`artifacts/store.ts` 等）不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
+| 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例（`artifacts/store.ts` 等）不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
 | 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（609 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
@@ -378,19 +378,6 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 调试：`pnpm dev` 后左下角有 devtools 浮标，看 query 的 `fresh` / `stale` / `fetching` 标签
 比数请求快（生产不加载）。
 
-### 5.7 新对话的侧边栏占位条目
-
-第一条消息发出后，服务端要等**这轮回复结束**才建会话，在那之前侧边栏插一条**客户端假行**
-（像一条对话、带 loading、**不可点**），走 §5.6 的上报通道 `StreamMeta.pendingPreview`。
-
-两个容易写错的点，都跟"谁先到"有关：
-
-1. **判据用路由参数 `conversationId`，不要用 `sync.conversationId`**（后者保存成功那一刻
-   就有值，而列表可能还没刷新完 → 中间空一帧；路由参数在 `/c/new` 期间恒为 `null`）。
-2. **撤下的判据是"列表里有没有当前会话"**，不是"保存成功没有"（理由同上，差几百毫秒）。
-
-> 为什么这么做、传递链与验收见 `docs/对话缓存方案.md` §14。
-
 ### 5.8 按需注入（提示词 / 工具）
 
 **一句话：提示词按本轮输入裁剪，工具是全量注入。** 详见 `docs/按需注入-提示词与工具.md`。
@@ -457,8 +444,8 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 
 ## 6. 主题色与样式约定（重要）
 
-**唯一来源：`src/lib/theme/tokens.ts`。** 同目录的 `mode.ts` 管的是另一件事——
-明暗模式的存储与切换（配色不在这里，它只决定"什么时候挂上 `.dark`"）。
+**唯一来源：`src/lib/theme/tokens.ts`。** `mode.ts` 只留三态类型与存储键，
+明暗机制由 next-themes 接管（细节见 `docs/主题色与明暗模式.md`）。
 不要在任何其它地方写颜色字面量——包括 `globals.css`、组件内联 `style`、SVG 属性。
 
 | 场景 | 用什么 |
@@ -480,27 +467,10 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
    （attribute 对 `var()` 支持不可靠），回退值写 HSL 分量而不是 hex。
 3. **调底色是联动的**：压暗 `--background` 会把文字对比度一起压下去，
    `--muted-foreground` 最先掉出 AA（4.5:1），`--border` 要跟一档。
-4. **工件主题 = 换一组 `--loom-*`**（`artifacts/themes.ts`，4 套），`.dark` 不覆盖它（见 §6.1）。
+4. **工件主题 = 换一组 `--loom-*`**（`artifacts/themes.ts`，4 套），`.dark` 不覆盖它。
 
-派生关系、Tailwind 落地、首页背景层（`.cosmic-field`）的细节见
+派生关系、Tailwind 落地、首页背景层（`.cosmic-field`）、明暗模式机制的细节见
 `docs/主题色与明暗模式.md`。守着这些的是 `npx vitest run verify/theme-tokens.test.ts`。
-
-### 6.1 明暗模式：真相在 DOM，不在 React
-
-深色配色写在 `APP_TOKENS.dark`、由 Tailwind 写进 `.dark`（`darkMode: ["class"]`），
-所以剩下唯一的事是**决定什么时候给 `<html>` 挂上 `dark`**（`mode.ts` + `use-theme.ts`）：
-
-1. **首屏脚本内联在 `layout.tsx` 的 `<head>`**，同步跑（读 localStorage → 挂 class），
-   必须在首次绘制**之前**——否则深色用户每次刷新先闪一帧浅色。它改了 `<html>` class，
-   所以 SSR 与客户端 DOM 不同：`suppressHydrationWarning` 是为这个存在的，**别删**。
-2. **真相是 DOM class + localStorage**，别再往 React 里存一份"当前主题"
-   （与 §5.6 是同一类教训）。`useTheme()` 只做写入 + 把当前外观报给组件（画图标用），
-   `mounted` 标记必须有。
-3. **`color-scheme` 要和 class 一起设**（否则深色界面上留一条白滚动条）。
-4. **`.dark` 不覆盖 `--loom-*`**：工件是"内容"，深色下工件预览仍是浅色卡片，是有意的。
-
-三态 `system / light / dark`：`system` 时监听 `matchMedia`，另监听 `storage` 做跨标签页同步；
-切换是**一个按钮循环**，图标显示当前模式、tooltip 说明点了变成什么。
 
 ---
 

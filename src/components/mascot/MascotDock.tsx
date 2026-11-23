@@ -21,7 +21,6 @@ import { STATE_ANIM, STATE_ART, type MascotState } from "@/lib/mascot/sprite";
  */
 
 const SIZE = 96;
-const FOCUS_SIZE = 44;
 const EDGE = 8;
 /** 视线跟随的最大位移（px）：低频小事，动多了就成跟踪狂了。 */
 const GAZE_MAX = 3;
@@ -153,7 +152,7 @@ export function MascotDock() {
     const onResize = () => {
       const p = useMascotStore.getState().position;
       if (!p) return;
-      const size = focusMode ? FOCUS_SIZE : SIZE;
+      const size = SIZE;
       setPosition({
         x: clamp(p.x, EDGE, window.innerWidth - size - EDGE),
         y: clamp(p.y, EDGE, window.innerHeight - size - EDGE),
@@ -166,7 +165,9 @@ export function MascotDock() {
   const quiet = pathname.startsWith("/p/") || pathname.startsWith("/login");
   if (hidden || quiet) return null;
 
-  const size = focusMode ? FOCUS_SIZE : SIZE;
+  // 专注模式不再缩小（用户反馈 96→44 差别太突兀）：它只是"安静下来"——
+  // 平时睡成小茧、不眨眼不跟随视线，只在结茧/断丝时才动，尺寸保持一致。
+  const size = SIZE;
   const effective: MascotState =
     focusMode && status !== "celebrating" && status !== "error" ? "sleeping" : status;
   const pos = livePos ?? position;
@@ -227,7 +228,7 @@ export function MascotDock() {
         >
           <button
             type="button"
-            title={focusMode ? "退出专注模式" : "专注模式（安静小头像）"}
+            title={focusMode ? "退出专注模式" : "专注模式（安静下来）"}
             aria-label={focusMode ? "退出专注模式" : "专注模式"}
             className="rounded-full p-1 text-muted-foreground transition hover:text-foreground"
             onClick={() => setFocusMode(!focusMode)}

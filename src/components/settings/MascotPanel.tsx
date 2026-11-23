@@ -32,7 +32,7 @@ export function MascotPanel() {
     },
     {
       label: "专注模式",
-      desc: "平时收成安静的小头像，只在结茧或出错时出声",
+      desc: "平时睡成安静的小茧，只在结茧或出错时才动（尺寸不变）",
       checked: focusMode,
       toggle: () => setFocusMode(!focusMode),
     },

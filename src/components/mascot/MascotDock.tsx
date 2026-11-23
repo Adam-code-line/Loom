@@ -2,7 +2,7 @@
 
 import { EyeOff, Moon } from "lucide-react";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { APPEARANCE_SCOPE, usePref } from "@/lib/preferences/store";
@@ -52,6 +52,7 @@ const FOLLOWUPS: readonly string[] = [
 
 export function MascotDock() {
   const pathname = usePathname();
+  const router = useRouter();
   const status = useMascotStore((s) => s.status);
   const position = useMascotStore((s) => s.position);
   const focusMode = useMascotStore((s) => s.focusMode);
@@ -290,6 +291,10 @@ export function MascotDock() {
                   onClick={() => {
                     askFollowup(q);
                     setBubbleOpen(false);
+                    // 追问只有对话页的 ChatPanel 会消费：不在 /c/* 时先写入
+                    // store（跨路由存活），再跳到新对话——ChatPanel 挂载后
+                    // 消费 followup 填进输入框等用户确认（不自动发送）。
+                    if (!pathname.startsWith("/c/")) router.push("/c/new");
                   }}
                 >
                   {q}

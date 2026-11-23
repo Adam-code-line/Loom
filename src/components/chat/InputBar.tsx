@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Square, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { mascotSend } from "@/lib/mascot/store";
 
 /**
  * 底部输入栏：textarea + 发送/停止按钮 + 清空按钮。
@@ -96,6 +97,8 @@ export function InputBar({
           ref={taRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onFocus={() => mascotSend("INPUT_FOCUS")}
+          onBlur={() => mascotSend("INPUT_BLUR")}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();

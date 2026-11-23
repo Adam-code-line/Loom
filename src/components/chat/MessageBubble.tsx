@@ -1,9 +1,10 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquareText, User2 } from "lucide-react";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
+import { useMascotStore } from "@/lib/mascot/store";
 import { useBlockContext } from "@/components/render/block-context";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { MessageCopyButton, MessageToDocButton } from "./BlockActions";
@@ -127,6 +128,22 @@ function AssistantBody({
     () => parseBlocks(message.content, { pending: streaming, messageId: message.id }),
     [message.content, streaming, message.id],
   );
+
+  // 块感知脉冲（P2，方案 §3.1）：流式期间每**定型**一个块（围栏闭合 / 新的
+  // 文本段落分节），鲁姆就抖一针；图表/画布/3D 歪头看一眼，表格左右数数。
+  // 只数非 pending 的块——骨架屏"还在长"，不算定型。历史消息渲染不发脉冲。
+  const settledBlocks = useMemo(
+    () => blocks.filter((b) => b.kind !== "pending"),
+    [blocks],
+  );
+  const settledCountRef = useRef(0);
+  useEffect(() => {
+    const prev = settledCountRef.current;
+    settledCountRef.current = settledBlocks.length;
+    if (!streaming || settledBlocks.length <= prev) return;
+    const kind = settledBlocks[settledBlocks.length - 1]?.kind ?? "markdown";
+    useMascotStore.getState().blockSettled(kind);
+  }, [settledBlocks, streaming]);
 
   // 简化路径：只有 1 个 markdown 块时，沿用 Markdown 组件以享受 react-markdown + remark-gfm 的语法覆盖。
   const singleMarkdown =

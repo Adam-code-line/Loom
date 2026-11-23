@@ -380,6 +380,63 @@
     transform-origin: bottom;
   }
 
+  /* 块感知脉冲（P2）：流式期间每定型一个块播一次，一次性动画（播完摘 class）。
+     stitch=抖一针；peek=朝对话区歪头看一眼（图表/画布/3D 定型时）；
+     count=左右扫视（表格定型时）。方向写死朝左：鲁姆住在右下角，
+     它要看的块永远在屏幕左边。 */
+  @keyframes mascot-pulse-stitch {
+    0% {
+      transform: translateY(0) scale(1);
+    }
+    30% {
+      transform: translateY(-6px) scale(1.05, 0.95);
+    }
+    65% {
+      transform: translateY(0) scale(0.98, 1.02);
+    }
+    100% {
+      transform: translateY(0) scale(1);
+    }
+  }
+  .mascot-pulse-stitch {
+    animation: mascot-pulse-stitch 0.55s ease-out both;
+  }
+  @keyframes mascot-pulse-peek {
+    0% {
+      transform: translate(0, 0) rotate(0);
+    }
+    35% {
+      transform: translate(-7px, -3px) rotate(-7deg);
+    }
+    75% {
+      transform: translate(-5px, -2px) rotate(-5deg);
+    }
+    100% {
+      transform: translate(0, 0) rotate(0);
+    }
+  }
+  .mascot-pulse-peek {
+    animation: mascot-pulse-peek 0.9s ease-in-out both;
+  }
+  @keyframes mascot-pulse-count {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    25% {
+      transform: translateX(-3px);
+    }
+    50% {
+      transform: translateX(3px);
+    }
+    75% {
+      transform: translateX(-2px);
+    }
+  }
+  .mascot-pulse-count {
+    animation: mascot-pulse-count 0.6s ease-in-out both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .mascot-appear,
     .mascot-bob,
@@ -390,7 +447,10 @@
     .mascot-breathe,
     .mascot-listen,
     .mascot-gaze,
-    .mascot-blink {
+    .mascot-blink,
+    .mascot-pulse-stitch,
+    .mascot-pulse-peek,
+    .mascot-pulse-count {
       animation: none;
       transition: none;
     }

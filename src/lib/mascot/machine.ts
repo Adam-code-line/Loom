@@ -96,6 +96,25 @@ export const SETTLE_MS: Partial<Record<MascotState, number>> = {
   error: 5000,
 };
 
+/* ── P2：块感知脉冲 ────────────────────────────────────────────────────
+ * 脉冲是独立于状态机的视觉通道：块定型不改变状态（流式中本来就在
+ * weaving），只让鲁姆"抖一针"。歪头/数数是给视觉块的特殊针脚——
+ * 这是"鲁姆能看见对话渲染了什么块"的差异化落点（方案 §3.1）。 */
+
+export type MascotPulseAction = "stitch" | "peek" | "count";
+
+/** 值得歪头看一眼的视觉块（图表歪头，方案 §5 P2）。 */
+export const PEEK_KINDS: readonly string[] = ["chart", "canvas", "scene3d"];
+/** 表格走"数数"的左右扫视。 */
+export const COUNT_KINDS: readonly string[] = ["table"];
+
+/** 块 kind → 脉冲动作（纯函数，随转移表一起进回归）。 */
+export function pulseActionFor(kind: string): MascotPulseAction {
+  if (PEEK_KINDS.includes(kind)) return "peek";
+  if (COUNT_KINDS.includes(kind)) return "count";
+  return "stitch";
+}
+
 /** 十分钟无交互就睡（方案 §3.1）。 */
 export const IDLE_SLEEP_MS = 10 * 60 * 1000;
 

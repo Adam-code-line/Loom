@@ -1,4 +1,9 @@
-import { BRAND_HEX, NEUTRAL_HEX } from "@/lib/theme/tokens";
+import {
+  APPEARANCE_PALETTES,
+  BRAND_HEX,
+  DEFAULT_PALETTE_ID,
+  NEUTRAL_HEX,
+} from "@/lib/theme/tokens";
 
 /**
  * 鲁姆（Lum）的状态与素材映射 —— 虚拟形象方案 §2/§3（docs/虚拟形象方案.md）。
@@ -75,3 +80,26 @@ export const ART_PALETTE_SOURCE = {
   body: NEUTRAL_HEX[0],
   outline: NEUTRAL_HEX[900],
 } as const;
+
+/* ── P2：丝线跟随色板换装 ──────────────────────────────────────────────
+ * 方案 §2.2 的"P2 资产重着色"落地为 **CSS filter 实时派生**，不改资产文件：
+ * 素材里唯一的高饱和色是丝线（身体白/ slate 阶几乎不带色相），
+ * 所以对整张图做 hue-rotate 等价于只给丝线换色，与 tokens.ts 的派生策略
+ * 完全同构（"dh = 目标色相 − 222 整体旋转"，蓝灰家族旋转、中性色不动）。 */
+
+/** 素材丝线的基准色相 = tokens.ts BRAND_HSL 的基准（宇宙蓝 222）。 */
+export const ART_SILK_HUE = 222;
+
+/**
+ * 色板 id → 丝线换装 filter。默认色板（cosmos）与未加载时返回 undefined
+ * （不加 filter，即原生品牌蓝）；graphite 的 satMul 让丝线跟着压饱和；
+ * **不用 lMul 做 brightness**——它只该作用于品牌色阶（按钮 AA），套到
+ * 整张图上会把身体的中性白一起压灰。
+ */
+export function mascotSilkFilter(paletteId: string | undefined): string | undefined {
+  if (!paletteId) return undefined;
+  const p = APPEARANCE_PALETTES.find((x) => x.id === paletteId);
+  if (!p || p.id === DEFAULT_PALETTE_ID) return undefined;
+  const dh = p.hue - ART_SILK_HUE;
+  return `hue-rotate(${dh}deg) saturate(${p.satMul})`;
+}

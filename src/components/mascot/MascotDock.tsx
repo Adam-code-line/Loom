@@ -5,8 +5,9 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
+import { APPEARANCE_SCOPE, usePref } from "@/lib/preferences/store";
 import { useMascotStore } from "@/lib/mascot/store";
-import { STATE_ANIM, STATE_ART, type MascotState } from "@/lib/mascot/sprite";
+import { mascotSilkFilter, STATE_ANIM, STATE_ART, type MascotState } from "@/lib/mascot/sprite";
 
 /**
  * 鲁姆的右下角 dock（方案 §4）。
@@ -65,6 +66,7 @@ export function MascotDock() {
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
   const [blink, setBlink] = useState(false);
   const [bubbleOpen, setBubbleOpen] = useState(false);
+  const [pulseAnim, setPulseAnim] = useState<string | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ dx: number; dy: number; moved: number } | null>(null);
   const gazeRafRef = useRef(0);
@@ -146,6 +148,20 @@ export function MascotDock() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [bubbleOpen]);
+
+  // 块感知脉冲（P2）：store 里每来一个新脉冲就播对应的一次性动画，
+  // 播完自动摘掉 class。专注模式下不打扰（鲁姆睡着，不数针脚）。
+  const pulse = useMascotStore((s) => s.pulse);
+  useEffect(() => {
+    if (!pulse || focusMode) return;
+    setPulseAnim(`mascot-pulse-${pulse.action}`);
+    const t = setTimeout(() => setPulseAnim(null), 900);
+    return () => clearTimeout(t);
+  }, [pulse, focusMode]);
+
+  // 丝线跟随色板（P2）：偏好 hydrate 前 appearance 是 undefined → 原生品牌蓝。
+  const appearance = usePref(APPEARANCE_SCOPE);
+  const silkFilter = mascotSilkFilter(appearance?.palette as string | undefined);
 
   // 窗口变小后把记忆位置拉回可视区，否则宠物会"消失"在屏幕外。
   useEffect(() => {
@@ -284,27 +300,30 @@ export function MascotDock() {
         </>
       ) : null}
 
-      {/* key 让换状态时重新播一次淡入。三层 transform 各司其职：
-          外层状态微动效（globals.css）→ 中层视线跟随 → 内层眨眼压扁。 */}
-      <div
-        key={effective}
-        className={`mascot-appear ${STATE_ANIM[effective]}`}
-        style={{ width: size, height: size }}
-      >
+      {/* key 让换状态时重新播一次淡入。四层 transform 各司其职：
+          脉冲（块定型的一次性动画）→ 状态微动效（globals.css）→
+          视线跟随 → 眨眼压扁。 */}
+      <div className={pulseAnim ?? undefined}>
         <div
-          className="mascot-gaze"
-          style={{ transform: `translate3d(${gaze.x}px, ${gaze.y}px, 0)` }}
+          key={effective}
+          className={`mascot-appear ${STATE_ANIM[effective]}`}
+          style={{ width: size, height: size }}
         >
-          <div className={blink ? "mascot-blink" : undefined} style={{ width: size, height: size }}>
-            <Image
-              src={STATE_ART[effective]}
-              alt=""
-              width={size}
-              height={size}
-              draggable={false}
-              className="pointer-events-none h-full w-full object-contain"
-              style={{ imageRendering: "pixelated" }}
-            />
+          <div
+            className="mascot-gaze"
+            style={{ transform: `translate3d(${gaze.x}px, ${gaze.y}px, 0)` }}
+          >
+            <div className={blink ? "mascot-blink" : undefined} style={{ width: size, height: size }}>
+              <Image
+                src={STATE_ART[effective]}
+                alt=""
+                width={size}
+                height={size}
+                draggable={false}
+                className="pointer-events-none h-full w-full object-contain"
+                style={{ imageRendering: "pixelated", filter: silkFilter }}
+              />
+            </div>
           </div>
         </div>
       </div>

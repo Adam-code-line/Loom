@@ -359,6 +359,26 @@
   .mascot-listen {
     animation: mascot-listen 2.2s ease-in-out infinite;
   }
+  /* 视线跟随（P1）：位移由 MascotDock 按鼠标方向计算，这里只负责平滑。 */
+  .mascot-gaze {
+    transition: transform 140ms ease-out;
+    will-change: transform;
+  }
+  /* 眨眼（P1）：整只快速压扁一下——单张图没有闭眼帧，压扁是像素宠物的
+     经典替代，transform-origin 压在底部才像"闭上"而不是"缩水"。 */
+  @keyframes mascot-blink {
+    0%,
+    100% {
+      transform: scaleY(1);
+    }
+    50% {
+      transform: scaleY(0.93);
+    }
+  }
+  .mascot-blink {
+    animation: mascot-blink 0.17s ease-in-out;
+    transform-origin: bottom;
+  }
 
   @media (prefers-reduced-motion: reduce) {
     .mascot-appear,
@@ -368,8 +388,11 @@
     .mascot-hop,
     .mascot-droop,
     .mascot-breathe,
-    .mascot-listen {
+    .mascot-listen,
+    .mascot-gaze,
+    .mascot-blink {
       animation: none;
+      transition: none;
     }
   }
 }

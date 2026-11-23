@@ -15,6 +15,7 @@ import {
 import { useChatStream } from "@/lib/hooks/use-chat-stream";
 import { useConversationSync } from "@/lib/hooks/use-conversation-sync";
 import { useMascotChatBinding } from "@/lib/mascot/bind";
+import { useMascotStore } from "@/lib/mascot/store";
 import { buildChatSystemPrompt } from "@/lib/chat/system-prompt";
 import { blockPrefsPromptSection } from "@/lib/preferences/block-defaults";
 import { usePrefsStore } from "@/lib/preferences/store";
@@ -248,6 +249,16 @@ function ChatStream({
   const { sendMessage, isStreaming } = stream;
   const [askDraft, setAskDraft] = useState<{ text: string; nonce: number } | null>(null);
   const nonceRef = useRef(0);
+
+  // 鲁姆气泡里的追问（P1）：与块追问同一纪律——填进输入框等用户确认，
+  // 不自动发送。消费完随即清掉，防止重复注入。
+  const followup = useMascotStore((s) => s.followup);
+  const clearFollowup = useMascotStore((s) => s.clearFollowup);
+  useEffect(() => {
+    if (!followup) return;
+    setAskDraft(followup);
+    clearFollowup();
+  }, [followup, clearFollowup]);
   const blockCtx = useMemo<BlockContextValue>(
     () => ({
       ask: (prompt: string) => {

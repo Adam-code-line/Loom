@@ -27,11 +27,21 @@ interface MascotStore {
   position: { x: number; y: number } | null;
   focusMode: boolean;
   hidden: boolean;
+  /**
+   * 气泡追问的投递通道（P1）：dock 气泡里点一条追问 → 写进来；
+   * ChatPanel 消费后转成 askDraft（填进输入框等用户确认），随即清掉。
+   * 不进 partialize——它是一次性的瞬时态，刷新即消失。
+   */
+  followup: { text: string; nonce: number } | null;
   send: (event: MascotEvent) => void;
+  askFollowup: (text: string) => void;
+  clearFollowup: () => void;
   setPosition: (position: { x: number; y: number } | null) => void;
   setFocusMode: (value: boolean) => void;
   setHidden: (value: boolean) => void;
 }
+
+let followupNonce = 0;
 
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -53,6 +63,7 @@ export const useMascotStore = create<MascotStore>()(
       position: null,
       focusMode: false,
       hidden: false,
+      followup: null,
 
       send: (event) => {
         const next = transition(get().status, event);
@@ -77,6 +88,14 @@ export const useMascotStore = create<MascotStore>()(
           }, IDLE_SLEEP_MS);
         }
       },
+
+      askFollowup: (text) => {
+        followupNonce += 1;
+        set({ followup: { text, nonce: followupNonce } });
+        // 追问算一次交互：宠物醒来、空闲计时重排。
+        get().send("WAKE");
+      },
+      clearFollowup: () => set({ followup: null }),
 
       setPosition: (position) => set({ position }),
       setFocusMode: (focusMode) => set({ focusMode }),

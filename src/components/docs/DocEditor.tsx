@@ -7,6 +7,7 @@ import { BlockContextProvider, type BlockContextValue } from "@/components/rende
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
 import { blockHash, resolveAnchor } from "@/lib/documents/comment-anchor";
+import { mascotSend } from "@/lib/mascot/store";
 
 import { DocComments, useDocComments, type CommentItem } from "./DocComments";
 import {
@@ -71,6 +72,13 @@ export function DocEditor({
     takeServer,
     overwrite,
   } = useDocumentEditor({ docId, initialContent, initialUpdatedAt });
+
+  // 409 冲突 / 保存失败时让鲁姆"断丝"（方案 §3.1）。自动保存成功不发事件：
+  // 400ms 防抖下它会跟着每次敲击闪烁，太吵。
+  useEffect(() => {
+    if (status === "conflict") mascotSend("CONFLICT");
+    if (status === "error") mascotSend("STREAM_ERROR");
+  }, [status]);
 
   const [sourceMode, setSourceMode] = useState(false);
   /** 删块后的 5 秒撤销：只保留"删之前的整份内容"，不依赖版本表。 */

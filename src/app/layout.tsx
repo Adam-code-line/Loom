@@ -4,6 +4,7 @@ import { QueryProvider } from "@/components/providers/QueryProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { ExtensionsBootstrap } from "@/components/ExtensionsBootstrap";
 import { AppearanceSync } from "@/components/theme/AppearanceSync";
+import { MascotDock } from "@/components/mascot/MascotDock";
 import { getAppearanceCssFor } from "@/lib/preferences/server";
 import { sessionUser } from "@/lib/session";
 
@@ -52,6 +53,8 @@ export default async function RootLayout({
             {/* 偏好 → 色板覆写的客户端实时同步（SSR 注入的上游，见组件注释） */}
             <AppearanceSync />
             {children}
+            {/* 鲁姆：客户端壳层组件，分享页 / 登录页自行收敛，见组件注释 */}
+            <MascotDock />
           </ThemeProvider>
         </QueryProvider>
       </body>

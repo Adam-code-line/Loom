@@ -5,6 +5,7 @@ import { ArrowLeft, Puzzle, User } from "lucide-react";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppearancePanel } from "@/components/settings/AppearancePanel";
 import { BlockPrefsPanel } from "@/components/settings/BlockPrefsPanel";
+import { MascotPanel } from "@/components/settings/MascotPanel";
 import { sessionUser } from "@/lib/session";
 
 /**
@@ -69,6 +70,11 @@ export default async function SettingsPage() {
         {/* 块偏好：色板/结构偏好/按类型开关（期④真面板；取参默认在编辑面板就地设）。 */}
         <div className="mt-4">
           <BlockPrefsPanel />
+        </div>
+
+        {/* 鲁姆显隐 / 专注模式：dock 上「隐藏」的恢复入口（方案 §4）。 */}
+        <div className="mt-4">
+          <MascotPanel />
         </div>
 
         <div className="mt-4 space-y-3">

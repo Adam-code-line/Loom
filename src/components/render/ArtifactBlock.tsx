@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FilePlus2, Layers, Loader2 } from "lucide-react";
 
 import { getBlock } from "@/lib/extensions/registry";
+import { mascotSend } from "@/lib/mascot/store";
 import { serializeArtifactToMarkdown } from "@/lib/artifacts/serialize";
 import { normalizeBlocks } from "@/lib/artifacts/normalize";
 import type { ArtifactBlockNode } from "@/lib/artifacts/types";
@@ -56,6 +57,7 @@ export function ArtifactBlock({ block }: { block: ArtifactBlockT }) {
       }
       const data = (await res.json()) as { document?: { id?: string } };
       if (!data.document?.id) throw new Error("服务端没有返回文档 id");
+      mascotSend("DOC_SAVED");
       router.push(`/docs/${data.document.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");

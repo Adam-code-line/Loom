@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, Copy, FilePlus2, FileStack, Loader2, MessageSquareText, Pencil, X } from "lucide-react";
 
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
+import { mascotSend } from "@/lib/mascot/store";
 import { useBlockContext } from "@/components/render/block-context";
 
 /**
@@ -202,6 +203,8 @@ function BlockToDocButton({ block, messageId }: { block: ParsedBlock; messageId:
       }
       const data = (await res.json()) as { document?: { id?: string } };
       if (!data.document?.id) throw new Error("服务端没有返回文档 id");
+      // 结茧庆祝：文档是鲁姆"织好的布"（方案 §3.1）。
+      mascotSend("DOC_SAVED");
       router.push(`/docs/${data.document.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");
@@ -268,6 +271,8 @@ export function MessageToDocButton({ messageId }: { messageId: string }) {
       }
       const data = (await res.json()) as { document?: { id?: string } };
       if (!data.document?.id) throw new Error("服务端没有返回文档 id");
+      // 结茧庆祝：文档是鲁姆"织好的布"（方案 §3.1）。
+      mascotSend("DOC_SAVED");
       router.push(`/docs/${data.document.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");
@@ -336,6 +341,8 @@ export function ConversationToDocButton({
       }
       const data = (await res.json()) as { document?: { id?: string } };
       if (!data.document?.id) throw new Error("服务端没有返回文档 id");
+      // 结茧庆祝：文档是鲁姆"织好的布"（方案 §3.1）。
+      mascotSend("DOC_SAVED");
       router.push(`/docs/${data.document.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");

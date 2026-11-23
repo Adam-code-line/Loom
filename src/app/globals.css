@@ -257,6 +257,123 @@
   }
 }
 
+/* ---------------- 鲁姆（虚拟形象 P0，docs/虚拟形象方案.md §4） ----------------
+   只有 transform / opacity，不写颜色字面量（颜色仍只来自 tokens.ts）。
+   一态一张透明 PNG + 一段微动效：低频小事带出"活着"的感觉，不抢内容注意力。 */
+@layer utilities {
+  @keyframes mascot-appear {
+    from {
+      opacity: 0;
+      transform: scale(0.92);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes mascot-bob {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-3px);
+    }
+  }
+  @keyframes mascot-tilt {
+    0%,
+    100% {
+      transform: rotate(-3deg);
+    }
+    50% {
+      transform: rotate(3deg);
+    }
+  }
+  @keyframes mascot-weave {
+    0%,
+    100% {
+      transform: translateX(-2px);
+    }
+    50% {
+      transform: translateX(2px);
+    }
+  }
+  @keyframes mascot-hop {
+    0%,
+    100% {
+      transform: translateY(0) scale(1);
+    }
+    50% {
+      transform: translateY(-7px) scale(1.04);
+    }
+  }
+  @keyframes mascot-droop {
+    0%,
+    100% {
+      transform: translateY(2px) rotate(-3deg);
+    }
+    50% {
+      transform: translateY(3px) rotate(-1deg);
+    }
+  }
+  @keyframes mascot-breathe {
+    0%,
+    100% {
+      transform: scale(0.98);
+    }
+    50% {
+      transform: scale(1);
+    }
+  }
+  @keyframes mascot-listen {
+    0%,
+    100% {
+      transform: translateY(0) rotate(3deg);
+    }
+    50% {
+      transform: translateY(-2px) rotate(5deg);
+    }
+  }
+
+  .mascot-appear {
+    animation: mascot-appear 0.22s ease-out both;
+  }
+  .mascot-bob {
+    animation: mascot-bob 2.6s ease-in-out infinite;
+  }
+  .mascot-tilt {
+    animation: mascot-tilt 2.4s ease-in-out infinite;
+  }
+  .mascot-weave {
+    animation: mascot-weave 0.7s ease-in-out infinite;
+  }
+  .mascot-hop {
+    animation: mascot-hop 0.8s ease-in-out infinite;
+  }
+  .mascot-droop {
+    animation: mascot-droop 2.8s ease-in-out infinite;
+  }
+  .mascot-breathe {
+    animation: mascot-breathe 3.6s ease-in-out infinite;
+  }
+  .mascot-listen {
+    animation: mascot-listen 2.2s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mascot-appear,
+    .mascot-bob,
+    .mascot-tilt,
+    .mascot-weave,
+    .mascot-hop,
+    .mascot-droop,
+    .mascot-breathe,
+    .mascot-listen {
+      animation: none;
+    }
+  }
+}
+
 /* ---------------- 打印（文档导出 PDF 的路径） ---------------- */
 @media print {
   html,

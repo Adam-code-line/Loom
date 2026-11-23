@@ -11,6 +11,7 @@ import {
   Loader2,
   RefreshCw,
 } from "lucide-react";
+import { mascotSend } from "@/lib/mascot/store";
 
 /**
  * 发布成只读分享链接（收进单个「分享」按钮 + 弹出菜单）。
@@ -55,6 +56,7 @@ export function DocShare({ id, shareId }: { id: string; shareId?: string }) {
       const res = await fetch(`/api/documents/${id}/publish`, { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as { shareId?: string; error?: string };
       if (!res.ok || !data.shareId) throw new Error(data.error ?? `HTTP ${res.status}`);
+      mascotSend("PUBLISH_OK");
       setCurrent(data.shareId);
       setOpen(false);
     } catch (e) {

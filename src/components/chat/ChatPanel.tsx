@@ -14,6 +14,7 @@ import {
 
 import { useChatStream } from "@/lib/hooks/use-chat-stream";
 import { useConversationSync } from "@/lib/hooks/use-conversation-sync";
+import { useMascotChatBinding } from "@/lib/mascot/bind";
 import { buildChatSystemPrompt } from "@/lib/chat/system-prompt";
 import { blockPrefsPromptSection } from "@/lib/preferences/block-defaults";
 import { usePrefsStore } from "@/lib/preferences/store";
@@ -129,6 +130,9 @@ function ChatStream({
     systemPrompt: buildPrompt,
     initialMessages,
   });
+
+  // 鲁姆的状态跟随这一轮流式对话（方案 §3.1 的事件源）。
+  useMascotChatBinding(stream);
 
   // 把对话同步到服务端：首次发送时创建会话，每轮结束后落库（见 hook 内注释）。
   const sync = useConversationSync({

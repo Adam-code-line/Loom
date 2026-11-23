@@ -1,0 +1,149 @@
+/**
+ * 鲁姆（虚拟形象 P0）回归。
+ *
+ * 锁三件事：状态机转移表（方案 §3.1）、七态素材齐备且规格统一（§2.3）、
+ * 色板出处仍是 tokens.ts（§2.2 与 AGENTS 第 2 条硬规矩）。
+ * 不测 React 组件：渲染器没有纯函数契约可断言，靠起服务肉眼看。
+ */
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { BRAND_HEX, NEUTRAL_HEX } from "@/lib/theme/tokens";
+import { IDLE_SLEEP_MS, SETTLE_MS, transition, type MascotEvent } from "@/lib/mascot/machine";
+import { ART_PALETTE_SOURCE, ASSET_SIZE, MASCOT_STATES, STATE_ANIM, STATE_ART } from "@/lib/mascot/sprite";
+
+import { check } from "./_harness";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const assetPath = (name: string) => `${root}/public/mascot/${name}.png`;
+
+/** 走一遍事件序列，返回最终状态。 */
+function run(start: (typeof MASCOT_STATES)[number], events: MascotEvent[]) {
+  return events.reduce((state, event) => transition(state, event), start);
+}
+
+/* ── 状态机：一轮正常对话 ────────────────────────────────────────────── */
+
+check(
+  "正常一轮：idle → thinking → weaving → idle",
+  run("idle", ["CHAT_START", "STREAM_PROGRESS", "STREAM_DONE"]) === "idle" &&
+    transition("idle", "CHAT_START") === "thinking" &&
+    transition("thinking", "STREAM_PROGRESS") === "weaving",
+);
+
+check(
+  "服务端 status 帧维持 thinking，不把宠物踢回 idle",
+  transition("thinking", "STATUS_FRAME") === "thinking" &&
+    transition("idle", "STATUS_FRAME") === "thinking",
+);
+
+/* ── 状态机：失败与沉淀 ──────────────────────────────────────────────── */
+
+check(
+  "流失败 / 409 冲突都进 error，且 SETTLE 后回落 idle",
+  transition("weaving", "STREAM_ERROR") === "error" &&
+    transition("thinking", "CONFLICT") === "error" &&
+    transition("idle", "CONFLICT") === "error" &&
+    transition("error", "SETTLE") === "idle",
+);
+
+check(
+  "存为文档 / 发布成功进 celebrating，3s 后回落",
+  transition("idle", "DOC_SAVED") === "celebrating" &&
+    transition("weaving", "DOC_SAVED") === "celebrating" &&
+    transition("idle", "PUBLISH_OK") === "celebrating" &&
+    transition("celebrating", "SETTLE") === "idle" &&
+    SETTLE_MS.celebrating === 3000,
+);
+
+check(
+  "庆祝不被用户点击（WAKE）打断，但新一轮对话能抢回 thinking",
+  transition("celebrating", "WAKE") === "celebrating" &&
+    transition("celebrating", "CHAT_START") === "thinking",
+);
+
+check(
+  "断丝演满 5s，不被 WAKE 打断",
+  transition("error", "WAKE") === "error" && SETTLE_MS.error === 5000,
+);
+
+/* ── 状态机：睡觉 / 聆听 / 未知事件 ──────────────────────────────────── */
+
+check(
+  "十分钟无操作睡着，WAKE 或新对话唤醒",
+  IDLE_SLEEP_MS === 10 * 60 * 1000 &&
+    transition("idle", "IDLE_TIMEOUT") === "sleeping" &&
+    transition("sleeping", "WAKE") === "idle" &&
+    transition("sleeping", "CHAT_START") === "thinking",
+);
+
+check(
+  "输入框聚焦 / 失焦切换 listening（P1 触发点，状态机先就位）",
+  transition("idle", "INPUT_FOCUS") === "listening" &&
+    transition("listening", "INPUT_BLUR") === "idle" &&
+    transition("listening", "CHAT_START") === "thinking",
+);
+
+check(
+  "状态机对所有状态 × 所有事件都不抛错，未知组合保持原状",
+  (() => {
+    const events: MascotEvent[] = [
+      "CHAT_START", "STATUS_FRAME", "STREAM_PROGRESS", "STREAM_DONE",
+      "STREAM_ERROR", "DOC_SAVED", "PUBLISH_OK", "CONFLICT", "INPUT_FOCUS",
+      "INPUT_BLUR", "WAKE", "IDLE_TIMEOUT", "SETTLE",
+    ];
+    for (const state of MASCOT_STATES) {
+      for (const event of events) {
+        const next = transition(state, event);
+        if (!MASCOT_STATES.includes(next)) return false;
+      }
+    }
+    return transition("weaving", "WAKE") === "weaving";
+  })(),
+);
+
+/* ── 素材：存在、正方形、六张原图 + 一张复用 ────────────────────────── */
+
+check(
+  "七态都有素材路径，listening 复用 idle",
+  MASCOT_STATES.length === 7 &&
+    MASCOT_STATES.every((s) => STATE_ART[s].startsWith("/mascot/")) &&
+    STATE_ART.listening === STATE_ART.idle,
+);
+
+check(
+  "六个状态的 PNG 都存在且非空",
+  ["idle", "thinking", "weaving", "celebrating", "error", "sleeping"].every(
+    (s) => existsSync(assetPath(s)) && statSync(assetPath(s)).size > 1024,
+  ),
+);
+
+check(
+  "每张素材都是 256×256 的 PNG（IHDR 校验）",
+  ["idle", "thinking", "weaving", "celebrating", "error", "sleeping"].every((s) => {
+    const buf = readFileSync(assetPath(s));
+    const isPng = buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    return isPng && buf.readUInt32BE(16) === ASSET_SIZE && buf.readUInt32BE(20) === ASSET_SIZE;
+  }),
+);
+
+check(
+  "七态都有微动效 class，且名字落在 globals.css 里定义过",
+  (() => {
+    const css = readFileSync(`${root}/src/app/globals.css`, "utf8");
+    return MASCOT_STATES.every((s) => {
+      const anim = STATE_ANIM[s];
+      return anim.startsWith("mascot-") && css.includes(`.${anim} {`);
+    });
+  })(),
+);
+
+/* ── 色板：素材主色与 tokens 同源 ────────────────────────────────────── */
+
+check(
+  "色板出处锁定 tokens.ts（丝线品牌蓝 / 身体中性白）",
+  ART_PALETTE_SOURCE.silk === BRAND_HEX[600] &&
+    ART_PALETTE_SOURCE.silkHighlight === BRAND_HEX[400] &&
+    ART_PALETTE_SOURCE.body === NEUTRAL_HEX[0] &&
+    ART_PALETTE_SOURCE.outline === NEUTRAL_HEX[900],
+);

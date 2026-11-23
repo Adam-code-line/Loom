@@ -54,7 +54,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例（`artifacts/store.ts` 等）不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（609 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（838 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -94,7 +94,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，609 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，838 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
@@ -142,6 +142,7 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 | `packs.test.ts` | 扩展包：能力降级、显式禁用、barrel 无循环依赖 |
 | `observability.test.ts` | 事件真的会打出来（级别映射 / schema / turn 上下文 / pino 那条路） |
 | `theme-tokens.test.ts` | 两套模式的 `--chart-*` 都有值且真的翻转、渲染器无硬编码色值 |
+| `mascot.test.ts` | 鲁姆：七态转移表与回落时长、六张透明素材规格、色板出处锁 tokens.ts |
 | `documents.test.ts` | 定稿：标题推断、带不带提问、**提问里的围栏被转义**、块序列不丢、坏围栏原样保留、Inbox 去重、摘要/块数 |
 | `document-edits.test.ts` | 写路径：删/移/插入、边界不吞块、未知字段与坏围栏不丢、插入骨架必须解析成真块、菜单不含页面积木 |
 | `folders.test.ts` | 目录树：排序与层深、父缺失/成环不丢节点、子孙集合、三种移动拒绝、面包屑、order |
@@ -187,6 +188,8 @@ src/
 │   ├── blocks/                  工件白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text）
 │   ├── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
 │   ├── docs/                    DocEditor（写视图：插入块 / 源码模式 / 自动保存 / 删块撤销）/ DocBlock / useDocumentEditor（防抖 + 冲突 + reset）/ DocHistory（版本抽屉 + diff）/ DocShare（发布 + 复制链接）/ FolderTree / TagEditor / DocRowActions（置顶 + 移动）/ DocList / DocTitle / DocActions
+│   ├── mascot/                  MascotDock（右下角鲁姆：状态换图 / 拖拽 / 专注 / 隐藏）
+│   ├── settings/                MascotPanel 等设置面板
 │   └── providers/               QueryProvider（Query + devtools + IndexedDB 持久化）
 ├── lib/
 │   ├── query-client.ts          ★ QueryClient 工厂（**服务端 per-request**）+ 持久化常量
@@ -202,6 +205,7 @@ src/
 │   ├── search/tokenize.ts       ★ 全项目唯一分词：中文词 + bigram 双份（词典外的词靠 bigram 召回）
 │   ├── schema/inspector-fields  Zod → 编辑表单字段（同时服务对话就地编辑与提示词目录）
 │   ├── theme/tokens.ts          ★ 全项目颜色唯一来源
+│   ├── mascot/                  ★ 鲁姆状态机协议（sprite 素材映射 / machine 纯函数转移表 / store(zustand,skipHydration) / bind 聊天事件）；素材在 public/mascot/，方案见 docs/虚拟形象方案.md
 │   ├── hooks/                   use-chat-stream（SSE 消费）/ use-conversation-sync（消息幂等同步）
 │   └── db.ts / db-mappers.ts    Prisma 单例 / 行↔应用层映射
 ├── extensions/                  ★ 用户扩展点（唯一该放扩展的地方）

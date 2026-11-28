@@ -172,30 +172,13 @@ check(
     ART_PALETTE_SOURCE.outline === NEUTRAL_HEX[900],
 );
 
-/* ── P1：气泡追问投递通道 ──────────────────────────────────────────────
+/* ── store：瞬时态与持久化 ────────────────────────────────────────────
  * store 在 node 环境可导入：createJSONStorage 拿不到 localStorage 会静默
- * 降级为无持久化，状态机与瞬时态照常工作（skipHydration 兜底）。 */
+ * 降级为无持久化，状态机与瞬时态照常工作（skipHydration 兜底）。
+ * 气泡追问通道已删除（2026-11-28：鲁姆不再承担对话功能）。 */
 
 check(
-  "气泡追问：nonce 递增可感知重复点击，clearFollowup 消费后清空",
-  (() => {
-    const store = useMascotStore.getState();
-    store.askFollowup("展开讲讲");
-    const first = useMascotStore.getState().followup;
-    store.askFollowup("展开讲讲");
-    const second = useMascotStore.getState().followup;
-    const ok =
-      !!first &&
-      !!second &&
-      second.nonce > first.nonce &&
-      second.text === "展开讲讲";
-    useMascotStore.getState().clearFollowup();
-    return ok && useMascotStore.getState().followup === null;
-  })(),
-);
-
-check(
-  "persist 只存偏好：追问与状态机状态都不落 localStorage",
+  "persist 只存偏好：脉冲与状态机状态都不落 localStorage",
   (() => {
     const opts = useMascotStore.persist.getOptions() as {
       partialize?: (s: Record<string, unknown>) => Record<string, unknown>;
@@ -206,14 +189,12 @@ check(
       position: null,
       focusMode: false,
       hidden: false,
-      followup: { text: "x", nonce: 1 },
       pulse: { seq: 1, action: "stitch", kind: "chart" },
     });
     return (
       "hidden" in persisted &&
       "focusMode" in persisted &&
       "position" in persisted &&
-      !("followup" in persisted) &&
       !("pulse" in persisted) &&
       !("status" in persisted)
     );

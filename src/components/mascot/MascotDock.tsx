@@ -2,7 +2,7 @@
 
 import { EyeOff, Moon } from "lucide-react";
 import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { APPEARANCE_SCOPE, usePref } from "@/lib/preferences/store";
@@ -13,9 +13,9 @@ import { mascotSilkFilter, STATE_ANIM, STATE_ART, type MascotState } from "@/lib
  * 鲁姆的右下角 dock（方案 §4）。
  *
  * P0：按状态换图、可拖拽并记住位置、悬停给专注/隐藏开关。
- * P1：视线跟随（整只朝鼠标方向挪 1~3px）、随机眨眼、点击弹出追问气泡——
- *     气泡里的追问走 store 的 followup 通道，由 ChatPanel 消费成输入框草稿，
- *     **填入不发送**（与块追问同一纪律：发不发、发什么都由用户确认）。
+ * P1：视线跟随（整只朝鼠标方向挪 1~3px）、随机眨眼、点击弹出气泡。
+ * 2026-11-28：气泡里的预设追问词已删除（用户反馈"没什么用"）——鲁姆不再
+ *     承担对话功能，点击只冒一句随机心情短句，它是陪伴用的电子宠物。
  *
  * 分享页 /p/* 与登录页不渲染——分享页是给别人看的只读快照，登录页没有对话，
  * 都不该出现一只正在"想事情"的宠物。
@@ -25,39 +25,36 @@ const SIZE = 96;
 const EDGE = 8;
 /** 视线跟随的最大位移（px）：低频小事，动多了就成跟踪狂了。 */
 const GAZE_MAX = 3;
-/** 按下到抬起位移小于它算"点击"（开气泡），超过算拖拽。 */
+/** 按下到抬起位移小于它算"点击"（摸摸头），超过算拖拽。 */
 const CLICK_SLOP = 6;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(Math.max(v, min), Math.max(min, max));
 }
 
-/** 气泡里的一句话：按当前状态挑，文案对齐"织布"隐喻。 */
-const BUBBLE_LINE: Record<MascotState, string> = {
-  idle: "有什么想织的？点一条我来拟草稿。",
-  thinking: "让我想想……马上开工。",
-  weaving: "正在织这一针，别急。",
-  celebrating: "布收好了！去看看文档？",
-  error: "丝断了……再试一次？",
-  sleeping: "Zzz（点我一下就醒）",
-  listening: "你在写什么？我在看。",
-};
-
-/** 追问 chips：不依赖当前对话上下文的通用追问（复用当前会话，不另开）。 */
-const FOLLOWUPS: readonly string[] = [
-  "把关键点展开讲讲",
-  "换个更简单的方式解释",
-  "整理成一份可执行的步骤清单",
+/** 心情短句：纯情绪表达，不指向任何功能。每次点击随机挑一句（不连着重复）。 */
+const MOOD_LINES: readonly string[] = [
+  "嗯？我在呀。",
+  "被摸到啦，好痒。",
+  "今天也在认真发呆。",
+  "你忙你的，我看着。",
+  "这个小角落挺舒服的。",
+  "呼——伸个懒腰。",
+  "丝线有点打结……",
+  "打个哈欠，继续陪你。",
 ];
+
+function pickMoodLine(prev: string | null): string {
+  const pool = MOOD_LINES.filter((line) => line !== prev);
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 
 export function MascotDock() {
   const pathname = usePathname();
-  const router = useRouter();
   const status = useMascotStore((s) => s.status);
   const position = useMascotStore((s) => s.position);
   const focusMode = useMascotStore((s) => s.focusMode);
   const hidden = useMascotStore((s) => s.hidden);
-  const askFollowup = useMascotStore((s) => s.askFollowup);
   const setPosition = useMascotStore((s) => s.setPosition);
   const setFocusMode = useMascotStore((s) => s.setFocusMode);
   const setHidden = useMascotStore((s) => s.setHidden);
@@ -67,6 +64,7 @@ export function MascotDock() {
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
   const [blink, setBlink] = useState(false);
   const [bubbleOpen, setBubbleOpen] = useState(false);
+  const [bubbleLine, setBubbleLine] = useState<string | null>(null);
   const [pulseAnim, setPulseAnim] = useState<string | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ dx: number; dy: number; moved: number } | null>(null);
@@ -214,8 +212,14 @@ export function MascotDock() {
     if (livePos) setPosition(livePos);
     setLivePos(null);
     e.currentTarget.releasePointerCapture(e.pointerId);
-    // 位移极小 = 点击（不是拖拽）：开/关追问气泡。
-    if (drag.moved < CLICK_SLOP) setBubbleOpen((v) => !v);
+    // 位移极小 = 摸摸头（不是拖拽）：冒一句随机心情短句，再点收起。
+    if (drag.moved >= CLICK_SLOP) return;
+    if (bubbleOpen) {
+      setBubbleOpen(false);
+    } else {
+      setBubbleLine((prev) => pickMoodLine(prev));
+      setBubbleOpen(true);
+    }
   }
 
   return (
@@ -223,7 +227,7 @@ export function MascotDock() {
       ref={dockRef}
       data-testid="mascot-dock"
       aria-label="鲁姆（Lum）"
-      title="鲁姆（Lum）· 点击对话，拖动挪位置"
+      title="鲁姆（Lum）· 点击摸摸，拖动挪位置"
       className="print:hidden fixed z-40 select-none touch-none"
       style={
         pos
@@ -264,7 +268,8 @@ export function MascotDock() {
         </div>
       ) : null}
 
-      {/* 追问气泡：遮罩铺满视口负责点空白处关闭，Esc 也有出口（P1） */}
+      {/* 心情气泡：遮罩铺满视口负责点空白处关闭，Esc 也有出口。
+          只有一句话、没有任何按钮——它是宠物，不是第二个输入框。 */}
       {bubbleOpen ? (
         <>
           <button
@@ -275,32 +280,13 @@ export function MascotDock() {
           />
           <div
             role="dialog"
-            aria-label="鲁姆的追问气泡"
-            className="bar-surface absolute right-0 z-20 w-60 rounded-xl border border-border p-3 shadow-panel"
+            aria-label="鲁姆的心情气泡"
+            className="bar-surface absolute right-0 z-20 w-48 rounded-xl border border-border px-3 py-2 text-center shadow-panel"
             style={
               bubbleBelow ? { top: "100%", marginTop: 8 } : { bottom: "100%", marginBottom: 8 }
             }
           >
-            <p className="text-xs font-medium text-foreground">{BUBBLE_LINE[effective]}</p>
-            <div className="mt-2 flex flex-col gap-1">
-              {FOLLOWUPS.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  className="rounded-md border border-foreground/10 bg-card px-2 py-1.5 text-left text-[11px] text-muted-foreground transition hover:border-foreground/25 hover:text-foreground"
-                  onClick={() => {
-                    askFollowup(q);
-                    setBubbleOpen(false);
-                    // 追问只有对话页的 ChatPanel 会消费：不在 /c/* 时先写入
-                    // store（跨路由存活），再跳到新对话——ChatPanel 挂载后
-                    // 消费 followup 填进输入框等用户确认（不自动发送）。
-                    if (!pathname.startsWith("/c/")) router.push("/c/new");
-                  }}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
+            <p className="text-xs font-medium text-foreground">{bubbleLine}</p>
           </div>
         </>
       ) : null}

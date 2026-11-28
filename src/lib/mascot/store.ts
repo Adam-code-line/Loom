@@ -35,12 +35,6 @@ interface MascotStore {
   focusMode: boolean;
   hidden: boolean;
   /**
-   * 气泡追问的投递通道（P1）：dock 气泡里点一条追问 → 写进来；
-   * ChatPanel 消费后转成 askDraft（填进输入框等用户确认），随即清掉。
-   * 不进 partialize——它是一次性的瞬时态，刷新即消失。
-   */
-  followup: { text: string; nonce: number } | null;
-  /**
    * 块感知脉冲（P2，方案 §3.1）：流式期间每定型一个块 → dock 播一段
    * 一次性动画（stitch 抖一针 / peek 歪头看视觉块 / count 表格数数）。
    * 独立于状态机——不改状态、不重排定时器，dock 消费后自行清零；
@@ -48,15 +42,12 @@ interface MascotStore {
    */
   pulse: { seq: number; action: MascotPulseAction; kind: string } | null;
   send: (event: MascotEvent) => void;
-  askFollowup: (text: string) => void;
-  clearFollowup: () => void;
   blockSettled: (kind: string) => void;
   setPosition: (position: { x: number; y: number } | null) => void;
   setFocusMode: (value: boolean) => void;
   setHidden: (value: boolean) => void;
 }
 
-let followupNonce = 0;
 let pulseSeq = 0;
 
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -79,7 +70,6 @@ export const useMascotStore = create<MascotStore>()(
       position: null,
       focusMode: false,
       hidden: false,
-      followup: null,
       pulse: null,
 
       send: (event) => {
@@ -105,14 +95,6 @@ export const useMascotStore = create<MascotStore>()(
           }, IDLE_SLEEP_MS);
         }
       },
-
-      askFollowup: (text) => {
-        followupNonce += 1;
-        set({ followup: { text, nonce: followupNonce } });
-        // 追问算一次交互：宠物醒来、空闲计时重排。
-        get().send("WAKE");
-      },
-      clearFollowup: () => set({ followup: null }),
 
       blockSettled: (kind) => {
         pulseSeq += 1;

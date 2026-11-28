@@ -11,6 +11,8 @@
  *   - 退化（没有 `Intl.Segmenter` 的运行时）：中文按 bigram 切，召回比整句好得多。
  */
 
+import { stripInlineImages } from "@/lib/documents/images";
+
 const SEGMENTER =
   typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
     ? new Intl.Segmenter("zh", { granularity: "word" })
@@ -81,7 +83,9 @@ export function buildSearchText(input: {
   return [
     ...uniqueTokens(input.title),
     ...uniqueTokens(input.title), // 标题两次：压过正文里的同一个词
-    ...uniqueTokens(input.content),
+    // 文档里的用户附图是内联 base64（单图可达 2MB）：不剥掉的话分词会把
+    // 几十万个无意义 base64 片段塞进检索列，既没语义又拖垮写入。
+    ...uniqueTokens(stripInlineImages(input.content)),
     ...(input.summary ? uniqueTokens(input.summary) : []),
     ...(input.tags ?? []).flatMap((tag) => uniqueTokens(tag)),
   ].join(" ");

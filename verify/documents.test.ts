@@ -25,6 +25,14 @@ import {
 } from "../src/lib/documents/compose";
 import { createDoc } from "../src/lib/documents/types";
 import { ensureExtensions } from "../src/lib/extensions/loader";
+import { readFileSync } from "node:fs";
+import { buildSearchText } from "../src/lib/search/tokenize";
+import {
+  inlineImageLines,
+  isInlineImageDataUrl,
+  stripInlineImages,
+} from "../src/lib/documents/images";
+import type { MessageImage } from "../src/lib/extensions/types";
 
 import { check } from "./_harness";
 
@@ -318,3 +326,113 @@ check(
 
 const brokenTags = toDocSummary(row({ tags: "{不是数组}" }));
 check("损坏的 tags 退化成空数组而不是抛错", brokenTags.tags.length === 0);
+
+/* ------------- 7. 用户贴图进文档（2026-11-28 用户反馈） -------------
+   用户画的图存在 Message.attachments，以前定稿只搬 content，
+   整段对话存成文档后就只剩 AI 的回答。以下锁住整条搬运链与派生路径。 */
+
+const IMG_A: MessageImage = { mimeType: "image/png", dataUrl: "data:image/png;base64,QUJD" };
+const IMG_B: MessageImage = { mimeType: "image/jpeg", dataUrl: "data:image/jpeg;base64,RAJTQ===" };
+const BAD_IMG: MessageImage = {
+  mimeType: "image/svg+xml",
+  dataUrl: "data:image/svg+xml,<svg/onload=alert(1)>",
+};
+
+check(
+  "内联图片白名单：只放行站内会产生的位图 data URL",
+  isInlineImageDataUrl(IMG_A.dataUrl) &&
+    isInlineImageDataUrl(IMG_B.dataUrl) &&
+    !isInlineImageDataUrl(BAD_IMG.dataUrl) &&
+    !isInlineImageDataUrl("https://x.example/a.png"),
+);
+
+const imageLines = inlineImageLines([BAD_IMG, IMG_A, IMG_B]);
+check(
+  "图片行跳过坏数据，编号仍然连续",
+  imageLines.length === 2 &&
+    imageLines[0] === `![用户附图 1](${IMG_A.dataUrl})` &&
+    imageLines[1] === `![用户附图 2](${IMG_B.dataUrl})`,
+  imageLines.join(" | "),
+);
+
+const sectionWithImage = conversationSection("user", "帮我看这张图", [IMG_A, IMG_B])!;
+check(
+  "conversationSection：文字与图片一起进引用块，文字在前",
+  sectionWithImage.startsWith("> 帮我看这张图") &&
+    sectionWithImage.includes(`> ![用户附图 1](${IMG_A.dataUrl})`) &&
+    sectionWithImage.includes(`> ![用户附图 2](${IMG_B.dataUrl})`),
+  sectionWithImage.replace(/\n/g, "\\n"),
+);
+
+check(
+  "纯图消息不再被丢（本次 bug 的根因）",
+  conversationSection("user", "  ", [IMG_A]) === `> ![用户附图 1](${IMG_A.dataUrl})` &&
+    conversationSection("user", "  ") === null,
+);
+
+const wholeWithImages = composeConversationDraft({
+  title: "用例图讨论",
+  messages: [
+    { role: "user", content: "帮我看看我画的这个：", images: [IMG_A] },
+    { role: "assistant", content: "这是一张用例图。" },
+    { role: "user", content: "", images: [IMG_B] },
+    { role: "assistant", content: "补充：还缺系统边界。" },
+  ],
+ })!;
+check(
+  "整会话定稿：开头的图与中间的纯图消息都在文档里",
+  wholeWithImages.content.includes(IMG_A.dataUrl) &&
+    wholeWithImages.content.includes(IMG_B.dataUrl) &&
+    (wholeWithImages.content.match(/---/g) ?? []).length === 3,
+  wholeWithImages.content.replace(/\n/g, "\\n").slice(0, 120),
+);
+
+check(
+  "单条定稿：只贴图没写字的提问也进引用块",
+  composeDraft({ answer: "这是用例图。", prompt: "", promptImages: [IMG_A] })!.content ===
+    `> ![用户附图 1](${IMG_A.dataUrl})\n\n这是用例图。`,
+);
+check(
+  "includePrompt=false 时连图一起不带（决策 #2 不变）",
+  !composeDraft({
+    answer: "答案",
+    prompt: "提问",
+    promptImages: [IMG_A],
+    includePrompt: false,
+  })!.content.includes(IMG_A.dataUrl),
+);
+
+const stripped = stripInlineImages(`> 看图\n> ![用户附图 1](${IMG_A.dataUrl})\n\n结论：OK`);
+check(
+  "派生路径剥离 base64，留下图片占位与正文",
+  !stripped.includes("QUJD") &&
+    stripped.includes("（附图：用户附图 1）") &&
+    stripped.includes("结论：OK"),
+  stripped,
+);
+
+const searchText = buildSearchText({
+  title: "用例图",
+  content: `正文\n\n![用户附图 1](${IMG_A.dataUrl})`,
+});
+check(
+  "检索列不吞 base64（否则一张图就是几十万个无意义词）",
+  !searchText.includes("QUJD") && searchText.includes("正文"),
+  searchText.slice(0, 80),
+);
+
+const imageContent = `> 看图\n> ![用户附图 1](${IMG_A.dataUrl})\n\n答案。`;
+const imageBlocks = docWriteData(createDoc({ title: "t", content: imageContent })).blocks;
+check(
+  "blocks 缓存不复制 base64，块数与 content 解析一致",
+  !imageBlocks.includes("QUJD") &&
+    JSON.parse(imageBlocks).length === parseBlocks(imageContent).length,
+  imageBlocks.slice(0, 80),
+);
+
+const docsRouteSrc = readFileSync("src/app/api/documents/route.ts", "utf8");
+check(
+  "整会话与单条定稿都查了 attachments（纯函数测不到路由接线）",
+  (docsRouteSrc.match(/attachments: true/g) ?? []).length >= 2 &&
+    docsRouteSrc.includes("parseAttachments"),
+);

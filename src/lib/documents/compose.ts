@@ -9,7 +9,14 @@
  * 一条刻意的选择：**原文原样搬，不做清洗**。
  * 围栏写坏了的消息存成文档后，阅读时仍会退化成源码文本——那正是我们想要的诚实行为
  * （和 blocks-parser 的降级策略一致），而不是在定稿时悄悄吞掉一段内容。
+ *
+ * 用户消息的图片不在 content 里（在 `Message.attachments`），所以由调用方解析后
+ * 传进来，写成 `![用户附图 N](data:…)` 一并进引用块——规则见 `images.ts`。
+ * 没有这一步，定稿会静默丢掉用户画给 AI 的图（2026-11-28 用户反馈）。
  */
+
+import type { MessageImage } from "@/lib/extensions/types";
+import { inlineImageLines } from "./images";
 
 /** 追加多段内容时的分隔：单独一行 `---` 在 markdown 里就是一条分隔线。 */
 const SEPARATOR = "\n\n---\n\n";
@@ -86,6 +93,8 @@ export interface ComposeInput {
   answer: string;
   /** 同一轮里上一条用户消息；没有就只存回答。 */
   prompt?: string | null;
+  /** 上一条用户消息附的图片（message.attachments 解析结果）。 */
+  promptImages?: readonly MessageImage[];
   /** 会话标题，作为标题兜底。 */
   conversationTitle?: string;
   /** 默认 true（决策 #2：默认带提问，可关）。 */
@@ -108,10 +117,16 @@ export function composeDraft(input: ComposeInput): ComposedDraft | null {
   if (!answer) return null;
 
   const prompt = input.prompt?.trim();
-  const withPrompt = input.includePrompt !== false && Boolean(prompt);
+  // 提问与它的图同属一条消息：文字在前、图片行在后，一起包进引用块。
+  // 只有图没有文字的提问（画板「发给 AI」常常是这样）也照样带进文档。
+  const promptLines = [
+    ...(prompt ? [escapeFences(prompt)] : []),
+    ...inlineImageLines(input.promptImages),
+  ];
+  const withPrompt = input.includePrompt !== false && promptLines.length > 0;
 
   const content = withPrompt
-    ? `${quote(escapeFences(prompt as string))}\n\n${answer}`
+    ? `${quote(promptLines.join("\n"))}\n\n${answer}`
     : answer;
 
   return {
@@ -122,16 +137,23 @@ export function composeDraft(input: ComposeInput): ComposedDraft | null {
 
 /**
  * 会话定稿里一条消息的形态（会话级与单条级共用）：
- * 用户消息渲染成引用块（提问里的围栏照常转义），AI 回答原样搬。
- * 空消息返回 null——空白内容不占分隔线。
+ * 用户消息渲染成引用块（提问里的围栏照常转义，附图一并进引用块），
+ * AI 回答原样搬。**文字和图都没有**的消息才返回 null——纯图消息
+ * （画板草图、只贴了图没写字）也必须留下，这是本次修复的要点。
  */
 export function conversationSection(
   role: "user" | "assistant",
   content: string,
+  images?: readonly MessageImage[],
 ): string | null {
   const text = content.trim();
-  if (!text) return null;
-  return role === "user" ? quote(escapeFences(text)) : text;
+  if (role === "assistant") return text || null;
+  const lines = [
+    ...(text ? [escapeFences(text)] : []),
+    ...inlineImageLines(images),
+  ];
+  if (lines.length === 0) return null;
+  return quote(lines.join("\n"));
 }
 
 /**
@@ -141,15 +163,19 @@ export function conversationSection(
  * 这里的输入是**全部消息按时间序**——用户提问一律引用块（能分清"谁说的"），
  * 回答原样搬，问答之间用 --- 分隔。标题直接用会话标题：
  * 会话标题本来就是第一句提问的截断，对"整段对话讲了什么"是最诚实的概括。
- * 全部消息都为空时返回 null（存一份空文档没有意义）。
+ * 全部消息都为空（无文字也无图）时返回 null（存一份空文档没有意义）。
  */
 export function composeConversationDraft(input: {
   title: string;
-  messages: ReadonlyArray<{ role: "user" | "assistant"; content: string }>;
+  messages: ReadonlyArray<{
+    role: "user" | "assistant";
+    content: string;
+    images?: readonly MessageImage[];
+  }>;
 }): ComposedDraft | null {
   let content = "";
   for (const message of input.messages) {
-    const section = conversationSection(message.role, message.content);
+    const section = conversationSection(message.role, message.content, message.images);
     if (!section) continue;
     content = appendSection(content, section);
   }

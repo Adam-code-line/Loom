@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
-import { docWriteData, toDoc, toDocSummary } from "@/lib/db-mappers";
+import { docWriteData, parseAttachments, toDoc, toDocSummary } from "@/lib/db-mappers";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { composeDraft, composeConversationDraft, conversationSection, mergeIntoDoc, appendSection, titleFromAnswer } from "@/lib/documents/compose";
 import { snapshotDocument } from "@/lib/documents/revisions";
@@ -146,22 +146,26 @@ export const POST = route(async (req: Request): Promise<Response> => {
         messages: {
           where: { role: { in: ["user", "assistant"] } },
           orderBy: { createdAt: "asc" },
-          select: { id: true, role: true, content: true },
+          // attachments 是用户贴图的独立列（与 content 分离），定稿必须带上。
+          select: { id: true, role: true, content: true, attachments: true },
         },
       },
     });
     if (!conversation) {
       return jsonError(`会话不存在：${body.conversationId}`, 404);
     }
-    // 流式未保存的消息不会出现在库里；内容为空的（用户发了空白）不值得占分隔线。
-    const messages = conversation.messages.filter((m) => m.content.trim());
-    const draft = composeConversationDraft({
-      title: conversation.title,
-      messages: messages.map((m) => ({
+    // 流式未保存的消息不会出现在库里；既没文字也没图的空白消息不值得占分隔线。
+    // 用户贴图存在 attachments（与 content 分离）：纯图消息（只发了一张画板草图）
+    // 以前在这里被整条丢掉，定稿后就只剩 AI 的回答没有"我画了什么"。
+    const messages = conversation.messages
+      .map((m) => ({
+        id: m.id,
         role: m.role as "user" | "assistant",
         content: m.content,
-      })),
-    });
+        images: parseAttachments(m.attachments ?? null),
+      }))
+      .filter((m) => Boolean(m.content.trim()) || (m.images?.length ?? 0) > 0);
+    const draft = composeConversationDraft({ title: conversation.title, messages });
     if (!draft) return jsonError("这个会话还没有可保存的内容", 422);
 
     // 草稿区：与单条定稿共用同一份（同会话最多一份，应用侧保证）。
@@ -181,7 +185,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
         const newIds: string[] = [];
         for (const message of messages) {
           if (prevIds.includes(message.id) || newIds.includes(message.id)) continue;
-          const section = conversationSection(message.role as "user" | "assistant", message.content);
+          const section = conversationSection(message.role, message.content, message.images);
           if (!section) continue;
           content = appendSection(content, section);
           newIds.push(message.id);
@@ -233,24 +237,24 @@ export const POST = route(async (req: Request): Promise<Response> => {
   if (!message) return jsonError(`消息不存在：${body.messageId}`, 404);
 
   // 「附上提问」只对回答有意义：用户自己的消息前面那条还是用户消息，引用了反而奇怪。
-  const prompt =
+  const promptRow =
     message.role === "assistant"
-      ? (
-          await prisma.message.findFirst({
-            where: {
-              conversationId: message.conversationId,
-              role: "user",
-              createdAt: { lte: message.createdAt },
-            },
-            orderBy: { createdAt: "desc" },
-            select: { content: true },
-          })
-        )?.content ?? null
+      ? await prisma.message.findFirst({
+          where: {
+            conversationId: message.conversationId,
+            role: "user",
+            createdAt: { lte: message.createdAt },
+          },
+          orderBy: { createdAt: "desc" },
+          // 提问里的图片也要进文档：与整会话定稿同一条通道。
+          select: { content: true, attachments: true },
+        })
       : null;
 
   const draft = composeDraft({
     answer: message.content,
-    prompt,
+    prompt: promptRow?.content ?? null,
+    promptImages: parseAttachments(promptRow?.attachments ?? null),
     conversationTitle: message.conversation.title,
     includePrompt: body.includePrompt,
   });

@@ -54,7 +54,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例（`artifacts/store.ts` 等）不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（885 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（901 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -94,7 +94,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，885 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，901 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
@@ -106,12 +106,14 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 
 回归脚本在 `verify/` 下，是 **Vitest 测试**（`*.test.ts(x)`，跑法见 §3；断言入口是
 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**）。大多只依赖 `src/lib/**`；
-三处要真实渲染，Vite 已配 JSX 自动运行时：
+四处要真实渲染，Vite 已配 JSX 自动运行时：
 
 - `code-block.test.ts`：渲染 `CodeBlock` 本身；
 - `whiteboard-overlay.ui.test.tsx`：**组件级回归**。mock 掉 Excalidraw 内核，
   验证输入栏画笔按钮 → portal 浮层 → 发给 AI → 待发送区 → 点发送的完整接线；
-- `world-session.ui.test.tsx`：**组件级回归**。两个 `.ui.test.tsx` 文件的第一行必须是
+- `doc-images.ui.test.tsx`：**组件级回归**。文档内联附图：data URL 放行、
+  小缩略、点开灯箱与 Esc / 遮罩关闭；
+- `world-session.ui.test.tsx`：**组件级回归**。三个 `.ui.test.tsx` 文件的第一行必须是
   `// @vitest-environment jsdom`（其余文件仍是 node 环境）。约定：
   - 只多一个 devDependency **`jsdom`**，**不引 testing-library**——渲染用
     `react-dom/client`、交互用原生 `dispatchEvent`、断言用 DOM 查询；
@@ -145,7 +147,7 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 | `observability.test.ts` | 事件真的会打出来（级别映射 / schema / turn 上下文 / pino 那条路） |
 | `theme-tokens.test.ts` | 两套模式的 `--chart-*` 都有值且真的翻转、渲染器无硬编码色值 |
 | `mascot.test.ts` | 鲁姆：七态转移表与回落时长、六张透明素材规格、色板出处锁 tokens.ts、块感知脉冲映射、丝线换装 filter 派生 |
-| `documents.test.ts` | 定稿：标题推断、带不带提问、**提问里的围栏被转义**、块序列不丢、坏围栏原样保留、Inbox 去重、摘要/块数 |
+| `documents.test.ts` | 定稿：标题推断、带不带提问、**提问里的围栏被转义**、块序列不丢、坏围栏原样保留、Inbox 去重、摘要/块数；**用户贴图/纯图消息进文档、派生路径剥离 base64、路由 attachments 接线** |
 | `document-edits.test.ts` | 写路径：删/移/插入、边界不吞块、未知字段与坏围栏不丢、插入骨架必须解析成真块、菜单不含页面积木 |
 | `folders.test.ts` | 目录树：排序与层深、父缺失/成环不丢节点、子孙集合、三种移动拒绝、面包屑、order |
 | `diff-search.test.ts` | 版本 diff（增/删/改/移动/超大降级）与切词（中文词 + bigram 兜底、标题加权、标签进索引） |
@@ -155,6 +157,7 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 | `world-session.ui.test.tsx` | **组件级（jsdom）**：两块互通、点「前往」换房且视口跟随、StrictMode 双挂载、同名接管、卸载后卡片门状态刷新 |
 | `whiteboard.test.ts` | 画板：whiteboard 围栏解析 / emit_whiteboard 工具 / 图片清洗与视觉闸门与近期窗口 / attachments 容错 / 场景解析与浮层草稿 |
 | `whiteboard-overlay.ui.test.tsx` | **组件级（jsdom）**：输入栏一体化 composer 结构、画笔按钮、portal 浮层开关、草稿恢复与清空、「发给 AI」只进待发送区不自动发送 |
+| `doc-images.ui.test.tsx` | **组件级（jsdom）**：文档内联附图的 data URL 放行、多图缩略、点开灯箱与 Esc/遮罩关闭、外链图不被缩略 |
 
 **不是测试、不会被 `pnpm verify` 收进去**（所以保持 `.ts` 后缀）：
 `emit-stats.ts`（读日志汇总成功率，`npx tsx verify/emit-stats.ts <日志文件>`）、
@@ -322,6 +325,12 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 
 通路：回答上的「存为文档」→ `POST /api/documents`（查消息 → `compose.ts` 拼装 → 落库）→ 跳 `/docs/<id>`；
 文档页的改动 → `useDocumentEditor`（400ms 防抖）→ `PATCH` 整份 content → 服务端重算 blocks。
+
+**用户消息里的图片**（2026-11-28 用户反馈）：图存在 `Message.attachments`，与 content 分离。
+定稿时 `lib/documents/images.ts` 把它写成 `![用户附图 N](data:…)` 一并进提问引用块，
+纯图消息不再被 `filter(content.trim())` 丢掉；content 仍是唯一事实源，分享快照 / 版本 /
+导出自动带上图。base64 只留在 content：`stripInlineImages` 在检索列、AI 摘要、切片嵌入、
+blocks 缓存之前先剥掉；渲染层 `InlineImage` 给小缩略 + 点击灯箱。
 
 ### 5.4c 文档的整理 / 检索 / 版本 / 交付（P2）
 

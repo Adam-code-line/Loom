@@ -4,6 +4,7 @@ import type { Artifact, ArtifactBlockNode } from "@/lib/artifacts/types";
 import type { Doc, DocSemantics, DocSummary } from "@/lib/documents/types";
 import { markdownToPlainText } from "@/lib/format";
 import { buildSearchText } from "@/lib/search/tokenize";
+import { stripInlineImages } from "@/lib/documents/images";
 
 /**
  * 数据库行 ↔ 应用对象的翻译层。
@@ -279,9 +280,15 @@ export function docWriteData(doc: Doc) {
   };
 }
 
-/** content 的派生索引（与 deriveBlockRows 同构：坏的围栏就是不会成为块）。 */
+/**
+ * content 的派生索引（与 deriveBlockRows 同构：坏的围栏就是不会成为块）。
+ *
+ * blocks 只是缓存（渲染一律从 content 现解析），所以图在这里换成一句占位文字：
+ * 避免每份文档把几 MB base64 再复制一份进 blocks 列；块数/顺序都不变。
+ * 事实源 content 里仍是完整的图片，分享快照、版本回滚都不受影响。
+ */
 export function deriveDocumentBlocks(content: string): string {
-  return JSON.stringify(parseBlocks(content));
+  return JSON.stringify(parseBlocks(stripInlineImages(content)));
 }
 
 /* ----------------------------- 杂项 ----------------------------- */

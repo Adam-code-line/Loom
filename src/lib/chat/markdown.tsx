@@ -1,11 +1,13 @@
 "use client";
 
 import { memo } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { CodeBlock, codeLanguage } from "@/components/render/CodeBlock";
+import { InlineImage } from "@/components/render/InlineImage";
+import { isInlineImageDataUrl } from "@/lib/documents/images";
 import { findSegmentBoundary } from "@/lib/chat/stream-split";
 
 /**
@@ -64,6 +66,13 @@ function MarkdownBody({ source }: { source: string }) {
     <div className="markdown-body space-y-3 text-sm leading-relaxed text-foreground">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        // react-markdown 默认会把 `data:` 协议的 URL 清空（defaultUrlTransform
+        // 只放行 http/https/mailto 等）。文档定稿写进来的用户附图正是
+        // `data:image/...;base64`，这里只放行白名单里的位图 data URL，
+        // 其它协议仍交给官方默认变换——不放松整体安全边界。
+        urlTransform={(url) =>
+          isInlineImageDataUrl(url) ? url : defaultUrlTransform(url)
+        }
         components={{
           // 标题：H1–H6 一律黑字 + 主题克制（无主题色）。
           h1: ({ node, ...props }) => (
@@ -137,6 +146,25 @@ function MarkdownBody({ source }: { source: string }) {
           pre: ({ node, children }) => (
             <CodeBlock language={codeLanguage(children)}>{children}</CodeBlock>
           ),
+          // 用户附图（定稿写进 content 的 data URL）：小缩略 + 点击灯箱，
+          // 多图并排也不占版面。普通外链图片保持默认渲染，只补基础样式，
+          // 不把 AI 写的插图也缩成小图。
+          img: ({ node, src, alt, ...props }) => {
+            const url = typeof src === "string" ? src : "";
+            if (isInlineImageDataUrl(url)) {
+              return <InlineImage src={url} alt={alt} />;
+            }
+            return (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                {...props}
+                src={src}
+                alt={alt}
+                loading="lazy"
+                className="my-2 max-w-full rounded-lg border border-foreground/10"
+              />
+            );
+          },
           // 链接：黑色下划线，hover 才用主题色——克制使用。
           a: ({ node, ...props }) => (
             <a

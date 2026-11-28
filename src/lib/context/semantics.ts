@@ -27,6 +27,7 @@ import { logEvent } from "@/lib/observability";
 import { buildSearchText } from "@/lib/search/tokenize";
 import type { SemanticsStatus } from "@/lib/documents/types";
 import type { ChatMessage, ChatOptions } from "@/lib/extensions/types";
+import { stripInlineImages } from "@/lib/documents/images";
 import { ingestDocument } from "./ingest";
 
 /** content 哈希：sha1 前 16 位，够做判据（不是安全场景）。 */
@@ -91,10 +92,13 @@ export function buildSemanticsPrompt(input: {
   title: string;
   content: string;
 }): ChatMessage[] {
+  // 内联附图的 base64 不是正文：先剥掉再截断，否则一张图就能把 4000 字
+  // 预算吃光，模型看到的会是一串 base64 而不是文档内容。
+  const plain = stripInlineImages(input.content);
   const content =
-    input.content.length > MAX_CONTENT_CHARS
-      ? `${input.content.slice(0, MAX_CONTENT_CHARS)}\n…（后文截断）`
-      : input.content;
+    plain.length > MAX_CONTENT_CHARS
+      ? `${plain.slice(0, MAX_CONTENT_CHARS)}\n…（后文截断）`
+      : plain;
   return [
     {
       role: "system",

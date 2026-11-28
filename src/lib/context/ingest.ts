@@ -3,6 +3,7 @@ import { logEvent } from "@/lib/observability";
 import { chunkDocument } from "./chunker";
 import { embedTexts, embeddingAvailable, embeddingConfig, parseVectorJson } from "./embedding";
 import { hashContent } from "./semantics";
+import { stripInlineImages } from "@/lib/documents/images";
 import { persistChunkVectors, persistDocVector } from "./vector-store";
 
 /**
@@ -42,7 +43,8 @@ export async function ingestDocument(docId: string): Promise<void> {
   const available = embeddingAvailable();
 
   // ---- 1. chunk 重建（删除式重写；旧向量按 textHash 复用）----
-  const chunks = chunkDocument(doc.content);
+  // 切片只吃文字：内联图片的 base64 既没有语义，还会被当成正文送去嵌入。
+  const chunks = chunkDocument(stripInlineImages(doc.content));
   const oldRows = await prisma.documentChunk.findMany({
     where: { documentId: docId },
     select: { textHash: true, embedding: true },

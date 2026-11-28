@@ -68,16 +68,23 @@ export function WhiteboardOverlay({
     };
   }, [onClose]);
 
+  // 内容守卫：Excalidraw 每次自身重渲染都会回调 onChange（见 WhiteboardCanvas
+  // 的模块级注释），内容没变就整体短路，不 setState、不重排草稿防抖。
+  const liveJsonRef = useRef<string>(JSON.stringify(initialElements));
+
   const onSceneChange = useCallback(
     (nextElements: readonly SceneElement[], appState: Record<string, unknown>) => {
       appStateRef.current = appState;
       const live = nextElements.filter((el) => !el.isDeleted);
       elementsRef.current = live;
+      const json = JSON.stringify(live);
+      if (json === liveJsonRef.current) return;
+      liveJsonRef.current = json;
       setHasContent(live.length > 0);
       // 草稿防抖：画的过程中每帧都写 localStorage 太吵，500ms 足够兜住关窗。
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
       draftTimerRef.current = setTimeout(() => {
-        saveWhiteboardDraft(JSON.stringify(live));
+        saveWhiteboardDraft(json);
       }, 500);
     },
     [],
@@ -87,6 +94,7 @@ export function WhiteboardOverlay({
     if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     clearWhiteboardDraft();
     elementsRef.current = [];
+    liveJsonRef.current = "[]";
     setInitialElements([]);
     setHasContent(false);
     setError(null);

@@ -1,7 +1,7 @@
 "use client";
 
 import nextDynamic from "next/dynamic";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { Loader2 } from "lucide-react";
 import { useTheme } from "next-themes";
 
@@ -31,6 +31,24 @@ const Excalidraw = nextDynamic(() => import("./WhiteboardCore"), {
     </div>
   ),
 });
+
+// ⚠️ 0.18.1 的 Excalidraw 在 componentDidUpdate 里**无条件回调 props.onChange**
+// （dist/dev/index.js: "if (!this.state.isLoading) this.props.onChange?.(…)"）。
+// 所以传给它的 props 必须引用稳定：任何一次父级重渲染若带来新对象（initialData /
+// UIOptions 字面量），App 就重渲染 → onChange 又被调 → 调用方 setState → 再渲染
+// → 死循环（React "Maximum update depth exceeded"，2026-11-28 在含画板块的旧
+// 对话页实测）。initialData 本来就只在挂载时生效（非受控），定格成常量正合适；
+// UIOptions 没有运行期变化的理由，直接提到模块级。
+const WHITEBOARD_UI_OPTIONS = {
+  canvasActions: {
+    loadScene: false,
+    saveToActiveFile: false,
+    export: false,
+    saveAsImage: false,
+    clearCanvas: true,
+    toggleTheme: true,
+  },
+} as const;
 
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -82,6 +100,21 @@ export function WhiteboardCanvas({
 }) {
   const { resolvedTheme } = useTheme();
 
+  // initialData 只在挂载时被消费（非受控），定格为挂载期常量：props 引用稳定，
+  // 父级重渲染不会让 Excalidraw 跟着重渲染（见上方模块级注释的循环机理）。
+  const initialData = useMemo(
+    () => ({
+      elements: initialElements as never[],
+      appState: {
+        viewBackgroundColor: WHITEBOARD_CANVAS_BG,
+        ...(resolvedTheme === "dark" ? { theme: "dark" as const } : {}),
+      },
+    }),
+    // 只取挂载时的场景与主题——这正是非受控 initialData 的语义。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   const handleChange = useCallback(
     (elements: readonly SceneElement[], appState: unknown) => {
       onChange?.(elements, (appState ?? {}) as Record<string, unknown>);
@@ -91,29 +124,14 @@ export function WhiteboardCanvas({
 
   return (
     <Excalidraw
-      initialData={{
-        elements: initialElements as never[],
-        appState: {
-          viewBackgroundColor: WHITEBOARD_CANVAS_BG,
-          ...(resolvedTheme === "dark" ? { theme: "dark" } : {}),
-        },
-      }}
+      initialData={initialData}
       onChange={handleChange}
       viewModeEnabled={readOnly}
       // 只关"文件"类动作：场景的事实源是消息原文 / 浮层草稿，留着导入导出
       // 会让用户以为画板之外还有一份独立文件。深色模式 / 清空画布是纯本地
       // 功能，显式打开——UIOptions 决定对应 DefaultItems 是否渲染（关掉就 null）。
       // 菜单切主题只在当前画板会话内有效，重开仍按站内主题初始化（非受控）。
-      UIOptions={{
-        canvasActions: {
-          loadScene: false,
-          saveToActiveFile: false,
-          export: false,
-          saveAsImage: false,
-          clearCanvas: true,
-          toggleTheme: true,
-        },
-      }}
+      UIOptions={WHITEBOARD_UI_OPTIONS}
     />
   );
 }

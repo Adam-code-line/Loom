@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Send } from "lucide-react";
 
 import type { WhiteboardBlockT } from "@/lib/chat/blocks-schema";
@@ -40,6 +40,16 @@ export function WhiteboardBlock({ block }: { block: WhiteboardBlockT }) {
   const lastSavedRef = useRef<string>(block.elements ?? "[]");
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Excalidraw 每次自身重渲染都会回调 onChange（见 WhiteboardCanvas 的模块级
+  // 注释），所以这里必须天然收敛：**内容没变就不 setState、不排 patch**，
+  // 否则 "onChange → setElements(新数组) → 重渲染 → onChange" 立刻成环
+  // （React Maximum update depth exceeded，2026-11-28 旧对话页实测）。
+  const liveJsonRef = useRef<string>(JSON.stringify(elements));
+  // ctx 每次父级渲染都是新对象；经 ref 转接让 onChange 引用保持稳定，
+  // 不给 Excalidraw 额外的重渲染理由。
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
+
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -54,18 +64,22 @@ export function WhiteboardBlock({ block }: { block: WhiteboardBlockT }) {
       appStateRef.current = appState;
       // 只留未删除的元素：scene 里 isDeleted 的墓碑不进 payload，白占体积。
       const live = nextElements.filter((el) => !el.isDeleted);
-      setElements(live);
-
-      if (!ctx.canPatch || !editable) return;
       const json = JSON.stringify(live);
+      if (json !== liveJsonRef.current) {
+        liveJsonRef.current = json;
+        setElements(live);
+      }
+
+      const c = ctxRef.current;
+      if (!c.canPatch || !editable) return;
       if (json === lastSavedRef.current) return;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
         lastSavedRef.current = json;
-        ctx.patch(block.id, { elements: json });
+        c.patch(block.id, { elements: json });
       }, 800);
     },
-    [ctx, block.id, editable],
+    [block.id, editable],
   );
 
   /** 画布 → PNG → 输入栏草稿（不直接发送，等用户确认）。 */
@@ -83,6 +97,13 @@ export function WhiteboardBlock({ block }: { block: WhiteboardBlockT }) {
 
   const hasContent = elements.length > 0;
 
+  // initialData 的挂载期快照：payload 变化（patch 回写）不重算——非受控画布
+  // 换场景要靠 key 重挂载，这里 memo 只是为了 prop 引用稳定（防循环，见上）。
+  const initialElements = useMemo(
+    () => parseWhiteboardElements(block.elements),
+    [block.elements],
+  );
+
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-foreground/10 bg-card shadow-panel">
       {block.invitation ? (
@@ -93,7 +114,7 @@ export function WhiteboardBlock({ block }: { block: WhiteboardBlockT }) {
 
       <div className="h-[420px] w-full">
         <WhiteboardCanvas
-          initialElements={parseWhiteboardElements(block.elements)}
+          initialElements={initialElements}
           onChange={onSceneChange}
           readOnly={!editable}
         />

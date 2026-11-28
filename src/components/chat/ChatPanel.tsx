@@ -408,7 +408,8 @@ function ChatPanelInner({
   return (
     <div className="flex h-screen flex-col bg-transparent">
       {/* 顶部 navbar：Logo（品牌色）+ 会话名 + 模型切换器 + 用量徽标。
-          底栏走"浅灰条"：与灰白页面底色自然分离，同时不抢对话内容的视觉权重。 */}
+          底栏是透明的一体化输入框（InputBar），不再套浅灰横条，
+          让对话内容一直延伸到页面底部。 */}
       <header className="bar-surface sticky top-0 z-30 shrink-0 border-b border-foreground/[0.08]">
         <div className="flex h-14 w-full items-center gap-2 px-3">
           {/* 侧边栏开关：桌面折叠/展开，窄屏弹出抽屉。

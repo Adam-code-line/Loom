@@ -555,3 +555,11 @@ export function paletteHexFromIds(entries: unknown): string[] | null {
     .map((e) => PALETTE_TOKEN_HEX[e]);
   return out.length > 0 ? out : null;
 }
+
+/**
+ * 画板画布底色（docs/画板方案.md）：Excalidraw 的 viewBackgroundColor 与导出背景
+ * 只吃 hex，吃不下 CSS 变量。它是"画布这张纸"，不是 UI 主题色——明暗模式都不翻转，
+ * 深色模式下给用户看的仍是白纸，导出成 PNG 也保证白底（AI 更容易读清线稿）。
+ * 颜色字面量只准出现在 tokens.ts，故放这里供渲染器引用。
+ */
+export const WHITEBOARD_CANVAS_BG = "#ffffff";

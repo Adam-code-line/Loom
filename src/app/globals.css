@@ -111,6 +111,16 @@
     background: hsl(var(--foreground) / 0.3);
   }
 
+  /* ---------- 画板：隐藏"查找"的剩余入口 ----------
+     0.18.1 的 zh-CN 语言包缺 search.* 词条，查找界面回退英文（用户反馈）。
+     主菜单项已在 WhiteboardCore 移除，这里关掉另外两个入口：右上角放大镜
+     （打开默认侧栏的触发器）与侧栏头部的搜索 tab（第一个 tab，库 tab 保留）。
+     上游补齐中文包后删除本段并恢复 SearchMenu 菜单项即可。 */
+  .excalidraw .default-sidebar-trigger,
+  .excalidraw .sidebar-triggers > .sidebar-tab-trigger:first-child {
+    display: none;
+  }
+
   /* ---------- 宇宙蓝背景层 ----------
      星云光晕 + 星点 + 细网格，全部由 CSS 渐变合成：
      不引图片（零请求）、不用 canvas / JS（零 hydration 成本、移动端不掉帧）。

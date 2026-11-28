@@ -54,7 +54,7 @@ AI 整理出今天需要的上下文文档，拿到别处去用；团队重合�
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例（`artifacts/store.ts` 等）不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（844 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（885 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -94,7 +94,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，844 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，885 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
@@ -106,10 +106,12 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 
 回归脚本在 `verify/` 下，是 **Vitest 测试**（`*.test.ts(x)`，跑法见 §3；断言入口是
 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**）。大多只依赖 `src/lib/**`；
-两处要真实渲染，Vite 已配 JSX 自动运行时：
+三处要真实渲染，Vite 已配 JSX 自动运行时：
 
 - `code-block.test.ts`：渲染 `CodeBlock` 本身；
-- `world-session.ui.test.tsx`：**组件级回归**。文件第一行必须是
+- `whiteboard-overlay.ui.test.tsx`：**组件级回归**。mock 掉 Excalidraw 内核，
+  验证输入栏画笔按钮 → portal 浮层 → 发给 AI → 待发送区 → 点发送的完整接线；
+- `world-session.ui.test.tsx`：**组件级回归**。两个 `.ui.test.tsx` 文件的第一行必须是
   `// @vitest-environment jsdom`（其余文件仍是 node 环境）。约定：
   - 只多一个 devDependency **`jsdom`**，**不引 testing-library**——渲染用
     `react-dom/client`、交互用原生 `dispatchEvent`、断言用 DOM 查询；
@@ -151,6 +153,8 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 | `scene3d-blocks.test.ts` | 3D 场景块：schema 校验、地图编码、门/出生点纯函数、碰撞与脱困（软碰撞、窄缝、`findFreeSpot` 不把人弹到墙外） |
 | `world-session.test.ts` | 世界会话：position/背包/持久化/LRU、注册表（owner 幂等、后注册者接管、卸载校验 owner）、**写入后快照必须换新引用** |
 | `world-session.ui.test.tsx` | **组件级（jsdom）**：两块互通、点「前往」换房且视口跟随、StrictMode 双挂载、同名接管、卸载后卡片门状态刷新 |
+| `whiteboard.test.ts` | 画板：whiteboard 围栏解析 / emit_whiteboard 工具 / 图片清洗与视觉闸门与近期窗口 / attachments 容错 / 场景解析与浮层草稿 |
+| `whiteboard-overlay.ui.test.tsx` | **组件级（jsdom）**：输入栏一体化 composer 结构、画笔按钮、portal 浮层开关、草稿恢复与清空、「发给 AI」只进待发送区不自动发送 |
 
 **不是测试、不会被 `pnpm verify` 收进去**（所以保持 `.ts` 后缀）：
 `emit-stats.ts`（读日志汇总成功率，`npx tsx verify/emit-stats.ts <日志文件>`）、
@@ -231,9 +235,11 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 ```
 ````
 
-8 种 kind（`src/lib/chat/builtin-blocks.ts`）：`markdown` / `chart` / `canvas` /
+11 种 kind（`src/lib/chat/builtin-blocks.ts`）：`markdown` / `chart` / `canvas` /
 `table`（可排序、点行追问）/ `form`（输入回传）/ `component` / `artifact`（整页提案）/
-`scene3d`（声明式 3D 场景，含体素扩展）。
+`scene3d`（声明式 3D 场景，含体素扩展）/ `source`（引用来源）/ `whiteboard`
+（自由绘图白板：AI 递块与输入栏按钮打开的浮层共用 `WhiteboardCanvas` 内核，
+方案见 `docs/画板方案.md`）/ `degraded`（解析失败的内部降级卡，模型不产出）。
 
 要点：
 

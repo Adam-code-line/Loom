@@ -26,6 +26,13 @@ import {
   parseAttachments,
   messageWriteData,
 } from "../src/lib/db-mappers";
+import {
+  clearWhiteboardDraft,
+  loadWhiteboardDraft,
+  parseWhiteboardElements,
+  saveWhiteboardDraft,
+  WHITEBOARD_DRAFT_KEY,
+} from "../src/lib/chat/whiteboard-scene";
 import type { MessageImage } from "../src/lib/extensions/types";
 import type { ChatMessage } from "../src/lib/chat/types";
 
@@ -152,3 +159,42 @@ check(
   "parseAttachments：缺字段的对象被过滤",
   parseAttachments(JSON.stringify([{ mimeType: "image/png" }])) === undefined,
 );
+
+// ── 5. 画板场景纯函数层（块与浮层共用）───────────────────────
+check("场景解析：合法数组", parseWhiteboardElements('[{"id":"r1"}]').length === 1);
+check("场景解析：坏 JSON 退化成空画板", parseWhiteboardElements("oops").length === 0);
+check("场景解析：非数组退化成空画板", parseWhiteboardElements('{"a":1}').length === 0);
+check("场景解析：非对象元素被过滤", parseWhiteboardElements('[1,null,{"id":"r2"}]').length === 1);
+
+// node 环境没有 window：草稿存取必须静默退化，不抛错。
+check("无 localStorage 时 load 返回空场景", loadWhiteboardDraft() === "[]");
+saveWhiteboardDraft("[]");
+clearWhiteboardDraft();
+
+// 用最小 localStorage 桩验证"存 → 读 → 清"的往返（浮层草稿不丢的依据）。
+const store = new Map<string, string>();
+const hadWindow = "window" in globalThis;
+const originalWindow = (globalThis as Record<string, unknown>).window;
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    },
+  },
+});
+saveWhiteboardDraft('[{"id":"r1"}]');
+check("草稿写入后能读回", loadWhiteboardDraft() === '[{"id":"r1"}]' && store.has(WHITEBOARD_DRAFT_KEY));
+store.set(WHITEBOARD_DRAFT_KEY, "{oops");
+check("草稿坏数据退化成空场景", loadWhiteboardDraft() === "[]");
+store.set(WHITEBOARD_DRAFT_KEY, '{"not":"array"}');
+check("草稿非数组退化成空场景", loadWhiteboardDraft() === "[]");
+clearWhiteboardDraft();
+check("清空草稿后回到空场景", loadWhiteboardDraft() === "[]" && store.size === 0);
+if (hadWindow) {
+  (globalThis as Record<string, unknown>).window = originalWindow;
+} else {
+  Reflect.deleteProperty(globalThis, "window");
+}

@@ -2,6 +2,8 @@
 
 import { createContext, useContext } from "react";
 
+import type { MessageImage } from "@/lib/extensions/types";
+
 /**
  * 块渲染上下文：让"块"能和用户、和对话双向通信。
  *
@@ -27,8 +29,11 @@ export interface BlockContextValue {
    * 典型用法：点击图表里某个数据点 → `ask("「Q2」这一项展开讲讲")`。
    * 于是"看不懂这个数"变成一次点击 + 一次确认——替用户拟话，但发送权
    * 仍在用户手里（可以改字、可以取消，也不会误触打断正在进行的生成）。
+   *
+   * `images`：随草稿附带的图片（画板「发给 AI」把画布快照 PNG 走这里，
+   * docs/画板方案.md §4.2）。图片同样进草稿等确认，用户可以撤掉再发。
    */
-  ask: (prompt: string) => void;
+  ask: (prompt: string, images?: MessageImage[]) => void;
 
   /**
    * 当前是否允许发起（生成中不允许：会打断正在进行的回答）。

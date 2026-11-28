@@ -12,6 +12,7 @@ import { ArtifactBlock } from "./ArtifactBlock";
 import { Scene3dBlock } from "./Scene3dBlock";
 import { SourceBlock } from "./SourceBlock";
 import { DegradedBlock } from "./DegradedBlock";
+import { WhiteboardBlock } from "./WhiteboardBlock";
 
 /**
  * BlockScheduler：按 block.kind 路由到对应渲染器。
@@ -70,6 +71,10 @@ export const BlockScheduler = memo(function BlockScheduler({
       return <Scene3dBlock block={block} />;
     case "source":
       return <SourceBlock block={block} />;
+    case "whiteboard":
+      // Excalidraw 是重依赖：WhiteboardBlock 内部走 next/dynamic 边界，
+      // 与 scene3d 同款待遇（见本文件头注释）。
+      return <WhiteboardBlock block={block} />;
     case "degraded":
       // 解析器的产物（不是模型产出的 kind）：把"为什么没渲染"亮给用户
       return <DegradedBlock block={block} />;

@@ -155,7 +155,9 @@ check(
   // doors.at 写成 xyz 三元组）：两处新增都是**产出契约**——"scene3d / canvas 没有
   // emit 工具，必须手写围栏"与"at 只有两个数"——按需注入就晚了（等模型写坏了才讲
   // 已经来不及），所以放恒定段，约 +70 字，属合法增量。
-  prompt.length < 5700,
+  // 2026-11-28：5700 → 5900。白板块（docs/画板方案.md）：FENCE_DOCS 一条（约 +90 字，
+  // 含"递空画板 + 看图行为"两句话）+ 工具清单加 emit_whiteboard，属合法增量。
+  prompt.length < 5900,
   `${prompt.length} 字`,
 );
 

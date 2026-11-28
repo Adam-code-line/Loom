@@ -142,10 +142,21 @@ export interface ModelInfo {
   supportsVision?: boolean;
 }
 
+/**
+ * 一条消息附带的图片（画板「发给 AI」的 PNG、输入栏贴图）。
+ * dataUrl 是 base64 data URL，provider 组装请求时合成 OpenAI 多模态 content 数组。
+ */
+export interface MessageImage {
+  mimeType: string;
+  dataUrl: string;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
   name?: string;
+  /** 随消息附带的图片（仅 user 消息实际使用）。存储层不存 content 数组，图片走独立通道。 */
+  images?: MessageImage[];
   /** 助手消息里带的工具调用（多步循环时回传给上游用）。 */
   toolCalls?: ToolCallRequest[];
   /** tool 消息对应哪一次调用。 */

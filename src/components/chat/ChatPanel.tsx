@@ -39,6 +39,7 @@ import type {
   ModelCatalog,
   ModelOption,
 } from "@/lib/chat/types";
+import type { MessageImage } from "@/lib/extensions/types";
 
 /** 桌面端侧边栏展开状态的本地存储键。 */
 const SIDEBAR_STORAGE_KEY = "loom:chat-sidebar-open";
@@ -246,14 +247,18 @@ function ChatStream({
   // 一次点击替用户拟好话，但发不发、发什么都还是用户说了算。
   // nonce 让 InputBar 能感知"同一条追问被点了两次"（引用不同的对象）。
   const { sendMessage, isStreaming } = stream;
-  const [askDraft, setAskDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const [askDraft, setAskDraft] = useState<{
+    text: string;
+    images?: MessageImage[];
+    nonce: number;
+  } | null>(null);
   const nonceRef = useRef(0);
 
   const blockCtx = useMemo<BlockContextValue>(
     () => ({
-      ask: (prompt: string) => {
+      ask: (prompt: string, images?: MessageImage[]) => {
         nonceRef.current += 1;
-        setAskDraft({ text: prompt, nonce: nonceRef.current });
+        setAskDraft({ text: prompt, images, nonce: nonceRef.current });
       },
       canAsk: !isStreaming,
       // 追问面板用：用户在面板里写完问题、点发送即发（面板本身就是确认环节）。

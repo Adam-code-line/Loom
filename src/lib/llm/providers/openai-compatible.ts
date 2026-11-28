@@ -257,6 +257,27 @@ async function* openAICompatibleChunks(
  * 没有它们，模型在第二步就不知道自己刚才调了什么。
  */
 function toUpstreamMessage(m: ChatMessage): Record<string, unknown> {
+  // 多模态：带图的消息把 content 从字符串升级为 OpenAI 的分块数组
+  // （docs/画板方案.md §4.2）。上游认不认这个形状是模型/网关自己的事——
+  // 只对声明了 supportsVision 的模型发图（闸门在 /api/chat 的 applyImageContext）。
+  if (m.images && m.images.length > 0) {
+    const parts: Record<string, unknown>[] = [];
+    if (m.content) parts.push({ type: "text", text: m.content });
+    for (const img of m.images) {
+      parts.push({ type: "image_url", image_url: { url: img.dataUrl } });
+    }
+    const out: Record<string, unknown> = { role: m.role, content: parts };
+    if (m.toolCalls && m.toolCalls.length > 0) {
+      out.tool_calls = m.toolCalls.map((c) => ({
+        id: c.id,
+        type: "function",
+        function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) },
+      }));
+    }
+    if (m.toolCallId) out.tool_call_id = m.toolCallId;
+    return out;
+  }
+
   const out: Record<string, unknown> = { role: m.role, content: m.content };
 
   if (m.toolCalls && m.toolCalls.length > 0) {

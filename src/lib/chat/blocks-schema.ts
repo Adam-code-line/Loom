@@ -616,6 +616,36 @@ export const DegradedBlockSchema = z.object({
   source: z.string().max(8000),
 });
 
+// === 11. whiteboard 块 ===
+/**
+ * 自由绘图白板（docs/画板方案.md §4.1）：内核是 Excalidraw 的场景 JSON。
+ *
+ * - elements 存字符串（项目惯例：复杂对象一律 JSON 字符串），Zod 只做粗校验
+ *   不深挖内部结构——坏数据走"渲染器降级成空画板"的既有哲学，协议层不抛错；
+ * - AI 通常只产**空白板**（elements: "[]" + invitation 一句话邀请用户画）；
+ *   AI 直接生成元素（AI 画图）是 P2 的事，协议上已经预留；
+ * - 用户画的过程中 elements 防抖回写消息，协议与渲染器共用这一个字段。
+ */
+const whiteboardPayloadShape = {
+  elements: z
+    .string()
+    .max(200_000)
+    .default("[]")
+    .describe('Excalidraw 场景 JSON 字符串（元素数组）。产出空白板时给 "[]"'),
+  invitation: z
+    .string()
+    .max(300)
+    .optional()
+    .describe("邀请用户作画的一句话引导，渲染在画板顶部"),
+};
+export const WhiteboardPayloadSchema = z.object(whiteboardPayloadShape);
+
+export const WhiteboardBlockSchema = z.object({
+  kind: z.literal("whiteboard"),
+  id: z.string(),
+  ...whiteboardPayloadShape,
+});
+
 export const BlockSchema = z.discriminatedUnion("kind", [
   MarkdownBlockSchema,
   ComponentBlockSchema,
@@ -627,6 +657,7 @@ export const BlockSchema = z.discriminatedUnion("kind", [
   Scene3dBlockSchema,
   SourceBlockSchema,
   DegradedBlockSchema,
+  WhiteboardBlockSchema,
 ]);
 
 export type Block = z.infer<typeof BlockSchema>;
@@ -655,3 +686,5 @@ export type Scene3dRoomT = z.infer<typeof Scene3dRoomSchema>;
 export type Scene3dDoorT = z.infer<typeof Scene3dDoorSchema>;
 export type DegradedBlockT = z.infer<typeof DegradedBlockSchema>;
 export type SourceBlockT = z.infer<typeof SourceBlockSchema>;
+export type WhiteboardBlockT = z.infer<typeof WhiteboardBlockSchema>;
+export type WhiteboardPayloadT = z.infer<typeof WhiteboardPayloadSchema>;

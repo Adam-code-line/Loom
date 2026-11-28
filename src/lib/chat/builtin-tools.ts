@@ -70,6 +70,34 @@ const emitForm: ToolSpec<FormPayloadT> = {
 };
 
 /**
+ * 递一块空白画板（docs/画板方案.md §4.1 / §5）。
+ *
+ * 用途：你判断"这个东西**画出来**比打字更清楚"时——界面草图、流程关系、
+ * 结构布局、涂鸦示意——递一块空画板让用户画，画完他会把图片发回来给你看。
+ *
+ * 刻意只留 invitation 一个参数：AI 直接生成画板元素是 P2（画板方案 §4.1），
+ * 现在让模型手写 Excalidraw JSON 只会得到一堆坐标噪声。空白板 + 一句邀请语
+ * 才是这个工具的正确用法。
+ */
+const emitWhiteboard: ToolSpec<{ invitation?: string }> = {
+  name: "emit_whiteboard",
+  description:
+    "递一块空白画板给用户画画：当用户描述的东西（界面草图 / 流程 / 结构关系）画出来比打字更清楚时用。" +
+    "invitation 写一句具体的邀请，告诉用户画什么、怎么开始。用户画完点「发给 AI」，图片会作为消息发回来。"
+     + EMIT_TAIL,
+  parameters: z.object({
+    invitation: z
+      .string()
+      .max(300)
+      .optional()
+      .describe("邀请用户作画的一句话引导，例如「把登录页的布局画出来吧」"),
+  }),
+  execute: ({ invitation }) => ({
+    block: { kind: "whiteboard", payload: { elements: "[]", invitation } },
+  }),
+};
+
+/**
  * 组件块的**检索**工具：按需取签名。
  *
  * 配套的是提示词里那句"只有索引行、没有签名的 kind 先调这个工具"。
@@ -165,6 +193,7 @@ export function registerBuiltinTools(): void {
   registerTool(emitChart);
   registerTool(emitTable);
   registerTool(emitForm);
+  registerTool(emitWhiteboard);
   registerTool(describeComponent);
   registerTool(emitComponent);
 }

@@ -198,6 +198,9 @@ model Message {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   role           String // user | assistant
   content        String
+  /// 图片附件，JSON 字符串数组：[{ mimeType, dataUrl }]。用户贴图 / 画板「发给 AI」的 PNG 走这里。
+  /// 与 content 分离存储：content 始终是纯文本原文，provider 组装请求时才合成多模态数组。
+  attachments    String?
   inputTokens    Int?
   outputTokens   Int?
   done           Boolean      @default(true)

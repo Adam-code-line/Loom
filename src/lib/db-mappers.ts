@@ -84,11 +84,32 @@ export interface MessageRow {
   id: string;
   role: string;
   content: string;
+  /** 图片附件：JSON 字符串数组 [{ mimeType, dataUrl }]，无图时为 null。 */
+  attachments: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
   done: boolean;
   aborted: boolean;
   createdAt: Date;
+}
+
+/** 解析 attachments 列；任何损坏都退化为 undefined（无图），不抛错。 */
+export function parseAttachments(raw: string | null): ChatMessage["images"] {
+  if (!raw) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return undefined;
+    const images = parsed.filter(
+      (item): item is NonNullable<ChatMessage["images"]>[number] =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof (item as Record<string, unknown>).mimeType === "string" &&
+        typeof (item as Record<string, unknown>).dataUrl === "string",
+    );
+    return images.length > 0 ? images : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function toChatMessage(row: MessageRow): ChatMessage {
@@ -97,6 +118,7 @@ export function toChatMessage(row: MessageRow): ChatMessage {
     id: row.id,
     role: row.role === "assistant" ? "assistant" : "user",
     content: row.content,
+    images: parseAttachments(row.attachments ?? null),
     createdAt: row.createdAt.getTime(),
     usage: hasUsage
       ? { inputTokens: row.inputTokens ?? 0, outputTokens: row.outputTokens ?? 0 }
@@ -112,6 +134,10 @@ export function messageWriteData(conversationId: string, message: ChatMessage) {
     conversationId,
     role: message.role,
     content: message.content,
+    attachments:
+      message.images && message.images.length > 0
+        ? JSON.stringify(message.images)
+        : null,
     inputTokens: message.usage?.inputTokens ?? null,
     outputTokens: message.usage?.outputTokens ?? null,
     done: message.done ?? true,

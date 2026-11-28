@@ -48,13 +48,30 @@ export const MessageBubble = memo(function MessageBubble({
   streamStatus?: ChatStreamStatus | null;
 }) {
   if (message.role === "user") {
+    const images = message.images ?? [];
     return (
       // group/msg：复制钮悬浮气泡区域才浮现（含气泡与复制钮本体）。
       <div className="group/msg flex justify-end">
         <div className="flex max-w-[85%] items-start gap-2">
           <MessageCopyButton text={message.content} compact />
-          <div className="rounded-2xl rounded-br-md border border-foreground/[0.06] bg-secondary px-4 py-2.5 text-sm leading-relaxed text-foreground shadow-panel">
-            <p className="whitespace-pre-wrap">{message.content}</p>
+          <div className="max-w-full rounded-2xl rounded-br-md border border-foreground/[0.06] bg-secondary px-4 py-2.5 text-sm leading-relaxed text-foreground shadow-panel">
+            {/* 随消息附带的图片（画板「发给 AI」/ 贴图）：缩略网格在文字上方，
+                点击放大到原图（浏览器默认行为即可，P0 不做灯箱）。 */}
+            {images.length > 0 && (
+              <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
+                {images.map((img, i) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <a key={i} href={img.dataUrl} target="_blank" rel="noreferrer">
+                    <img
+                      src={img.dataUrl}
+                      alt={`附件图片 ${i + 1}`}
+                      className="max-h-32 max-w-[12rem] rounded-lg border border-foreground/10 object-cover"
+                    />
+                  </a>
+                ))}
+              </div>
+            )}
+            {message.content && <p className="whitespace-pre-wrap">{message.content}</p>}
           </div>
           <span className="mt-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] text-foreground/60">
             <User2 className="size-3.5" />

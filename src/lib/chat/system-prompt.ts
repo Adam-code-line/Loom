@@ -76,8 +76,8 @@ const SIGNATURE_LIMIT = 6;
 function toolFirstSection(toolsAvailable: boolean): string {
   return `
 【产出块：优先用工具】
-要图表 / 表格 / 表单 / 组件时，**先调工具**（emit_chart / emit_table / emit_form /
-emit_component），而不是自己手写围栏 JSON —— 工具只要求你填结构化参数，围栏由服务端生成，
+要图表 / 表格 / 表单 / 白板 / 组件时，**先调工具**（emit_chart / emit_table / emit_form /
+emit_whiteboard / emit_component），而不是自己手写围栏 JSON —— 工具只要求你填结构化参数，围栏由服务端生成，
 不会出现"漏了 kind"、"JSON 写坏"、"把裸 JSON 贴在正文里"这三类手写失误。
 ${toolsAvailable ? "- 想用某个组件但不知道它的 props 长什么样时，先调 describe_component 拿签名（见下面那一节）。\n" : ""}- 调用 emit_* 后本轮回复随即结束，所以结论与解释要在调用**之前**写完。
 - 参数校验失败会收到一段报错：读它、改对、再调一次（可以重试几轮）。这不算失误，改对就行。
@@ -170,6 +170,14 @@ const FENCE_DOCS: FenceDoc[] = [
     rules: `- 需要**用户提供**结构化信息时用：让用户选，而不是反问一大段话等他打字。
 - 字段只支持 4 种 type：text / number / choice（choice 必须给 options）/ boolean。
 - 用户提交后，答案会作为一条消息回到对话里，你再接着往下做。`,
+  },
+  {
+    kind: "whiteboard",
+    title: "白板",
+    brief: "请用户画出来（草图 / 界面 / 流程关系，画比说清楚时）",
+    rules: `- emit_whiteboard 递一块**空白画板**（invitation 写一句具体邀请，告诉用户画什么）。
+- 适用：用户描述界面草图、产品流程、结构关系，而文字往返效率低时；画完他会把图片发回来。
+- 收到带图片的用户消息时：图里画的是用户的想法，先读图再回答，整理结论仍用其它块表达。`,
   },
   {
     kind: "scene3d",

@@ -5,6 +5,10 @@
  * 这里的是"页面态"，带 id / createdAt；ProviderSpec.ChatMessage 是"协议态"，
  * 仅 role + content。两者在 /api/chat 边界处互转。
  */
+import type { MessageImage } from "@/lib/extensions/types";
+
+export type { MessageImage };
+
 export type ChatRole = "user" | "assistant";
 
 export interface ChatUsage {
@@ -32,6 +36,8 @@ export interface ChatMessage {
   role: ChatRole;
   content: string;
   createdAt: number;
+  /** 随消息附带的图片（画板「发给 AI」/ 输入栏贴图）。 */
+  images?: MessageImage[];
   /** 仅 assistant 消息在使用流式收尾帧时填充。 */
   usage?: ChatUsage;
   /** 流式收尾标记；用于 UI 区分"还在打字"和"已完成"。 */

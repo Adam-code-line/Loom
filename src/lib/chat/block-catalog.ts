@@ -89,6 +89,7 @@ const DEDICATED_FENCE_KINDS = new Set<string>([
   "canvas",
   "table",
   "form",
+  "whiteboard",
 ]);
 
 /**

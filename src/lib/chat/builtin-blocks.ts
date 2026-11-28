@@ -20,6 +20,7 @@ import {
   Scene3dPayloadSchema,
   SourceBlockSchema,
   TablePayloadSchema,
+  WhiteboardPayloadSchema,
 } from "@/lib/chat/blocks-schema";
 import type {
   ArtifactBlockT,
@@ -37,6 +38,8 @@ import type {
   SourceBlockT,
   TableBlockT,
   TablePayloadT,
+  WhiteboardBlockT,
+  WhiteboardPayloadT,
 } from "@/lib/chat/blocks-schema";
 import { MarkdownBlock } from "@/components/render/MarkdownBlock";
 import { ChartBlock } from "@/components/render/ChartBlock";
@@ -53,6 +56,7 @@ import {
 } from "@/components/render/ComponentBlockEditor";
 import { SourceBlock } from "@/components/render/SourceBlock";
 import { DegradedBlock } from "@/components/render/DegradedBlock";
+import { WhiteboardBlock } from "@/components/render/WhiteboardBlock";
 
 /**
  * 注册内置 Block。
@@ -429,4 +433,28 @@ export function registerBuiltinBlocks(): void {
     },
   };
   registerBlock(degradedSpec);
+
+  // 11. whiteboard：自由绘图白板（docs/画板方案.md）。
+  //     category 标 layout（方案 §4.1）：画板块可被工件整页提案携带；
+  //     专用围栏清单（block-catalog 的 DEDICATED_FENCE_KINDS）已收录，
+  //     不会错教成 component 写法。
+  //     没有自定义 edit：绘画本身就是编辑，检视器表单对 elements JSON 无意义；
+  //     example 是空白板——AI 通常只产"一块空画板 + 一句邀请语"（方案 §4.1）。
+  const whiteboardSpec: BlockSpec<WhiteboardPayloadT> = {
+    kind: "whiteboard",
+    label: "白板",
+    description:
+      "自由绘图白板：用户可在上面手绘草图，画完点「发给 AI」把图片发回对话。想请用户把想法画出来时递一块空白板，用 invitation 写一句邀请。",
+    category: "layout",
+    schema: WhiteboardPayloadSchema as unknown as ZodTypeAny,
+    example: {
+      elements: "[]",
+      invitation: "把你脑子里的流程随手画出来吧，画完点「发给 AI」我来帮你分析。",
+    },
+    render: ({ payload }) => {
+      const p = payload as WhiteboardBlockT;
+      return createElement(WhiteboardBlock, { block: p });
+    },
+  };
+  registerBlock(whiteboardSpec);
 }

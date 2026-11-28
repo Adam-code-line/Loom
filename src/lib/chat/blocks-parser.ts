@@ -34,6 +34,9 @@ const SUPPORTED_KINDS = new Set([
   // source：引用来源（P2 §5.3）。只在对话流里有意义（回答引用了用户文档时），
   // 不进文档插入菜单（serialize.ts 的 DOC_KINDS 刻意不加它）。
   "source",
+  // whiteboard：自由绘图白板（docs/画板方案.md）。AI 通常产空白板邀请用户画；
+  // elements 是 Excalidraw 场景 JSON 字符串，协议层只粗校验。
+  "whiteboard",
 ]);
 
 /**

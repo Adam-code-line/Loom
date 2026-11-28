@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { nid } from "@/lib/utils";
 import { createDeltaBuffer, type DeltaBuffer } from "@/lib/chat/delta-buffer";
+import type { MessageImage } from "@/lib/extensions/types";
 import type { ChatMessage, ChatStreamStatus, ChatUsage } from "@/lib/chat/types";
 
 /**
@@ -136,14 +137,18 @@ export function useChatStream(options: {
   }, []);
 
   const sendMessage = useCallback(
-    async (text: string) => {
+    async (text: string, images?: MessageImage[]) => {
       const trimmed = text.trim();
-      if (!trimmed || isStreaming) return;
+      const attached = images && images.length > 0 ? images : undefined;
+      // 纯图片消息（无文字）是合法的：画板「发给 AI」的默认文案在草稿里，
+      // 但用户可能删光文字只发图。
+      if ((!trimmed && !attached) || isStreaming) return;
 
       const userMsg: ChatMessage = {
         id: nid("msg"),
         role: "user",
         content: trimmed,
+        images: attached,
         createdAt: Date.now(),
       };
       const assistantMsg: ChatMessage = {
@@ -202,6 +207,7 @@ export function useChatStream(options: {
               ? { conversationId: conversationIdRef.current }
               : {}),
             // 只把"用户原始输入 + 助手原始输出"交给后端，不传 usage/id 等 UI 字段。
+            // 图片随用户消息一起发（provider 组装成多模态数组；画板方案 §4.2）。
             messages: [
               ...(systemPrompt
                 ? [{ role: "system" as const, content: systemPrompt }]
@@ -210,7 +216,11 @@ export function useChatStream(options: {
                 .filter(
                   (m) => m.role === "user" || (m.role === "assistant" && m.done),
                 )
-                .map((m) => ({ role: m.role, content: m.content })),
+                .map((m) => ({
+                  role: m.role,
+                  content: m.content,
+                  ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
+                })),
             ],
           }),
           signal: controller.signal,

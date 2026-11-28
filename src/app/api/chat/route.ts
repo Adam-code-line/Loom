@@ -16,6 +16,12 @@ import {
 // 服务端那一半：把 AsyncLocalStorage 装进门面层（不能 import 进客户端 bundle）。
 import { ensureTurnStore } from "@/lib/observability-node";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
+import {
+  applyImageContext,
+  estimateImageBytes,
+  MAX_IMAGES_PER_MESSAGE,
+  MAX_IMAGE_BYTES,
+} from "@/lib/chat/image-context";
 import { decideContextIntent } from "@/lib/chat/context-intent";
 import { buildContextPack } from "@/lib/chat/context-pack";
 import {
@@ -116,6 +122,30 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
       { status: 400 },
     );
   }
+  // 图片入参约束（docs/画板方案.md §4.2）：数量与体积双重上限，超限明确拒绝。
+  const hasImages = params.messages.some(
+    (m) => Array.isArray(m?.images) && m.images.length > 0,
+  );
+  if (hasImages) {
+    for (const m of params.messages) {
+      if (!m?.images || m.images.length === 0) continue;
+      if (m.images.length > MAX_IMAGES_PER_MESSAGE) {
+        return Response.json(
+          { error: `单条消息图片数量超过上限（${m.images.length} > ${MAX_IMAGES_PER_MESSAGE}）` },
+          { status: 400 },
+        );
+      }
+      const tooBig = m.images.find(
+        (img) => estimateImageBytes(img?.dataUrl ?? "") > MAX_IMAGE_BYTES,
+      );
+      if (tooBig) {
+        return Response.json(
+          { error: "单张图片超过体积上限（2MB）" },
+          { status: 413 },
+        );
+      }
+    }
+  }
 
   // maxTokens 钳制：客户端的值只是建议，上限在这里。
   const maxTokens =
@@ -197,7 +227,14 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
             controller.enqueue(encoder.encode(JSON.stringify(frame) + "\n"));
 
           const usage = { inputTokens: 0, outputTokens: 0 };
-          let messages: ChatMessage[] = [...params.messages!];
+          // 图片上下文收敛（docs/画板方案.md §4.2）：只对声明了 supportsVision 的模型
+          // 发图；只保留最近 N 条消息内的图片，其余替换成占位文本。收敛只影响
+          // 这次请求，存储层（Message.attachments）仍是完整图片。
+          const supportsVision =
+            models.find((m) => m.id === params.model)?.supportsVision === true;
+          let messages: ChatMessage[] = applyImageContext([...params.messages!], {
+            supportsVision,
+          });
 
           // P2 上下文注入（docs/上下文系统设计.md §5.1）：
           // 取末轮用户输入 → L1 意图判定 → 混合检索 → 组包 → 追加进首条 system 消息。

@@ -83,9 +83,15 @@ export function useConversationSync(options: {
    *
    * 为什么要哈希：就地编辑一个块可能只改一个字（长度不变），
    * 只用长度会判成"没变"，编辑结果就不会落库——刷新即丢。
+   *
+   * 图片也算进签名（张数 + dataUrl 尾部哈希）：画板「发给 AI」重画一张
+   * 再发，content 可能一字未变，只看文本会漏存新图。
    */
   const signature = messages
-    .map((m) => `${m.id}:${m.content.length}:${hashText(m.content)}`)
+    .map((m) => {
+      const imageTail = (m.images ?? []).map((img) => img.dataUrl.slice(-64)).join("");
+      return `${m.id}:${m.content.length}:${hashText(m.content)}:${m.images?.length ?? 0}:${hashText(imageTail)}`;
+    })
     .join("|");
   /** 最新签名的 ref：保存完成后要拿它比对"期间内容是否又变了"，闭包里的已过期。 */
   const signatureRef = useRef(signature);

@@ -113,6 +113,25 @@ describe("renderContextPack", () => {
     // 截断后的片段行不超过骨架预算 + 头部。
     expect(pack.chars).toBeLessThan(8000);
   });
+
+  it("编译知识标记：wiki=true 的骨架行带「编译知识」并排在 docKind 之前（智库 任务 0.2）", () => {
+    const wiki = { ...sourceOf("w", 50), docKind: "synthesis", wiki: true };
+    const raw = sourceOf("r", 50);
+    const pack = renderContextPack([wiki, raw], 8000);
+    expect(pack.text).toBeTruthy();
+    const wikiLine = pack.text!.split("\n").find((l) => l.includes("《文档 w》"))!;
+    expect(wikiLine).toContain("编译知识");
+    // 「编译知识」在 meta 括号里的位置先于 docKind（模型靠它判断 level）。
+    expect(wikiLine.indexOf("编译知识")).toBeLessThan(wikiLine.indexOf("synthesis"));
+    // 原始文档不带标记。
+    const rawLine = pack.text!.split("\n").find((l) => l.includes("《文档 r》"))!;
+    expect(rawLine).not.toContain("编译知识");
+  });
+
+  it("包头声明 level 填写规则（模型抄得对的依据）", () => {
+    expect(PACK_HEADER).toContain("level 填 wiki");
+    expect(PACK_HEADER).toContain("编译知识");
+  });
 });
 
 // ── 3. source 块协议 ────────────────────────────────────────────
@@ -139,5 +158,24 @@ describe("source 块", () => {
   it("缺 docId 的负载校验失败，降级成 markdown（不产出坏 source 块）", () => {
     const blocks = parseBlocks('```source\n{"kind":"source","id":"s1","title":"只有标题"}\n```');
     expect(blocks.some((b) => b.kind === "source")).toBe(false);
+  });
+
+  it("level 字段：可省略（旧消息兼容），填 wiki 能解析、乱填被拒（智库 任务 0.2）", () => {
+    // 旧消息里的 source 块没有 level——必须保持可解析。
+    const without = parseBlocks(
+      '```source\n{"kind":"source","id":"s1","title":"Q3 规划","docId":"d1"}\n```',
+    );
+    expect(without.some((b) => b.kind === "source")).toBe(true);
+
+    const withWiki = parseBlocks(
+      '```source\n{"kind":"source","id":"s2","title":"定价策略","docId":"d2","level":"wiki"}\n```',
+    );
+    expect(withWiki.some((b) => b.kind === "source")).toBe(true);
+    expect((withWiki.find((b) => b.kind === "source") as unknown as Record<string, unknown>).level).toBe("wiki");
+
+    const invalid = parseBlocks(
+      '```source\n{"kind":"source","id":"s3","title":"x","docId":"d3","level":"page"}\n```',
+    );
+    expect(invalid.some((b) => b.kind === "source")).toBe(false);
   });
 });

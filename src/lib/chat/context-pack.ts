@@ -26,9 +26,17 @@ export type { ContextPack, PackSource } from "./context-pack-render";
 
 /** 最多注入几篇文档：单人规模下前三篇几乎总是全部相关性的来源。 */
 const MAX_DOCS = 3;
+/** 编译知识层（主题页/索引页）最多注入几篇：它们是整页浓缩，2 篇已经够定调。 */
+const WIKI_MAX_DOCS = 2;
 
 /**
  * 组包入口：查询文本 + 用户 → 混合检索 → 文档行取数 → 渲染。
+ *
+ * 三级注入（智库实施方案 任务 0.2，LLM Wiki 的"零检索查询"短路径）：
+ * ① 编译知识层——先在 docKind ∈ {index, synthesis} 里检索，命中即置顶并标「编译知识」
+ *   （已整理的页直接可用，不用模型再从片段里拼）；② 原始层——普通文档检索照旧，
+ *   已被①选中的文档不再重复进入（避免同一篇既当主题页又当原始文档）。
+ * ①没命中时行为与改造前完全一致（回归红线，有测试锁）。
  *
  * 检索失败 / 空结果都返回 { text: null }——L0 闸门，调用方据此跳过注入。
  * 可见性过滤双保险：检索路带可见性 SQL 谓词（visibility 取代 ownerId），
@@ -40,16 +48,27 @@ export async function buildContextPack(
   ownerId: string,
 ): Promise<import("./context-pack-render").ContextPack> {
   const vis = await loadVisibility(ownerId);
+
+  // ---- ① 编译知识层：docKind IN (index, synthesis) 里的混合检索 ----
+  const wikiSearch = await searchDocumentIds(
+    query,
+    { visibility: vis, inbox: false, docKindIn: ["index", "synthesis"] },
+    { skip: 0, take: WIKI_MAX_DOCS, sort: "relevance" },
+  );
+  const wikiIds = wikiSearch.ids.slice(0, WIKI_MAX_DOCS);
+
+  // ---- ② 原始层：普通检索，排除已被①选中的文档 ----
   const search = await searchDocumentIds(
     query,
     { visibility: vis, inbox: false },
     { skip: 0, take: 10, sort: "relevance" },
   );
-  if (search.ids.length === 0) {
+  const rawIds = search.ids.filter((id) => !wikiIds.includes(id)).slice(0, MAX_DOCS);
+  if (wikiIds.length === 0 && rawIds.length === 0) {
     return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0 };
   }
 
-  const docIds = search.ids.slice(0, MAX_DOCS);
+  const docIds = [...wikiIds, ...rawIds];
   const docs = await prisma.document.findMany({
     where: { id: { in: docIds }, inbox: false, ...docVisibleWhere(vis) },
     select: { id: true, title: true, docKind: true, aiTags: true, summary: true },
@@ -58,8 +77,9 @@ export async function buildContextPack(
     return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0 };
   }
 
-  // 保持检索给出的相关度顺序（findMany 不保证顺序）。
+  // 保持检索给出的相关度顺序（findMany 不保证顺序）；编译知识层置顶。
   const byId = new Map(docs.map((d) => [d.id, d]));
+  const wikiSet = new Set(wikiIds);
   const sources = docIds
     .filter((id) => byId.has(id))
     .map((id) => {
@@ -70,7 +90,10 @@ export async function buildContextPack(
         docKind: doc.docKind,
         tags: Array.isArray(doc.aiTags) ? doc.aiTags : [],
         summary: doc.summary,
-        chunks: (search.chunks?.[id] ?? []).map((c) => c.text),
+        chunks: ((wikiSet.has(id) ? wikiSearch.chunks : search.chunks)?.[id] ?? []).map(
+          (c) => c.text,
+        ),
+        wiki: wikiSet.has(id),
       };
     });
 

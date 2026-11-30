@@ -347,6 +347,7 @@ model Document {
   @@index([updatedAt])
   @@index([folderId])
   @@index([ownerId, updatedAt])
+  // (ownerId, docKind) 索引见 prisma/sql/doc-kind-index.sql（手写 SQL，幂等）。
 }
 
 /// 文档的公开分享快照：发布瞬间把 content 冻结一份。

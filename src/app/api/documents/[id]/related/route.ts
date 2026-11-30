@@ -87,9 +87,19 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const related = hits
     .map((hit) => {
       const row = byId.get(hit.id);
-      return row ? { ...toDocSummary(row), score: Number(hit.score.toFixed(4)) } : null;
+      if (!row) return null;
+      // docKind 单独带上（智库实施方案 任务 0.3）：编译知识两类在侧栏置顶加徽标，
+      // 不进共享的 DocSummary（列表行用不到，避免牵动映射与回归）。
+      return { ...toDocSummary(row), docKind: row.docKind, score: Number(hit.score.toFixed(4)) };
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+  // 编译知识（主题页/索引页）置顶，各自组内保持相似度序。
+  related.sort((a, b) => {
+    const aWiki = a.docKind === "index" || a.docKind === "synthesis" ? 1 : 0;
+    const bWiki = b.docKind === "index" || b.docKind === "synthesis" ? 1 : 0;
+    return bWiki - aWiki;
+  });
 
   return Response.json({ related });
 });

@@ -11,6 +11,8 @@
 import { check, withEnv } from "./_harness";
 
 import {
+  AUTO_DOC_KINDS,
+  DOC_KINDS,
   buildSemanticsPrompt,
   hashContent,
   parseSemanticsResponse,
@@ -55,6 +57,25 @@ check(
   "语义输出：docKind 越界（模型编造枚举）→ null",
   parseSemanticsResponse(JSON.stringify({ ...GOOD, docKind: "report" })) === null,
   "docKind 是枚举，非法值必须整条拒绝而不是静默改写",
+);
+
+check(
+  "docKind 枚举：index / synthesis 是合法取值（人工与整理流程可设）",
+  DOC_KINDS.includes("index") && DOC_KINDS.includes("synthesis"),
+  "智库实施方案 任务 0.1：Wiki 载体的两类",
+);
+
+check(
+  "docKind 枚举：语义生成永远不会自动产出 index / synthesis",
+  (() => {
+    for (const kind of ["index", "synthesis"] as const) {
+      if ((AUTO_DOC_KINDS as readonly string[]).includes(kind)) return false;
+      // 双保险：AI 输出校验枚举（AUTO）不含它们，模型编出来整条拒绝
+      if (parseSemanticsResponse(JSON.stringify({ ...GOOD, docKind: kind })) !== null) return false;
+    }
+    return AUTO_DOC_KINDS.every((kind) => DOC_KINDS.includes(kind));
+  })(),
+  "这两类只由人工与整理流程（P1 wiki_upsert）设置——口子焊死在枚举上",
 );
 
 check(

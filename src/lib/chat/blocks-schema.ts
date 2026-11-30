@@ -587,12 +587,20 @@ export const Scene3dBlockSchema = z.object({
  *
  * 刻意极简（title + docId 两个字段）：字段越少模型越抄不错；docId 直接从
  * 【用户上下文】里抄，渲染器负责变成可点的链接。
+ *
+ * level（智库实施方案 任务 0.2）："wiki" = 来源是标注「编译知识」的主题页/索引页
+ * （结论已被编译过），"raw" = 原始文档节选。可选字段、缺省按 raw——旧消息里的
+ * source 块没有这个字段，必须保持可解析可渲染。
  */
 export const SourceBlockSchema = z.object({
   kind: z.literal("source"),
   id: z.string(),
   title: z.string().max(120).describe("来源文档标题，从【用户上下文】里抄"),
   docId: z.string().max(64).describe("来源文档 id，从【用户上下文】的 docId= 里抄"),
+  level: z
+    .enum(["wiki", "raw"])
+    .optional()
+    .describe("来源层级：主题页/索引页（标了「编译知识」）填 wiki，其余填 raw"),
 });
 
 // === 10. degraded 块（解析器内部产物，模型不直接产出） ===

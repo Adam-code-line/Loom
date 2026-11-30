@@ -8,6 +8,7 @@ import { DocRowActions } from "@/components/docs/DocRowActions";
 import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
 import { prisma } from "@/lib/db";
 import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
+import { DOC_KINDS } from "@/lib/context/semantics";
 import { sessionUser } from "@/lib/session";
 import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppHeader } from "@/components/layout/AppHeader";
@@ -34,6 +35,12 @@ const PAGE_SIZE = 20;
 /** 草稿区最多几条：它天然只有"每个会话一份"，20 条足够覆盖真实使用。 */
 const DRAFT_LIMIT = 20;
 
+/** 编译知识两类（智库实施方案 任务 0.1）：快捷筛选 chips 的取值与文案。 */
+const KIND_CHIPS: Array<[string, string]> = [
+  ["index", "索引页"],
+  ["synthesis", "主题页"],
+];
+
 export default async function DocsPage({
   searchParams,
 }: {
@@ -41,6 +48,7 @@ export default async function DocsPage({
     q?: string;
     folder?: string;
     tag?: string;
+    kind?: string;
     page?: string;
     sub?: string;
     sort?: string;
@@ -50,6 +58,9 @@ export default async function DocsPage({
   const q = (params.q ?? "").trim();
   const tag = (params.tag ?? "").trim().toLowerCase();
   const folder = (params.folder ?? "").trim();
+  // 类型筛选（智库实施方案 任务 0.1）：只认合法枚举，其它值当没选。
+  const kind = (params.kind ?? "").trim() as (typeof DOC_KINDS)[number] | "";
+  const validKind = kind !== "" && DOC_KINDS.includes(kind) ? kind : "";
   const includeSub = params.sub !== "0";
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
 
@@ -62,6 +73,7 @@ export default async function DocsPage({
     if (q) next.set("q", q);
     if (folder) next.set("folder", folder);
     if (tag) next.set("tag", tag);
+    if (validKind) next.set("kind", validKind);
     if (page > 1) next.set("page", String(page));
     const nextQuery = next.toString();
     redirect(`/login?next=${encodeURIComponent(`/docs${nextQuery ? `?${nextQuery}` : ""}`)}`);
@@ -108,19 +120,20 @@ export default async function DocsPage({
       : [activeFolder]
     : null;
 
-  // 目录与标签是 SQL 条件，两种查询路径（检索 / 普通列表）共用。
+  // 目录 / 标签 / 类型是 SQL 条件，两种查询路径（检索 / 普通列表）共用。
   const baseWhere: Prisma.DocumentWhereInput = {
     ownerId: user.id,
     ...(folderIds ? { folderId: { in: folderIds } } : {}),
     // 标签带引号匹配：不带的话 `a` 会命中 `ab`（tags 是 JSON 字符串数组）。
     ...(tag ? { tags: { contains: `"${tag}"` } } : {}),
+    ...(validKind ? { docKind: validKind } : {}),
   };
 
-  const showDrafts = !activeFolder && !tag && page === 1;
+  const showDrafts = !activeFolder && !tag && !validKind && page === 1;
   const skip = (page - 1) * PAGE_SIZE;
   const sortRelevance = params.sort === "relevance";
 
-  const [draftRows, tagRows] = await Promise.all([
+  const [draftRows, tagRows, kindRows] = await Promise.all([
     showDrafts
       ? prisma.document.findMany({
           where: {
@@ -145,7 +158,14 @@ export default async function DocsPage({
       where: { ownerId: user.id, inbox: false },
       select: { tags: true },
     }),
+    // 编译知识两类的数量（索引页/主题页快捷筛选的角标）。
+    prisma.document.groupBy({
+      by: ["docKind"],
+      where: { ownerId: user.id, inbox: false, docKind: { in: ["index", "synthesis"] } },
+      _count: { _all: true },
+    }),
   ]);
+  const kindCounts = new Map(kindRows.map((row) => [row.docKind, row._count._all]));
 
   let formalRows: Awaited<ReturnType<typeof prisma.document.findMany>> = [];
   let formalTotal = 0;
@@ -161,6 +181,7 @@ export default async function DocsPage({
         inbox: false,
         folderIds: folderIds ?? undefined,
         tag: tag || undefined,
+        docKind: validKind || undefined,
       },
       { skip, take: PAGE_SIZE, sort: sortRelevance ? "relevance" : "recent" },
     );
@@ -234,6 +255,7 @@ export default async function DocsPage({
       q,
       folder: activeFolder,
       tag,
+      kind: validKind,
       page: String(page),
       sort: sortRelevance ? "relevance" : undefined,
       ...patch,
@@ -259,6 +281,7 @@ export default async function DocsPage({
             <form action="/docs" className="relative">
               {activeFolder ? <input type="hidden" name="folder" value={activeFolder} /> : null}
               {tag ? <input type="hidden" name="tag" value={tag} /> : null}
+              {validKind ? <input type="hidden" name="kind" value={validKind} /> : null}
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <input
                 name="q"
@@ -287,7 +310,7 @@ export default async function DocsPage({
 
           <div className="min-w-0">
             {/* 当前位置 + 已生效的筛选：每一项都能单独摘掉 */}
-            {q || tag || activeFolder ? (
+            {q || tag || activeFolder || validKind ? (
               <div className="mb-4 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                 {breadcrumb.length > 0 ? (
                   <span className="inline-flex items-center gap-1">
@@ -317,6 +340,14 @@ export default async function DocsPage({
                     </Link>
                   </span>
                 ) : null}
+                {validKind ? (
+                  <span className="inline-flex items-center gap-1 rounded border border-foreground/12 bg-muted/40 px-1.5 py-0.5">
+                    {validKind === "index" ? "索引页" : validKind === "synthesis" ? "主题页" : validKind}
+                    <Link href={linkWith({ kind: undefined, page: undefined })} title="清除类型">
+                      <X className="size-2.5 hover:text-foreground" />
+                    </Link>
+                  </span>
+                ) : null}
                 <span>
                   命中 {formalTotal} 份{drafts.length > 0 ? `，另有 ${drafts.length} 份草稿` : ""}
                 </span>
@@ -337,6 +368,31 @@ export default async function DocsPage({
                     </Link>
                   </>
                 ) : null}
+              </div>
+            ) : null}
+
+            {/* 编译知识快捷筛选（智库实施方案 任务 0.1）：有索引页/主题页才出现。 */}
+            {KIND_CHIPS.some(([value]) => (kindCounts.get(value) ?? 0) > 0) ? (
+              <div className="mb-5 flex flex-wrap items-center gap-1.5 print:hidden">
+                {KIND_CHIPS.map(([value, label]) => {
+                  const count = kindCounts.get(value) ?? 0;
+                  if (count <= 0) return null;
+                  const active = validKind === value;
+                  return (
+                    <Link
+                      key={value}
+                      href={linkWith({ kind: active ? undefined : value, page: undefined })}
+                      className={`rounded border px-1.5 py-0.5 text-[10px] transition ${
+                        active
+                          ? "border-brand/40 bg-brand/10 text-brand"
+                          : "border-foreground/12 bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground"
+                      }`}
+                    >
+                      {label}
+                      <span className="ml-1 tabular-nums opacity-60">{count}</span>
+                    </Link>
+                  );
+                })}
               </div>
             ) : null}
 
@@ -363,7 +419,7 @@ export default async function DocsPage({
               <div className="rounded-2xl border border-dashed border-foreground/15 p-10 text-center">
                 <FileText className="mx-auto size-5 text-muted-foreground" />
                 <p className="mt-3 text-sm text-muted-foreground">
-                  {q || tag || activeFolder ? (
+                  {q || tag || activeFolder || validKind ? (
                     "这个范围内没有文档"
                   ) : (
                     <>
@@ -375,7 +431,7 @@ export default async function DocsPage({
                     </>
                   )}
                 </p>
-                {!q && !tag && !activeFolder ? (
+                {!q && !tag && !activeFolder && !validKind ? (
                   <Link
                     href="/c/new"
                     className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition hover:opacity-90"

@@ -28,9 +28,11 @@ const KIND_LABELS: Record<string, string> = {
   analysis: "分析",
   reference: "资料",
   session: "会话整理",
+  index: "索引页",
+  synthesis: "主题页",
 };
 
-const KIND_OPTIONS = ["", "note", "plan", "analysis", "reference", "session"] as const;
+const KIND_OPTIONS = ["", "note", "plan", "analysis", "reference", "session", "index", "synthesis"] as const;
 
 export function DocSemanticsPanel({
   id,

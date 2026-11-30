@@ -35,6 +35,10 @@ export interface DocSearchFilters {
   /** 已展开成"自己 + 子目录"的 id 列表；空数组表示不限。 */
   folderIds?: string[];
   tag?: string;
+  /** 文档类型过滤（智库实施方案 任务 0.1b）：精确等于，不合法值由调用方挡。 */
+  docKind?: string;
+  /** 多类型过滤（智库实施方案 任务 0.2）：编译知识两级一起查时用，空数组/缺省不限。 */
+  docKindIn?: string[];
 }
 
 export interface DocSearchOptions {
@@ -146,6 +150,13 @@ export async function searchDocumentIds(
   if (filters.tag) {
     // 与列表页同一条规则：带引号匹配置，避免 `a` 命中 `ab`。
     conditions.push(Prisma.sql`"tags" LIKE ${`%"${filters.tag}"%`}`);
+  }
+  if (filters.docKind) {
+    // 类型过滤（索引页/主题页等）：精确等于，走 (ownerId, docKind) 复合索引。
+    conditions.push(Prisma.sql`"docKind" = ${filters.docKind}`);
+  }
+  if (filters.docKindIn && filters.docKindIn.length > 0) {
+    conditions.push(Prisma.sql`"docKind" IN (${Prisma.join(filters.docKindIn)})`);
   }
 
   const where = Prisma.join(conditions, " AND ");

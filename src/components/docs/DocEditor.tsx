@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Code2, Loader2, MessageSquare, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { AlertTriangle, Check, Code2, Loader2, MessageSquare, Redo2, Undo2 } from "lucide-react";
 
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
 import { blockHash, resolveAnchor } from "@/lib/documents/comment-anchor";
+import { DocHistory } from "@/lib/documents/doc-history";
 import { mascotSend } from "@/lib/mascot/store";
 
 import { DocComments, useDocComments, type CommentItem } from "./DocComments";
@@ -14,12 +15,13 @@ import {
   appendBlock,
   deleteBlock,
   insertBlockAfter,
-  moveBlock,
+  insertableBlocks,
+  moveBlockTo,
   type InsertableBlock,
 } from "@/lib/documents/serialize";
 
 import { DocBlock } from "./DocBlock";
-import { DocHistory } from "./DocHistory";
+import { DocHistory as DocHistoryPanel } from "./DocHistory";
 import { InsertBlockMenu } from "./InsertBlockMenu";
 import { MarkdownSourceEditor } from "./MarkdownSourceEditor";
 import { useDocumentEditor } from "./useDocumentEditor";
@@ -38,6 +40,13 @@ import { useDocumentEditor } from "./useDocumentEditor";
  *
  * 没有富文本编辑器：内容就是 markdown，块只是它的视图。这条边界守住，
  * "导出成 md"和"模型读写"才不需要第二套适配（方案 §4.1）。
+ *
+ * ## 撤销/重做（编辑器升级方案 P0，docs/文档编辑器升级方案.md §5）
+ *
+ * 所有**结构操作**（删块/插块/移块/面板保存/进入源码）都先经 `commit()`：
+ * 操作前的 content 快照进 `DocHistory` 栈，Cmd+Z 走栈恢复再走既有防抖保存。
+ * 文本框内的连续输入不进栈——那是编辑器内核自己的 undo（源码模式里 CodeMirror 管）。
+ * 旧的"删块 5 秒撤销条"随之退役：真 undo 没有时限。
  */
 export function DocEditor({
   docId,
@@ -77,6 +86,9 @@ export function DocEditor({
     reset,
     takeServer,
     overwrite,
+    flush,
+    savedAt,
+    peerSavedAt,
   } = useDocumentEditor({ docId, initialContent, initialUpdatedAt });
 
   // 409 冲突 / 保存失败时让鲁姆"断丝"（方案 §3.1）。自动保存成功不发事件：
@@ -86,10 +98,72 @@ export function DocEditor({
     if (status === "error") mascotSend("STREAM_ERROR");
   }, [status]);
 
+  // ---- 撤销栈（P0）：结构操作前快照，Cmd+Z 回退。----
+  const historyRef = useRef<DocHistory | null>(null);
+  if (!historyRef.current) historyRef.current = new DocHistory();
+  /** canUndo/canRedo 是 getter，tick 触发重渲染让按钮状态跟上。 */
+  const [, setHistoryTick] = useState(0);
+  const bumpHistory = useCallback(() => setHistoryTick((t) => t + 1), []);
+  const history = historyRef.current;
+
+  /** 结构操作的统一入口：操作前快照 → 走既有 update（防抖保存照旧）。 */
+  function commit(next: string, source: string) {
+    history.push(content, source);
+    bumpHistory();
+    update(next);
+  }
+
+  function runUndo() {
+    const back = history.undo(content);
+    if (back === null) return;
+    bumpHistory();
+    update(back);
+  }
+
+  function runRedo() {
+    const forward = history.redo(content);
+    if (forward === null) return;
+    bumpHistory();
+    update(forward);
+  }
+
+  // 撤销/重做/Ctrl+S 的键盘层。焦点在输入框（表单/源码）里时不拦 Cmd+Z：
+  // 文本 undo 是编辑器内核的领地；Cmd+S 全局生效（保存永远受欢迎）。
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === "s") {
+        // 冲突态不代发保存（重发必然再 409），由冲突三选接管。
+        event.preventDefault();
+        if (!conflictDocRef.current) flush();
+        return;
+      }
+      if (key !== "z") return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) {
+        return;
+      }
+      event.preventDefault();
+      if (event.shiftKey) runRedo();
+      else runUndo();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   const [sourceMode, setSourceMode] = useState(false);
-  /** 删块后的 5 秒撤销：只保留"删之前的整份内容"，不依赖版本表。 */
-  const [undo, setUndo] = useState<{ prev: string; label: string } | null>(null);
-  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const conflictDocRef = useRef(conflictDoc);
+  conflictDocRef.current = conflictDoc;
+
+  /** 进入源码模式算一次结构操作（整篇提交的起点），操作前快照。 */
+  function toggleSourceMode() {
+    if (!sourceMode) {
+      history.push(content, "source");
+      bumpHistory();
+    }
+    setSourceMode((v) => !v);
+  }
 
   /** 刚插入的块：描边 + 滚过去，回答"插到哪了"。 */
   const [flashIndex, setFlashIndex] = useState<number | null>(null);
@@ -103,18 +177,8 @@ export function DocEditor({
     null,
   );
 
-  useEffect(() => {
-    return () => {
-      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-    };
-  }, []);
-
-  function removeBlock(blockId: string, label: string) {
-    const prev = content;
-    update(deleteBlock(content, blockId));
-    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-    setUndo({ prev, label });
-    undoTimerRef.current = setTimeout(() => setUndo(null), 5000);
+  function removeBlock(blockId: string) {
+    commit(deleteBlock(content, blockId), "delete");
   }
 
   const blocks = useMemo(() => parseBlocks(content, { messageId: docId }), [content, docId]);
@@ -163,7 +227,6 @@ export function DocEditor({
         body: item.body,
         moved: ra.status === "moved",
       });
-      map.set(ra.seq, list);
     }
     return map;
   }, [canViewComments, commentsData.items, spanHashes]);
@@ -176,7 +239,7 @@ export function DocEditor({
       // 那种情况下自动开面板反而会打开"下一块"，所以只给围栏块自动开。
       wantEdit: entry.kind !== "markdown",
     };
-    update(insertBlockAfter(content, blockId, entry.markdown));
+    commit(insertBlockAfter(content, blockId, entry.markdown), "insert");
   }
 
   useEffect(() => {
@@ -214,28 +277,103 @@ export function DocEditor({
       patch: (blockId, props) => {
         const block = blocks.find((item) => item.id === blockId);
         if (!block) return;
-        update(patchBlockContent(content, block, props));
+        commit(patchBlockContent(content, block, props), "patch");
       },
     }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [blocks, content, update, readOnly],
   );
 
+  // ---- 拖拽排序（P1 §6.2）：handle 拖起 → 经过块算落点线 → drop 逐格移动。----
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<{ index: number; before: boolean } | null>(null);
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>, index: number) {
+    if (!draggingId) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const before = event.clientY < rect.top + rect.height / 2;
+    setDropAt((prev) =>
+      prev && prev.index === index && prev.before === before ? prev : { index, before },
+    );
+  }
+
+  function handleDrop(index: number) {
+    const id = draggingId;
+    setDraggingId(null);
+    setDropAt(null);
+    if (!id) return;
+    const from = blocks.findIndex((b) => b.id === id);
+    if (from < 0) return;
+    const target = dropAt ? (dropAt.before ? dropAt.index : dropAt.index + 1) : index;
+    const next = moveBlockTo(content, id, target);
+    if (next === content) return;
+    commit(next, "drag");
+  }
+
+  /** `/` 命令候选（P1 §6.1）：与插入菜单同一数据源，语义统一。 */
+  const slashItems = useMemo(() => (readOnly ? undefined : insertableBlocks()), [readOnly]);
+
+  // 多标签页预警（P0 §5.3）：听到对端保存就轻提示几秒。
+  const [peerNote, setPeerNote] = useState(false);
+  useEffect(() => {
+    if (peerSavedAt === null) return;
+    setPeerNote(true);
+    const timer = setTimeout(() => setPeerNote(false), 6000);
+    return () => clearTimeout(timer);
+  }, [peerSavedAt]);
+
+  const canUndo = !sourceMode && history.canUndo;
+  const canRedo = !sourceMode && history.canRedo;
+
   return (
     <div>
+      {/* 保存进度线（P0 §5.3）：自动保存是亚秒级动作，做假百分比没意义，
+          一段光带滑动表达"在保存"即可；指示器文案负责"存到哪了"。 */}
+      {status === "saving" ? (
+        <div
+          aria-hidden
+          className="mb-2 h-0.5 overflow-hidden rounded-full bg-foreground/[0.08]"
+        >
+          <div className="saving-bar h-full w-1/3 rounded-full bg-brand/60" />
+        </div>
+      ) : null}
+
       {/* 工具条：左边是"加东西"，右边是"存到哪了" */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-2 print:hidden">
         {/* 只读视角没有写入口：插入菜单与源码模式都不出现（历史/保存态保留，
             版本抽屉 view 档可读）。 */}
         {!readOnly ? (
           <div className="flex items-center gap-1.5">
+            {/* 撤销/重做（P0）：覆盖块增删移/面板保存/源码进出；文本内连续输入
+                由编辑器内核自己的 undo 管（源码模式里 Cmd+Z 归 CodeMirror）。 */}
+            <button
+              type="button"
+              onClick={runUndo}
+              disabled={!canUndo}
+              title="撤销（Cmd/Ctrl+Z）"
+              aria-label="撤销"
+              className="inline-flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <Undo2 className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={runRedo}
+              disabled={!canRedo}
+              title="重做（Cmd/Ctrl+Shift+Z）"
+              aria-label="重做"
+              className="inline-flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <Redo2 className="size-3.5" />
+            </button>
             {/* 这里语义是"加到文末"；想插在某块后面，用那一块操作条里的 + 号。 */}
             <InsertBlockMenu
-              onPick={(entry) => update(appendBlock(content, entry.markdown))}
+              onPick={(entry) => commit(appendBlock(content, entry.markdown), "insert")}
             />
 
             <button
               type="button"
-              onClick={() => setSourceMode((v) => !v)}
+              onClick={toggleSourceMode}
               title="直接编辑 markdown 原文（块渲染不出来时从这里改）"
               className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
                 sourceMode
@@ -278,15 +416,27 @@ export function DocEditor({
           {!sourceMode ? (
             <span className="text-[11px] text-muted-foreground">{blocks.length} 块</span>
           ) : null}
-          <DocHistory
+          <DocHistoryPanel
             docId={docId}
             content={content}
             updatedAt={updatedAt}
-            onRestored={(doc) => reset(doc.content, doc.updatedAt)}
+            onRestored={(doc) => {
+              // 恢复也进撤销栈：手滑恢复错版本能一键退回。
+              history.push(content, "restore");
+              bumpHistory();
+              reset(doc.content, doc.updatedAt);
+            }}
           />
-          <SaveIndicator status={status} error={error} conflict={Boolean(conflictDoc)} />
+          <SaveIndicator status={status} error={error} conflict={Boolean(conflictDoc)} savedAt={savedAt} />
         </div>
       </div>
+
+      {/* 多标签页预警（P0 §5.3）：在 409 冲突发生**之前**把"有别人在改"说出来。 */}
+      {peerNote && !conflictDoc ? (
+        <div className="mt-3 rounded-lg border border-brand/30 bg-brand/[0.06] px-3 py-2 text-xs text-foreground">
+          另一个标签页刚保存过这篇文档。继续编辑的话，保存时会先让你选择「以服务端为准」或「用我的覆盖」。
+        </div>
+      ) : null}
 
       {/* 块级评论流（团队协作 §5.1）：canComment 档可写，view 只读。 */}
       {commentsOpen && canViewComments ? (
@@ -315,7 +465,7 @@ export function DocEditor({
             <button
               type="button"
               onClick={takeServer}
-              className="rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-panel transition hover:border-foreground/25"
+              className="rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-panel transition hover:border-foreground/25 hover:border-foreground/25"
             >
               以服务端为准
             </button>
@@ -336,10 +486,13 @@ export function DocEditor({
             value={content}
             onChange={update}
             linkTargets={linkTargets?.filter((t) => t.id !== docId)}
+            slashItems={slashItems}
           />
           <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
             改的是事实来源：围栏写坏了不会被清洗，预览里会退化成源码文本（和对话里的降级行为一致）。
-            Tab / Shift+Tab 缩进，Ctrl/⌘+F 查找。输入 [[ 会弹出双链候选（链接到库里的其它文档，保存后对方页面的「链入此页」能看到本文档）。
+            Tab / Shift+Tab 缩进，Ctrl/⌘+F 查找。行首输入 <b className="text-foreground">/</b>{" "}
+            弹插入块菜单；输入 [[{" "}
+            会弹出双链候选（链接到库里的其它文档，保存后对方页面的「链入此页」能看到本文档）。
           </p>
         </div>
       ) : blocks.length === 0 ? (
@@ -351,7 +504,7 @@ export function DocEditor({
               这份文档还没有内容。可以
               <button
                 type="button"
-                onClick={() => update(appendBlock(content, "## 小标题\n\n正文"))}
+                onClick={() => commit(appendBlock(content, "## 小标题\n\n正文"), "insert")}
                 className="mx-1 font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
               >
                 插入一段正文
@@ -372,46 +525,40 @@ export function DocEditor({
                 onComment={canComment ? () => commentBlock(index) : undefined}
                 inlineComments={inlineBySeq.get(index)}
                 onOpenComments={canComment ? () => commentBlock(index) : undefined}
-                canMoveUp={index > 0}
-                canMoveDown={index < blocks.length - 1}
-                onMove={(direction) => update(moveBlock(content, block.id, direction))}
-                onDelete={() => removeBlock(block.id, `${index + 1} 块（${block.kind}）`)}
+                onDelete={() => removeBlock(block.id)}
                 onPatch={(blockId, props) => {
                   const target = blocks.find((item) => item.id === blockId);
                   if (!target) return;
-                  update(patchBlockContent(content, target, props));
+                  commit(patchBlockContent(content, target, props), "patch");
                 }}
                 onInsertBelow={(entry) => insertBelow(block.id, entry)}
                 flash={flashIndex === index}
                 autoEdit={autoEditIndex === index}
                 onAutoEditHandled={handleAutoEditHandled}
+                dragging={draggingId === block.id}
+                dropLine={
+                  dropAt && dropAt.index === index
+                    ? dropAt.before
+                      ? "top"
+                      : "bottom"
+                    : null
+                }
+                onDragStartBlock={readOnly ? undefined : () => setDraggingId(block.id)}
+                onDragEndBlock={handleDragEnd}
+                onDragOverBlock={readOnly ? undefined : (event) => handleDragOver(event, index)}
+                onDropOnBlock={readOnly ? undefined : () => handleDrop(index)}
               />
             ))}
           </div>
         </BlockContextProvider>
       )}
-
-      {/* 删块的撤销：P1 只能 confirm，删掉就真没了。这里给 5 秒后悔期，
-          不引入整篇 undo（那与自动保存、多标签页天然冲突）。 */}
-      {undo ? (
-        <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-foreground/12 bg-foreground px-3 py-2 text-[11px] text-background shadow-panel-lg print:hidden">
-          <span>已删除{undo.label}</span>
-          <button
-            type="button"
-            onClick={() => {
-              update(undo.prev);
-              setUndo(null);
-              if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-            }}
-            className="inline-flex items-center gap-1 rounded-full bg-background/15 px-2 py-0.5 font-medium transition hover:bg-background/25"
-          >
-            <RotateCcw className="size-3" />
-            撤销
-          </button>
-        </div>
-      ) : null}
     </div>
   );
+
+  function handleDragEnd() {
+    setDraggingId(null);
+    setDropAt(null);
+  }
 }
 
 /** 保存状态：只在"有话说"的时候占位，避免一行常驻文字把正文挤下去。 */
@@ -419,10 +566,12 @@ function SaveIndicator({
   status,
   error,
   conflict,
+  savedAt,
 }: {
   status: "idle" | "saving" | "saved" | "error" | "conflict";
   error: string | null;
   conflict: boolean;
+  savedAt: number | null;
 }) {
   if (conflict) {
     return <span className="text-[11px] text-destructive">有冲突，未保存</span>;
@@ -439,7 +588,7 @@ function SaveIndicator({
     return (
       <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
         <Check className="size-3" />
-        已保存
+        已保存{savedAt ? <SavedAgo at={savedAt} /> : null}
       </span>
     );
   }
@@ -452,4 +601,23 @@ function SaveIndicator({
     );
   }
   return null;
+}
+
+/** "已保存 · 刚刚 / N 分钟前"：让用户随时能回答"现在这份是新的吗"。 */
+function SavedAgo({ at }: { at: number }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((t) => t + 1), 15000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.floor((Date.now() - at) / 1000);
+  const label =
+    seconds < 60
+      ? "刚刚"
+      : seconds < 3600
+        ? `${Math.floor(seconds / 60)} 分钟前`
+        : seconds < 86400
+          ? `${Math.floor(seconds / 3600)} 小时前`
+          : `${Math.floor(seconds / 86400)} 天前`;
+  return <span className="text-muted-foreground/70">· {label}</span>;
 }

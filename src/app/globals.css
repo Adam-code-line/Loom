@@ -258,10 +258,25 @@
     animation: panel-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
+  /* saving-bar：文档自动保存的顶部进度线（编辑器升级方案 P0 §5.3）。
+     自动保存是亚秒级动作，做假百分比没意义：一段光带往返滑，表达"在保存"。 */
+  @keyframes saving-slide {
+    from {
+      transform: translateX(-120%);
+    }
+    to {
+      transform: translateX(420%);
+    }
+  }
+  .saving-bar {
+    animation: saving-slide 1.1s ease-in-out infinite;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .woven-char,
     .shuttle-rule,
-    .panel-pop {
+    .panel-pop,
+    .saving-bar {
       animation: none;
     }
   }

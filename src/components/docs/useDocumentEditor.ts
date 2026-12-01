@@ -10,7 +10,7 @@ import type { Doc } from "@/lib/documents/types";
  * 照 `artifacts/store.ts` 的模式：**先改内存、再异步落库**，输入框不等网络。
  * 差别在载荷：这里提交的是**整份 content**（事实来源），服务端据此重算 blocks。
  *
- * 三个必须自己处理、不能交给"下次再说"的点：
+ * 五个必须自己处理、不能交给"下次再说"的点：
  *
  *  1. **baseUpdatedAt 每次保存后要更新**。乐观锁比对的就是它；忘了更新，
  *     第二次保存必然 409，用户会以为"这功能坏了"。
@@ -18,6 +18,11 @@ import type { Doc } from "@/lib/documents/types";
  *     回来发现不一致就再排一次——不能只依赖"下次按键触发"，否则最后一次改动会丢。
  *  3. **卸载前 flush**：400ms 窗口内跳转/关标签页会把最后几个字留在内存里。
  *     卸载时清定时器并无条件补一次保存（fetch 带 keepalive）。
+ *  4. **失败先退避重试再报错**（编辑器升级方案 P0）：网络抖动不该立刻吓用户，
+ *     指数退避最多 3 次，仍失败才亮 error。
+ *  5. **多标签页同开一篇要提前说**（方案 §5.3）：保存成功走 BroadcastChannel
+ *     广播，对端听到轻提示"另一标签页刚保存过"——在 409 冲突发生**之前**预警。
+ *     冲突三选逻辑不变。
  */
 
 /** 防抖窗口：与工件一致，停止输入约半秒后落库。 */
@@ -43,6 +48,10 @@ export interface DocumentEditorState {
   takeServer: () => void;
   /** 冲突后坚持用本地版本覆盖服务端（把服务端的 updatedAt 当作新 base 再存一次）。 */
   overwrite: () => void;
+  /** 最近一次保存成功的时间戳（"已保存 · 刚刚"用）；还没有成功过为 null。 */
+  savedAt: number | null;
+  /** 另一标签页保存这篇文档的时间戳（多标签页预警用）；近期没有为 null。 */
+  peerSavedAt: number | null;
 }
 
 export function useDocumentEditor({
@@ -59,13 +68,19 @@ export function useDocumentEditor({
   const [error, setError] = useState<string | null>(null);
   const [conflictDoc, setConflictDoc] = useState<Doc | null>(null);
   const [updatedAt, setUpdatedAt] = useState(initialUpdatedAt);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [peerSavedAt, setPeerSavedAt] = useState<number | null>(null);
 
   const contentRef = useRef(initialContent);
   /** 最后成功落库的内容：与它相同就不必发请求（重复保存 = 白写一次库）。 */
   const savedRef = useRef(initialContent);
   const baseRef = useRef(initialUpdatedAt);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 保存失败自动重试（退避）：最多 3 次，仍失败才亮 error。 */
+  const retryRef = useRef(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unmountedRef = useRef(false);
+  const channelRef = useRef<{ ch: BroadcastChannel; tabId: string } | null>(null);
 
   const save = useCallback(async (): Promise<void> => {
     const next = contentRef.current;
@@ -86,6 +101,7 @@ export function useDocumentEditor({
           document?: Doc;
         };
         if (unmountedRef.current) return;
+        // 冲突要人裁决，不进重试循环。
         setStatus("conflict");
         setError(data.error ?? "这份文档在别处改过了");
         setConflictDoc(data.document ?? null);
@@ -103,6 +119,10 @@ export function useDocumentEditor({
         setUpdatedAt(data.document.updatedAt);
       }
       savedRef.current = next;
+      retryRef.current = 0;
+      setSavedAt(Date.now());
+      const channel = channelRef.current;
+      if (channel) channel.ch.postMessage({ docId, tabId: channel.tabId });
       if (unmountedRef.current) return;
       setStatus("saved");
       setError(null);
@@ -112,6 +132,19 @@ export function useDocumentEditor({
       if (contentRef.current !== next) schedule();
     } catch (e) {
       if (unmountedRef.current) return;
+      // 网络抖动不该立刻吓用户：指数退避重试，仍失败才亮 error。
+      // 只在内容没再变时重试——变了的话 update() 已另行安排保存，别重复发。
+      if (retryRef.current < 3 && contentRef.current === next) {
+        retryRef.current += 1;
+        retryTimerRef.current = setTimeout(
+          () => {
+            retryTimerRef.current = null;
+            void save();
+          },
+          800 * 2 ** retryRef.current,
+        );
+        return;
+      }
       setStatus("error");
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -134,6 +167,11 @@ export function useDocumentEditor({
       // 改动一旦发生，旧错误/旧冲突提示就不再准确：清掉，避免"改了却还显示冲突"。
       setStatus("idle");
       setError(null);
+      // 改动发生 = 会有新保存，挂着的老重试定时器作废（否则可能重复发）。
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
       schedule();
     },
     [schedule],
@@ -195,9 +233,29 @@ export function useDocumentEditor({
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
       if (contentRef.current !== savedRef.current) void save();
     };
   }, [save]);
+
+  // 多标签页同开一篇：任何一边保存成功就广播，另一边听到后轻提示。
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return; // 老环境优雅降级
+    const tabId = Math.random().toString(36).slice(2);
+    const ch = new BroadcastChannel("loom-doc");
+    ch.onmessage = (event: MessageEvent) => {
+      const data = event.data as { docId?: string; tabId?: string } | null;
+      if (data?.docId === docId && data?.tabId !== tabId) setPeerSavedAt(Date.now());
+    };
+    channelRef.current = { ch, tabId };
+    return () => {
+      ch.close();
+      channelRef.current = null;
+    };
+  }, [docId]);
 
   // 关标签页/刷新时也会丢掉窗口内的改动，给浏览器一个提示（用户可以选择留下）。
   useEffect(() => {
@@ -221,5 +279,7 @@ export function useDocumentEditor({
     flush,
     takeServer,
     overwrite,
+    savedAt,
+    peerSavedAt,
   };
 }

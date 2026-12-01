@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, MessageSquare, Pencil, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { GripVertical, MessageSquare, Pencil, Trash2 } from "lucide-react";
 
 import { BlockScheduler } from "@/components/render/BlockScheduler";
 import { BlockEditPanel } from "@/components/render/BlockEditPanel";
@@ -12,24 +12,23 @@ import type { InsertableBlock } from "@/lib/documents/serialize";
 import { InsertBlockMenu } from "./InsertBlockMenu";
 
 /**
- * 文档里的一个块：渲染 + 悬浮操作条（编辑 / 在下方插入 / 上移 / 下移 / 删除）。
+ * 文档里的一个块：渲染 + 悬浮操作条（编辑 / 在下方插入 / 拖拽 / 删除）。
  *
  * 与对话里的 `ChatBlock` 长得像但**不做同一件事**：
  *   - 对话里的操作条还会"转工件 / 存为文档"，文档里不需要（它已经是文档了）；
- *   - 文档里的操作条多了"在下方插入"与"上移 / 下移"，那是"重排"的入口。
+ *   - 文档里的操作条多了"在下方插入"与拖拽 handle，那是"重排"的入口。
+ *
+ * 重排从"上移 / 下移按钮"换成了**拖拽 handle**（编辑器升级方案 P1 §6.2）：
+ * 一维列表用 HTML5 原生 DnD 就够，不引 dnd-kit；drop 后走 serialize 的
+ * `moveBlockTo`，与旧按钮同一条"切片重排"语义，协议不动。
+ * 上移/下移按钮退役：六个方向键挤在悬浮条里，不如抓住 handle 一拖直观。
  *
  * 编辑面板从 P2 起是**锚在块上的浮层**，不是流内元素：
  * 之前跟在块内容末尾，markdown 长文的面板会沉到几百像素之外、看起来像"停在下一块上"，
  * 而且会把后面的块往下推。浮层只覆盖、不占位。
- *
- * 删除不再 confirm：P2 给了 5 秒撤销（`DocEditor` 底部的 toast），
- * 弹确认框问一次、点掉之后仍然不可恢复，是两头都不讨好。
  */
 export function DocBlock({
   block,
-  canMoveUp,
-  canMoveDown,
-  onMove,
   onDelete,
   onPatch,
   onInsertBelow,
@@ -41,11 +40,14 @@ export function DocBlock({
   onComment,
   inlineComments,
   onOpenComments,
+  dragging = false,
+  dropLine = null,
+  onDragStartBlock,
+  onDragEndBlock,
+  onDragOverBlock,
+  onDropOnBlock,
 }: {
   block: ParsedBlock;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  onMove: (direction: -1 | 1) => void;
   onDelete: () => void;
   onPatch: (blockId: string, props: Record<string, unknown>) => void;
   /** 在这一块下方插入（位置由调用方用 `insertBlockAfter` 决定）。 */
@@ -57,7 +59,7 @@ export function DocBlock({
   onAutoEditHandled?: () => void;
   /**
    * 只读（团队协作 P0 收敛）：view/comment 接收者没有 edit 档，整条悬浮
-   * 操作条（编辑/插入/移动/删除）不渲染——块退化为纯阅读视图。
+   * 操作条（编辑/插入/拖拽/删除）不渲染——块退化为纯阅读视图。
    */
   readOnly?: boolean;
   /**
@@ -73,6 +75,15 @@ export function DocBlock({
   inlineComments?: Array<{ id: string; author: string; body: string; moved: boolean }>;
   /** 点淡显行 / "还有 N 条"时打开评论面板（有 canComment 才传）。 */
   onOpenComments?: () => void;
+  /** 这一块正在被拖（半透明，给"拿起来"的反馈）。 */
+  dragging?: boolean;
+  /** drop 指示线落在这块的哪一侧（拖拽经过时）。 */
+  dropLine?: "top" | "bottom" | null;
+  /** 拖拽事件组（P1 §6.2）：逻辑在 DocEditor，块只负责渲染与转发。 */
+  onDragStartBlock?: () => void;
+  onDragEndBlock?: () => void;
+  onDragOverBlock?: (event: DragEvent<HTMLDivElement>) => void;
+  onDropOnBlock?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
@@ -124,15 +135,39 @@ export function DocBlock({
     setEditing((value) => !value);
   }
 
+  const dndProps = !readOnly && onDragOverBlock
+    ? {
+        onDragOver: (event: DragEvent<HTMLDivElement>) => {
+          event.preventDefault();
+          onDragOverBlock(event);
+        },
+        onDrop: (event: DragEvent<HTMLDivElement>) => {
+          event.preventDefault();
+          onDropOnBlock?.();
+        },
+      }
+    : {};
+
   return (
     <div
       ref={rootRef}
       data-doc-block={block.id}
       className={`group/docblock relative scroll-mt-20 break-inside-avoid rounded-lg transition ${
         flash ? "ring-2 ring-brand/50 ring-offset-2 ring-offset-background" : ""
-      }`}
+      } ${dragging ? "opacity-40" : ""}`}
+      {...dndProps}
     >
       <BlockScheduler block={block} />
+
+      {/* drop 指示线：落在上半 / 下半的边界，2px 品牌色横条（颜色走 --brand）。 */}
+      {dropLine ? (
+        <div
+          aria-hidden
+          className={`pointer-events-none absolute left-0 right-0 z-10 h-0.5 rounded-full bg-brand/70 ${
+            dropLine === "top" ? "-top-1" : "-bottom-1"
+          }`}
+        />
+      ) : null}
 
       {/* 块右侧旁注评论列（§5.1"旁注"形态）：绝对定位在块内容右外侧——
           主内容列 max-w-3xl（768px），xl 屏（≥1280px）两侧各留 ~230px 空白，
@@ -199,6 +234,26 @@ export function DocBlock({
           editing || insertOpen ? "pointer-events-auto opacity-100" : "opacity-0"
         }`}
       >
+        {/* 拖拽 handle（P1 §6.2）：button 自带键盘焦点，但拖拽本身只能指针操作——
+            键盘用户仍有 Tab 序可及的其它入口（面板里改内容），排序是指针增强。 */}
+        {onDragStartBlock ? (
+          <button
+            type="button"
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", block.id);
+              onDragStartBlock();
+            }}
+            onDragEnd={onDragEndBlock}
+            title="拖拽排序"
+            aria-label="拖拽排序这一块"
+            className="inline-flex size-6 cursor-grab items-center justify-center rounded text-muted-foreground transition hover:bg-muted hover:text-foreground active:cursor-grabbing"
+          >
+            <GripVertical className="size-3" />
+          </button>
+        ) : null}
+
         {canEdit ? (
           <ToolButton
             label={editing ? "收起编辑" : "编辑这个块"}
@@ -224,12 +279,6 @@ export function DocBlock({
           onPick={onInsertBelow}
         />
 
-        <ToolButton label="上移" onClick={() => onMove(-1)} disabled={!canMoveUp}>
-          <ArrowUp className="size-3" />
-        </ToolButton>
-        <ToolButton label="下移" onClick={() => onMove(1)} disabled={!canMoveDown}>
-          <ArrowDown className="size-3" />
-        </ToolButton>
         <ToolButton label="删除这一块" danger onClick={onDelete}>
           <Trash2 className="size-3" />
         </ToolButton>

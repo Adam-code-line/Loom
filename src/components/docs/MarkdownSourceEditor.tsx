@@ -12,11 +12,28 @@ export interface LinkTarget {
   title: string;
 }
 
-/** 弹层状态：query 起点（"[[" 之后）+ 过滤后的候选 + 键盘选中项。 */
+/** `/` 命令候选（编辑器升级方案 P1 §6.1）：与 InsertBlockMenu 同一数据源。 */
+export interface SlashItem {
+  label: string;
+  markdown: string;
+}
+
+/** 弹层状态：query 起点 + 过滤后的候选 + 键盘选中项 + 弹层坐标。 */
 interface CompletionState {
   from: number;
   query: string;
   candidates: LinkTarget[];
+  active: number;
+  x: number;
+  y: number;
+}
+
+/** `/` 命令弹层状态（与双链补全同构，但候选与插入行为不同）。 */
+interface SlashState {
+  /** 要被替换掉的 "/" 的位置（含斜杠）。 */
+  from: number;
+  query: string;
+  candidates: SlashItem[];
   active: number;
   x: number;
   y: number;
@@ -43,24 +60,34 @@ const MAX_QUERY_LEN = 50;
  * 主题不用 CSS 变量：`--muted-foreground` 这类 token 是 Tailwind 的，
  * 在 CodeMirror 的注入样式里拿不到，用中性灰 + opacity 深浅色都能看。
  *
- * ## [[ 双链补全（P3）
+ * ## 弹层补全（[[ 双链 + / 命令，自实现）
  *
  * `@codemirror/autocomplete` 不是直接依赖（pnpm 严格模式拿不到传递依赖），
- * 补全用自实现：updateListener 检测光标前是否处于未闭合的 `[[…` 里 →
- * React 弹层列候选；keydown 里接管 ↑↓/Enter/Esc。**弹层渲染和键盘都走 ref
- * 镜像**——view 只建一次，闭包里不能读 state，读 ref。
+ * 两个弹层都走同一套自实现：updateListener 检测光标前缀 → React 弹层列候选；
+ * keydown 里接管 ↑↓/Enter/Esc。**弹层渲染和键盘都走 ref 镜像**——view 只建
+ * 一次，闭包里不能读 state，读 ref。
+ *
+ * ## 排障记录（2026-12-01"源码模式保存失效"）
+ *
+ * P3 重写本文件时 updateListener 只剩 refreshCompletion，**docChanged →
+ * onChange 的转发被弄丢了**：源码模式打字不触发保存，内容只活在内存里，
+ * 刷新即丢——这正是"保存不方便"体感的真凶之一。转发已恢复，且由
+ * `verify/doc-editor-source.test.tsx` 锁死（docChanged 必须触发 onChange）。
  */
 export function MarkdownSourceEditor({
   value,
   onChange,
   ariaLabel = "文档源码",
   linkTargets,
+  slashItems,
 }: {
   value: string;
   onChange: (next: string) => void;
   ariaLabel?: string;
   /** [[ 补全候选；不传 = 补全关闭（对话区没有这个概念）。 */
   linkTargets?: LinkTarget[];
+  /** `/` 命令候选；不传 = / 菜单关闭。 */
+  slashItems?: SlashItem[];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -69,6 +96,8 @@ export function MarkdownSourceEditor({
   onChangeRef.current = onChange;
   const targetsRef = useRef(linkTargets);
   targetsRef.current = linkTargets;
+  const slashItemsRef = useRef(slashItems);
+  slashItemsRef.current = slashItems;
 
   const [completion, setCompletion] = useState<CompletionState | null>(null);
   const completionRef = useRef<CompletionState | null>(null);
@@ -77,12 +106,42 @@ export function MarkdownSourceEditor({
     setCompletion(next);
   };
 
+  const [slash, setSlash] = useState<SlashState | null>(null);
+  const slashRef = useRef<SlashState | null>(null);
+  const setSlashBoth = (next: SlashState | null) => {
+    slashRef.current = next;
+    setSlash(next);
+  };
+
   /** 光标前的文本是否处于 `[[query` 状态（返回 query 起点 = "[[" 之后）。 */
   function wikiQueryBefore(view: EditorView): number | null {
     const cursor = view.state.selection.main.head;
     const text = view.state.doc.sliceString(Math.max(0, cursor - MAX_QUERY_LEN - 2), cursor);
     const m = text.match(/\[\[([^\]\n]*)$/);
     return m ? cursor - m[1].length : null;
+  }
+
+  /**
+   * 光标是否在行首的 `/query` 里（P1 §6.1）。返回要替换的 "/" 的位置。
+   * 只认行首（允许前导空白）——正文中间的 `/` 是普通字符（比如 URL）。
+   */
+  function slashQueryBefore(view: EditorView): { from: number; query: string } | null {
+    const head = view.state.selection.main.head;
+    const line = view.state.doc.lineAt(head);
+    if (head < line.from) return null;
+    const before = line.text.slice(0, head - line.from);
+    const m = before.match(/^(\s*)\/(\S*)$/);
+    if (!m) return null;
+    return { from: line.from + m[1].length + 1, query: m[2] };
+  }
+
+  /** 弹层坐标：光标视口坐标换算成编辑器容器内的局部坐标。 */
+  function anchorAt(view: EditorView): { x: number; y: number } | null {
+    const coords = view.coordsAtPos(view.state.selection.main.head);
+    const host = hostRef.current;
+    if (!coords || !host) return null;
+    const rect = host.getBoundingClientRect();
+    return { x: coords.left - rect.left, y: coords.bottom - rect.top + 4 };
   }
 
   function refreshCompletion(view: EditorView) {
@@ -105,14 +164,11 @@ export function MarkdownSourceEditor({
       if (completionRef.current) setCompletionBoth(null);
       return;
     }
-    // 弹层跟随光标：coordsAtPos 是视口坐标，换算成编辑器容器内的局部坐标。
-    const coords = view.coordsAtPos(cursor);
-    const host = hostRef.current;
-    if (!coords || !host) {
+    const anchor = anchorAt(view);
+    if (!anchor) {
       if (completionRef.current) setCompletionBoth(null);
       return;
     }
-    const rect = host.getBoundingClientRect();
     const prev = completionRef.current;
     setCompletionBoth({
       from,
@@ -120,8 +176,44 @@ export function MarkdownSourceEditor({
       candidates,
       // 翻页过滤时选中项尽量不跳（同前一个候选则保持 active）。
       active: prev && prev.candidates[prev.active] === candidates[prev.active] ? prev.active : 0,
-      x: coords.left - rect.left,
-      y: coords.bottom - rect.top + 4,
+      x: anchor.x,
+      y: anchor.y,
+    });
+  }
+
+  function refreshSlash(view: EditorView) {
+    const items = slashItemsRef.current;
+    if (!items || items.length === 0) {
+      if (slashRef.current) setSlashBoth(null);
+      return;
+    }
+    const hit = slashQueryBefore(view);
+    if (!hit) {
+      if (slashRef.current) setSlashBoth(null);
+      return;
+    }
+    const query = hit.query.toLowerCase();
+    const candidates = items
+      .filter((it) => it.label.toLowerCase().includes(query))
+      .slice(0, MAX_CANDIDATES);
+    if (candidates.length === 0) {
+      if (slashRef.current) setSlashBoth(null);
+      return;
+    }
+    const anchor = anchorAt(view);
+    if (!anchor) {
+      if (slashRef.current) setSlashBoth(null);
+      return;
+    }
+    const prev = slashRef.current;
+    setSlashBoth({
+      from: hit.from,
+      query: hit.query,
+      candidates,
+      active:
+        prev && prev.candidates[prev.active] === candidates[prev.active] ? prev.active : 0,
+      x: anchor.x,
+      y: anchor.y,
     });
   }
 
@@ -134,6 +226,19 @@ export function MarkdownSourceEditor({
       selection: { anchor: state.from + target.title.length + 2 },
     });
     setCompletionBoth(null);
+    view.focus();
+  }
+
+  function applySlash(view: EditorView, state: SlashState, index: number) {
+    const item = state.candidates[index];
+    if (!item) return;
+    const cursor = view.state.selection.main.head;
+    view.dispatch({
+      // 把 "/xxx" 整段替换成块骨架；骨架自带围栏，写坏也有源码出口。
+      changes: { from: state.from - 1, to: cursor, insert: item.markdown },
+      selection: { anchor: state.from - 1 + item.markdown.length },
+    });
+    setSlashBoth(null);
     view.focus();
   }
 
@@ -170,12 +275,42 @@ export function MarkdownSourceEditor({
             { backgroundColor: "rgba(127, 127, 127, 0.22) !important" },
         }),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged || update.selectionSet) refreshCompletion(view);
+          if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+          if (update.docChanged || update.selectionSet) {
+            // 两个弹层互斥：[[ 与 / 不会同时处于激活前缀。
+            refreshSlash(view);
+            refreshCompletion(view);
+          }
         }),
         EditorView.domEventHandlers({
           keydown(event, v) {
+            // 弹层键位优先于缩进处理（/ 菜单与 [[ 补全同构，先到先管）。
+            const s = slashRef.current;
+            if (s && !event.ctrlKey && !event.metaKey && !event.altKey) {
+              if (event.key === "Escape") {
+                setSlashBoth(null);
+                return true;
+              }
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setSlashBoth({ ...s, active: (s.active + 1) % s.candidates.length });
+                return true;
+              }
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setSlashBoth({
+                  ...s,
+                  active: (s.active - 1 + s.candidates.length) % s.candidates.length,
+                });
+                return true;
+              }
+              if (event.key === "Enter") {
+                event.preventDefault();
+                applySlash(v, s, s.active);
+                return true;
+              }
+            }
             const comp = completionRef.current;
-            // 补全键位优先于缩进处理。
             if (comp && !event.ctrlKey && !event.metaKey && !event.altKey) {
               if (event.key === "Escape") {
                 setCompletionBoth(null);
@@ -281,6 +416,34 @@ export function MarkdownSourceEditor({
         ref={hostRef}
         className="mt-4 h-[min(70vh,560px)] overflow-hidden rounded-xl border border-foreground/12 bg-card transition focus-within:border-primary/50"
       />
+      {slash ? (
+        <ul
+          role="listbox"
+          aria-label="插入块命令"
+          className="absolute z-20 max-h-56 w-64 overflow-y-auto rounded-lg border border-foreground/12 bg-card py-1 shadow-panel-lg"
+          style={{ left: Math.max(0, slash.x), top: slash.y }}
+        >
+          {slash.candidates.map((it, i) => (
+            <li key={it.label}>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const view = viewRef.current;
+                  if (view) applySlash(view, slash, i);
+                }}
+                className={`block w-full truncate px-3 py-1.5 text-left text-xs transition ${
+                  i === slash.active
+                    ? "bg-primary/10 text-foreground"
+                    : "text-muted-foreground hover:bg-foreground/[0.04]"
+                }`}
+              >
+                {it.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {completion ? (
         <ul
           role="listbox"

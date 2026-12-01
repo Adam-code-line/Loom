@@ -93,6 +93,31 @@ export function moveBlock(
   return join(blocks);
 }
 
+/**
+ * 把一块移到目标位置（拖拽排序的落点，P1）。
+ *
+ * `to` 语义是**移除自身之前**的目标下标（drop 时目标块在哪一格；
+ * drop 到最后一块"之后"时 to 可以等于块数）。
+ * 原地（to 等于自身下标或自身+1）原样返回，不重排。
+ *
+ * 为什么**一次 splice** 而不是逐格 `moveBlock`：中间态会把相邻的
+ * markdown 段合并成一个块（markdown 段没有独立身份），第二格移动时
+ * 旧 id 在新解析里就找不到了——跨 markdown 块的拖拽会静默失效
+ * （verify/document-edits.test.ts 里有专门一条守着这个坑）。
+ * splice 与 moveBlock 走同一套切片，空行规整行为一致。
+ */
+export function moveBlockTo(content: string, blockId: string, to: number): string {
+  const from = blockIndex(content, blockId);
+  if (from < 0) return content;
+  const blocks = sliceBlocks(content);
+  if (to < 0 || to > blocks.length) return content;
+  const target = to > from ? to - 1 : to;
+  if (target === from) return content;
+  const [moved] = blocks.splice(from, 1);
+  blocks.splice(target, 0, moved);
+  return join(blocks);
+}
+
 /** 在末尾追加一段 markdown（插入新块走这里）。 */
 export function appendBlock(content: string, markdown: string): string {
   return join([...sliceBlocks(content), markdown]);

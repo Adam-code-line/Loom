@@ -18,6 +18,7 @@ import {
   insertableBlocks,
   insertBlockAfter,
   moveBlock,
+  moveBlockTo,
   serializeBlocks,
   starterMarkdown,
 } from "../src/lib/documents/serialize";
@@ -110,6 +111,21 @@ check(
 
 check("首块上移是边界，原样返回", moveBlock(DOC, MD0, -1) === DOC);
 check("尾块下移是边界，原样返回", moveBlock(DOC, MD1, 1) === DOC);
+
+/* 拖拽排序的落点（编辑器升级方案 P1 §6.2）：moveBlockTo 的 to 是
+   "移除自身之前"的目标下标——从前往后拖要扣掉自身占位，否则偏一格。 */
+check(
+  "拖到末尾（to=块数，最后一块的 after）：chart 移到结尾",
+  moveBlockTo(DOC, CHART_ID, 3) === `## 复盘\n\n开场一段。\n\n结尾一段。\n\n${CHART}`,
+);
+check(
+  "拖到开头（to=0）：结尾段移到最前",
+  moveBlockTo(DOC, MD1, 0) === `结尾一段。\n\n## 复盘\n\n开场一段。\n\n${CHART}`,
+);
+check("原地（to=自身下标）原样返回", moveBlockTo(DOC, CHART_ID, 1) === DOC);
+check("原地（to=自身+1，即下一块的 before）原样返回", moveBlockTo(DOC, CHART_ID, 2) === DOC);
+check("越界（to>块数 或 to<0）原样返回", moveBlockTo(DOC, CHART_ID, 9) === DOC && moveBlockTo(DOC, CHART_ID, -1) === DOC);
+check("找不到块 id 原样返回", moveBlockTo(DOC, "nope", 0) === DOC);
 
 // 移动会让两段 markdown 变成相邻 —— 它们之间没有围栏分隔，解析时就是**一块**。
 // 这不是丢内容（下面同时守着），而是"markdown 段在文档里本来就没有身份"。

@@ -16,6 +16,7 @@ import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { searchDocumentIds } from "@/lib/documents/search";
 import type { DocSummary } from "@/lib/documents/types";
+import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
 import { SEED_PAGES } from "@/lib/wiki/seed-pages";
 
@@ -292,6 +293,9 @@ export default async function DocsPage({
                 className="w-44 rounded-lg border border-foreground/12 bg-background/60 py-1.5 pl-7 pr-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60 sm:w-64"
               />
             </form>
+            {/* 批量导入入口（可感知方案 阶段四 G）：老资料迁移是冷启动
+                最短路径——放在搜索旁，"往库里添东西"的语义位置。 */}
+            <WikiImportButton />
             <ActivityBell />
           </>
         }

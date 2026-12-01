@@ -87,6 +87,12 @@ export type LoomEvent =
    */
   | "wiki.ingest"
   /**
+   * Markdown 批量导入（可感知方案 阶段四，/api/wiki/import）：一次一条汇总——
+   * requested / imported / rejected / bytes。导入量是"冷启动转化"的核心指标，
+   * rejected 里 not-markdown 占比能反过来指导"要不要支持 txt"。
+   */
+  | "wiki.import"
+  /**
    * 文档体检（智库实施方案 P2，verify/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
    */
@@ -275,6 +281,7 @@ function defaultLevel(
       // 只有降级才打（见事件清单注释），都是 warn。
       return "warn";
     case "wiki.ingest":
+    case "wiki.import":
     case "wiki.lint":
       // 智库事件都是低频正常路径：debug 够用（noop 也走这里——它是好消息）。
       return "debug";

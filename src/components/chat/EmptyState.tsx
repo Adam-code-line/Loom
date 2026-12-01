@@ -1,6 +1,7 @@
 "use client";
 
 import { LogoMark } from "@/components/brand/Logo";
+import { WikiStarter } from "@/components/wiki/WikiStarter";
 
 /**
  * 对话空状态：给用户 4 个示例 prompt，引导快速开始。
@@ -42,6 +43,9 @@ export function EmptyState({
           </button>
         ))}
       </div>
+      {/* 智库启动区（可感知方案 阶段一）：状态行 + 一键建主题页模板卡。
+          放在通用示例之后——先让人开始对话，再让人发现"这里有库"。 */}
+      <WikiStarter onPick={onPick} />
     </div>
   );
 }

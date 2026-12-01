@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
-import { ChevronLeft, ChevronRight, FileText, MessageSquare, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, MessageSquare, Search, Sparkles, X } from "lucide-react";
 import { DocList } from "@/components/docs/DocList";
 import { DocRowActions } from "@/components/docs/DocRowActions";
 import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
@@ -16,6 +16,8 @@ import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { searchDocumentIds } from "@/lib/documents/search";
 import type { DocSummary } from "@/lib/documents/types";
+import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
+import { SEED_PAGES } from "@/lib/wiki/seed-pages";
 
 /**
  * 文档列表 /docs
@@ -432,13 +434,49 @@ export default async function DocsPage({
                   )}
                 </p>
                 {!q && !tag && !activeFolder && !validKind ? (
-                  <Link
-                    href="/c/new"
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition hover:opacity-90"
-                  >
-                    <MessageSquare className="size-3.5" />
-                    去对话
-                  </Link>
+                  <>
+                    <Link
+                      href="/c/new"
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition hover:opacity-90"
+                    >
+                      <MessageSquare className="size-3.5" />
+                      去对话
+                    </Link>
+                    {/* 智库启动区（可感知方案 阶段一）：一键建主题页 + 示例入口。
+                        卡片走 /c/new?q= 链接——ChatPanel 的 initialPrompt 会自动发送，
+                        与对话欢迎区是同一条通路、两种入口。 */}
+                    <div className="mx-auto mt-6 grid max-w-lg grid-cols-1 gap-3 text-left sm:grid-cols-2">
+                      {WIKI_SEED_PROMPTS.map((seed) => (
+                        <Link
+                          key={seed.title}
+                          href={`/c/new?q=${encodeURIComponent(seed.prompt)}`}
+                          className="rounded-xl border border-foreground/10 bg-card px-4 py-3 shadow-panel transition hover:border-foreground/25 hover:shadow-panel-lg"
+                        >
+                          <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                            <Sparkles className="size-3.5 text-brand" />
+                            {seed.title}
+                          </span>
+                          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                            {seed.description}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                    <p className="mt-5 text-xs text-muted-foreground">
+                      先看看主题页长什么样：
+                      {SEED_PAGES.map((seed, i) => (
+                        <span key={seed.slug}>
+                          {i > 0 ? "、" : ""}
+                          <Link
+                            href={`/docs/seed/${seed.slug}`}
+                            className="text-foreground underline-offset-2 hover:underline"
+                          >
+                            {seed.title}
+                          </Link>
+                        </span>
+                      ))}
+                    </p>
+                  </>
                 ) : null}
               </div>
             ) : null}

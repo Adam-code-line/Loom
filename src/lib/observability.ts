@@ -79,7 +79,18 @@ export type LoomEvent =
   | "collab.activity_write_failed"
   | "collab.email_digest_sent"
   | "collab.email_digest_failed"
-  | "collab.email_digest_skipped";
+  | "collab.email_digest_skipped"
+  /**
+   * 整理归档（智库实施方案 P1）：wiki_upsert 的落点结果。
+   * outcome：created / merged / noop——noop（重复整理被去重挡下）是正常路径，
+   * 也是"去重真的在工作"的唯一证据，必须留痕。
+   */
+  | "wiki.ingest"
+  /**
+   * 文档体检（智库实施方案 P2，verify/wiki-lint.ts）：每次跑一条 summary，
+   * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
+   */
+  | "wiki.lint";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -263,6 +274,10 @@ function defaultLevel(
     case "scene3d.render":
       // 只有降级才打（见事件清单注释），都是 warn。
       return "warn";
+    case "wiki.ingest":
+    case "wiki.lint":
+      // 智库事件都是低频正常路径：debug 够用（noop 也走这里——它是好消息）。
+      return "debug";
     default:
       return "info";
   }

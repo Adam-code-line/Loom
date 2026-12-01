@@ -54,6 +54,12 @@ export interface PinoSinkOptions {
   level?: LogLevel | "silent";
   /** 落盘路径；不传则走 stdout。 */
   file?: string;
+  /**
+   * 同步写（pino.destination 的 sync）：默认 false（缓冲异步，服务端常驻进程无所谓）。
+   * 短命进程（如 verify/wiki-lint.ts 体检脚本）必须开 true——进程一退出
+   * 缓冲区里没刷的行就丢了。
+   */
+  sync?: boolean;
 }
 
 /** 把 EventRecord 摊平成 pino 的对象（t 由 pino 的 timestamp 生成，保持 schema 一致）。 */
@@ -77,7 +83,15 @@ export function createPinoSink(options: PinoSinkOptions = {}): LogSink {
   };
 
   const logger = options.file
-    ? pino(config, pino.destination({ dest: options.file, mkdir: true, append: true }))
+    ? pino(
+        config,
+        pino.destination({
+          dest: options.file,
+          mkdir: true,
+          append: true,
+          sync: options.sync ?? false,
+        }),
+      )
     : pino(config);
 
   return (record) => {

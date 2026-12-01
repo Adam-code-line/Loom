@@ -15,8 +15,6 @@
  * 模型选择：`CONTEXT_SEMANTICS_MODEL`（"providerId/modelId"）显式指定；
  * 没配就取第一个可用的 provider 的第一个模型。都没有 → 静默跳过。
  */
-import { createHash } from "node:crypto";
-
 import { z } from "zod";
 
 import { parseStringArray } from "@/lib/db-mappers";
@@ -29,10 +27,15 @@ import type { SemanticsStatus } from "@/lib/documents/types";
 import type { ChatMessage, ChatOptions } from "@/lib/extensions/types";
 import { stripInlineImages } from "@/lib/documents/images";
 import { ingestDocument } from "./ingest";
+import { contentHash } from "@/lib/wiki/content-hash";
 
-/** content 哈希：sha1 前 16 位，够做判据（不是安全场景）。 */
+/**
+ * content 哈希：sha1 前 16 位。算法挪到了 lib/wiki/content-hash.ts（P2 体检
+ * 也要用同一个判据，纯函数不该为它拖进本模块的依赖链），这里保留原名转发——
+ * 既有调用点与回归不动。
+ */
 export function hashContent(content: string): string {
-  return createHash("sha1").update(content).digest("hex").slice(0, 16);
+  return contentHash(content);
 }
 
 /**

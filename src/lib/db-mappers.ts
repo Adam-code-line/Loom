@@ -176,6 +176,8 @@ export interface DocumentRow {
   folderId: string | null;
   sourceConversationId: string | null;
   sourceMessageIds: string;
+  /** 整理引用的源文档（JSON 数组；wiki_upsert 写，P2 体检读）。 */
+  sourceDocIds?: string;
   shareId: string | null;
   publishedAt: Date | null;
   /** 语义派生字段（docs/上下文系统设计.md §3.2）。 */
@@ -215,6 +217,7 @@ export function toDoc(row: DocumentRow): Doc {
     folderId: row.folderId ?? undefined,
     sourceConversationId: row.sourceConversationId ?? undefined,
     sourceMessageIds: parseStringArray(row.sourceMessageIds),
+    sourceDocIds: parseStringArray(row.sourceDocIds ?? "[]"),
     semantics: {
       summary: row.summary,
       aiTags: parseStringArray(row.aiTags),
@@ -277,6 +280,7 @@ export function docWriteData(doc: Doc) {
     folderId: doc.folderId ?? null,
     sourceConversationId: doc.sourceConversationId ?? null,
     sourceMessageIds: JSON.stringify(doc.sourceMessageIds),
+    sourceDocIds: JSON.stringify(doc.sourceDocIds ?? []),
   };
 }
 

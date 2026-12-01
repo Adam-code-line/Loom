@@ -306,6 +306,10 @@ model Document {
   /// 溯源：来自哪个会话的哪几条消息（JSON 字符串数组）。定稿后只读展示。
   sourceConversationId String?
   sourceMessageIds     String  @default("[]")
+  /// 整理引用的源文档 id（JSON 字符串数组，wiki_upsert 落点写、并入取并集）。
+  /// P2 体检据此查"引用的源文档已删除"。刻意不是外键：源文档删了引用保留，
+  /// 由体检报告指出（与上面两个溯源字段同一思路）。
+  sourceDocIds String @default("[]")
   /// 发布：与 Artifact 同一套（冻结快照 + shareId），P2 才接。
   shareId     String?   @unique
   publishedAt DateTime?

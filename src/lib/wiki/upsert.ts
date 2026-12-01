@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { docWriteData } from "@/lib/db-mappers";
+import { docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { appendSection } from "@/lib/documents/compose";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
@@ -99,6 +99,11 @@ function parseMessageIds(raw: string): string[] {
   }
 }
 
+/** id 并集去重（sourceDocIds 多轮整理只增不减）。 */
+export function unionIds(existing: string[], incoming: string[]): string[] {
+  return [...new Set([...existing, ...incoming])];
+}
+
 /**
  * 整理归档的唯一入口（wiki_upsert 工具的 execute 调这里）。
  *
@@ -113,7 +118,7 @@ export async function wikiUpsert(input: WikiUpsertInput, ctx: ToolExecContext): 
   const existing = await prisma.document.findFirst({
     where: { ownerId: ctx.ownerId, docKind: "synthesis", title: page },
     orderBy: { updatedAt: "desc" },
-    select: { id: true, content: true, inbox: true, sourceMessageIds: true },
+    select: { id: true, content: true, inbox: true, sourceMessageIds: true, sourceDocIds: true },
   });
 
   if (existing) {
@@ -135,6 +140,9 @@ export async function wikiUpsert(input: WikiUpsertInput, ctx: ToolExecContext): 
       content: appendSection(existing.content, filtered.content),
       inbox: existing.inbox,
       sourceMessageIds: parseMessageIds(existing.sourceMessageIds),
+      // 引用取并集：同一主题页多轮整理，源文档集合只增不减——
+      // 这列是 P2 体检查"引用的源文档已删除"的数据源。
+      sourceDocIds: unionIds(parseStringArray(existing.sourceDocIds ?? "[]"), input.sourceDocIds),
     });
     const write = docWriteData(doc);
     const { id: _omit, ...updateData } = write;
@@ -160,6 +168,7 @@ export async function wikiUpsert(input: WikiUpsertInput, ctx: ToolExecContext): 
     content: input.content.trim(),
     inbox: true,
     sourceConversationId: ctx.conversationId || undefined,
+    sourceDocIds: input.sourceDocIds,
   });
   const created = await prisma.document.create({
     data: { ...docWriteData(doc), ownerId: ctx.ownerId, docKind: "synthesis" },

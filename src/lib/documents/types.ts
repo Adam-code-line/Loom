@@ -53,6 +53,11 @@ export interface Doc {
   sourceConversationId?: string;
   /** 已经收进来的消息 id（重复「存为文档」据此去重）。 */
   sourceMessageIds: string[];
+  /**
+   * 整理引用的源文档 id（wiki_upsert 落点写、并入取并集；P2 体检据此查引用失效）。
+   * 只有整理产物有这个字段——人工建的文档不设（undefined = 没有引用记录）。
+   */
+  sourceDocIds?: string[];
   /** AI 语义建议（summary / aiTags / docKind）。 */
   semantics?: DocSemantics;
   createdAt: number;

@@ -103,7 +103,10 @@ describe("wiki_upsert 工具协议", () => {
       summary: "整理了定价结论",
     });
     expect(ok.success).toBe(true);
-    if (ok.success) expect(ok.data.sourceDocIds).toEqual([]);
+    if (ok.success) {
+      const data = ok.data as { sourceDocIds: string[] };
+      expect(data.sourceDocIds).toEqual([]);
+    }
 
     const bad = tool!.parameters.safeParse({ content: "缺 page" });
     expect(bad.success).toBe(false);

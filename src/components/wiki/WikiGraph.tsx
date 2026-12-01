@@ -7,6 +7,7 @@ import { ArrowLeft, Boxes, Loader2 } from "lucide-react";
 
 import type { GraphLink, GraphNode, WikiGraph as GraphData } from "@/lib/wiki/graph";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
+import { LABEL_ALL_MAX } from "./WikiGraph2D";
 
 /**
  * 知识图谱视图（智库可感知方案 阶段二）：星系视角看自己的库。
@@ -17,9 +18,12 @@ import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
  *   - 点击：右侧抽屉打开文档卡（标题 / 形态 / 摘要 / 打开），**不跳页**（理念③）；
  *   - 星系模式：3D 分包惰性加载（three 不进首屏 bundle）。
  *
- * 颜色规范：节点色全部读 `--chart-*` 主题变量（theme/tokens.ts 是唯一来源，
- * 比方案里"新增 --chart-wiki-*"更进一步——现成变量语义吻合，零新增）。
- * Canvas 吃不了 CSS var，运行时读 computed style，明暗切换靠 MutationObserver。
+ * 颜色规范：节点色全部读 `--chart-*` 主题变量（theme/tokens.ts 是唯一来源）。
+ * Canvas/WebGL 吃不了 CSS var，运行时读 computed style，明暗切换靠 MutationObserver。
+ *
+ * 小库观感（2026-12-01 排障）：库里只有两三篇时图谱天然"空"——边是真实派生的，
+ * 没有关联就没连线。应对：小库全量标注 + 零连线提示条（告诉用户边从哪来、
+ * 怎么长出来），而不是造假数据。
  */
 
 const Graph2D = dynamic(() => import("./WikiGraph2D"), {
@@ -263,6 +267,7 @@ export function WikiGraph() {
             graphData={graphData}
             colors={colors}
             neighbors={neighbors}
+            showAllLabels={(data?.nodes.length ?? 0) <= LABEL_ALL_MAX}
             hovered={hovered}
             reducedMotion={reducedMotion}
             onNodeClick={onSelect}
@@ -274,6 +279,22 @@ export function WikiGraph() {
             <Loader2 className="size-4 animate-spin" />
           </div>
         )}
+
+        {/* 零连线提示条：边是真实派生的，小库没有关联是常态——但不说清楚
+            "边从哪来"，用户只会觉得"图谱什么都没有"。 */}
+        {canRender && data?.links.length === 0 ? (
+          <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-lg border border-foreground/10 bg-background/85 px-3 py-2 text-center text-[11px] leading-relaxed text-muted-foreground backdrop-blur">
+            这几篇之间还没有连线。图谱的边来自三种真实关联：
+            <br />
+            整理时<b className="text-foreground">引用</b>其它文档 · 给文档打
+            <b className="text-foreground">共同标签</b> · 摘要
+            <b className="text-foreground">语义相似</b>
+            <br />
+            <span className="opacity-70">
+              随便做其中一件，回到这里就能看见边长出来。
+            </span>
+          </div>
+        ) : null}
 
         {/* 图例：左下角常驻（看懂颜色映射是理念①的底线） */}
         {colors && canRender ? (

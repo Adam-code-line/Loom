@@ -13,6 +13,11 @@ import type { GraphLink, GraphNode } from "@/lib/wiki/graph";
  * 整个组件（连同 three / WebGL 管线）只在切到星系模式时被 dynamic import——
  * 不用 3D 的用户不为它付任何下载成本。数据与 2D 完全同源（同一份三边派生），
  * 区别只在呈现：WebGL 点云 + 旋转拖拽，"我的知识像星系一样铺开"。
+ *
+ * 排障记录（2026-12-01"两个球"反馈）：小库（几篇文档）在 3D 里是几颗
+ * 远距小球——没有标签、球体太小、颜色靠灯光。修正：球体按形态半径并
+ * *自发光*（MeshBasicMaterial + 描边，不依赖场景灯光），悬停出标题
+ * tooltip，连线加粗到可见。
  */
 
 export interface WikiGraph3DProps {
@@ -28,9 +33,10 @@ export interface WikiGraph3DProps {
   bindRef: (ref: { zoomToFit: (ms?: number, px?: number) => void } | null) => void;
 }
 
+/** 3D 球体半径（世界单位）：比 2D 大一档，小库也要"看得见、点得中"。 */
 const KIND_RADIUS: Record<GraphNode["kind"], number> = {
-  synthesis: 7,
-  index: 5.5,
+  synthesis: 6,
+  index: 5,
   doc: 4,
   draft: 3,
 };
@@ -56,24 +62,38 @@ const WikiGraph3D = forwardRef<never, WikiGraph3DProps>(function WikiGraph3D(pro
       backgroundColor="rgba(0,0,0,0)"
       showNavInfo={false}
       nodeRelSize={0}
+      // 悬停 tooltip 直接给标题（3D 没有画布文字，默认只显示 id 没有可读性）。
+      nodeLabel={(node: unknown) => (node as GraphNode).title}
       nodeThreeObject={(node) => {
-        const n = node as GraphNode & { x?: number; y?: number; z?: number };
-        // 球体节点：按形态定大小与颜色（与 2D 同一套颜色映射）。
-        const color = props.colors[n.kind] ?? "#94A3B8";
-        const geometry = new Three.SphereGeometry(KIND_RADIUS[n.kind] / 2, 12, 12);
-        const material = new Three.MeshLambertMaterial({
-          color,
-          transparent: true,
-          opacity: 0.9,
-        });
-        return new Three.Mesh(geometry, material);
+        const n = node as GraphNode;
+        // 自发光球体（MeshBasicMaterial）：不依赖场景灯光，明暗主题下颜色
+        // 都忠实于 --chart-* 变量；外面再包一圈半透明光晕，星系感。
+        const color = new Three.Color(props.colors[n.kind] ?? "#94A3B8");
+        const group = new Three.Group();
+        group.add(
+          new Three.Mesh(
+            new Three.SphereGeometry(KIND_RADIUS[n.kind], 24, 24),
+            new Three.MeshBasicMaterial({ color }),
+          ),
+        );
+        const halo = new Three.Mesh(
+          new Three.SphereGeometry(KIND_RADIUS[n.kind] * 1.6, 24, 24),
+          new Three.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.18,
+            depthWrite: false,
+          }),
+        );
+        group.add(halo);
+        return group;
       }}
       linkColor={(link) => props.colors[linkType(link) ?? "tag"] ?? "#94A3B8"}
       linkWidth={(link) => {
         const type = linkType(link);
-        return type === "cite" ? 1.5 : type === "tag" ? 0.5 : 0.2;
+        return type === "cite" ? 3 : type === "tag" ? 1.5 : 0.8;
       }}
-      linkOpacity={0.4}
+      linkOpacity={0.6}
       onNodeClick={(node) =>
         props.onNodeClick({ id: node.id != null ? String(node.id) : undefined })
       }

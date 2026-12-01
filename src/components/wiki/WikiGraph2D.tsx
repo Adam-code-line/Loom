@@ -24,12 +24,17 @@ export interface WikiGraph2DProps {
   colors: Record<string, string>;
   /** 悬停节点的邻居集合；null 表示没有悬停（全部正常透明度）。 */
   neighbors: Set<string> | null;
+  /** 小库全量标注：节点 ≤ LABEL_ALL_MAX 时每颗都写名字（两篇文档不该是两颗无名小球）。 */
+  showAllLabels: boolean;
   hovered: string | null;
   reducedMotion: boolean;
   onNodeClick: (node: { id?: string }) => void;
   onBackgroundClick: () => void;
   onNodeHover: (node: { id?: string } | null) => void;
 }
+
+/** 超过这个节点数就只标注编译知识与悬停节点，防标签糊屏。 */
+export const LABEL_ALL_MAX = 20;
 
 const KIND_RADIUS: Record<GraphNode["kind"], number> = {
   synthesis: 7,
@@ -82,9 +87,13 @@ const WikiGraph2D = forwardRef<
         ctx.arc(node.x ?? 0, node.y ?? 0, radius, 0, Math.PI * 2);
         ctx.fillStyle = color;
         ctx.fill();
-        // 编译知识与悬停节点带标签：字号按缩放反算，保证屏幕上恒定大小。
+        // 标注策略：小库全量（≤LABEL_ALL_MAX），大库只标编译知识 + 悬停节点。
+        // 字号按缩放反算，保证屏幕上恒定大小。
         const showLabel =
-          node.kind === "synthesis" || node.kind === "index" || props.hovered === node.id;
+          props.showAllLabels ||
+          node.kind === "synthesis" ||
+          node.kind === "index" ||
+          props.hovered === node.id;
         if (showLabel && globalScale > 0.5) {
           ctx.font = `${11 / globalScale}px sans-serif`;
           ctx.textAlign = "center";

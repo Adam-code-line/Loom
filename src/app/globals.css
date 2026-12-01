@@ -272,6 +272,35 @@
     animation: saving-slide 1.1s ease-in-out infinite;
   }
 
+  /* ---------- BlockNote 编辑面主题映射（编辑器升级方案 P2 §7.4） ----------
+     颜色规矩不豁免：这里只做"BN 变量 → tokens 变量"的引用，不写颜色字面量。
+     BN 默认主题对明暗模式给两套变量值，theme prop 已切换；这一层把值接进
+     项目的 tokens，让编辑面与全站观感一致（含暗色）。 */
+  .blocknote-doc {
+    --bn-colors-editor-text: hsl(var(--foreground));
+    --bn-colors-editor-background: transparent;
+    --bn-colors-menu-text: hsl(var(--muted-foreground));
+    --bn-colors-menu-background: hsl(var(--card));
+    --bn-colors-hovered-text: hsl(var(--foreground));
+    --bn-colors-hovered-background: hsl(var(--muted));
+    --bn-colors-selected-text: hsl(var(--foreground));
+    --bn-colors-selected-background: hsl(var(--brand) / 0.14);
+    --bn-colors-disabled-text: hsl(var(--muted-foreground) / 0.6);
+    --bn-colors-disabled-background: hsl(var(--muted));
+    --bn-colors-shadow: hsl(var(--foreground) / 0.12);
+    --bn-colors-border: hsl(var(--foreground) / 0.12);
+    --bn-colors-side-menu: hsl(var(--muted-foreground) / 0.5);
+    --bn-font-family: inherit;
+    --bn-border-radius: 0px;
+  }
+  /* 编辑面里桥接的 Loom 块：内边距收紧到正文节奏。 */
+  .blocknote-doc [data-content-type="loomBlock"] {
+    padding: 0.25rem 0;
+  }
+  .blocknote-doc .bn-editor {
+    padding-inline: 1.25rem;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .woven-char,
     .shuttle-rule,

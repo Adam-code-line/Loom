@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { AlertTriangle, Check, Code2, Loader2, MessageSquare, Redo2, Undo2 } from "lucide-react";
+import dynamic from "next/dynamic";
+import { AlertTriangle, Check, ChevronDown, Code2, Loader2, MessageSquare, Redo2, Undo2 } from "lucide-react";
 
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
@@ -25,6 +26,23 @@ import { DocHistory as DocHistoryPanel } from "./DocHistory";
 import { InsertBlockMenu } from "./InsertBlockMenu";
 import { MarkdownSourceEditor } from "./MarkdownSourceEditor";
 import { useDocumentEditor } from "./useDocumentEditor";
+
+/**
+ * BlockNote 编辑面（P2 主路径）：next/dynamic + ssr:false 惰性加载，
+ * BlockNote 的编辑包体（TipTap/ProseMirror/remark）只进编辑态 chunk，
+ * 不进首屏（three 分包先例，方案 §7.4 的 300KB 预算红线）。
+ */
+const BlockNoteDocEditor = dynamic(
+  () => import("./BlockNoteDocEditor").then((m) => m.BlockNoteDocEditor),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="mt-4 flex h-[min(70vh,560px)] items-center justify-center rounded-xl border border-foreground/12 bg-card">
+        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+      </div>
+    ),
+  },
+);
 
 /**
  * 文档正文的**写**视图（P1）。
@@ -344,46 +362,40 @@ export function DocEditor({
             版本抽屉 view 档可读）。 */}
         {!readOnly ? (
           <div className="flex items-center gap-1.5">
-            {/* 撤销/重做（P0）：覆盖块增删移/面板保存/源码进出；文本内连续输入
-                由编辑器内核自己的 undo 管（源码模式里 Cmd+Z 归 CodeMirror）。 */}
-            <button
-              type="button"
-              onClick={runUndo}
-              disabled={!canUndo}
-              title="撤销（Cmd/Ctrl+Z）"
-              aria-label="撤销"
-              className="inline-flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
-            >
-              <Undo2 className="size-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={runRedo}
-              disabled={!canRedo}
-              title="重做（Cmd/Ctrl+Shift+Z）"
-              aria-label="重做"
-              className="inline-flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
-            >
-              <Redo2 className="size-3.5" />
-            </button>
-            {/* 这里语义是"加到文末"；想插在某块后面，用那一块操作条里的 + 号。 */}
+            {/* 撤销/重做（P0）：只服务源码模式路径——BlockNote 主路径的
+                Cmd+Z 由它自己的 undo 管（双层撤销会互相打架）。 */}
+            {sourceMode ? (
+              <>
+                <button
+                  type="button"
+                  onClick={runUndo}
+                  disabled={!canUndo}
+                  title="撤销（Cmd/Ctrl+Z）"
+                  aria-label="撤销"
+                  className="inline-flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <Undo2 className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={runRedo}
+                  disabled={!canRedo}
+                  title="重做（Cmd/Ctrl+Shift+Z）"
+                  aria-label="重做"
+                  className="inline-flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <Redo2 className="size-3.5" />
+                </button>
+              </>
+            ) : null}
+            {/* 这里语义是"加到文末"；正文里输入 / 直接弹菜单（P2 主路径）。 */}
             <InsertBlockMenu
               onPick={(entry) => commit(appendBlock(content, entry.markdown), "insert")}
             />
 
-            <button
-              type="button"
-              onClick={toggleSourceMode}
-              title="直接编辑 markdown 原文（块渲染不出来时从这里改）"
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-                sourceMode
-                  ? "border-foreground/25 bg-foreground/[0.06] text-foreground"
-                  : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
-              }`}
-            >
-              <Code2 className="size-3" />
-              {sourceMode ? "回到预览" : "源码"}
-            </button>
+            {/* 源码模式收进"更多"（方案 §9 拍板：定位是修复出口，
+                不与主编辑路径并排抢注意力）。 */}
+            <SourceModeMenu active={sourceMode} onToggle={toggleSourceMode} />
           </div>
         ) : null}
 
@@ -495,23 +507,17 @@ export function DocEditor({
             会弹出双链候选（链接到库里的其它文档，保存后对方页面的「链入此页」能看到本文档）。
           </p>
         </div>
+      ) : !readOnly ? (
+        // P2 主编辑路径：BlockNote（slash / 拖拽 handle / 格式工具条 / 表格 UX）。
+        // 空文档也给编辑器（空段落直接打字），不需要空态占位。
+        <BlockNoteDocEditor
+          content={content}
+          onChange={update}
+          linkTargets={linkTargets?.filter((t) => t.id !== docId)}
+        />
       ) : blocks.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-foreground/15 p-8 text-center">
-          {readOnly ? (
-            <p className="text-sm text-muted-foreground">这份文档还没有内容。</p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              这份文档还没有内容。可以
-              <button
-                type="button"
-                onClick={() => commit(appendBlock(content, "## 小标题\n\n正文"), "insert")}
-                className="mx-1 font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-              >
-                插入一段正文
-              </button>
-              ，或者切到「源码」直接写。
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground">这份文档还没有内容。</p>
         </div>
       ) : (
         <BlockContextProvider value={context}>
@@ -559,6 +565,52 @@ export function DocEditor({
     setDraggingId(null);
     setDropAt(null);
   }
+}
+
+/**
+ * "更多"菜单（P2 §9 拍板）：源码模式收进来，定位是修复出口——
+ * 块渲染不出来 / 想看原文时才进，不与主编辑路径并排抢注意力。
+ */
+function SourceModeMenu({ active, onToggle }: { active: boolean; onToggle: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+          active
+            ? "border-foreground/25 bg-foreground/[0.06] text-foreground"
+            : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
+        }`}
+      >
+        更多
+        <ChevronDown className="size-3" />
+      </button>
+      {open ? (
+        <div
+          className="panel-pop absolute left-0 top-8 z-30 w-52 rounded-lg border border-foreground/12 bg-card py-1 shadow-panel-lg"
+          onMouseLeave={() => setOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onToggle();
+              setOpen(false);
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-muted-foreground transition hover:bg-foreground/[0.04] hover:text-foreground"
+          >
+            <Code2 className="size-3" />
+            {active ? "回到预览" : "源码模式（修复出口）"}
+          </button>
+          <p className="px-3 pb-1.5 pt-1 text-[10px] leading-relaxed text-muted-foreground/70">
+            直接改 markdown 原文，围栏渲染不出来时从这里看与修。
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /** 保存状态：只在"有话说"的时候占位，避免一行常驻文字把正文挤下去。 */

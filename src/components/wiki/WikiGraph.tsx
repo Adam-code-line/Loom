@@ -258,6 +258,7 @@ export function WikiGraph() {
             graphData={graphData}
             colors={colors}
             onNodeClick={onSelect}
+            onBackgroundClick={() => setSelected(null)}
             bindRef={(ref) => {
               fgRef.current = ref;
             }}

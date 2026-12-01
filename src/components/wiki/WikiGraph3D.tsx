@@ -29,6 +29,8 @@ export interface WikiGraph3DProps {
   };
   colors: Record<string, string>;
   onNodeClick: (node: { id?: string }) => void;
+  /** 点空白关抽屉：与平面模式同口径（此前只有「关闭」按钮能关）。 */
+  onBackgroundClick: () => void;
   /** 挂载后把 zoomToFit 能力交给父组件（与 2D 壳同一约定）。 */
   bindRef: (ref: { zoomToFit: (ms?: number, px?: number) => void } | null) => void;
 }
@@ -98,6 +100,7 @@ const WikiGraph3D = forwardRef<never, WikiGraph3DProps>(function WikiGraph3D(pro
       onNodeClick={(node) =>
         props.onNodeClick({ id: node.id != null ? String(node.id) : undefined })
       }
+      onBackgroundClick={props.onBackgroundClick}
     />
   );
 });

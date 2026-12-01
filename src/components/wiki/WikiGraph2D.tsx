@@ -45,6 +45,9 @@ const KIND_RADIUS: Record<GraphNode["kind"], number> = {
   draft: 3,
 };
 
+/** 命中区比可见圆多出的屏幕像素余量：小圆在任何缩放下都点得中。 */
+const HIT_PADDING_PX = 6;
+
 /** 库的 LinkObject 泛型与我们的 GraphLink 不完全重合，安全取 type。 */
 function linkType(link: unknown): GraphLink["type"] | undefined {
   return (link as { type?: GraphLink["type"] } | null)?.type;
@@ -63,9 +66,15 @@ const WikiGraph2D = forwardRef<
       cooldownTicks={props.reducedMotion ? 1 : undefined}
       backgroundColor="transparent"
       nodeRelSize={0}
-      onNodeClick={props.onNodeClick}
+      onNodeClick={(node) =>
+        props.onNodeClick({ id: node.id != null ? String(node.id) : undefined })
+      }
       onBackgroundClick={props.onBackgroundClick}
-      onNodeHover={props.onNodeHover}
+      onNodeHover={(node) =>
+        props.onNodeHover(
+          node ? { id: node.id != null ? String(node.id) : undefined } : null,
+        )
+      }
       linkColor={(link) => props.colors[linkType(link) ?? "tag"] ?? "#94A3B8"}
       linkWidth={(link) => {
         const type = linkType(link);
@@ -106,6 +115,25 @@ const WikiGraph2D = forwardRef<
           ctx.fillText(label, node.x ?? 0, (node.y ?? 0) + radius + 12 / globalScale);
         }
         ctx.restore();
+      }}
+      /**
+       * 隐藏命中画布（点选的关键）：force-graph 的点击/悬停不看可见圆，
+       * 而是在一张影子 canvas 上按唯一拾取色画命中区再读像素。默认实现
+       * 半径 = sqrt(nodeVal) * nodeRelSize + 1px——我们为了自绘节点把
+       * nodeRelSize 设成了 0，于是命中区只剩约 1 像素，**平面模式点不中**；
+       * 3D 走 Three.js raycaster 打真实球体，不受这个参数影响，所以能点中。
+       * 修法：按可见圆的实际半径重画命中区，再加一段与缩放无关的屏幕余量
+       * （6px / globalScale 换算回图坐标），缩得再小也好点。
+       * 注意 fillStyle 必须用库传进来的拾取色，不能设透明度。
+       */
+      nodePointerAreaPaint={(node, color, ctx, globalScale) => {
+        const n = node as GraphNode & { x?: number; y?: number };
+        const scale = globalScale > 0 ? globalScale : 1;
+        const radius = KIND_RADIUS[n.kind] + HIT_PADDING_PX / scale;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(n.x ?? 0, n.y ?? 0, radius, 0, Math.PI * 2);
+        ctx.fill();
       }}
     />
   );

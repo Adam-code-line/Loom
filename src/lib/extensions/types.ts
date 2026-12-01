@@ -216,6 +216,20 @@ export type ToolResult =
   | { text: string };
 
 /**
+ * 工具执行的调用方上下文（智库实施方案 任务 1.1）。
+ *
+ * emit_* 是纯函数（参数进、块出）用不到它；**服务端写库类工具**（wiki_upsert）
+ * 必须知道"这次调用是谁发起的"，否则无从落库。由 /api/chat 在执行循环里传入，
+ * 一律来自已验证的会话用户——工具自己不做鉴权，也不接受模型提供的身份。
+ */
+export interface ToolExecContext {
+  /** 发起调用的用户 id：写库类工具的归属依据。 */
+  ownerId: string;
+  /** 发起调用的会话 id（/c/new 首轮可能没有）：文档溯源用。 */
+  conversationId?: string;
+}
+
+/**
  * 工具扩展锚点：模型可以调用它，拿到"自己生成不出来的东西"
  * （真实数据 / 计算 / 外部 API），或让服务端代为产出块。
  *
@@ -233,7 +247,7 @@ export interface ToolSpec<A = Record<string, unknown>> {
    *   - 在服务端校验模型给回来的参数（模型经常写错，校验住了才能自愈）
    */
   parameters: ZodTypeAny;
-  execute: (args: A) => ToolResult | Promise<ToolResult>;
+  execute: (args: A, ctx?: ToolExecContext) => ToolResult | Promise<ToolResult>;
 }
 
 /* ----------------------------- 扩展包 ----------------------------- */

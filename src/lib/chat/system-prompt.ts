@@ -309,6 +309,27 @@ ${noSignature}
 }
 
 /**
+ * 知识整理节（智库实施方案 任务 1.2）：教模型什么时候、怎么把对话结论归档成主题页。
+ *
+ * 只在有工具的轮次注入（wiki_upsert 是服务端写库工具，没工具时提了也调不了）。
+ * 措辞刻意压住"自动整理"的冲动：时机是注入命中多篇 + 用户开口，产物进草稿
+ * 由人转正——这与拍板⑤（先手动）和防幻觉沉淀的机制一致。
+ */
+function wikiIngestSection(): string {
+  return `
+【知识整理：wiki_upsert】
+当【用户上下文】注入的原始文档片段指向同一主题、或用户说"整理 / 归档 / 存进主题页 / 总结进 Wiki"时，
+调用 wiki_upsert 把值得长期保留的内容整理成一篇主题页：
+- 产物是**给人看的页面**：说人话、结论先行，用 Markdown 与围栏块（表格 / 图表）组织，
+  不要堆砌原文节选；不确定的内容标「待确认」，不要编造。
+- page 取一个稳定的主题名（如「定价策略」）；同名页存在会自动并入，重复段落服务端会去重，
+  所以放心整理，不必担心灌重。
+- sourceDocIds 从【用户上下文】的 docId= 里原样抄，方便溯源。
+- 整理结果进用户的收件箱草稿，由用户确认后才转正——调用后用一两句话说明整理了什么即可，
+  **不要在正文里复述整理全文**。`;
+}
+
+/**
  * 生成系统提示词。
  *
  * @param userText 本轮用户输入。决定两件事：给哪些组件附上完整 props 签名，
@@ -360,6 +381,11 @@ ${describeComponentBlocks(componentDetail)}`;
   // 整页提案：只有用户明确要一张页面时才教，否则模型会把每个问题都答成落地页。
   if (PAGE_INTENT.test(text)) {
     parts.push(pageSection(picks));
+  }
+
+  // 知识整理（智库 P1）：wiki_upsert 是服务端工具，没工具的轮次提了也调不了。
+  if (toolsAvailable) {
+    parts.push(wikiIngestSection());
   }
 
   // 用户的块偏好（§4.2）：总量由 blockPrefsPromptSection 封顶（~200 token），

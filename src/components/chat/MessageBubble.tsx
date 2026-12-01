@@ -8,6 +8,7 @@ import { useMascotStore } from "@/lib/mascot/store";
 import { useBlockContext } from "@/components/render/block-context";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { MessageCopyButton, MessageToDocButton } from "./BlockActions";
+import { WikiIngestButton } from "./WikiIngestButton";
 import { AskPanel } from "./AskPanel";
 import { ChatBlock, MessageBlockContext } from "./ChatBlock";
 import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
@@ -166,6 +167,11 @@ function AssistantBody({
   const singleMarkdown =
     blocks.length === 1 && blocks[0].kind === "markdown";
 
+  // 这条回答引用了用户文档（有 source 块）→ 有"值得整理"的素材，才给
+  // 「整理为主题页」入口（智库 P1 任务 1.2b）。预览/分享页没有 sendFollowUp，自然降级。
+  const citedDocs = blocks.some((b) => b.kind === "source");
+  const canWiki = Boolean(ctx.sendFollowUp) && citedDocs;
+
   // 还没收到第一个字。此时 content 为空 → parseBlocks 返回 [] →
   // singleMarkdown 不成立、也没有任何块可渲染，气泡会是一张空卡片。
   // 首 token 可能要等十几秒（旗舰 / 思考模型），必须单独给等待反馈，
@@ -224,6 +230,12 @@ function AssistantBody({
                   </button>
                 ) : null}
                 <MessageToDocButton messageId={message.id} />
+                {canWiki ? (
+                  <WikiIngestButton
+                    disabled={!ctx.canAsk}
+                    onSend={(prompt) => ctx.sendFollowUp?.(prompt)}
+                  />
+                ) : null}
                 {asking ? (
                   <div className="panel-pop absolute right-0 top-8 z-30 w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:top-0 2xl:ml-6 2xl:w-full">
                     <AskPanel

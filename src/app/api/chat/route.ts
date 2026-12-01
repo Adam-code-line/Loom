@@ -16,6 +16,7 @@ import {
 // 服务端那一半：把 AsyncLocalStorage 装进门面层（不能 import 进客户端 bundle）。
 import { ensureTurnStore } from "@/lib/observability-node";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
+import { registerWikiTool } from "@/lib/wiki/wiki-tool";
 import {
   applyImageContext,
   estimateImageBytes,
@@ -155,6 +156,9 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
 
   // 与 /api/models 同理：Registry 必须在本进程内确定就绪，否则会误报"未注册的 Provider"。
   ensureExtensions();
+  // wiki_upsert（智库 P1）是服务端写库工具，独立注册避免 prisma 进客户端 bundle；
+  // 模块级守卫保证幂等（本路由模块实例可能被 HMR 重建，重复调用无害）。
+  registerWikiTool();
   const provider = getProvider(params.providerId);
   if (!provider) {
     return Response.json(
@@ -363,7 +367,12 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
 
                 if (chunk.toolCall) {
                   calls.push(chunk.toolCall);
-                  const result = await runTool(chunk.toolCall);
+                  // 调用方身份来自服务端会话校验（requireUser），绝不信模型自报：
+                  // wiki_upsert 这类写库工具的归属依据（智库 P1 任务 1.1）。
+                  const result = await runTool(chunk.toolCall, {
+                    ownerId: user.id,
+                    conversationId: params.conversationId,
+                  });
                   if ("block" in result) {
                     // 块直接以围栏文本写进回复流——客户端按块协议照常解析，
                     // 它并不需要知道这个块是工具产出的还是模型手写的。

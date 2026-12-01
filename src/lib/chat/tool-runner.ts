@@ -1,6 +1,6 @@
 import { logEvent } from "@/lib/observability";
 import { getTool } from "@/lib/extensions/registry";
-import type { ToolCallRequest, ToolResult } from "@/lib/extensions/types";
+import type { ToolCallRequest, ToolExecContext, ToolResult } from "@/lib/extensions/types";
 import type { ZodError } from "zod";
 
 /**
@@ -32,7 +32,7 @@ export const MAX_TOOL_STEPS = 4;
  *   - `block` → 序列化成围栏写进回复流
  *   - `text`  → 作为 tool 消息回传给模型，让它继续
  */
-export async function runTool(call: ToolCallRequest): Promise<ToolResult> {
+export async function runTool(call: ToolCallRequest, ctx?: ToolExecContext): Promise<ToolResult> {
   const tool = getTool(call.name);
   if (!tool) {
     logEvent("tool.call", { tool: call.name, outcome: "unknown_tool" });
@@ -53,7 +53,7 @@ export async function runTool(call: ToolCallRequest): Promise<ToolResult> {
   }
 
   try {
-    const result = await tool.execute(parsed.data);
+    const result = await tool.execute(parsed.data, ctx);
     logEvent("tool.call", {
       tool: call.name,
       outcome: "block" in result ? "block" : "text",

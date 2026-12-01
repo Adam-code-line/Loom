@@ -18,7 +18,7 @@ check(
   serverSrc.includes("update: { json, version: { increment: 1 } }"),
 );
 check("唯一键(userId, scope) 在 schema（一张表两个用途）", readFileSync("prisma/schema.prisma", "utf8").includes("@@unique([userId, scope])"));
-check("手写纯增量迁移存在（不 migrate dev / 不 db push）", readFileSync("prisma/migrations/20261118150000_user_pref/migration.sql", "utf8").includes("CREATE TABLE IF NOT EXISTS \"UserPref\""));
+check("UserPref 表在基线迁移里（迁移链已压扁为 0_init）", readFileSync("prisma/migrations/0_init/migration.sql", "utf8").includes("CREATE TABLE \"UserPref\""));
 
 const apiSrc = readFileSync("src/app/api/prefs/route.ts", "utf8");
 check("GET 全量下发 + 坏 json 单条降级不拖死响应", apiSrc.includes("getUserPrefs") && apiSrc.includes("单条坏 json 降级"));

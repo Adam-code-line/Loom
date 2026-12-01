@@ -5,6 +5,7 @@ import {
   listTools,
   registryStats,
 } from "@/lib/extensions/registry";
+import { registerWikiTool } from "@/lib/wiki/wiki-tool";
 
 /**
  * GET /api/extensions
@@ -23,6 +24,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<Response> {
   ensureExtensions();
+  // wiki_upsert（智库 P1）：服务端写库工具，注册点与 /api/chat 同一守卫，幂等。
+  registerWikiTool();
 
   return Response.json({
     capabilities: listCapabilities(),

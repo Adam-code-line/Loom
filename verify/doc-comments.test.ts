@@ -205,14 +205,11 @@ check("schema 有 DocumentComment / DocumentActivity / Revision.authorId", (() =
     /model DocumentRevision[\s\S]*?authorId/.test(schema)
   );
 })());
-check("迁移文件登记（手写纯增量纪律）", (() => {
-  const migration = readFileSync(
-    "prisma/migrations/20261118140000_p1_comments_activities/migration.sql",
-    "utf8",
-  );
+check("迁移登记：评论/活动两表在基线迁移里（迁移链已压扁为 0_init）", (() => {
+  const migration = readFileSync("prisma/migrations/0_init/migration.sql", "utf8");
   return (
-    migration.includes('CREATE TABLE IF NOT EXISTS "DocumentComment"') &&
-    migration.includes('CREATE TABLE IF NOT EXISTS "DocumentActivity"') &&
+    migration.includes('CREATE TABLE "DocumentComment"') &&
+    migration.includes('CREATE TABLE "DocumentActivity"') &&
     migration.includes('"authorId"')
   );
 })());

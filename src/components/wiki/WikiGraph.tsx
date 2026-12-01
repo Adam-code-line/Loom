@@ -52,9 +52,11 @@ export const KIND_LABEL: Record<GraphNode["kind"], string> = {
 };
 
 const LINK_VAR: Record<GraphLink["type"], string> = {
+  // 双链（P3）：用户亲手写的关联，用最醒目的一档颜色（第一类边）。
   cite: "--chart-2",
   tag: "--chart-axis",
   similar: "--chart-grid",
+  link: "--chart-1",
 };
 
 type GraphColors = Record<string, string>;
@@ -76,6 +78,7 @@ function readColors(): GraphColors {
     cite: read(LINK_VAR.cite),
     tag: read(LINK_VAR.tag),
     similar: read(LINK_VAR.similar),
+    link: read(LINK_VAR.link),
     text: read("--chart-axis"),
   };
 }
@@ -311,6 +314,7 @@ export function WikiGraph() {
             <span>— 引用</span>
             <span>- - 标签</span>
             <span>··· 相似</span>
+            <span className="text-foreground/80">⇢ 双链</span>
           </div>
         ) : null}
 

@@ -10,6 +10,7 @@ import {
   SEMANTICS_DEBOUNCE_MS,
   scheduleSemantics,
 } from "@/lib/context/semantics";
+import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 
 /**
  * /api/documents/[id]
@@ -157,6 +158,9 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     if (typeof body?.content === "string" || body?.inbox === false) {
       scheduleSemantics(id, SEMANTICS_DEBOUNCE_MS);
     }
+    // 正文变了 → 双链派生表重算（P3）。**用库里合并后的 content**（PATCH 可能
+    // 只带部分字段，标题改名会改变链接解析结果）。
+    await syncDocumentLinks(id, current.ownerId, row.content);
     // 活动流（§5.2 写入点）：接收者改了正文 → 通知 owner。owner 自己编辑
     // 不发（target === actor 跳过）；标题等元信息变更不进活动流（太碎）。
     if (typeof body?.content === "string" && body.content !== current.content) {

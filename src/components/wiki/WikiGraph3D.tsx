@@ -91,7 +91,8 @@ const WikiGraph3D = forwardRef<never, WikiGraph3DProps>(function WikiGraph3D(pro
       linkColor={(link) => props.colors[linkType(link) ?? "tag"] ?? "#94A3B8"}
       linkWidth={(link) => {
         const type = linkType(link);
-        return type === "cite" ? 3 : type === "tag" ? 1.5 : 0.8;
+        // 双链（P3）第一类边：最粗。
+        return type === "link" ? 4 : type === "cite" ? 3 : type === "tag" ? 1.5 : 0.8;
       }}
       linkOpacity={0.6}
       onNodeClick={(node) =>

@@ -11,6 +11,8 @@ import { DocShare } from "@/components/docs/DocShare";
 import { DocTeamShare } from "@/components/docs/DocTeamShare";
 import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
+import { Backlinks } from "@/components/docs/Backlinks";
+import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
 import { TagEditor } from "@/components/docs/TagEditor";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
@@ -89,6 +91,17 @@ export default async function DocPage({
           select: { id: true, title: true },
         })
       : null;
+
+  // 双链（P3）：标题 → id 映射给渲染层（[[ ]] 变内部链接），标题清单给
+  // DocEditor 的 [[ 输入补全。按 owner 的库解析（理由见上）；上限 500
+  // 与图谱同口径——个人库规模，再多分页也不影响双链正确性。
+  const linkTargets = await prisma.document.findMany({
+    where: { ownerId: row.ownerId },
+    select: { id: true, title: true },
+    orderBy: { updatedAt: "desc" },
+    take: 500,
+  });
+  const wikiLinkMap = Object.fromEntries(linkTargets.map((d) => [d.title, d.id]));
 
   return (
     <div className="min-h-screen bg-transparent">
@@ -178,20 +191,31 @@ export default async function DocPage({
         </div>
 
         <div className="mt-8">
-          <DocEditor
-            docId={doc.id}
-            initialContent={doc.content}
-            initialUpdatedAt={doc.updatedAt}
-            readOnly={!canEdit}
-            canComment={canComment}
-            canViewComments
-          />
+          <WikiLinkProvider map={wikiLinkMap}>
+            <DocEditor
+              docId={doc.id}
+              initialContent={doc.content}
+              initialUpdatedAt={doc.updatedAt}
+              readOnly={!canEdit}
+              canComment={canComment}
+              canViewComments
+              linkTargets={canEdit ? linkTargets : undefined}
+            />
+          </WikiLinkProvider>
         </div>
 
         {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。 */}
         {!doc.inbox ? (
           <div className="mt-12">
             <RelatedDocs id={doc.id} />
+          </div>
+        ) : null}
+
+        {/* 反链区（P3）：谁的双链指向这里。RSC 内联直查、可见性过闸，
+            空列表静默收起。草稿不显示（同 RelatedDocs 口径）。 */}
+        {!doc.inbox ? (
+          <div className="mt-12">
+            <Backlinks id={doc.id} viewerId={user.id} />
           </div>
         ) : null}
       </main>

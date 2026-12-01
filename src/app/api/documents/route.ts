@@ -5,6 +5,7 @@ import { docWriteData, parseAttachments, toDoc, toDocSummary } from "@/lib/db-ma
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { composeDraft, composeConversationDraft, conversationSection, mergeIntoDoc, appendSection, titleFromAnswer } from "@/lib/documents/compose";
 import { snapshotDocument } from "@/lib/documents/revisions";
+import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { searchDocumentIds } from "@/lib/documents/search";
 import { createDoc } from "@/lib/documents/types";
 import type { Doc } from "@/lib/documents/types";
@@ -52,6 +53,7 @@ async function createDocumentDirect(
   const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: userId } });
   await snapshotDocument(row.id, "定稿", userId);
   scheduleSemantics(row.id, 0);
+  await syncDocumentLinks(row.id, userId, doc.content); // 双链派生表重算（P3）
   return toDoc(row);
 }
 
@@ -210,6 +212,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
             sourceMessageIds: write.sourceMessageIds,
           },
         });
+        await syncDocumentLinks(existing.id, user.id, content); // 双链派生表重算（P3）
         return Response.json({ document: toDoc(row), appended: true }, { status: 201 });
       }
     }
@@ -226,6 +229,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
     });
     await snapshotDocument(row.id, "定稿", user.id);
     scheduleSemantics(row.id, 0);
+    await syncDocumentLinks(row.id, user.id, doc.content); // 双链派生表重算（P3）
     return Response.json({ document: toDoc(row) }, { status: 201 });
   }
 
@@ -298,6 +302,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
           sourceMessageIds: write.sourceMessageIds,
         },
       });
+      await syncDocumentLinks(existing.id, user.id, merged.content); // 双链派生表重算（P3）
       return Response.json({ document: toDoc(row), appended: true }, { status: 201 });
     }
   }
@@ -311,6 +316,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
   });
 
   const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: user.id } });
+  await syncDocumentLinks(row.id, user.id, doc.content); // 双链派生表重算（P3）
   // 定稿这一刻存一条版本：之后无论怎么改，"最初从对话里定下来的样子"都能找回来。
   await snapshotDocument(row.id, "定稿", user.id);
   // 定稿即生成语义字段（§3.2 的触发点①）：响应不等它，后台异步跑。
@@ -383,6 +389,7 @@ async function saveSingleBlock(
           sourceMessageIds: write.sourceMessageIds,
         },
       });
+      await syncDocumentLinks(existing.id, userId, merged.content); // 双链派生表重算（P3）
       return Response.json({ document: toDoc(row), appended: true }, { status: 201 });
     }
   }
@@ -399,5 +406,6 @@ async function saveSingleBlock(
   const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: userId } });
   await snapshotDocument(row.id, "定稿", userId);
   scheduleSemantics(row.id, 0);
+  await syncDocumentLinks(row.id, userId, doc.content); // 双链派生表重算（P3）
   return Response.json({ document: toDoc(row) }, { status: 201 });
 }

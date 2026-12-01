@@ -2,6 +2,7 @@ import { logEvent } from "@/lib/observability";
 import { createDoc, type Doc } from "@/lib/documents/types";
 import { docWriteData } from "@/lib/db-mappers";
 import { snapshotDocument } from "@/lib/documents/revisions";
+import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { prisma } from "@/lib/db";
 import type { ToolExecContext } from "@/lib/extensions/types";
@@ -191,6 +192,7 @@ export async function importMarkdownFiles(
       });
       await snapshotDocument(row.id, "导入", ctx.ownerId);
       scheduleSemantics(row.id, 0);
+      await syncDocumentLinks(row.id, ctx.ownerId, doc.content); // 双链派生表重算（P3）
       docIds.push(row.id);
     } catch {
       failed.push(file.name);

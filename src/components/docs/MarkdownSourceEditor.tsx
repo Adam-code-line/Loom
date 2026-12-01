@@ -1,10 +1,29 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { markdown } from "@codemirror/lang-markdown";
 import { basicSetup, EditorView } from "codemirror";
 
 const INDENT = "  ";
+
+/** [[ 补全候选（文档阅读页传 owner 库的标题清单，已剔除本文档自己）。 */
+export interface LinkTarget {
+  id: string;
+  title: string;
+}
+
+/** 弹层状态：query 起点（"[[" 之后）+ 过滤后的候选 + 键盘选中项。 */
+interface CompletionState {
+  from: number;
+  query: string;
+  candidates: LinkTarget[];
+  active: number;
+  x: number;
+  y: number;
+}
+
+const MAX_CANDIDATES = 8;
+const MAX_QUERY_LEN = 50;
 
 /**
  * 源码模式的编辑器内核（CodeMirror 6）。
@@ -23,21 +42,100 @@ const INDENT = "  ";
  *
  * 主题不用 CSS 变量：`--muted-foreground` 这类 token 是 Tailwind 的，
  * 在 CodeMirror 的注入样式里拿不到，用中性灰 + opacity 深浅色都能看。
+ *
+ * ## [[ 双链补全（P3）
+ *
+ * `@codemirror/autocomplete` 不是直接依赖（pnpm 严格模式拿不到传递依赖），
+ * 补全用自实现：updateListener 检测光标前是否处于未闭合的 `[[…` 里 →
+ * React 弹层列候选；keydown 里接管 ↑↓/Enter/Esc。**弹层渲染和键盘都走 ref
+ * 镜像**——view 只建一次，闭包里不能读 state，读 ref。
  */
 export function MarkdownSourceEditor({
   value,
   onChange,
   ariaLabel = "文档源码",
+  linkTargets,
 }: {
   value: string;
   onChange: (next: string) => void;
   ariaLabel?: string;
+  /** [[ 补全候选；不传 = 补全关闭（对话区没有这个概念）。 */
+  linkTargets?: LinkTarget[];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   /** 回调走 ref：否则父组件每次重渲染都要重建编辑器。 */
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const targetsRef = useRef(linkTargets);
+  targetsRef.current = linkTargets;
+
+  const [completion, setCompletion] = useState<CompletionState | null>(null);
+  const completionRef = useRef<CompletionState | null>(null);
+  const setCompletionBoth = (next: CompletionState | null) => {
+    completionRef.current = next;
+    setCompletion(next);
+  };
+
+  /** 光标前的文本是否处于 `[[query` 状态（返回 query 起点 = "[[" 之后）。 */
+  function wikiQueryBefore(view: EditorView): number | null {
+    const cursor = view.state.selection.main.head;
+    const text = view.state.doc.sliceString(Math.max(0, cursor - MAX_QUERY_LEN - 2), cursor);
+    const m = text.match(/\[\[([^\]\n]*)$/);
+    return m ? cursor - m[1].length : null;
+  }
+
+  function refreshCompletion(view: EditorView) {
+    const targets = targetsRef.current;
+    if (!targets || targets.length === 0) {
+      if (completionRef.current) setCompletionBoth(null);
+      return;
+    }
+    const from = wikiQueryBefore(view);
+    if (from === null) {
+      if (completionRef.current) setCompletionBoth(null);
+      return;
+    }
+    const cursor = view.state.selection.main.head;
+    const query = view.state.doc.sliceString(from, cursor).toLowerCase();
+    const candidates = targets
+      .filter((t) => t.title.toLowerCase().includes(query))
+      .slice(0, MAX_CANDIDATES);
+    if (candidates.length === 0) {
+      if (completionRef.current) setCompletionBoth(null);
+      return;
+    }
+    // 弹层跟随光标：coordsAtPos 是视口坐标，换算成编辑器容器内的局部坐标。
+    const coords = view.coordsAtPos(cursor);
+    const host = hostRef.current;
+    if (!coords || !host) {
+      if (completionRef.current) setCompletionBoth(null);
+      return;
+    }
+    const rect = host.getBoundingClientRect();
+    const prev = completionRef.current;
+    setCompletionBoth({
+      from,
+      query,
+      candidates,
+      // 翻页过滤时选中项尽量不跳（同前一个候选则保持 active）。
+      active: prev && prev.candidates[prev.active] === candidates[prev.active] ? prev.active : 0,
+      x: coords.left - rect.left,
+      y: coords.bottom - rect.top + 4,
+    });
+  }
+
+  function applyCandidate(view: EditorView, state: CompletionState, index: number) {
+    const target = state.candidates[index];
+    if (!target) return;
+    const cursor = view.state.selection.main.head;
+    view.dispatch({
+      changes: { from: state.from, to: cursor, insert: `${target.title}]]` },
+      selection: { anchor: state.from + target.title.length + 2 },
+    });
+    setCompletionBoth(null);
+    view.focus();
+  }
 
   useEffect(() => {
     const host = hostRef.current;
@@ -72,13 +170,39 @@ export function MarkdownSourceEditor({
             { backgroundColor: "rgba(127, 127, 127, 0.22) !important" },
         }),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+          if (update.docChanged || update.selectionSet) refreshCompletion(view);
         }),
         EditorView.domEventHandlers({
-          keydown(event, view) {
+          keydown(event, v) {
+            const comp = completionRef.current;
+            // 补全键位优先于缩进处理。
+            if (comp && !event.ctrlKey && !event.metaKey && !event.altKey) {
+              if (event.key === "Escape") {
+                setCompletionBoth(null);
+                return true;
+              }
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setCompletionBoth({ ...comp, active: (comp.active + 1) % comp.candidates.length });
+                return true;
+              }
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setCompletionBoth({
+                  ...comp,
+                  active: (comp.active - 1 + comp.candidates.length) % comp.candidates.length,
+                });
+                return true;
+              }
+              if (event.key === "Enter") {
+                event.preventDefault();
+                applyCandidate(v, comp, comp.active);
+                return true;
+              }
+            }
             if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey) return false;
 
-            const { state } = view;
+            const { state } = v;
             const range = state.selection.main;
             const shrink = event.shiftKey;
 
@@ -93,12 +217,12 @@ export function MarkdownSourceEditor({
                     ? 1
                     : 0;
                 if (strip > 0) {
-                  view.dispatch({ changes: { from: line.from, to: line.from + strip } });
+                  v.dispatch({ changes: { from: line.from, to: line.from + strip } });
                 }
               } else if (range.from === indentEnd) {
-                view.dispatch({ changes: { from: line.from, insert: INDENT } });
+                v.dispatch({ changes: { from: line.from, insert: INDENT } });
               } else {
-                view.dispatch(state.replaceSelection(INDENT));
+                v.dispatch(state.replaceSelection(INDENT));
               }
               return true;
             }
@@ -120,7 +244,7 @@ export function MarkdownSourceEditor({
               if (line.to >= range.to) break;
               pos = line.to + 1;
             }
-            if (changes.length > 0) view.dispatch({ changes });
+            if (changes.length > 0) v.dispatch({ changes });
             return true;
           },
         }),
@@ -151,9 +275,41 @@ export function MarkdownSourceEditor({
   }, [value]);
 
   return (
-    <div
-      ref={hostRef}
-      className="mt-4 h-[min(70vh,560px)] overflow-hidden rounded-xl border border-foreground/12 bg-card transition focus-within:border-primary/50"
-    />
+    // 外层 relative：补全弹层的定位基准（CM 宿主自己被 CM 接管样式）。
+    <div className="relative">
+      <div
+        ref={hostRef}
+        className="mt-4 h-[min(70vh,560px)] overflow-hidden rounded-xl border border-foreground/12 bg-card transition focus-within:border-primary/50"
+      />
+      {completion ? (
+        <ul
+          role="listbox"
+          aria-label="双链候选"
+          className="absolute z-20 max-h-56 w-64 overflow-y-auto rounded-lg border border-foreground/12 bg-card py-1 shadow-panel-lg"
+          style={{ left: Math.max(0, completion.x), top: completion.y }}
+        >
+          {completion.candidates.map((c, i) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                // onMouseDown 防止点击先让 CM 失焦导致弹层关闭。
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const view = viewRef.current;
+                  if (view) applyCandidate(view, completion, i);
+                }}
+                className={`block w-full truncate px-3 py-1.5 text-left text-xs transition ${
+                  i === completion.active
+                    ? "bg-primary/10 text-foreground"
+                    : "text-muted-foreground hover:bg-foreground/[0.04]"
+                }`}
+              >
+                {c.title}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }

@@ -131,3 +131,36 @@ describe("节点形态与整体形状", () => {
     expect(g.links.filter((l) => l.source === "a" || l.target === "a")).toHaveLength(2);
   });
 });
+
+
+describe("双链边（link，P3）", () => {
+  it("explicitLinks 两端在图内才画线；方向保留（A→B ≠ B→A，两条都画）", () => {
+    const g = buildWikiGraph([doc({ id: "a" }), doc({ id: "b" })], {
+      explicitLinks: [
+        { sourceId: "a", targetId: "b" },
+        { sourceId: "b", targetId: "a" },
+        { sourceId: "a", targetId: "gone" }, // 孤儿：静默丢
+        { sourceId: "a", targetId: "a" }, // 自链：不算
+      ],
+    });
+    const linkEdges = g.links.filter((l) => l.type === "link");
+    expect(linkEdges).toHaveLength(2);
+    expect(linkEdges.some((l) => l.source === "a" && l.target === "b")).toBe(true);
+    expect(linkEdges.some((l) => l.source === "b" && l.target === "a")).toBe(true);
+  });
+
+  it("同方向同对去重（不同 anchor 的同一目标表里已唯一，此处锁兜底）", () => {
+    const g = buildWikiGraph([doc({ id: "a" }), doc({ id: "b" })], {
+      explicitLinks: [
+        { sourceId: "a", targetId: "b" },
+        { sourceId: "a", targetId: "b" },
+      ],
+    });
+    expect(g.links.filter((l) => l.type === "link")).toHaveLength(1);
+  });
+
+  it("不传 explicitLinks 就没有 link 边（旧调用方零破坏）", () => {
+    const g = buildWikiGraph([doc({ id: "a" }), doc({ id: "b" })]);
+    expect(g.links.filter((l) => l.type === "link")).toHaveLength(0);
+  });
+});

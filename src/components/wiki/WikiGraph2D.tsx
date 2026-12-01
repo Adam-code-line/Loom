@@ -69,7 +69,8 @@ const WikiGraph2D = forwardRef<
       linkColor={(link) => props.colors[linkType(link) ?? "tag"] ?? "#94A3B8"}
       linkWidth={(link) => {
         const type = linkType(link);
-        return type === "cite" ? 2 : type === "tag" ? 1 : 0.6;
+        // 双链是用户亲手写的第一类边：最粗。
+        return type === "link" ? 2.5 : type === "cite" ? 2 : type === "tag" ? 1 : 0.6;
       }}
       linkLineDash={(link) => {
         const type = linkType(link);

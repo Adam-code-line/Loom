@@ -345,6 +345,9 @@ model Document {
   shares      DocumentShare[]
   comments    DocumentComment[]
   activities  DocumentActivity[]
+  /// 双链（P3）：本文档写出的 [[ ]] 链接（出链）与被别的文档链入（入链）。
+  linksOut    DocumentLink[] @relation("linkSource")
+  linksIn     DocumentLink[] @relation("linkTarget")
   ownerId     String
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -359,6 +362,31 @@ model Document {
 /// 为什么不复用 `Snapshot`：那张表的 `artifactId` 是非空外键，还带 `themeId`
 /// （文档没有主题，决策 #4）。硬塞成"二选一"会让两张表的字段互相污染，
 /// 分享页也要在两套字段间猜。多一张小表，语义干净得多（方案 §7 问题 5）。
+/// 双链派生表（智库实施方案 P3）：DocumentLink 记录"哪篇文档的正文里写了
+/// 指向哪篇的 [[链接]]"。**targetTitle 是用户语言**（双链按标题书写），
+/// targetId 是落库时解析到的文档（可能为 null = 还没写那篇，ghost 链接保留标题
+/// 等它出生）。为什么是派生表而不是即时查询：content 里的 [[ ]] 藏在围栏与
+/// 行内代码之外的任意位置，SQL 匹配不了"围栏感知"，写入点重算是唯一诚实做法。
+///
+/// 删除语义：源文档删 → 出链随源删（Cascade）；目标文档删 → 链接降级回
+/// ghost（targetId 置 null，标题仍在）——和 sourceDocIds"删了留痕"同一思路。
+model DocumentLink {
+  id          String   @id @default(cuid())
+  sourceId    String
+  source      Document @relation("linkSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  targetId    String?
+  target      Document? @relation("linkTarget", fields: [targetId], references: [id], onDelete: SetNull)
+  /// 目标标题（写入时的 [[ ]] 书写原样，压缩空白后）。
+  targetTitle String
+  /// 是否解析成功（targetId 非空即 true；反链区只看 resolved 行）。
+  resolved    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  /// 同一篇里同一目标只记一条（重写全量替换，唯一约束兜底）。
+  @@unique([sourceId, targetTitle])
+  @@index([targetId])
+}
+
 model DocSnapshot {
   id         String   @id @default(cuid())
   shareId    String   @unique

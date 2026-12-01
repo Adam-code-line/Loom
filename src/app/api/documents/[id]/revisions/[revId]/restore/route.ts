@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { snapshotDocument } from "@/lib/documents/revisions";
+import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { buildSearchText } from "@/lib/search/tokenize";
 
 /**
@@ -67,5 +68,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
 
   // 回滚 = content 变了：语义字段按新内容重生成（哈希判据防止没变化时白跑）。
   scheduleSemantics(id, 0);
+  // content 回到旧版本 → 双链派生表也回到那个版本的出链（P3）。
+  await syncDocumentLinks(id, user.id, updated.content);
   return Response.json({ document: toDoc(updated) });
 });

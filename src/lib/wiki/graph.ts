@@ -21,7 +21,7 @@ export interface GraphNode {
   summary: string;
 }
 
-export type GraphLinkType = "cite" | "tag" | "similar";
+export type GraphLinkType = "cite" | "tag" | "similar" | "link";
 
 export interface GraphLink {
   source: string;
@@ -102,6 +102,8 @@ export function buildWikiGraph(
   options: {
     similarityThreshold?: number;
     embedCap?: number;
+    /** [[ 双链边（P3）：DocumentLink 派生表的 resolved 行，方向 source→target。 */
+    explicitLinks?: Array<{ sourceId: string; targetId: string }>;
   } = {},
 ): WikiGraph {
   const threshold = options.similarityThreshold ?? GRAPH_SIMILAR_THRESHOLD;
@@ -117,8 +119,12 @@ export function buildWikiGraph(
   const links: GraphLink[] = [];
   const seen = new Set<string>();
   const push = (source: string, target: string, type: GraphLinkType) => {
-    // cite / tag / similar 各自内部去重（对相同节点对）：
-    const dedupeKey = `${type}|${[source, target].sort().join("|")}`;
+    // cite / tag / similar 是无向语义（同对去重）；link（P3 双链）是**有向**
+    // 引用——A 写了 [[B]] 不等于 B 写了 [[A]]，按方向去重。
+    const dedupeKey =
+      type === "link"
+        ? `${type}|${source}|${target}`
+        : `${type}|${[source, target].sort().join("|")}`;
     if (seen.has(dedupeKey)) return;
     seen.add(dedupeKey);
     links.push({ source, target, type });
@@ -161,6 +167,15 @@ export function buildWikiGraph(
       if (score >= threshold) {
         push(embedded[i].id, embedded[j].id, "similar");
       }
+    }
+  }
+
+  // 显式双链（P3）：第一类边——用户亲手写的关联，置信度高于一切派生边。
+  // 两端都必须在本图节点集里（孤儿链接静默丢，与 cite 同口径）。
+  for (const l of options.explicitLinks ?? []) {
+    if (l.sourceId === l.targetId) continue;
+    if (byId.has(l.sourceId) && byId.has(l.targetId)) {
+      push(l.sourceId, l.targetId, "link");
     }
   }
 

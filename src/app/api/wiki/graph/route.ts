@@ -7,7 +7,7 @@ import { buildWikiGraph } from "@/lib/wiki/graph";
  * GET /api/wiki/graph —— 知识图谱数据（智库可感知方案 阶段二）。
  *
  * 节点 = 用户自己的文档（按 updatedAt 取最近 500 篇，够画也够快），
- * 边 = 三种真实派生（引用 / 标签共现 / 语义相似），派生规则见
+ * 边 = 四种真实来源（引用 / 标签共现 / 语义相似 / [[双链〕），派生规则见
  * `src/lib/wiki/graph.ts`。只读聚合，无写库。
  *
  * 图是查询时现算的，不落边表——个人库规模下两种派生都是毫秒级，
@@ -39,6 +39,18 @@ export const GET = route(async (req: Request): Promise<Response> => {
     },
   });
 
+  // 双链边（P3）：派生表里两端都在本图节点集的 resolved 行。
+  const ids = new Set(rows.map((r) => r.id));
+  const explicitLinks = await prisma.documentLink.findMany({
+    where: {
+      resolved: true,
+      sourceId: { in: [...ids] },
+      targetId: { in: [...ids] },
+    },
+    select: { sourceId: true, targetId: true },
+    take: 2000,
+  });
+
   return Response.json(
     buildWikiGraph(
       rows.map((row) => ({
@@ -52,6 +64,8 @@ export const GET = route(async (req: Request): Promise<Response> => {
         aiTags: row.aiTags,
         docEmbedding: row.docEmbedding,
       })),
+      // targetId 非空由 resolved: true 语义保证（Prisma 类型仍带 null），收窄一次。
+      { explicitLinks: explicitLinks.filter((l): l is { sourceId: string; targetId: string } => l.targetId !== null) },
     ),
   );
 });

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { appendSection } from "@/lib/documents/compose";
 import { createDoc } from "@/lib/documents/types";
@@ -177,6 +178,7 @@ export async function wikiUpsert(
     const write = docWriteData(doc);
     const { id: _omit, ...updateData } = write;
     await prisma.document.update({ where: { id: existing.id }, data: updateData });
+    await syncDocumentLinks(existing.id, ctx.ownerId, doc.content); // 双链派生表重算（P3）
 
     logEvent("wiki.ingest", {
       outcome: "merged",
@@ -213,6 +215,7 @@ export async function wikiUpsert(
     data: { ...docWriteData(doc), ownerId: ctx.ownerId, docKind: "synthesis" },
     select: { id: true },
   });
+  await syncDocumentLinks(created.id, ctx.ownerId, doc.content); // 双链派生表重算（P3）
 
   logEvent("wiki.ingest", {
     outcome: "created",

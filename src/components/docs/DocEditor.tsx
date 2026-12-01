@@ -46,10 +46,15 @@ export function DocEditor({
   readOnly = false,
   canComment = false,
   canViewComments = false,
+  linkTargets,
 }: {
   docId: string;
   initialContent: string;
   initialUpdatedAt: number;
+  /**
+   * [[ 双链补全候选（P3）：owner 库的标题清单（已由页面剔除只读场景）。
+   * 不传 = 补全关闭；传了则源码模式里输入 [[ 弹候选。
+   */
   /**
    * 只读（团队协作 P0 收敛）：view/comment 接收者没有 edit 档，服务端
    * PATCH 会 404——写入口（插入菜单 / 源码模式 / 块操作条 / 就地编辑）
@@ -60,6 +65,7 @@ export function DocEditor({
   canComment?: boolean;
   /** 能打开评论流（§5.1：view 档可读不可写）——可见文档恒 true。 */
   canViewComments?: boolean;
+  linkTargets?: Array<{ id: string; title: string }>;
 }) {
   const {
     content,
@@ -326,10 +332,14 @@ export function DocEditor({
 
       {sourceMode ? (
         <div>
-          <MarkdownSourceEditor value={content} onChange={update} />
+          <MarkdownSourceEditor
+            value={content}
+            onChange={update}
+            linkTargets={linkTargets?.filter((t) => t.id !== docId)}
+          />
           <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
             改的是事实来源：围栏写坏了不会被清洗，预览里会退化成源码文本（和对话里的降级行为一致）。
-            Tab / Shift+Tab 缩进，Ctrl/⌘+F 查找。
+            Tab / Shift+Tab 缩进，Ctrl/⌘+F 查找。输入 [[ 会弹出双链候选（链接到库里的其它文档，保存后对方页面的「链入此页」能看到本文档）。
           </p>
         </div>
       ) : blocks.length === 0 ? (

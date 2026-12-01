@@ -9,6 +9,8 @@ import { CodeBlock, codeLanguage } from "@/components/render/CodeBlock";
 import { InlineImage } from "@/components/render/InlineImage";
 import { isInlineImageDataUrl } from "@/lib/documents/images";
 import { findSegmentBoundary } from "@/lib/chat/stream-split";
+import { useWikiLinkMap } from "@/components/wiki/WikiLinkProvider";
+import { renderWikiLinks } from "@/lib/wiki/wiki-links";
 
 /**
  * 对话流里的 Markdown 渲染器。
@@ -166,14 +168,29 @@ function MarkdownBody({ source }: { source: string }) {
             );
           },
           // 链接：黑色下划线，hover 才用主题色——克制使用。
-          a: ({ node, ...props }) => (
-            <a
-              {...props}
-              target="_blank"
-              rel="noreferrer"
-              className="text-foreground underline underline-offset-2 hover:text-primary"
-            />
-          ),
+          // 双链（P3）：preprocess 把 [[标题]] 转成的 /docs/... 内部链接按
+          // chip 样式渲染、本页跳转（理念③：点双链是"涟漪"不是跳出）；
+          // ghost（库里还没有那篇）虚线下划线灰字，点击=去文档区搜标题。
+          a: ({ node, href, ...props }) => {
+            const internal = typeof href === "string" && href.startsWith("/");
+            const isWiki = internal && href.startsWith("/docs/");
+            const isGhost = internal && href.startsWith("/docs?q=");
+            return (
+              <a
+                {...props}
+                href={href}
+                target={internal ? undefined : "_blank"}
+                rel={internal ? undefined : "noreferrer"}
+                className={
+                  isWiki
+                    ? "rounded-sm bg-primary/10 px-1 py-0.5 text-primary no-underline transition hover:bg-primary/20"
+                    : isGhost
+                      ? "border-b border-dashed border-muted-foreground/50 text-muted-foreground no-underline transition hover:text-foreground"
+                      : "text-foreground underline underline-offset-2 hover:text-primary"
+                }
+              />
+            );
+          },
           // 列表：保留默认项目符号 + 中性色。
           ul: ({ node, ...props }) => (
             <ul
@@ -277,7 +294,15 @@ export function Markdown({
   /** 是否还在生成。true 时启用"已完成段 + 纯文本尾段"的降级渲染。 */
   streaming?: boolean;
 }) {
+  // 双链预处理（P3）：仅文档阅读视图挂了 WikiLinkProvider 时生效——
+  // [[标题]] 换成标准 md 链接交给下面的 react-markdown 管线，围栏/行内代码
+  // 原样（词法见 lib/wiki/wiki-links.ts）。无 Provider（对话区）原样跳过。
+  // hook 必须在早退之前（React 规则）；无 Provider 时它返回 null，零成本。
+  const wikiMap = useWikiLinkMap();
   if (!source) return null;
+  if (wikiMap && source.includes("[[")) {
+    source = renderWikiLinks(source, (t) => wikiMap[t] ?? null);
+  }
 
   if (streaming) {
     const cut = findSegmentBoundary(source);

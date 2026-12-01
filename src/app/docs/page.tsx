@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
-import { ChevronLeft, ChevronRight, FileText, MessageSquare, Search, Sparkles, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, MessageSquare, Network, Search, Sparkles, X } from "lucide-react";
 import { DocList } from "@/components/docs/DocList";
 import { DocRowActions } from "@/components/docs/DocRowActions";
 import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
@@ -373,10 +373,11 @@ export default async function DocsPage({
               </div>
             ) : null}
 
-            {/* 编译知识快捷筛选（智库实施方案 任务 0.1）：有索引页/主题页才出现。 */}
-            {KIND_CHIPS.some(([value]) => (kindCounts.get(value) ?? 0) > 0) ? (
-              <div className="mb-5 flex flex-wrap items-center gap-1.5 print:hidden">
-                {KIND_CHIPS.map(([value, label]) => {
+            {/* 编译知识快捷筛选（智库实施方案 任务 0.1）+ 图谱入口（可感知方案
+                阶段二）。行常驻：没编过知识时 chips 自隐藏，但"图谱"入口要在——
+                它是空库用户发现智库的第二扇门，不能等第一篇主题页才出现。 */}
+            <div className="mb-5 flex flex-wrap items-center gap-1.5 print:hidden">
+              {KIND_CHIPS.map(([value, label]) => {
                   const count = kindCounts.get(value) ?? 0;
                   if (count <= 0) return null;
                   const active = validKind === value;
@@ -395,8 +396,16 @@ export default async function DocsPage({
                     </Link>
                   );
                 })}
+                {/* 图谱入口（可感知方案 阶段二）：与编译知识 chips 同行，
+                    "星系视角看库"放在它语义上属于的位置。 */}
+                <Link
+                  href="/docs/graph"
+                  className="rounded border border-foreground/12 bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground transition hover:border-foreground/25 hover:text-foreground"
+                >
+                  <Network className="mr-0.5 inline size-2.5" />
+                  图谱
+                </Link>
               </div>
-            ) : null}
 
             {tags.length > 0 ? (
               <div className="mb-5 flex flex-wrap items-center gap-1.5 print:hidden">

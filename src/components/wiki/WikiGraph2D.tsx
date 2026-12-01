@@ -1,0 +1,102 @@
+"use client";
+
+import { forwardRef } from "react";
+import ForceGraph2D from "react-force-graph-2d";
+
+import type { GraphLink, GraphNode } from "@/lib/wiki/graph";
+
+/**
+ * 2D 图谱画布壳。
+ *
+ * 为什么多这一层：`next/dynamic` 不能直接转发 ref（react-force-graph 的
+ * zoomToFit 等指令式 API 靠 ref），这里用 forwardRef 包一层，父组件的
+ * 惰性加载与指令式调用两不误。绘制逻辑（着色 / 悬停降透明 / 标签）也
+ * 收在这里——父组件只管状态与数据。
+ */
+
+export interface WikiGraph2DProps {
+  width: number;
+  height: number;
+  graphData: {
+    nodes: Array<GraphNode & { x?: number; y?: number }>;
+    links: Array<GraphLink & Record<string, unknown>>;
+  };
+  colors: Record<string, string>;
+  /** 悬停节点的邻居集合；null 表示没有悬停（全部正常透明度）。 */
+  neighbors: Set<string> | null;
+  hovered: string | null;
+  reducedMotion: boolean;
+  onNodeClick: (node: { id?: string }) => void;
+  onBackgroundClick: () => void;
+  onNodeHover: (node: { id?: string } | null) => void;
+}
+
+const KIND_RADIUS: Record<GraphNode["kind"], number> = {
+  synthesis: 7,
+  index: 5.5,
+  doc: 4,
+  draft: 3,
+};
+
+/** 库的 LinkObject 泛型与我们的 GraphLink 不完全重合，安全取 type。 */
+function linkType(link: unknown): GraphLink["type"] | undefined {
+  return (link as { type?: GraphLink["type"] } | null)?.type;
+}
+
+const WikiGraph2D = forwardRef<
+  { zoomToFit: (ms?: number, px?: number) => void },
+  WikiGraph2DProps
+>(function WikiGraph2D(props, ref) {
+  return (
+    <ForceGraph2D
+      ref={ref as never}
+      width={props.width}
+      height={props.height}
+      graphData={props.graphData}
+      cooldownTicks={props.reducedMotion ? 1 : undefined}
+      backgroundColor="transparent"
+      nodeRelSize={0}
+      onNodeClick={props.onNodeClick}
+      onBackgroundClick={props.onBackgroundClick}
+      onNodeHover={props.onNodeHover}
+      linkColor={(link) => props.colors[linkType(link) ?? "tag"] ?? "#94A3B8"}
+      linkWidth={(link) => {
+        const type = linkType(link);
+        return type === "cite" ? 2 : type === "tag" ? 1 : 0.6;
+      }}
+      linkLineDash={(link) => {
+        const type = linkType(link);
+        return type === "tag" ? [2, 2] : type === "similar" ? [1, 4] : null;
+      }}
+      nodeCanvasObject={(
+        node: GraphNode & { x?: number; y?: number },
+        ctx: CanvasRenderingContext2D,
+        globalScale: number,
+      ) => {
+        const isNeighbor = !props.neighbors || props.neighbors.has(node.id);
+        const color = props.colors[node.kind] ?? "#94A3B8";
+        ctx.save();
+        ctx.globalAlpha = isNeighbor ? 1 : 0.1;
+        const radius = KIND_RADIUS[node.kind];
+        ctx.beginPath();
+        ctx.arc(node.x ?? 0, node.y ?? 0, radius, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        // 编译知识与悬停节点带标签：字号按缩放反算，保证屏幕上恒定大小。
+        const showLabel =
+          node.kind === "synthesis" || node.kind === "index" || props.hovered === node.id;
+        if (showLabel && globalScale > 0.5) {
+          ctx.font = `${11 / globalScale}px sans-serif`;
+          ctx.textAlign = "center";
+          ctx.fillStyle = props.colors.text ?? "#94A3B8";
+          const label =
+            node.title.length > 14 ? `${node.title.slice(0, 13)}…` : node.title;
+          ctx.fillText(label, node.x ?? 0, (node.y ?? 0) + radius + 12 / globalScale);
+        }
+        ctx.restore();
+      }}
+    />
+  );
+});
+
+export default WikiGraph2D;

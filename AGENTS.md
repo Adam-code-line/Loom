@@ -673,6 +673,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/团队协作方案.md` | **阶段五方案（P0 已实施）**：文档级共享 ACL、统一可见性谓词（`lib/documents/access.ts`——**新增任何文档读路径必须过闸**，回归 verify/team-collab.test.ts）、评论/通知/presence、实时同编的触发条件。动共享/权限/团队前必读 |
 | `docs/定位与差异化.md` | 对外口径与阶段取舍依据：与 Outline/飞书的定位差异（AI 是第一作者、文档反哺 AI、权限对 AI 生效） |
 | `docs/智库理念与LLM-Wiki融合.md` | **三条产品理念的权威出处 + LLM Wiki 方向**（前置编译/长效沉淀/动态迭代/零检索查询，与现有 RAG 互补：RAG 管长尾、Wiki 管高频，§五 五操作与 Loom 对位、§七 落地路径、§八 已拍板决策）。做 AI 整理归档/主题页/文档相关联功能前必读 |
+| `docs/文档编辑器升级方案.md` | **动文档编辑面（DocEditor/源码模式/保存撤销）前必读**：P0 撤销与保存体感、P1 slash/拖拽、P2 BlockNote 换编辑面（markdown 单一事实来源不动，拍板记录与往返无损验收在内）；**方案未实施** |
 | `docs/块编辑方案.md` | **动块编辑/编辑表单前必读**：可编辑面（editSchema，"编辑面板给意图，追问给结构"）、保存 safeParse + diff + editValidate 兜底、面板锚定浮层与 panel-pop 动画、canvas 图元点选高亮与正交字段列表（P0–P2 已实施） |
 | `docs/块个性化定制方案.md` | 动块取色/默认值/偏好注入前先看（**方案未实施**）：BlockPrefs 模型、applyBlockDefaults 渲染合并、生成注入与快照冻结；含与用户个性化系统的合流点清单 |
 | `scripts/demo.ps1` | 临时演示部署：一键起隧道出公网链接（`pnpm demo`，前置与原理见方案 §八） |

@@ -213,7 +213,15 @@ export interface ToolCallRequest {
  */
 export type ToolResult =
   | { block: { kind: string; payload: Record<string, unknown> } }
-  | { text: string };
+  | {
+      text: string;
+      /**
+       * 给宿主（/api/chat）的结构化附言：模型读 text，宿主读 meta。
+       * wiki_upsert 用它把 outcome / docId 带给状态帧（整理卡的真实数据源，
+       * 智库可感知方案 阶段三 E），不再让前端从转述文字里猜。
+       */
+      meta?: Record<string, unknown>;
+    };
 
 /**
  * 工具执行的调用方上下文（智库实施方案 任务 1.1）。

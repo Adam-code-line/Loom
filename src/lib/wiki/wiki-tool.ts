@@ -53,7 +53,10 @@ const wikiUpsertTool: ToolSpec<{
       // 预览 / 分享 / 测试环境没有调用方身份：不写库，也不让模型误以为存上了。
       return { text: "当前环境无法整理入库（缺少用户身份），请不要再次调用。" };
     }
-    return { text: await wikiUpsert(args, ctx) };
+    // meta（outcome/docId/kept/dropped）随 ToolResult 附言通道上交 /api/chat，
+    // 状态帧据此写整理完成卡（阶段三 E）；text 照旧给模型转述。
+    const { text, meta } = await wikiUpsert(args, ctx);
+    return { text, meta };
   },
 };
 

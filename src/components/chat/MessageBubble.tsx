@@ -9,6 +9,8 @@ import { useBlockContext } from "@/components/render/block-context";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { MessageCopyButton, MessageToDocButton } from "./BlockActions";
 import { WikiIngestButton } from "./WikiIngestButton";
+import { WikiIngestCardFromStatus } from "./WikiIngestCard";
+import { WikiInjectBanner, collectSourceBlocks } from "./WikiInjectBanner";
 import { AskPanel } from "./AskPanel";
 import { ChatBlock, MessageBlockContext } from "./ChatBlock";
 import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
@@ -124,7 +126,7 @@ function AssistantBody({
   /** 这条回答对应的用户输入，整段追问的引用说明用。 */
   userQuestion?: string;
   onPatchBlock?: PatchBlockFn;
-  /** 服务端状态帧：只在等待态（waiting）时被 ThinkingIndicator 消费。 */
+  /** 服务端状态帧：等待态被 ThinkingIndicator 消费；整理完成帧在此渲染完成卡。 */
   streamStatus?: ChatStreamStatus | null;
 }) {
   const ctx = useBlockContext();
@@ -147,6 +149,14 @@ function AssistantBody({
     [message.content, streaming, message.id],
   );
 
+  // 注入命中横幅（阶段三 F）：消息里的 source 块收进横幅（默认一行摘要、
+  // 点开是原 SourceBlock 列表），主列表不再重复渲染它们。历史消息同样生效。
+  const sourceBlocks = useMemo(() => collectSourceBlocks(blocks), [blocks]);
+  const bodyBlocks = useMemo(
+    () => (sourceBlocks.length > 0 ? blocks.filter((b) => b.kind !== "source") : blocks),
+    [blocks, sourceBlocks.length],
+  );
+
   // 块感知脉冲（P2，方案 §3.1）：流式期间每**定型**一个块（围栏闭合 / 新的
   // 文本段落分节），鲁姆就抖一针；图表/画布/3D 歪头看一眼，表格左右数数。
   // 只数非 pending 的块——骨架屏"还在长"，不算定型。历史消息渲染不发脉冲。
@@ -163,9 +173,9 @@ function AssistantBody({
     useMascotStore.getState().blockSettled(kind);
   }, [settledBlocks, streaming]);
 
-  // 简化路径：只有 1 个 markdown 块时，沿用 Markdown 组件以享受 react-markdown + remark-gfm 的语法覆盖。
+  // 简化路径：只剩 1 个 markdown 块时，沿用 Markdown 组件以享受 react-markdown + remark-gfm 的语法覆盖。
   const singleMarkdown =
-    blocks.length === 1 && blocks[0].kind === "markdown";
+    bodyBlocks.length === 1 && bodyBlocks[0].kind === "markdown";
 
   // 这条回答引用了用户文档（有 source 块）→ 有"值得整理"的素材，才给
   // 「整理为主题页」入口（智库 P1 任务 1.2b）。预览/分享页没有 sendFollowUp，自然降级。
@@ -177,6 +187,10 @@ function AssistantBody({
   // 首 token 可能要等十几秒（旗舰 / 思考模型），必须单独给等待反馈，
   // 否则用户以为请求没发出去。
   const waiting = !message.done && !message.content;
+  // 整理完成帧（阶段三 E）：活到本轮流式结束（use-chat-stream 不清它），
+  // "✓ 已放入收件箱"在正文上方停留——刷新后消失，历史回看靠模型转述与 /docs。
+  const wikiDone =
+    !waiting && streamStatus?.stage === "wiki_upsert_done" ? streamStatus : null;
 
   return (
     <div className="rounded-2xl rounded-bl-md border border-foreground/10 bg-card px-4 py-3 text-sm text-foreground shadow-panel">
@@ -191,8 +205,10 @@ function AssistantBody({
           <ThinkingIndicator status={streamStatus} />
         ) : (
           <>
+            {wikiDone ? <WikiIngestCardFromStatus status={wikiDone} /> : null}
+            <WikiInjectBanner sources={sourceBlocks} />
             <div className={singleMarkdown ? "" : "space-y-2"}>
-              {blocks.map((b) => (
+              {bodyBlocks.map((b) => (
                 // ChatBlock 一个块一层 group/block：悬停只亮"这一块"的操作条，
                 // 不会整条消息一起亮起来。单块（纯文字回复）同样走它——
                 // 一段话也能就地编辑、也能单独存成文档。

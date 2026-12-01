@@ -22,7 +22,14 @@ export type MascotEvent =
   | "INPUT_BLUR"
   | "WAKE"
   | "IDLE_TIMEOUT"
-  | "SETTLE";
+  | "SETTLE"
+  /**
+   * 整理仪式感（智库可感知方案 阶段三 E）：鲁姆参与劳动——wiki_upsert
+   * 执行期切到编织（专注劳动的既有形态，不加新状态/新动画），完成回落
+   * 庆祝（落库成功与 DOC_SAVED 同级别的庆祝时刻）。
+   */
+  | "WIKI_INGEST_START"
+  | "WIKI_INGEST_DONE";
 
 /** 每个状态只列**会改变状态**的事件；其余事件保持原状。 */
 const TABLE: Record<MascotState, Partial<Record<MascotEvent, MascotState>>> = {
@@ -36,6 +43,8 @@ const TABLE: Record<MascotState, Partial<Record<MascotEvent, MascotState>>> = {
     STREAM_ERROR: "error",
     INPUT_FOCUS: "listening",
     IDLE_TIMEOUT: "sleeping",
+    WIKI_INGEST_START: "weaving",
+    WIKI_INGEST_DONE: "celebrating",
   },
   thinking: {
     STREAM_PROGRESS: "weaving",
@@ -45,6 +54,8 @@ const TABLE: Record<MascotState, Partial<Record<MascotEvent, MascotState>>> = {
     DOC_SAVED: "celebrating",
     PUBLISH_OK: "celebrating",
     IDLE_TIMEOUT: "sleeping",
+    WIKI_INGEST_START: "weaving",
+    WIKI_INGEST_DONE: "celebrating",
   },
   weaving: {
     CHAT_START: "thinking",
@@ -53,6 +64,7 @@ const TABLE: Record<MascotState, Partial<Record<MascotEvent, MascotState>>> = {
     CONFLICT: "error",
     DOC_SAVED: "celebrating",
     PUBLISH_OK: "celebrating",
+    WIKI_INGEST_DONE: "celebrating",
   },
   celebrating: {
     SETTLE: "idle",
@@ -62,6 +74,7 @@ const TABLE: Record<MascotState, Partial<Record<MascotEvent, MascotState>>> = {
     STREAM_DONE: "idle",
     STREAM_ERROR: "error",
     IDLE_TIMEOUT: "sleeping",
+    WIKI_INGEST_START: "weaving",
   },
   error: {
     SETTLE: "idle",
@@ -78,6 +91,9 @@ const TABLE: Record<MascotState, Partial<Record<MascotEvent, MascotState>>> = {
     STREAM_PROGRESS: "weaving",
     DOC_SAVED: "celebrating",
     INPUT_FOCUS: "listening",
+    // 整理是后台劳动：睡着也能被叫起来干活（干完 WIKI_INGEST_DONE 回庆祝）。
+    WIKI_INGEST_START: "weaving",
+    WIKI_INGEST_DONE: "celebrating",
   },
   listening: {
     INPUT_BLUR: "idle",
@@ -87,6 +103,8 @@ const TABLE: Record<MascotState, Partial<Record<MascotEvent, MascotState>>> = {
     STREAM_ERROR: "error",
     CONFLICT: "error",
     IDLE_TIMEOUT: "sleeping",
+    WIKI_INGEST_START: "weaving",
+    WIKI_INGEST_DONE: "celebrating",
   },
 };
 

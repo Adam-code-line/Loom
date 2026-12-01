@@ -18,6 +18,11 @@ import type { ToolExecContext } from "@/lib/extensions/types";
  *
  * 纯函数（splitParagraphs / jaccard / filterDuplicateParagraphs）独立导出，
  * verify 直测不拉数据库。
+ *
+ * 阶段三 E（智库可感知方案）补充：返回从纯 text 升级为 `{ text, meta }`——
+ * text 给模型转述；meta（outcome/docId/kept/dropped）经 ToolResult 附言通道
+ * 交给 /api/chat 写状态帧，整理完成卡的"✓ 已放入收件箱 + 去确认"由
+ * **真实落库结果**驱动，不从转述文字里猜。
  */
 
 export interface WikiUpsertInput {
@@ -29,6 +34,18 @@ export interface WikiUpsertInput {
   summary: string;
   /** 整理引用了哪些文档（docId，溯源计量用）。 */
   sourceDocIds: string[];
+}
+
+/** 整理结果的结构化附言（给状态帧 / 整理完成卡，阶段三 E）。 */
+export type WikiUpsertMeta = {
+  outcome: "created" | "merged" | "noop";
+  title: string;
+  /** 落库文档 id（noop 时是已有页 id，其余是新写/并入的页 id）。 */
+  docId?: string;
+  kept?: number;
+  dropped?: number;
+  /** 模型声明引用的源文档数。 */
+  sources: number;
 }
 
 /* --------------------------- 段落级词法去重（任务 1.3） --------------------------- */
@@ -111,7 +128,10 @@ export function unionIds(existing: string[], incoming: string[]): string[] {
  * 模型据此用一两句话转告用户，不要复述整理全文。
  * 任何失败由 runTool 的 catch 兜底（错误回传模型，不带崩回复流）。
  */
-export async function wikiUpsert(input: WikiUpsertInput, ctx: ToolExecContext): Promise<string> {
+export async function wikiUpsert(
+  input: WikiUpsertInput,
+  ctx: ToolExecContext,
+): Promise<{ text: string; meta: WikiUpsertMeta }> {
   const page = input.page.trim() || "未命名主题页";
   const sources = input.sourceDocIds.length;
 
@@ -130,8 +150,18 @@ export async function wikiUpsert(input: WikiUpsertInput, ctx: ToolExecContext): 
         dropped: filtered.dropped,
         sources,
       });
-      return `主题页《${page}》已经有这段内容了（${filtered.dropped} 段重复已跳过，没有写入）。` +
-        `不要再调用一次重复整理；把本次真正的新结论讲给用户即可。`;
+      return {
+        text:
+          `主题页《${page}》已经有这段内容了（${filtered.dropped} 段重复已跳过，没有写入）。` +
+          `不要再调用一次重复整理；把本次真正的新结论讲给用户即可。`,
+        meta: {
+          outcome: "noop",
+          title: page,
+          docId: existing.id,
+          dropped: filtered.dropped,
+          sources,
+        },
+      };
     }
 
     const doc = createDoc({
@@ -156,11 +186,20 @@ export async function wikiUpsert(input: WikiUpsertInput, ctx: ToolExecContext): 
       sources,
       inbox: existing.inbox,
     });
-    return (
-      `已把整理内容并入主题页《${page}》${existing.inbox ? "（目前是收件箱草稿）" : ""}：` +
-      `新增 ${filtered.kept} 段、跳过 ${filtered.dropped} 段重复。` +
-      `用一两句话告诉用户整理了什么即可，不要在正文里复述整理后的全文。`
-    );
+    return {
+      text:
+        `已把整理内容并入主题页《${page}》${existing.inbox ? "（目前是收件箱草稿）" : ""}：` +
+        `新增 ${filtered.kept} 段、跳过 ${filtered.dropped} 段重复。` +
+        `用一两句话告诉用户整理了什么即可，不要在正文里复述整理后的全文。`,
+      meta: {
+        outcome: "merged",
+        title: page,
+        docId: existing.id,
+        kept: filtered.kept,
+        dropped: filtered.dropped,
+        sources,
+      },
+    };
   }
 
   const doc = createDoc({
@@ -180,8 +219,10 @@ export async function wikiUpsert(input: WikiUpsertInput, ctx: ToolExecContext): 
     docId: created.id.slice(0, 8),
     sources,
   });
-  return (
-    `已新建主题页《${page}》并写入整理内容（收件箱草稿，用户在文档区确认后才转正）。` +
-    `用一两句话告诉用户整理了什么、存进了哪篇主题页草稿，不要复述全文。`
-  );
+  return {
+    text:
+      `已新建主题页《${page}》并写入整理内容（收件箱草稿，用户在文档区确认后才转正）。` +
+      `用一两句话告诉用户整理了什么、存进了哪篇主题页草稿，不要复述全文。`,
+    meta: { outcome: "created", title: page, docId: created.id, sources },
+  };
 }

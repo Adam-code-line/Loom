@@ -369,10 +369,43 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                   calls.push(chunk.toolCall);
                   // 调用方身份来自服务端会话校验（requireUser），绝不信模型自报：
                   // wiki_upsert 这类写库工具的归属依据（智库 P1 任务 1.1）。
+                  // 整理仪式感（阶段三 E）：执行前发一帧"正在整理"（带标题与
+                  // 来源数），前端据此把等待态换成整理卡。
+                  const isWikiUpsert = chunk.toolCall.name === "wiki_upsert";
+                  if (isWikiUpsert) {
+                    const args = chunk.toolCall.args as { page?: string; sourceDocIds?: string[] };
+                    write({
+                      status: {
+                        stage: "wiki_upsert",
+                        title: typeof args.page === "string" ? args.page : undefined,
+                        sources: Array.isArray(args.sourceDocIds) ? args.sourceDocIds.length : undefined,
+                      },
+                    });
+                  }
                   const result = await runTool(chunk.toolCall, {
                     ownerId: user.id,
                     conversationId: params.conversationId,
                   });
+                  // 整理完成帧：meta（outcome/docId/kept/dropped）是真实落库结果。
+                  if (isWikiUpsert && "text" in result && result.meta) {
+                    const meta = result.meta as {
+                      outcome?: "created" | "merged" | "noop";
+                      title?: string;
+                      docId?: string;
+                      kept?: number;
+                      dropped?: number;
+                    };
+                    write({
+                      status: {
+                        stage: "wiki_upsert_done",
+                        outcome: meta.outcome,
+                        title: meta.title,
+                        docId: meta.docId,
+                        kept: meta.kept,
+                        dropped: meta.dropped,
+                      },
+                    });
+                  }
                   if ("block" in result) {
                     // 块直接以围栏文本写进回复流——客户端按块协议照常解析，
                     // 它并不需要知道这个块是工具产出的还是模型手写的。

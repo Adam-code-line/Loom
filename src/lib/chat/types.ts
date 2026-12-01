@@ -22,10 +22,24 @@ export interface ChatUsage {
  * 是在查文档还是上游卡了。status 帧把阶段推给前端，气泡据此换文案。
  *
  * 状态帧是**一次性的瞬态信号**：不进消息持久化、第一个 delta 到达即清除。
+ *
+ * 整理仪式感（智库可感知方案 阶段三 E）追加两个 wiki_upsert 帧：
+ * 执行期（title/sources）与完成（outcome/docId/kept/dropped）。done 帧
+ * 例外——首个 delta 到达后**不清除**，让"✓ 已放入收件箱"的完成卡在整轮
+ * 流式期间可见（流结束后消失；历史回看靠模型转述与 /docs 草稿区）。
  */
 export type ChatStreamStatus =
   | { stage: "context_search" }
-  | { stage: "context_found"; docs: number };
+  | { stage: "context_found"; docs: number }
+  | { stage: "wiki_upsert"; title?: string; sources?: number }
+  | {
+      stage: "wiki_upsert_done";
+      title?: string;
+      outcome?: "created" | "merged" | "noop";
+      docId?: string;
+      kept?: number;
+      dropped?: number;
+    };
 
 /**
  * 一条对话消息。客户端状态以数组形式保存，发请求时把 user + assistant

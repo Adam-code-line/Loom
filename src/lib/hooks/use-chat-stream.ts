@@ -265,7 +265,11 @@ export function useChatStream(options: {
                 if (chunk.delta) {
                   // 第一个正文 delta 到达：阶段提示完成使命，立刻清掉，
                   // 让位给正常渲染（状态只描述"还没开始回答"的空窗）。
-                  setStreamStatus(null);
+                  // 例外：整理完成帧（阶段三 E）要活到本轮结束——
+                  // "✓ 已放入收件箱"的完成卡在正文上方停留整轮流式期间。
+                  setStreamStatus((prev) =>
+                    prev?.stage === "wiki_upsert_done" ? prev : null,
+                  );
                   buffer.push(chunk.delta);
                 }
                 if (chunk.done) {

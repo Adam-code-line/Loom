@@ -7,7 +7,7 @@ import { ArrowLeft, Boxes, Loader2 } from "lucide-react";
 
 import type { GraphLink, GraphNode, WikiGraph as GraphData } from "@/lib/wiki/graph";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
-import { LABEL_ALL_MAX } from "./WikiGraph2D";
+import { LABEL_ALL_MAX } from "./graph-constants";
 
 /**
  * 知识图谱视图（智库可感知方案 阶段二）：星系视角看自己的库。

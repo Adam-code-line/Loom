@@ -4,6 +4,7 @@ import { forwardRef } from "react";
 import ForceGraph2D from "react-force-graph-2d";
 
 import type { GraphLink, GraphNode } from "@/lib/wiki/graph";
+import { LABEL_ALL_MAX } from "./graph-constants";
 
 /**
  * 2D 图谱画布壳。
@@ -12,6 +13,10 @@ import type { GraphLink, GraphNode } from "@/lib/wiki/graph";
  * zoomToFit 等指令式 API 靠 ref），这里用 forwardRef 包一层，父组件的
  * 惰性加载与指令式调用两不误。绘制逻辑（着色 / 悬停降透明 / 标签）也
  * 收在这里——父组件只管状态与数据。
+ *
+ * 注意：编排组件（WikiGraph.tsx）**不得**静态 import 本文件——顶部的
+ * react-force-graph-2d 会在 SSR 求值时报 window is not defined。共享
+ * 常量走 ./graph-constants.ts。
  */
 
 export interface WikiGraph2DProps {
@@ -32,9 +37,6 @@ export interface WikiGraph2DProps {
   onBackgroundClick: () => void;
   onNodeHover: (node: { id?: string } | null) => void;
 }
-
-/** 超过这个节点数就只标注编译知识与悬停节点，防标签糊屏。 */
-export const LABEL_ALL_MAX = 20;
 
 const KIND_RADIUS: Record<GraphNode["kind"], number> = {
   synthesis: 7,

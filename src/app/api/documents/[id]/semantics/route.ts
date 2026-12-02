@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { scheduleSemantics } from "@/lib/context/semantics";
+import { updateDocumentDerived } from "@/lib/documents/derived-write";
 
 /**
  * POST /api/documents/[id]/semantics
@@ -24,7 +25,8 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   if (!doc) return jsonError(`文档不存在：${id}`, 404);
   if (doc.inbox) return jsonError("草稿不生成语义字段", 422);
 
-  await prisma.document.update({ where: { id }, data: { semanticsHash: "" } });
+  // 派生写通道：清哈希不推进 updatedAt（否则触发重生成的同时把乐观锁搞失配）。
+  await updateDocumentDerived(id, { semanticsHash: "" });
   scheduleSemantics(id, 0);
   return Response.json({ ok: true });
 });

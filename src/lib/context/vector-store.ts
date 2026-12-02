@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
+import { updateDocumentDerived } from "@/lib/documents/derived-write";
 import { docVisibleSql, docVisibleWhere, type Visibility } from "@/lib/documents/access";
 import { logEvent } from "@/lib/observability";
 import {
@@ -108,9 +109,10 @@ export async function persistChunkVectors(rows: Array<{ id: string; vector: numb
 
 /** 文档代表向量（标题+summary）落 Document（§4.5 相关文档用；JSON 单份，量小进程内算就够）。 */
 export async function persistDocVector(documentId: string, vector: number[], hash: string): Promise<void> {
-  await prisma.document.update({
-    where: { id: documentId },
-    data: { docEmbedding: JSON.stringify(vector), docEmbeddingHash: hash },
+  // 派生写通道：向量不推进 updatedAt（否则编辑器乐观锁失配，用户保存必 409）。
+  await updateDocumentDerived(documentId, {
+    docEmbedding: JSON.stringify(vector),
+    docEmbeddingHash: hash,
   });
 }
 

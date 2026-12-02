@@ -19,6 +19,7 @@ import { z } from "zod";
 
 import { parseStringArray } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
+import { updateDocumentDerived } from "@/lib/documents/derived-write";
 import { getProvider, listProviders } from "@/lib/extensions";
 import { ensureExtensions } from "@/lib/extensions/loader";
 import { logEvent } from "@/lib/observability";
@@ -98,7 +99,8 @@ export function statusForOutcome(outcome: SemanticsOutcome): SemanticsStatus {
 /** 只写状态列的轻量更新（不动 searchText——状态不是派生数据）。文档可能刚被删：写不进就静默。 */
 async function setSemanticsStatus(docId: string, status: SemanticsStatus): Promise<void> {
   try {
-    await prisma.document.update({ where: { id: docId }, data: { semanticsStatus: status } });
+    // 走派生写通道：后台状态不推进 updatedAt（否则乐观锁失配，用户每次保存都 409）。
+    await updateDocumentDerived(docId, { semanticsStatus: status });
   } catch {
     logEvent("context.summary", { outcome: "error", reason: "status_write_failed", docId: docId.slice(0, 8) }, "warn");
   }
@@ -332,18 +334,15 @@ async function prismaUpdate(
   data: Record<string, unknown>,
   parts: { title: string; content: string; summary: string; tags: string[] },
 ): Promise<void> {
-  await prisma.document.update({
-    where: { id: docId },
-    data: {
-      ...data,
-      searchText: buildSearchText({
-        title: parts.title,
-        content: parts.content,
-        summary: parts.summary,
-        tags: parts.tags,
-      }),
-    },
-  });
+  await updateDocumentDerived(docId, {
+    ...data,
+    searchText: buildSearchText({
+      title: parts.title,
+      content: parts.content,
+      summary: parts.summary,
+      tags: parts.tags,
+    }),
+  } as Record<string, string>);
 }
 
 /* --------------------------- 防抖调度 --------------------------- */

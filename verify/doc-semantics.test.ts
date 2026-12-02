@@ -254,3 +254,27 @@ check(
   "结局 → 状态：草稿清空（排程时乐观写的 queued 要被撤回），stale 保持排队（PATCH 已排下一场）",
   statusForOutcome("inbox") === "" && statusForOutcome("stale") === "queued",
 );
+
+/* ---------------- 守卫：后台派生写不得用 prisma.document.update ---------------- */
+
+// Prisma 的 @updatedAt 在任何 update 都会推进 updatedAt；语义/向量是后台
+// 派生数据，写库若推进它，编辑器乐观锁 baseUpdatedAt 就失配——用户下一次
+// 保存必然 409「这份文档在别处改过了」（实测故障：每编辑一次弹一次冲突）。
+// 这些后台写点必须走 updateDocumentDerived（raw SQL，不动 updatedAt）。
+{
+  const { readFileSync } = require("node:fs");
+  const { join } = require("node:path");
+  const guardFiles = [
+    "../src/lib/context/semantics.ts",
+    "../src/lib/context/vector-store.ts",
+    "../src/app/api/documents/[id]/semantics/route.ts",
+    "../src/app/api/documents/[id]/related/route.ts",
+  ];
+  for (const f of guardFiles) {
+    const src = readFileSync(join(import.meta.dirname, f), "utf8");
+    check(
+      `后台派生写走 updateDocumentDerived（不动 updatedAt）：${f.split("/").pop()}`,
+      !src.includes("prisma.document.update") && src.includes("updateDocumentDerived"),
+    );
+  }
+}

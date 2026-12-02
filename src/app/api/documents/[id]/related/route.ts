@@ -2,6 +2,7 @@ import { jsonError, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { toDocSummary } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
+import { updateDocumentDerived } from "@/lib/documents/derived-write";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { logEvent } from "@/lib/observability";
 import { embedText, embeddingAvailable } from "@/lib/context/embedding";
@@ -62,9 +63,9 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     try {
       const repText = buildDocRepText(doc.title, doc.summary);
       vector = await embedText(repText);
-      await prisma.document.update({
-        where: { id },
-        data: { docEmbedding: JSON.stringify(vector), docEmbeddingHash: hashContent(repText) },
+      await updateDocumentDerived(id, {
+        docEmbedding: JSON.stringify(vector),
+        docEmbeddingHash: hashContent(repText),
       });
     } catch (e) {
       logEvent("context.vector_fallback", {

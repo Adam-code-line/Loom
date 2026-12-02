@@ -19,10 +19,19 @@ export function ComponentBlock({ block }: { block: ComponentBlockT }) {
           {block.blockKind}
         </code>
         <div className="mt-1 text-xs">
-          在 <code className="font-mono">src/extensions/blocks/</code> 下新增同名 BlockSpec 即可启用。
+          在 <code className="font-mono">src/extensions/blocks/</code>{" "}
+          下新增同名 BlockSpec 即可启用。
         </div>
       </div>
     );
   }
-  return <>{spec.render({ payload: block.props })}</>;
+  // 委托渲染的布局兜底：spec 不可控（内置 pricing-card 是 3 列网格，用户扩展
+  // 更随意），载荷里出现长不可断字符串时 grid 轨道会被撑爆——在普通宿主里
+  // 溢出叠盖，在 BlockNote 编辑面的 flex 容器里直接顶爆列宽。外层统一给
+  // min-w-0 + overflow-x-auto：溢出一律转横向滚动，正常内容不受影响。
+  return (
+    <div className="w-full min-w-0 overflow-x-auto">
+      {spec.render({ payload: block.props })}
+    </div>
+  );
 }

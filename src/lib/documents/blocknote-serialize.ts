@@ -84,6 +84,21 @@ export function fencePayload(markdown: string): Record<string, unknown> {
   );
 }
 
+/**
+ * Block 载荷 → 围栏文本（fencePayload 的逆操作）。
+ *
+ * 表单保存（BlockEditPanel）改的是载荷，而序列化层输出围栏时只认
+ * props.raw（逐字节保真命门）——所以保存必须**同时重建 raw**，否则
+ * 下一次序列化会用旧 raw 把表单改的东西冲掉（实测故障：改完配置数据
+ * "消失"）。kind/id 是运行时元字段，不进围栏，与 fencePayload 对称。
+ */
+export function blockToFence(block: { kind: string } & Record<string, unknown>): string {
+  const payload = Object.fromEntries(
+    Object.entries(block).filter(([key]) => key !== "kind" && key !== "id"),
+  );
+  return `\`\`\`${block.kind}\n${JSON.stringify(payload, null, 2)}\n\`\`\``;
+}
+
 let editorSingleton: DocEditor | null = null;
 
 /** headless 转换器单例（惰性：SSR 图里被 import 也不会在服务端创建）。 */

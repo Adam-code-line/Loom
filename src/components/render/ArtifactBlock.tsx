@@ -109,7 +109,11 @@ export function ArtifactBlock({ block }: { block: ArtifactBlockT }) {
 
       <div className="p-4">
         {spec ? (
-          spec.render({ payload: block.payload })
+          // 同 ComponentBlock：spec 产物不可控，兜底壳把溢出转横向滚动，
+          // 而不是被外层 overflow-hidden 静默裁掉（内容会看得见、滚得到）。
+          <div className="w-full min-w-0 overflow-x-auto">
+            {spec.render({ payload: block.payload })}
+          </div>
         ) : pageBlocks.length > 0 ? (
           <div className="space-y-2">
             {pageBlocks.map((node) => (
@@ -135,8 +139,8 @@ export function ArtifactBlock({ block }: { block: ArtifactBlockT }) {
               {block.blockKind}
             </code>
             <div className="mt-1 text-xs">
-              在 <code className="font-mono">src/extensions/blocks/</code> 下新增同名
-              BlockSpec 即可启用。
+              在 <code className="font-mono">src/extensions/blocks/</code>{" "}
+              下新增同名 BlockSpec 即可启用。
             </div>
           </div>
         )}

@@ -13,9 +13,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  blockToFence,
   blocksFingerprint,
   bnBlocksToDoc,
   contentToBnBlocks,
+  fencePayload,
   getDocEditor,
   LOOM_BLOCK_TYPE,
   splitDocSegments,
@@ -137,5 +139,36 @@ describe("contentToBnBlocks → bnBlocksToDoc（往返）", () => {
     const idsA = JSON.stringify(contentToBnBlocks(editor, content).map((x) => x.id));
     const idsB = JSON.stringify(contentToBnBlocks(editor, content).map((x) => x.id));
     expect(idsA).not.toBe(idsB);
+  });
+
+  it("blockToFence：表单保存的载荷能重建围栏（blockToFence 的逆），且元字段不进围栏", () => {
+    const fence = blockToFence({
+      kind: "chart",
+      id: "blk_chart_12",
+      chartType: "bar",
+      data: [{ v: 1 }],
+    } as never);
+    expect(fence.startsWith("```chart\n")).toBe(true);
+    expect(fence.endsWith("\n```")).toBe(true);
+    // 运行时 id 不该写进围栏（fencePayload 剥掉 kind/id，这里对称）。
+    expect(fence).not.toContain("blk_chart_12");
+    // 逆操作回到同一载荷——表单保存 → raw → 再解析，一圈不丢字段。
+    expect(fencePayload(fence)).toEqual({ chartType: "bar", data: [{ v: 1 }] });
+  });
+
+  it("表单保存链路：raw 同步重建后序列化输出的是新配置（防数据消失回归）", () => {
+    const content = `## 复盘\n\n${CHART_FENCE}`;
+    const blocks = contentToBnBlocks(editor, content);
+    const loom = blocks.find((b) => b.type === LOOM_BLOCK_TYPE)!;
+    // 模拟 BlockEditPanel 保存：data 与 raw 一起 updateBlock（组件 onSave 的做法）。
+    const next = { chartType: "line", data: [{ v: 9 }] } as unknown as Record<string, unknown>;
+    (loom as unknown as { props: Record<string, unknown> }).props = {
+      kind: "chart",
+      data: JSON.stringify(next),
+      raw: blockToFence({ kind: "chart", id: "x", ...next } as never),
+    };
+    const out = bnBlocksToDoc(editor, blocks);
+    expect(out).toContain('"chartType": "line"');
+    expect(out).not.toContain('"chartType": "bar"');
   });
 });

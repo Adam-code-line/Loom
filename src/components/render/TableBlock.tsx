@@ -35,18 +35,12 @@ export function TableBlock({ block }: { block: TableBlockT }) {
     return [...seen];
   }, [columns, data]);
 
-  if (!Array.isArray(data) || data.length === 0) {
-    return (
-      <div className="my-3 rounded-xl border border-dashed border-foreground/15 bg-card p-6 text-sm text-muted-foreground">
-        {title && <div className="mb-1 font-medium text-foreground">{title}</div>}
-        表格没有数据
-      </div>
-    );
-  }
-
   // 排序只在前端做：展示顺序不该改动消息里的原始数据。
+  // ⚠️ 必须在下方条件 return 之前调用：data 空与非空切换时 hook 数量
+  // 一旦变化，React 直接报 "Rendered fewer hooks than expected"（实测故障：
+  // 表单把表格数据改成空再改回来就崩）。
   const rows = useMemo(() => {
-    const list = [...data];
+    const list = [...(data ?? [])];
     if (!sort) return list;
     const { key, dir } = sort;
     return list.sort((a, b) => {
@@ -60,6 +54,15 @@ export function TableBlock({ block }: { block: TableBlockT }) {
       return dir === "asc" ? cmp : -cmp;
     });
   }, [data, sort]);
+
+  if (!Array.isArray(data) || data.length === 0) {
+    return (
+      <div className="my-3 rounded-xl border border-dashed border-foreground/15 bg-card p-6 text-sm text-muted-foreground">
+        {title && <div className="mb-1 font-medium text-foreground">{title}</div>}
+        表格没有数据
+      </div>
+    );
+  }
 
   /** 点表头：同一列在 升 → 降 → 取消 之间循环。 */
   function toggleSort(key: string) {

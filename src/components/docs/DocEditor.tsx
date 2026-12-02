@@ -13,7 +13,6 @@ import { mascotSend } from "@/lib/mascot/store";
 
 import { DocComments, useDocComments, type CommentItem } from "./DocComments";
 import {
-  appendBlock,
   deleteBlock,
   insertBlockAfter,
   insertableBlocks,
@@ -23,7 +22,6 @@ import {
 
 import { DocBlock } from "./DocBlock";
 import { DocHistory as DocHistoryPanel } from "./DocHistory";
-import { InsertBlockMenu } from "./InsertBlockMenu";
 import { MarkdownSourceEditor } from "./MarkdownSourceEditor";
 import { useDocumentEditor } from "./useDocumentEditor";
 
@@ -37,7 +35,8 @@ const BlockNoteDocEditor = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="mt-4 flex h-[min(70vh,560px)] items-center justify-center rounded-xl border border-foreground/12 bg-card">
+      // 与编辑面同款"沉浸式"占位：无卡片壳，只留一个轻指示。
+      <div className="mt-4 flex min-h-[200px] items-center justify-center">
         <Loader2 className="size-4 animate-spin text-muted-foreground" />
       </div>
     ),
@@ -388,14 +387,17 @@ export function DocEditor({
                 </button>
               </>
             ) : null}
-            {/* 这里语义是"加到文末"；正文里输入 / 直接弹菜单（P2 主路径）。 */}
-            <InsertBlockMenu
-              onPick={(entry) => commit(appendBlock(content, entry.markdown), "insert")}
-            />
+            {/* BlockNote 主路径不再挂「插入块」：它只能追加到文末、语义重复，
+                且它的 appendBlock → content 改写会触发外部同步回环。正文里
+                输入 / （中文菜单）在光标位置插入，才是原生且正确的入口。 */}
 
             {/* 源码模式收进"更多"（方案 §9 拍板：定位是修复出口，
                 不与主编辑路径并排抢注意力）。 */}
-            <SourceModeMenu active={sourceMode} onToggle={toggleSourceMode} />
+            <SourceModeMenu
+              active={sourceMode}
+              onToggle={toggleSourceMode}
+              blocksCount={blocks.length}
+            />
           </div>
         ) : null}
 
@@ -424,10 +426,7 @@ export function DocEditor({
               ) : null}
             </button>
           ) : null}
-          {/* 块数从当前内容实时数：首屏那份是服务端算的，编辑一次就不准了。 */}
-          {!sourceMode ? (
-            <span className="text-[11px] text-muted-foreground">{blocks.length} 块</span>
-          ) : null}
+          {/* 块数（视觉对齐 B 档）：常驻像调试信息，收进「更多」菜单。 */}
           <DocHistoryPanel
             docId={docId}
             content={content}
@@ -571,7 +570,15 @@ export function DocEditor({
  * "更多"菜单（P2 §9 拍板）：源码模式收进来，定位是修复出口——
  * 块渲染不出来 / 想看原文时才进，不与主编辑路径并排抢注意力。
  */
-function SourceModeMenu({ active, onToggle }: { active: boolean; onToggle: () => void }) {
+function SourceModeMenu({
+  active,
+  onToggle,
+  blocksCount,
+}: {
+  active: boolean;
+  onToggle: () => void;
+  blocksCount: number;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
@@ -593,6 +600,10 @@ function SourceModeMenu({ active, onToggle }: { active: boolean; onToggle: () =>
           className="panel-pop absolute left-0 top-8 z-30 w-52 rounded-lg border border-foreground/12 bg-card py-1 shadow-panel-lg"
           onMouseLeave={() => setOpen(false)}
         >
+          {/* 块数从工具栏搬来：要看的时刻在这（排查渲染问题时），不必常驻。 */}
+          <p className="border-b border-foreground/[0.06] px-3 pb-1.5 pt-0.5 text-[10px] text-muted-foreground/70">
+            当前 {blocksCount} 块
+          </p>
           <button
             type="button"
             onClick={() => {

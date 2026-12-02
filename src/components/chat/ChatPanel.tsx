@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { PanelLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
 import { LogoMark } from "@/components/brand/Logo";
 import { HeaderUserArea } from "@/components/auth/HeaderUserArea";
+import { cn } from "@/lib/utils";
 import {
   conversationKey,
   fetchConversation,
@@ -27,6 +28,7 @@ import { MessageList } from "./MessageList";
 import { InputBar } from "./InputBar";
 import { EmptyState } from "./EmptyState";
 import { ChatSidebar } from "./ChatSidebar";
+import { ChatDocSidebar } from "./ChatDocSidebar";
 import {
   BlockContextProvider,
   type BlockContextValue,
@@ -43,6 +45,9 @@ import type { MessageImage } from "@/lib/extensions/types";
 
 /** 桌面端侧边栏展开状态的本地存储键。 */
 const SIDEBAR_STORAGE_KEY = "loom:chat-sidebar-open";
+
+/** 桌面端文档侧栏展开状态的本地存储键。 */
+const DOC_SIDEBAR_STORAGE_KEY = "loom:chat-doc-sidebar-open";
 
 /**
  * ChatStream 上报给外层的值。
@@ -357,16 +362,31 @@ function ChatPanelInner({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
+  // 文档侧栏（右侧）：默认展开——它就是"看对话时顺手查文档"的工作台；
+  // 用户收起过一次就尊重选择。同样只在挂载后读，避免 SSR 首帧不一致。
+  const [docSidebarOpen, setDocSidebarOpen] = useState(true);
+  const [mobileDocSidebarOpen, setMobileDocSidebarOpen] = useState(false);
+
   useEffect(() => {
     const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
     if (stored !== null) setSidebarOpen(stored === "1");
+    const storedDoc = window.localStorage.getItem(DOC_SIDEBAR_STORAGE_KEY);
+    if (storedDoc !== null) setDocSidebarOpen(storedDoc === "1");
   }, []);
 
   useEffect(() => {
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarOpen ? "1" : "0");
   }, [sidebarOpen]);
 
+  useEffect(() => {
+    window.localStorage.setItem(DOC_SIDEBAR_STORAGE_KEY, docSidebarOpen ? "1" : "0");
+  }, [docSidebarOpen]);
+
   const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+  const closeMobileDocSidebar = useCallback(
+    () => setMobileDocSidebarOpen(false),
+    [],
+  );
 
   // 消息流上报上来的值（标题 / 保存状态 / 用量）。
   const [meta, setMeta] = useState<StreamMeta>(EMPTY_META);
@@ -448,11 +468,11 @@ function ChatPanelInner({
             </span>
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            {/* 保存状态：只有落库的会话才需要提示，新建未落库时不显示，
-                避免"已保存"出现在其实还没有任何记录的时刻。 */}
-            {meta.conversationId ? (
+            {/* 保存状态：只在"保存中"这一瞬态才出现。"已保存"是常驻文案，
+                容易被误解成"已存成文档"（那是右边的转文档按钮），平时不占地方。 */}
+            {meta.saving ? (
               <span className="hidden text-[11px] text-muted-foreground sm:inline">
-                {meta.saving ? "保存中…" : "已保存"}
+                保存中…
               </span>
             ) : null}
             {/* 整会话转文档：会话落库后才有意义（/c/new 早期没有 id 可指）。 */}
@@ -471,10 +491,36 @@ function ChatPanelInner({
         </div>
       </header>
 
-      {/* 主体：左侧历史侧边栏 + 右侧对话区。
+      {/* 主体：左侧历史侧边栏 + 右侧对话区 + 右缘文档侧栏。
           用 min-h-0 让子级能真正滚动——否则 flex 子项会按内容撑高，
           消息流溢出到页面外而不是在自己的容器里滚。 */}
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        {/* 文档侧栏开关：右缘垂直居中的浮动手柄（不占顶栏、不挡正文）。
+            桌面收起时出现，点开展开；展开后收进侧栏头部的收起按钮。
+            窄屏永远显示：点开右侧抽屉。 */}
+        <button
+          type="button"
+          onClick={() => setMobileDocSidebarOpen(true)}
+          title="打开文档侧栏"
+          className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-foreground/[0.08] bg-card p-1.5 text-muted-foreground shadow-panel transition hover:text-foreground lg:hidden"
+        >
+          <span className="sr-only">打开文档侧栏</span>
+          <PanelRight className="size-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setDocSidebarOpen(true)}
+          title="展开文档侧栏"
+          className={cn(
+            "absolute right-0 top-1/2 z-20 hidden -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-foreground/[0.08] bg-card p-1.5 text-muted-foreground shadow-panel transition hover:text-foreground",
+            // 展开后手柄让位给侧栏头部的收起按钮，不能两层叠着。
+            docSidebarOpen ? "lg:hidden" : "lg:flex",
+          )}
+        >
+          <span className="sr-only">展开文档侧栏</span>
+          <PanelRight className="size-4" />
+        </button>
+
         <ChatSidebar
           open={sidebarOpen}
           mobileOpen={mobileSidebarOpen}
@@ -498,6 +544,15 @@ function ChatPanelInner({
           model={model}
           supportsTools={supportsTools}
           onMetaChange={onMetaChange}
+        />
+
+        {/* 右侧文档侧栏：目录 + 内嵌预览 + 引用/拖拽进输入框。
+            形态与左侧历史栏对称；在 ChatStream 外面，不随对话切换重挂。 */}
+        <ChatDocSidebar
+          open={docSidebarOpen}
+          mobileOpen={mobileDocSidebarOpen}
+          onCloseMobile={closeMobileDocSidebar}
+          onCollapse={() => setDocSidebarOpen(false)}
         />
       </div>
     </div>

@@ -79,7 +79,9 @@ export function ChatSidebar({
     <>
       <aside
         className={cn(
-          "hidden shrink-0 overflow-hidden bg-card transition-[width] duration-300 ease-out lg:flex lg:flex-col",
+          // relative 必须有（理由同 ChatDocSidebar）：收起时防内部绝对定位
+          // 元素的包含块穿透到上层，被 overflow-hidden 漏出页面。
+          "relative hidden shrink-0 overflow-hidden bg-card transition-[width] duration-300 ease-out lg:flex lg:flex-col",
           "motion-reduce:transition-none",
           open
             ? "w-72 border-r border-foreground/[0.08]"

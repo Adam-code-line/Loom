@@ -1,0 +1,512 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  ExternalLink,
+  FileText,
+  GripVertical,
+  Inbox,
+  Loader2,
+  PanelRightClose,
+  Quote,
+  Search,
+  X,
+} from "lucide-react";
+
+import { formatRelativeTime } from "@/lib/format";
+import {
+  documentKey,
+  documentsKey,
+  fetchDocument,
+  fetchDocuments,
+} from "@/lib/queries/documents";
+import { scanBlockSpans } from "@/lib/chat/blocks-parser";
+import { Markdown } from "@/lib/chat/markdown";
+import { buildDocCiteDraft } from "@/lib/chat/doc-cite";
+import { emitInputInject } from "@/lib/chat/input-inject";
+import type { DocSummary } from "@/lib/documents/types";
+
+/**
+ * 文档侧栏内容：目录列表 + 内嵌预览。
+ *
+ * 与 SidebarContent 同一条分工：这里只管"取数 + 渲染"，出现形态
+ * （桌面常驻右栏 / 窄屏抽屉）由 ChatDocSidebar 决定。
+ *
+ * 数据走 Query 缓存：列表与详情都不随对话切换重挂（侧栏在 ChatStream
+ * 外面），缓存命中就不重复请求；搜索走服务端 `GET /api/documents?q=`
+ * （分词检索 + 权限谓词都在服务端），不自己在前端过滤。
+ *
+ * 「引用」不直接发送：把预设草稿塞进输入框等用户确认——与块的追问
+ * （draft 通道）同一产品语义，发送权在用户手里。
+ */
+
+/** 预览正文最多渲染多少块：侧栏是速查不是全文阅读，超出的提示去文档页看。 */
+const PREVIEW_SPAN_LIMIT = 60;
+
+/** 复制成功提示的停留时长。 */
+const COPIED_RESET_MS = 1500;
+
+export function DocSidebarContent({
+  onClose,
+  onCollapse,
+}: {
+  /** 显示关闭按钮时（仅窄屏抽屉）的回调。 */
+  onClose?: () => void;
+  /** 桌面端头部「收起」按钮的回调；不传则不显示（窄屏抽屉用 onClose）。 */
+  onCollapse?: () => void;
+}) {
+  const [queryInput, setQueryInput] = useState("");
+  // 防抖后的关键词：输入不抖着打接口，300ms 与主流搜索框一致。
+  const [keyword, setKeyword] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(queryInput), 300);
+    return () => window.clearTimeout(timer);
+  }, [queryInput]);
+
+  const listQuery = useQuery({
+    queryKey: documentsKey(keyword),
+    queryFn: ({ signal }) => fetchDocuments(keyword, signal),
+  });
+  const docs = listQuery.data ?? [];
+
+  const docQuery = useQuery({
+    queryKey: documentKey(selectedId ?? ""),
+    queryFn: ({ signal }) => fetchDocument(selectedId ?? "", signal),
+    enabled: Boolean(selectedId),
+  });
+  const doc = docQuery.data ?? null;
+
+  const spans = useMemo(
+    () => (doc ? scanBlockSpans(doc.content) : []),
+    [doc],
+  );
+  const truncated = spans.length > PREVIEW_SPAN_LIMIT;
+  const visibleSpans = truncated ? spans.slice(0, PREVIEW_SPAN_LIMIT) : spans;
+
+  /** 复制 + 短暂的"已复制"反馈。失败静默（剪贴板被拒是浏览器策略问题，不打断）。 */
+  const copyText = useCallback(async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, COPIED_RESET_MS);
+    } catch {
+      // 不打断：用户仍可以选中正文手动复制。
+    }
+  }, []);
+
+  /** 引用进输入框（等用户确认，不发送）。 */
+  const cite = useCallback((title: string, blockText?: string) => {
+    emitInputInject(buildDocCiteDraft(title, blockText));
+  }, []);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* 顶部：标题 + 关闭（仅窄屏抽屉） */}
+      <div className="shrink-0 border-b border-foreground/[0.07] p-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            我的文档
+          </span>
+          <div className="flex items-center gap-0.5">
+            {onCollapse ? (
+              <button
+                type="button"
+                onClick={onCollapse}
+                title="收起文档侧栏"
+                className="rounded-md p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+              >
+                <span className="sr-only">收起文档侧栏</span>
+                <PanelRightClose className="size-3.5" />
+              </button>
+            ) : null}
+            {onClose ? (
+              <button
+                type="button"
+                onClick={onClose}
+                title="关闭文档侧栏"
+                className="rounded-md p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+              >
+                <span className="sr-only">关闭文档侧栏</span>
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="relative mt-2">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={queryInput}
+            onChange={(e) => setQueryInput(e.target.value)}
+            placeholder="搜索文档"
+            className="w-full rounded-lg border border-foreground/12 bg-background/60 py-1.5 pl-7 pr-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60"
+          />
+        </div>
+      </div>
+
+      {selectedId ? (
+        <DocPreview
+          doc={doc}
+          loading={docQuery.isPending}
+          error={docQuery.error?.message ?? null}
+          spans={visibleSpans}
+          truncated={truncated}
+          copiedKey={copiedKey}
+          onCopy={copyText}
+          onCite={cite}
+          onBack={() => setSelectedId(null)}
+        />
+      ) : (
+        <DocList
+          docs={docs}
+          loading={listQuery.isPending}
+          error={listQuery.error?.message ?? null}
+          keyword={keyword}
+          copiedKey={copiedKey}
+          onCopy={copyText}
+          onCite={cite}
+          onOpen={setSelectedId}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ---------- 目录列表 ---------- */
+
+function DocList({
+  docs,
+  loading,
+  error,
+  keyword,
+  copiedKey,
+  onCopy,
+  onCite,
+  onOpen,
+}: {
+  docs: DocSummary[];
+  loading: boolean;
+  error: string | null;
+  keyword: string;
+  copiedKey: string | null;
+  onCopy: (key: string, text: string) => Promise<void>;
+  onCite: (title: string) => void;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+      {loading && docs.length === 0 ? (
+        <p className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" />
+          加载中…
+        </p>
+      ) : null}
+
+      {error ? (
+        <p className="mx-2 mt-1 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-[11px] text-destructive">
+          {error}
+        </p>
+      ) : null}
+
+      {!loading && docs.length === 0 ? (
+        <div className="px-2 py-3 text-xs text-muted-foreground">
+          {keyword.trim() ? (
+            <p>没有匹配的文档</p>
+          ) : (
+            <p>
+              还没有文档。
+              <Link
+                href="/docs"
+                className="text-primary underline-offset-2 hover:underline"
+              >
+                去文档页看看
+              </Link>
+              ，或把对话里的回答「存为文档」。
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      <ul className="mt-1 space-y-0.5">
+        {docs.map((item) => (
+          <DocRow
+            key={item.id}
+            item={item}
+            copied={copiedKey === `row:${item.id}`}
+            onCite={() => onCite(item.title)}
+            onCopy={() => void onCopy(`row:${item.id}`, item.excerpt)}
+            onOpen={() => onOpen(item.id)}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * 目录里的一行：点击进内嵌预览，悬停给出「引用」。
+ *
+ * 摘要（excerpt）是服务端从正文算好的纯文本前 140 字——「根据现有文档
+ * 快速提问」多数时候引一句摘要就够，不用先打开预览。
+ */
+function DocRow({
+  item,
+  copied,
+  onCite,
+  onCopy,
+  onOpen,
+}: {
+  item: DocSummary;
+  copied: boolean;
+  onCite: () => void;
+  onCopy: () => void;
+  onOpen: () => void;
+}) {
+  return (
+    <li className="group/item relative flex items-start gap-2 rounded-lg px-2.5 py-2 transition-colors hover:bg-muted/50">
+      <button
+        type="button"
+        onClick={onOpen}
+        title="预览这份文档"
+        className="flex min-w-0 flex-1 items-start gap-2 text-left"
+      >
+        {item.inbox ? (
+          <Inbox className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+        ) : (
+          <FileText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs font-medium text-foreground">
+            {item.title}
+          </span>
+          <span className="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">
+            {item.excerpt || "（还没有正文）"}
+          </span>
+        </span>
+        <span className="shrink-0 pt-0.5 text-[10px] text-muted-foreground/70">
+          {formatRelativeTime(item.updatedAt)}
+        </span>
+      </button>
+
+      {/* 悬停操作：引用整份（草稿进输入框）/ 复制摘要。 */}
+      <span className="absolute right-1.5 top-1.5 flex items-center gap-0.5 rounded-md border border-foreground/[0.08] bg-card p-0.5 opacity-0 shadow-panel transition-opacity group-hover/item:opacity-100 focus-within:opacity-100">
+        <button
+          type="button"
+          onClick={onCite}
+          title="引用这份文档提问（填进输入框）"
+          className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+        >
+          <span className="sr-only">引用这份文档提问</span>
+          <Quote className="size-3" />
+        </button>
+        <button
+          type="button"
+          onClick={onCopy}
+          title="复制摘要"
+          className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+        >
+          <span className="sr-only">复制摘要</span>
+          {copied ? (
+            <Check className="size-3 text-brand" />
+          ) : (
+            <Copy className="size-3" />
+          )}
+        </button>
+      </span>
+    </li>
+  );
+}
+
+/* ---------- 内嵌预览 ---------- */
+
+function DocPreview({
+  doc,
+  loading,
+  error,
+  spans,
+  truncated,
+  copiedKey,
+  onCopy,
+  onCite,
+  onBack,
+}: {
+  doc: {
+    id: string;
+    title: string;
+    content: string;
+  } | null;
+  loading: boolean;
+  error: string | null;
+  spans: ReturnType<typeof scanBlockSpans>;
+  truncated: boolean;
+  copiedKey: string | null;
+  onCopy: (key: string, text: string) => Promise<void>;
+  onCite: (title: string, blockText?: string) => void;
+  onBack: () => void;
+}) {
+  if (loading || (!doc && !error)) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-xs text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" />
+        加载中…
+      </div>
+    );
+  }
+
+  if (error || !doc) {
+    return (
+      <div className="min-h-0 flex-1 px-3 py-3">
+        <p className="rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-[11px] text-destructive">
+          {error ?? "文档加载失败"}
+        </p>
+        <button
+          type="button"
+          onClick={onBack}
+          className="mt-2 text-xs text-muted-foreground transition hover:text-foreground"
+        >
+          返回列表
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {/* 预览头：返回 + 标题 + 去文档页 + 整份操作 */}
+      <div className="shrink-0 border-b border-foreground/[0.07] px-2 py-2">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onBack}
+            title="返回文档列表"
+            className="rounded-md p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+          >
+            <span className="sr-only">返回文档列表</span>
+            <ArrowLeft className="size-3.5" />
+          </button>
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground" title={doc.title}>
+            {doc.title}
+          </span>
+          <Link
+            href={`/docs/${doc.id}`}
+            title="在文档页打开（可编辑）"
+            className="rounded-md p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+          >
+            <span className="sr-only">在文档页打开</span>
+            <ExternalLink className="size-3.5" />
+          </Link>
+        </div>
+        <div className="mt-1.5 flex items-center gap-1.5 px-1">
+          <button
+            type="button"
+            onClick={() => onCite(doc.title)}
+            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-[11px] text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+          >
+            <Quote className="size-3" />
+            引用提问
+          </button>
+          <button
+            type="button"
+            onClick={() => void onCopy(`doc:${doc.id}`, doc.content)}
+            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-[11px] text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+          >
+            {copiedKey === `doc:${doc.id}` ? (
+              <>
+                <Check className="size-3 text-brand" />
+                已复制
+              </>
+            ) : (
+              <>
+                <Copy className="size-3" />
+                复制全文
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* 正文：按块渲染，块可拖拽进输入框，悬停出现 复制/引用。 */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        {spans.length === 0 ? (
+          <p className="px-2 py-3 text-xs text-muted-foreground">
+            这份文档还没有正文。
+          </p>
+        ) : null}
+        {spans.map((span, index) => {
+          const raw = span.raw.trim();
+          const key = `${span.kind}:${span.start}`;
+          return (
+            <div
+              key={key}
+              className="group/block relative rounded-lg px-1 py-1 transition-colors hover:bg-muted/30"
+            >
+              {/* 拖拽把手：拖进输入框即插入这段原文（markdown 保真）。
+                  把手单独可拖而不是整块 draggable——否则正文文字没法选中复制。 */}
+              <span
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("text/plain", raw);
+                  e.dataTransfer.effectAllowed = "copy";
+                }}
+                title="拖到输入框插入这段内容"
+                className="absolute -left-1.5 top-2 hidden cursor-grab rounded border border-foreground/[0.08] bg-card p-0.5 text-muted-foreground shadow-panel group-hover/block:block active:cursor-grabbing"
+              >
+                <GripVertical className="size-3" />
+                <span className="sr-only">拖拽这段内容到输入框</span>
+              </span>
+
+              {/* 悬停操作条：复制 / 引用（草稿进输入框）。 */}
+              <span className="absolute right-1 top-1 z-10 hidden items-center gap-0.5 rounded-md border border-foreground/[0.08] bg-card p-0.5 shadow-panel group-hover/block:flex">
+                <button
+                  type="button"
+                  onClick={() => void onCopy(key, raw)}
+                  title="复制这段"
+                  className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+                >
+                  <span className="sr-only">复制这段</span>
+                  {copiedKey === key ? (
+                    <Check className="size-3 text-brand" />
+                  ) : (
+                    <Copy className="size-3" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCite(doc.title, raw)}
+                  title="引用这段提问（填进输入框）"
+                  className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+                >
+                  <span className="sr-only">引用这段提问</span>
+                  <Quote className="size-3" />
+                </button>
+              </span>
+
+              <Markdown source={raw} />
+            </div>
+          );
+        })}
+        {truncated ? (
+          <p className="px-2 py-2 text-[11px] text-muted-foreground">
+            正文较长，只预览前 {PREVIEW_SPAN_LIMIT} 块——
+            <Link
+              href={`/docs/${doc.id}`}
+              className="text-primary underline-offset-2 hover:underline"
+            >
+              去文档页查看全文
+            </Link>
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}

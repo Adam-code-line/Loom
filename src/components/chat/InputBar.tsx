@@ -11,6 +11,10 @@ import {
   MAX_IMAGES_PER_MESSAGE,
   MAX_IMAGE_BYTES,
 } from "@/lib/chat/image-context";
+import {
+  insertTextInto,
+  subscribeInputInject,
+} from "@/lib/chat/input-inject";
 
 /**
  * 底部输入栏：**一体化 composer**（不再套浅灰横条）。
@@ -109,6 +113,43 @@ export function InputBar({
     }
     taRef.current?.focus();
   }, [draft]);
+
+  // 文档侧栏等的「引用」注入（不在 ChatStream 子树的组件走事件总线，
+  // 见 input-inject.ts）：填进输入框等用户确认，不自动发送。
+  useEffect(() => {
+    const unsubscribe = subscribeInputInject((inject) => {
+      setText((prev) => {
+        const base = prev.trim();
+        return base ? `${base}\n\n${inject.text}` : inject.text;
+      });
+      taRef.current?.focus();
+    });
+    return unsubscribe;
+  }, []);
+
+  /** 拖放：接收 text/plain（文档侧栏拖拽的块原文），插到光标处。 */
+  const onDragOverText = useCallback(
+    (e: React.DragEvent<HTMLTextAreaElement>) => {
+      if (e.dataTransfer.types.includes("text/plain")) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }
+    },
+    [],
+  );
+
+  const onDropText = useCallback(
+    (e: React.DragEvent<HTMLTextAreaElement>) => {
+      const dropped = e.dataTransfer.getData("text/plain");
+      if (!dropped) return;
+      e.preventDefault();
+      const ta = e.currentTarget;
+      const caret = ta.selectionStart ?? ta.value.length;
+      setText((prev) => insertTextInto(prev, dropped, caret).value);
+      taRef.current?.focus();
+    },
+    [],
+  );
 
   /** 把新图片挂进待发送区；超限的丢弃并给一句提示。 */
   const addImages = useCallback((incoming: MessageImage[]) => {
@@ -217,6 +258,8 @@ export function InputBar({
               value={text}
               onChange={(e) => setText(e.target.value)}
               onPaste={onPaste}
+              onDragOver={onDragOverText}
+              onDrop={onDropText}
               onFocus={() => mascotSend("INPUT_FOCUS")}
               onBlur={() => mascotSend("INPUT_BLUR")}
               onKeyDown={(e) => {

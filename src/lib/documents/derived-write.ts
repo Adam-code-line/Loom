@@ -36,7 +36,8 @@ export async function updateDocumentDerived(
   );
   if (entries.length === 0) return false;
   const sets = Prisma.join(
-    entries.map(([key, value]) => Prisma.sql(`"${key}" = ${value}`)),
+    // 列名不能参数化，只能 raw 拼进 SQL——key 已被上面的白名单滤过，安全。
+    entries.map(([key, value]): Prisma.Sql => Prisma.sql`${Prisma.raw(`"${key}"`)} = ${value}`),
   );
   const updated = await prisma.$executeRaw`UPDATE "Document" SET ${sets} WHERE "id" = ${docId}`;
   return updated > 0;

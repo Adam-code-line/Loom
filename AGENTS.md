@@ -34,8 +34,9 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 ③ 上下文的关联胜过上下文的切换。权威出处：`docs/智库理念与LLM-Wiki融合.md`
 （含 LLM Wiki 与 RAG 的互补架构、已拍板决策、落地路径 §七）。
 
-五阶段路线：一、富渲染对话 ✅ → 二、文档载体 ✅ → 三、自托管底座 🔶 →
-四、上下文语义 ✅（P0–P2）→ 五、团队协作 🔜（方案见 `docs/团队协作方案.md`）。
+六阶段路线：一、富渲染对话 ✅ → 二、文档载体 ✅ → 三、自托管底座 🔶（登录/隔离/演示已落地）→
+四、上下文语义 ✅（P0–P2 + 智库 P0–P3）→ 五、团队协作 🔶（P0 共享 ACL + P1 评论/活动流）→
+六、Agent 编排 🔜（方案见 `docs/Agent编排方案.md`）。
 
 最重要的四条规矩（违反了会出真故障）：
 
@@ -60,12 +61,12 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 | 校验 | Zod 4（4.6） | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生。JSON Schema 出口用原生 `z.toJSONSchema()`（128 行手写包装器已随 2026-11-08 升级删除，见 `docs/上线前准备方案.md` §7.1）。**写 schema 必须用 zod 4 语法**：`z.record` 双参必填、表单派生走 `def.type` / `def.entries` / `z.toJSONSchema` 等公共 API，禁止 `_def.typeName` 这类 zod 3 私有内部 |
 | LLM | 自研 Provider 层：OpenAI-compatible REST 适配，覆盖任意网关 | Vercel AI SDK 3 与 `@ai-sdk/*` 是脚手架遗留的 0-import 死依赖，已于 2026-11-08 移除（同 §7.1），不要在代码里重新引入 |
 | Embedding | **Ollama 自托管**（OpenAI-兼容 `/v1/embeddings` 端点，自写 fetch，**不引 SDK**） | 本地配 `nomic-embed-text` / `bge-m3`；配置 `CUSTOM_OPENAI_EMBEDDING_URL/MODEL/DIM`（云端 OpenAI 兼容网关同样可用）。**DIM 必须部署期定死**（换模型 = 全量重算，有幂等回填脚本）；向量主路 pgvector HNSW、降级进程内余弦。见 `docs/上下文系统实现记录.md` §3 |
-| 数据 | Prisma 5 + PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，`docker-compose.yml`） | 15 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` / `DocumentRevision` / `Folder` / `DocSnapshot`）。`DATABASE_URL` 在 `.env`（见 §8.5），指向 `localhost:5433`（避开 Windows 服务版 PG 的 5432）；缺省兜底 `localhost:5432/loom`（不含密码） |
+| 数据 | Prisma 5 + PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，`docker-compose.yml`） | 24 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` 系、共享/评论/活动流、`DocumentChunk` / `DocumentLink` 派生表）。`DATABASE_URL` 在 `.env`（见 §8.5），指向 `localhost:5433`（避开 Windows 服务版 PG 的 5432）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例（`artifacts/store.ts` 等）不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（901 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1096 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -105,7 +106,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，901 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，1096 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 ```
@@ -602,11 +603,12 @@ Prisma CLI 只读 `.env`，不读 `.env.local`（那是 Next 的约定）。放�
 ## 9. 当前状态
 
 **长期方向**：智库定位与三条理念见 §1；权威出处 `docs/智库理念与LLM-Wiki融合.md`。
-五阶段路线见 README「项目方向」——一（富渲染对话）、二（文档载体）、
-四（上下文语义 P0–P2：语义化 / 混合检索 / 注入对话）已完成，三（自托管底座）起步已落地，
-五（团队协作）**P0 已实施**（文档级共享 ACL + 统一可见性谓词，
-见 `docs/团队协作方案.md`），P1 评论/通知/presence 与 P2 实时同编未做。
-Wiki 编译层（AI 整理归档 / 主题页 / 文档体检）方向已拍板、未排期（理念文档 §七/§八）。
+六阶段路线见 README「项目方向」——一（富渲染对话）、二（文档载体）、
+四（上下文语义 P0–P2）已完成，三（自托管底座）登录/隔离/演示部署已落地，
+五（团队协作）**P0 共享 ACL + P1 评论/活动流已实施**（见 `docs/团队协作方案.md`，
+presence 与实时同编未做），六（Agent 编排）**方案已定稿、未动工**
+（`docs/Agent编排方案.md`：指令下发 / 提案签收 / 收件箱整理 / 体检 / 简报 / 主题页编译）。
+智库能力层 P0–P3 与感知层四阶段均已实施（`docs/智库实施方案.md`、`docs/智库可感知方案.md`）。
 新功能先过三条理念，再对号入座，别跳步。
 
 路线文档五个核心任务**全部完成**：块可交互 + 回流、就地编辑回写、工具产出块、表格/表单块、
@@ -673,6 +675,9 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/团队协作方案.md` | **阶段五方案（P0 已实施）**：文档级共享 ACL、统一可见性谓词（`lib/documents/access.ts`——**新增任何文档读路径必须过闸**，回归 verify/team-collab.test.ts）、评论/通知/presence、实时同编的触发条件。动共享/权限/团队前必读 |
 | `docs/定位与差异化.md` | 对外口径与阶段取舍依据：与 Outline/飞书的定位差异（AI 是第一作者、文档反哺 AI、权限对 AI 生效） |
 | `docs/智库理念与LLM-Wiki融合.md` | **三条产品理念的权威出处 + LLM Wiki 方向**（前置编译/长效沉淀/动态迭代/零检索查询，与现有 RAG 互补：RAG 管长尾、Wiki 管高频，§五 五操作与 Loom 对位、§七 落地路径、§八 已拍板决策）。做 AI 整理归档/主题页/文档相关联功能前必读 |
+| `docs/智库实施方案.md` | **智库能力层 P0–P3（已实施）**：主题页/索引页 docKind、QUERY 三级注入、`wiki_upsert` 整理进 Inbox、SAVE 段落去重并入、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱。动 `src/lib/wiki/*`、source 块、docKind 前必读 |
+| `docs/智库可感知方案.md` | **感知层四阶段（已实施）**：模板卡/状态行/演示种子、知识图谱 2D/3D、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入。动 `/docs/graph`、整理状态帧、导入管线前必读 |
+| `docs/Agent编排方案.md` | **阶段六方案（未动工）**：Agent 任务（指令）/ 提案 / 签收三层；`AgentTask`+`AgentProposal` 数据模型、worker 运行时、KB 工具面、四类任务（收件箱整理/体检/简报/主题页编译）、调度与预算、开源参考。**Agent 永不直接改定稿文档，只产提案** |
 | `docs/文档编辑器升级方案.md` | **动文档编辑面（DocEditor/源码模式/保存撤销）前必读**：P0 撤销与保存体感、P1 slash/拖拽、P2 BlockNote 换编辑面（markdown 单一事实来源不动，拍板记录与往返无损验收在内）；**方案未实施** |
 | `docs/块编辑方案.md` | **动块编辑/编辑表单前必读**：可编辑面（editSchema，"编辑面板给意图，追问给结构"）、保存 safeParse + diff + editValidate 兜底、面板锚定浮层与 panel-pop 动画、canvas 图元点选高亮与正交字段列表（P0–P2 已实施） |
 | `docs/块个性化定制方案.md` | 动块取色/默认值/偏好注入前先看（**方案未实施**）：BlockPrefs 模型、applyBlockDefaults 渲染合并、生成注入与快照冻结；含与用户个性化系统的合流点清单 |

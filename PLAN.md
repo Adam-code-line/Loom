@@ -1,306 +1,192 @@
-# Loom · 实施计划
+# Loom · 实施计划（v2：Agent 智库）
 
-> 多 LLM 对话 + 富渲染 + 可扩展的下一代 AI Chat 平台。
+> 本地自托管、Agent 驱动的个人/团队智库。
 > 项目位置：`D:\code\loom`
 >
-> **状态**：里程碑 1–6 已完成，里程碑 7（部署与端到端验收）待办。
-> 技术决策的来龙去脉见 `docs/技术难点与踩坑记录.md`。
+> **状态**：阶段一~四已完成；阶段五 P0（共享 ACL）与 P1 的评论/活动流已完成；
+> 阶段六（Agent 编排）方案已定稿、**未动工**（方案见 `docs/Agent编排方案.md`）。
+> 本文件取代 v1「AI 对话 + 富渲染平台」的里程碑记录（v1 历史见 git 与各 `docs/`）。
 
 ---
 
-## 0 · 项目背景
+## 0 · 定位
 
-从单一的"生成式 UI 工具"演进为"对话为入口的综合 AI Chat 平台"：
+**一句话**：对话是上下文的出生地，不是终点；Agent 在后台把知识库整理成体系，
+产出以"提案"交付，人签收。
 
-- **多 LLM**：OpenAI / Anthropic / Google Gemini / DeepSeek / 任意 OpenAI-兼容（火山、智谱、月暗、Ollama）
-- **富渲染**：AI 回复按"块协议"流式路由到 5 类渲染器（Markdown / 白名单 React 组件 / 图表 / Canvas / 工件落地页）
-- **可扩展**：组件、Provider、主题、工具全部走注册表 + 用户扩展点（`src/extensions/`），不碰框架代码
-- **工件精修**：完整落地页可在对话流中"提升为工件"，进入"对话 + 预览 + 检视器"工作台二次精修
-- **一键部署**：CloudStudio 完成上线
+```
+产生（对话）→ 沉淀（文档 / 主题页）→ 复用（三级注入）
+                     ↑                       │
+                     └── Agent 编排（整理 / 体检 / 编译 / 简报）── 提案 → 人签收
+```
+
+三个不可动摇的产品判断：
+
+1. **面向人的展示优先**——AI 的整理产物必须是能看、能点、能改的富渲染页面，
+   不是藏在向量库里的中间层；
+2. **上下文的单位是文档**——搜索、共享、权限、版本都以文档为边界；
+3. **关联由产品建立，不靠人维护**——相关文档、双链、图谱、体检报告都是"被看见的关联"。
+
+三条理念的权威出处与 LLM Wiki 架构见 `docs/智库理念与LLM-Wiki融合.md`。
 
 ---
 
-## 1 · 核心架构
+## 1 · 已落地盘点（2026-12-03）
 
-### 1.1 渲染管线（按实际实现修订）
-
-```
-用户输入 → ChatPanel（use-chat-stream：手写 NDJSON 消费，支持中断）
-        → /api/chat（Registry 取 Provider → streamChat → NDJSON 逐帧转发）
-        → 流式 delta → 客户端每帧重跑 parseBlocks 切块（O(n)，实测 < 1ms）
-        → BlockScheduler 按 kind 分发 → 五类块渲染器
-        → 若是 artifact 块 → 「提升为工件」→ 工作台
-        → 工作台编辑 → 检视器改 props → 预览实时重渲染
-```
-
-> 与最初设想的差异：未使用 Vercel AI SDK 的 `useChat` / `streamText`，
-> 而是"fetch + 手写 SSE 解析 + 统一 `StreamChunk`"——不与具体 SDK 耦合，
-> 接入新厂商只写一个工厂调用。代价与收益见技术难点记录 §3.1。
-
-### 1.2 关键技术决策
-
-| 决策 | 目的 | 状态 |
+| 能力 | 落地内容 | 关键文档 |
 | --- | --- | --- |
-| **运行时注册 vs 编译时导入** | 用户在 `src/extensions/` 添加 .tsx 立即生效，无需改 framework | 已完成 |
-| **BlockSpec 作为扩展锚点** | 每类块定义 `{kind, schema, render, summary}`，新块即新 kind | 已完成 |
-| **Provider 统一接口** | `{id, kind, listModels(), streamChat(), isConfigured?()}` | 已完成 |
-| **OpenAI-兼容兜底** | `createOpenAICompatibleProvider()` 工厂适配火山/智谱/月暗/Ollama 等 | 已完成 |
-| **主题即 Token** | CSS variables + Tailwind 字典，运行时切换 | 已完成 |
-| **检视器自动派生** | 组件 Zod schema → 检视器字段定义，免写表单 | 已完成 |
-| **流式块协议** | 围栏 + JSON，每帧整体重解析 + 校验失败静默降级为 markdown | 已完成 |
-| **content 唯一事实来源** | Block 表只是派生索引，解析规则升级后重放对齐 | 已完成 |
+| 块协议 + 富渲染对话 | 11 种块（markdown/chart/canvas/table/form/component/artifact/scene3d/source/whiteboard/degraded）、流式增量解析、块 id 跨帧稳定 | `docs/项目运作机制与块渲染管线.md` |
+| 工具产块 + 扩展机制 | `emit_*` / `describe_component` / `emit_component`、扩展包与能力门禁 | `docs/任务3-块由工具产出.md`、`docs/任务5-成功率与扩展包.md` |
+| 文档系统 P0–P2 | 定稿、可写编辑（乐观锁 409）、目录/标签/置顶/检索/版本 diff/导出/分享 | `docs/文档系统方案.md`、`docs/文档系统P2方案.md` |
+| 上下文语义 P0–P2 | 摘要/aiTags/docKind（人改冻结）、chunk + pgvector 混合检索、意图闸门 → 注入 → source 引用 | `docs/上下文系统设计.md`、`docs/上下文系统实现记录.md` |
+| 自托管底座 | 邮箱魔法链接登录、多用户隔离、Docker 化数据库、演示部署 | `docs/上线前准备方案.md`、`docs/自托管与SaaS部署方案.md` |
+| 团队协作 P0/P1 | 文档级共享 ACL + 统一可见性谓词（六条读路径过闸）、块级旁注评论 + @提及、活动流 | `docs/团队协作方案.md` |
+| 智库能力 P0–P3 | 主题页/索引页（docKind）、QUERY 三级注入、source 层级徽标、`wiki_upsert` 整理进 Inbox、SAVE 并入去重、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱 | `docs/智库实施方案.md` |
+| 智库可感知四阶段 | 模板卡 + 状态行 + 演示种子、知识图谱（2D/3D）、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入 | `docs/智库可感知方案.md` |
+| 工程底座 | pino 结构化事件（静默路径留痕）、Vitest 回归（1096 条）、演示 Provider | `docs/可观测性方案.md`、`docs/测试体系方案.md` |
 
 ---
 
-## 2 · 数据流图
+## 2 · 阶段六：Agent 编排（未实施）
 
-```mermaid
-flowchart TB
-  subgraph UI
-    Sched[BlockScheduler]
-    Blocks[Block Renderers]
-    Iframe[预览渲染]
-  end
-  subgraph Server
-    ChatAPI[/api/chat/]
-    ArtAPI[/api/artifacts/]
-    PubAPI[/api/publish/]
-  end
-  subgraph AI
-    Reg[Registry]
-    Prov[Provider 工厂]
-    LLM[(LLMs)]
-  end
-  subgraph Ext
-    ExB[src/extensions/blocks]
-    ExP[src/extensions/providers]
-    ExT[src/extensions/themes]
-  end
-  subgraph DB[(PostgreSQL)]
-    Tables[ModelConfig / Conversation / Message / Block / Artifact / Snapshot / Extension]
-  end
+方案与实施细节：`docs/Agent编排方案.md`。本节只记里程碑与验收口径。
 
-  UI <--> Server
-  ChatAPI --> Reg --> Prov --> LLM
-  Ext -.import 链加载.-> Reg
-  ExB -.schema 与 render.-> Sched
-  ExT -.tokens.-> Blocks
-  ExP -. provider 类型.-> Prov
-  UI --> Tables
-```
+目标：把"人肉逐次操作"升级为**指令下发 → 后台编排 → 提案签收**。
+核心不变量：**Agent 永不直接改定稿文档，只产出提案；人签收才落库。**
 
----
+### M6.0 · 文档对齐（本次）
 
-## 3 · 目录结构（实际）
+- [x] README 定位改为 Agent 智库；PLAN 重写为 v2；
+- [x] 新增 `docs/Agent编排方案.md`（诊断 / 架构 / 数据模型 / 运行时 / 工具面 / 分期）；
+- [x] AGENTS.md 文档索引登记。
 
-```
-D:\code\loom\
-├── PLAN.md / README.md / docs/              ← 文档（docs 为技术难点记录）
-├── package.json / tsconfig.json / next.config.mjs
-├── tailwind.config.ts / postcss.config.mjs / components.json
-├── .env.local.example                       ← 多供应商 Key 模板
-├── instrumentation.ts                       ← 启动钩子（注册表哨兵）
-├── prisma/
-│   └── schema.prisma                        ← 七张表
-├── data/app.db                              ← 旧 SQLite 文件（2026-10-30 起停用，保留作备份；现在用本机 PostgreSQL）
-└── src/
-    ├── app/
-    │   ├── layout.tsx / page.tsx            ← 首页（展示注册表统计）
-    │   ├── c/new + c/[conversationId]/      ← 对话主页
-    │   ├── workspace/new + workspace/[id]/  ← 工件精修工作台
-    │   ├── projects/page.tsx                ← 工件项目列表
-    │   ├── p/[shareId]/page.tsx             ← 公开分享（SSR 只读快照）
-    │   ├── settings/extensions/page.tsx     ← 扩展管理（内置/用户来源）
-    │   └── api/
-    │       ├── chat/route.ts                ← NDJSON 流式对话
-    │       ├── models/route.ts              ← 含 isConfigured 凭据状态
-    │       ├── extensions/route.ts
-    │       ├── conversations/ (+ [id]/, [id]/messages/)
-    │       ├── artifacts/ (+ [id]/)
-    │       └── publish/ (+ [shareId]/)
-    ├── components/
-    │   ├── ui/                              ← shadcn 基础组件
-    │   ├── chat/                            ← ChatPanel / MessageList / MessageBubble / InputBar / ModelSwitcher / UsageBadge / EmptyState
-    │   ├── render/                          ← BlockScheduler + Markdown/Chart/Canvas/Component/Artifact 五类渲染器
-    │   ├── blocks/                          ← 工件白名单区块（hero/features/gallery/stats/testimonial/faq/cta/footer + registry）
-    │   ├── workspace/                       ← WorkspaceShell / PreviewPane / Inspector / FieldControl / BlockLibrary / ArtifactChat / PublishControl / StatusBar
-    │   ├── preview/PreviewFrame.tsx
-    │   └── providers/                       ← QueryProvider（Query + devtools + IndexedDB 持久化）
-    ├── lib/
-    │   ├── query-client.ts                  ← QueryClient 工厂（**服务端 per-request**）+ 持久化常量
-    │   ├── queries/                         ← conversation.ts（客户端 fetch）/ conversation.server.ts（服务端查库）
-    │   ├── extensions/                      ← types / registry / loader / builtins / reset / metadata（扩展机制核心）
-    │   ├── llm/                             ← index / sse + providers/{openai, anthropic, google, deepseek, openai-compatible}
-    │   ├── chat/                            ← blocks-schema / blocks-parser / system-prompt / block-catalog / builtin-blocks / markdown / types
-    │   ├── artifacts/                       ← types / store / templates / themes / normalize / promote
-    │   ├── schema/inspector-fields.ts       ← 检视器字段 schema（表单自动派生）
-    │   ├── theme/tokens.ts                  ← 主题色唯一来源（蓝灰色阶 / 应用变量表 / 工件变量表 / 中性灰阶）
-    │   ├── hooks/                           ← use-chat-stream / use-conversation-sync
-    │   ├── db.ts / db-mappers.ts / api.ts / format.ts / utils.ts
-    ├── extensions/                          ← 用户扩展根（git tracked）
-    │   ├── blocks/                          ← 示例：pricing-card
-    │   ├── providers/                       ← 示例：离线演示 Provider（无 Key 时注册）
-    │   ├── themes/  tools/                  ← themes/ 当前仅占位（实际视觉走 lib/theme/tokens.ts）
-```
+验收：三份文档互链、与既有拍板不冲突；`npx tsc --noEmit` / `pnpm verify` 不受影响。
+
+### M6.1 · Agent 运行时地基
+
+- [ ] Prisma：`AgentTask` / `AgentProposal` 两张表 + 迁移；
+- [ ] `src/lib/agent/{types,queue,runner,prompts,tools}.ts`；
+- [ ] `scripts/agent-worker.ts` + `pnpm agent:worker`（dev 可内嵌 `LOOM_AGENT_INLINE=1`）；
+- [ ] `finish_task` 强制终态；预算（步数 / token / 超时 / 文档数）参数化；
+- [ ] `agent.*` 观测事件登记进 `LoomEvent`。
+
+验收：手工任务跑通"预计算 → 工具循环 → 提案落库 → 事件可查"；
+杀 worker 后 running 任务按租约回到 queued。
+
+### M6.2 · 收件箱整理 + 任务台 v1
+
+- [ ] `inbox_triage`（读 inbox 草稿 → 标签/目录/标题建议 + 重复提示）；
+- [ ] `/tasks` 任务台：待签收 / 运行中 / 建议条 / 归档；
+- [ ] 提案签收：new_doc / tag_suggestions / move 的接受与拒绝；
+- [ ] 模板卡（复用 WikiStarter 交互）。
+
+验收：10 篇草稿一次整理出提案，逐条接受后文档状态正确；签收率事件有数。
+
+### M6.3 · 文档体检 + 编辑提案签收
+
+- [ ] `lint_audit`：`lint.ts` 预计算注入 + 新规则（过时摘要 / 幽灵双链 / 空壳主题 / 重复主题）；
+- [ ] 《体检报告》提案文档；修复提案走 `propose_tags` / `propose_links` / `propose_edit`；
+- [ ] edit_doc 的 diff 审阅、`baseUpdatedAt` 复验、stale 状态与重跑；
+- [ ] 文档页"待签收提案"入口；活动流合流（有目标文档时）。
+
+验收：手工改文档使提案 stale；接受 edit 后版本抽屉出现「AI 提案转正」。
+
+### M6.4 · 每日简报 + 调度
+
+- [ ] `daily_brief`：近 N 天变更 + 未签收 + inbox → 《今日上下文》提案；
+- [ ] 建议条现算（inbox ≥ 5 / 体检到期 / 空壳主题）；
+- [ ] worker 定时器（每天 HH:mm / 每周 X HH:mm）+ `LOOM_AGENT_AUTO=0` 开关。
+
+验收：到点自动生成简报提案；空库日诚实输出"今日无新增"；关开关后不再触发。
+
+### M6.5 · 主题页编译（多步）
+
+- [ ] `wiki_compile`：聚类 → 大纲 → 分节综合 → 并入/新建主题页，每节带 sourceDocIds；
+- [ ] （可选）检索信号统计：反复命中的主题 → "建议编译"；
+- [ ] 与 `wiki_upsert` 轻形态并存（对话内一句话整理不变）。
+
+验收：3 篇同主题文档编译出一篇主题页提案；超预算标"部分完成"，不静默截断。
+
+### 阶段六之后（不排期）
+
+- 团队任务分配 / 通知中心深化（与团队协作 P1 剩余合流）；
+- 外部上下文源（网页剪藏 / 本地文件夹 / MCP 客户端）——智库闭环的最后一块；
+- 检索信号驱动的自动选题（需轻量统计表）；
+- LLM Wiki QUERY 的索引页深化（索引页自动维护）。
 
 ---
 
-## 4 · 实施里程碑
+## 3 · 阶段三 / 阶段五的剩余项
 
-### Milestone 1 · 项目骨架 + 扩展层（已完成）
-
-- [x] Next.js 15 + TS + Tailwind + shadcn 风格 UI 原语
-- [x] `lib/extensions/` 运行时注册表与加载器（import 顺序即优先级：reset → builtins → @/extensions）
-- [x] `src/extensions/` 用户扩展点（每目录 README + 示例）
-- [x] 首页中文界面 + 现代 SaaS 克制单色视觉（主题色蓝灰，统一来源为 `src/lib/theme/tokens.ts`），`pnpm dev` 验证通过
-
-### Milestone 2 · LLM 网关（已完成）
-
-- [x] `lib/llm/sse.ts`：通用 SSE 解析器（分帧 / [DONE] / AbortSignal / releaseLock）
-- [x] `lib/llm/providers/`：openai / anthropic / google / deepseek / openai-compatible 工厂
-- [x] `ProviderSpec.isConfigured()`：本地凭据判断，前端自动跳过未配置供应商
-- [x] 会话级模型记录（刷新后仍成立）；`/settings/models` 独立配置页未做，
-  由聊天内 ModelSwitcher + `settings/extensions` 承担（部分完成）
-
-### Milestone 3 · 对话流式核心（已完成）
-
-- [x] `app/api/chat/route.ts`：NDJSON 流式路由
-- [x] `app/api/conversations/`（含 [id]、[id]/messages 整批 upsert 幂等同步）
-- [x] `use-chat-stream.ts`：流消费、增量拼接、中断保留、用量累计
-- [x] ModelSwitcher：默认供应商不可用时自动切换；UsageBadge 用量展示
-
-### Milestone 4 · 块协议 + 五类渲染器（已完成）
-
-- [x] `blocks-schema.ts`：Zod discriminated union，五类块
-- [x] `blocks-parser.ts`：围栏解析 + 校验失败静默降级为 markdown
-- [x] `system-prompt.ts` + `block-catalog.ts`：从注册表动态注入可用块
-- [x] `BlockScheduler` + Markdown / Chart / Canvas / Component / Artifact 渲染器
-- [x] 超长内容渲染预算（RENDER_BUDGET）
-- [ ] 上下文摘要压缩（`summary.ts`），见遗留问题
-
-### Milestone 5 · 工件精修工作台（已完成）
-
-- [x] `lib/artifacts/`：types / store / templates / themes / normalize / promote
-- [x] `lib/schema/inspector-fields.ts` + FieldControl：表单自动派生
-- [x] `components/blocks/*`：白名单区块库 + registry
-- [x] WorkspaceShell 三栏布局（区块库 / 预览 / 检视器）
-- PreviewFrame 沙箱预览（部分完成：当前整体重建，未做"只替换 body 子树 + 节流"）
-
-### Milestone 6 · 持久化 + 分享（已完成）
-
-- [x] `prisma/schema.prisma`：七张表（ModelConfig / Conversation / Message / Block / Artifact / Snapshot / Extension）
-- [x] `lib/db.ts`：Prisma 单例 + DATABASE_URL 绝对路径兜底
-- [x] 自动保存（签名去重 + 幂等 upsert）
-- [x] `/p/[shareId]` 公开分享：快照冻结 + shareId 复用（republish 语义）
-- [ ] seed.ts、版本回滚 UI（Snapshot 表已具备数据基础）
-
-### Milestone 7 · 部署与端到端验收（待办）
-
-- [ ] CloudStudio 部署（注意：生产建议配绝对路径 `DATABASE_URL`）
-- [ ] 多模型对话、五类块渲染、工件精修与分享全链路验证
-- [ ] 扩展指南、部署指南、迁移指南文档补全
-
-### 计划外完成
-
-- **对话缓存（2026-10-30）**：消息从 RSC props 改成 TanStack Query 客户端取数 ——
-  服务端预取 + `HydrationBoundary`（刷新不 loading）、切换对话命中内存缓存不发请求、
-  IndexedDB 持久化（断网兜底）、保存/删除后同步失效。新依赖：
-  `@tanstack/react-query` / `@tanstack/react-query-persist-client` /
-  `@tanstack/query-async-storage-persister` / `idb-keyval`（**全部 5.105.0 系，必须同版本**），
-  devtools 在 `devDependencies`。方案与五步实施记录见 `docs/对话缓存方案.md` §13
-- **离线演示 Provider**（`src/extensions/providers/demo.ts`）：无任何 Key 时注册，
-  播放覆盖五类块的预置内容流——"克隆即演示"，配好 Key 自动消失
-- **分模块 git 历史**：10 批提交（骨架 → 扩展层 → 工件模型 → 块协议 → LLM 网关 →
-  对话 → 工作台 → 持久化 → 演示 Provider → 文档），未推送
-- **docs/ 技术难点与踩坑记录**
-
----
-
-## 5 · 关键代码契约
-
-```ts
-// 用户实现并 registerBlock(BlockSpec) 的扩展点
-export type BlockSpec<P = unknown> = {
-  kind: string                                  // 唯一标识 'hero', 'chart.line', 'my-org/poll'
-  label: string                                 // UI 展示
-  description: string                           // 给 LLM 看
-  schema: ZodType<P>                            // payload 校验（兼派生检视器表单）
-  render: (props: { payload: P; theme: Theme }) => ReactNode
-  summary?: (payload: P) => string              // 动态 prompt 描述
-  example?: P                                   // few-shot
-  category?: 'content' | 'data' | 'layout' | 'media' | 'custom'
-}
-
-// Provider 扩展点
-export type ProviderSpec = {
-  id: string
-  kind: 'openai' | 'anthropic' | 'google' | 'openai-compatible'
-  displayName: string
-  baseUrl?: string
-  listModels: () => ModelInfo[] | Promise<ModelInfo[]>
-  streamChat: (opts: ChatOptions) => Promise<AsyncIterable<StreamChunk>>
-  isConfigured?: () => boolean                  // 纯本地判断，不发网络请求
-}
-
-// 主题扩展点
-export type Theme = {
-  id: string
-  displayName: string
-  tokens: Record<string, string>                // CSS 变量键值对
-}
-```
-
----
-
-## 6 · 风险与对策
-
-| 风险 | 对策 | 状态 |
+| 项 | 现状 | 触发条件 |
 | --- | --- | --- |
-| AI 生成不合法的 JSON | Zod 校验，失败整段围栏降级为 markdown 原文 | 已落地 |
-| 多 Provider 协议差异 | 统一 ProviderSpec 接口；OpenAI-兼容工厂兜底 | 已落地 |
-| 预览性能差 | 当前整体 srcdoc 重建；待改"仅替换 body 子树 + 节流 200ms" | 部分完成 |
-| 上下文超长 | 摘要压缩 + 近 N 轮原文 | 未实施 |
-| 用户扩展破坏框架 | loader 以 import 顺序表达 reset → builtins → 用户扩展 | 已落地 |
-| 导出代码样式失控 | Tailwind 类名走白名单 Token 字典 | 已落地 |
-| 扩展机制静默失效 | loadExtensions 哨兵：注册表为空立刻告警 | 已落地 |
+| Docker 化整站（Web + worker + db 一套 compose） | db 已 Docker 化；Web 未容器化 | 部署到常驻机器 / 内测分发时 |
+| 团队协作 P1 剩余：通知中心、presence | 评论 + @ + 活动流已实施 | 活动流使用频率起来后 |
+| 团队协作 P2：实时同编 | 未做 | 多人同时编辑成为真实痛点时 |
+| 后台语义生成队列化 | 进程内异步（semaphore） | 文档量级上来、任务与语义生成抢模型配额时 |
 
 ---
 
-## 7 · 设计风格
+## 4 · 关键契约（先写死，防止实现时漂移）
 
-| 项 | 值 |
+### 4.1 数据
+
+- `AgentTask`：owner + kind + goal + scope(JSON) + budget(JSON) + status + output(JSON)；
+- `AgentProposal`：taskId + kind + targetDocId? + baseUpdatedAt? + payload(JSON) + status；
+- 状态机：`queued → running → awaiting_review → done`，任意态可 `failed/canceled`；
+  提案：`pending → accepted | rejected | stale | superseded`。
+
+### 4.2 不变量（违反即事故）
+
+1. **提案制**：Agent 的写操作只能产生 `AgentProposal`；正文落库只发生在人接受之后。
+2. **身份来自会话**：`ownerId` 绑定在任务上，worker 只读；绝不信模型自报。
+3. **可见性谓词进每个查询**：读工具、写提案、接受动作三层都过 `access.ts`；
+   接受时复验 `edit` 角色。
+4. **预算硬截断**：超步数 / token / 超时 → `failed` + reason，不静默截断、不"假装完成"。
+5. **终态明确**：任务必须调 `finish_task` 收尾；没调 = 失败。
+6. **观测只记结构**：`agent.*` 事件不落正文与提案内容。
+7. **单 owner 串行**：同一用户的任务不并发；同一文档的 pending edit 只留最新。
+
+### 4.3 新增依赖的判定线
+
+- v1 目标**零新依赖**（队列用 PG + 乐观更新，定时用自实现两档时间语义）；
+- 满足以下之一才引入：`croner`（需要完整 cron 表达式，且自实现成本明显）；
+  `pg-boss`（多 worker / 复杂重试成为真实需求）；
+- 不引入：图数据库、LangGraph/Temporal、记忆中间件、可视化工作流引擎
+  （理由见 `docs/Agent编排方案.md` §二 / §十二）。
+
+---
+
+## 5 · 风险与对策
+
+| 风险 | 对策 |
 | --- | --- |
-| 主题色来源 | **唯一来源** `src/lib/theme/tokens.ts`：蓝灰色阶 + 应用变量表 + 工件变量表 + 中性灰阶；由 `tailwind.config.ts` 的 `addBase` 插件编译成 CSS 变量并生成 `bg-brand` 等工具类，`globals.css` 与组件里不写任何颜色字面量 |
-| 主色 | 蓝灰 `#4A6B96`（`--brand` / `--primary`，HSL `214 34% 44%`，色阶 600 步进）；仅用于主 CTA / 聚焦环 / Logo 圆点 / 选区 / 链接 hover，装饰位置一律黑白灰 |
-| 背景 | 浅灰白 `#f3f5f9`（HSL `220 20% 97%`），卡片纯白 `#ffffff`；body 顶部 360px 白色高光 |
-| 文字 | 标题 `#0f172a`（slate-900）· 正文 `#475569`（slate-600）· 次要 `#64748b`（slate-500） |
-| 中性灰阶 | 边框 `#e2e8f0` · 分隔 `#cbd5e1` · 强反差 `#334155` |
-| 功能色 | 成功 `#22c55e`（HSL `142 71% 45%`）· 警告 `#f59e0b`（HSL `38 92% 50%`）· 错误 `#ef4444`（HSL `0 84% 60%`） |
-| 顶栏 / 浮层 | 半透明 `220 18% 98.5%` + `backdrop-blur(10px)`（`.bar-surface` 工具类） |
-| 工件预览主题 | 4 套可切换 —— 中性灰 / 品牌蓝灰 / 暖调 / 深色（`src/lib/artifacts/themes.ts`，通过 `--loom-*` CSS 变量覆写）；"品牌蓝灰"引用主题色阶，"中性灰"即 `tokens.ts` 的默认变量表 |
-| 图表 / 画布 | 与主题色解耦，只用 `NEUTRAL_HEX`（slate 灰阶）；图表不依赖任何绘图库 |
-| 字体 | Inter / PingFang SC / Noto Sans SC |
-| 等宽 | JetBrains Mono |
-| 风格关键词 | 现代极简 SaaS、对话优先、单色克制、可扩展 |
+| 后台任务被进程重启打断 | 独立 worker + 租约（`startedAt` 超时重置 queued）；dev 内嵌用 globalThis 守卫 |
+| 提示词注入（文档里藏指令） | 提示词声明数据与指令的边界 + 工具输出包装 + 只能产提案 + 逐条预览 |
+| 成本失控 | 每 kind 预算 + token 落库 + 串行 + 签收率监控 |
+| 提案积压、审不过来 | 低风险批量 + 分组 + 建议条控制节奏 + 提案 30 天清理 |
+| 模型能力不足（本地小模型） | 任务模型独立选择；失败原因进事件；不做"降级为自动接受" |
+| worker 与 Web 抢 Prisma 连接 | worker 连接池设小；单实例串行执行 |
+| 与团队协作耦合 | 活动流只写有目标文档的提案；任务台是兜底入口 |
 
 ---
 
-## 8 · 当前进度
+## 6 · 非目标（本阶段明确不做）
 
-- **Milestone 1–6 已全部完成**（含演示模式、公开分享、扩展管理页）
-- **Milestone 7（待办）**：CloudStudio 部署 + 端到端验收 + 三份指南文档
-- **对话缓存已完成**（2026-10-30，计划外）：消息走 TanStack Query，详见上方"计划外完成"
-- **工程状态**：git 历史已按模块分 10 批提交（未推送）；
-  `.env.local` 当前为空（走演示模式 + db 兜底路径）；
-  无 `.gitattributes`（跨平台协作前建议补 `eol=lf`）
+- 可视化工作流编辑器、节点 DSL；
+- AI 直接改定稿文档、"自动全部接受"；
+- 联网 / 跑 shell / 多 Agent 自主协作的通用 Agent；
+- 团队任务指派与审批流（BPM 化）；
+- 为编排新建任何存储设施（主题页 = Document、队列 = PostgreSQL）。
 
-### 遗留问题
+---
 
-| # | 问题 | 位置 |
-| --- | --- | --- |
-| 1 | 上下文摘要压缩未实施 | `lib/chat/`（规划中的 summary） |
-| 2 | 预览未做增量渲染（整体重建） | `components/preview/PreviewFrame.tsx` |
-| 3 | 版本回滚无 UI（Snapshot 数据已具备） | `app/workspace/` |
-| 4 | seed.ts 未写 | `prisma/` |
-| 5 | 超长消息 > 8000 字符只显示"正在展开" | `lib/chat/markdown.tsx` |
-| 6 | BlockSpec.render 的 `theme` 参数无消费者（已移除），`src/themes/default/` 与 `src/themes/gradient/` 的木色 / 焦糖 token 已清理；UI 实际用 `src/lib/theme/tokens.ts` 的蓝灰主题色 + `src/lib/artifacts/themes.ts` 的工件预览主题 | `src/themes/` |
+## 7 · 工程状态（2026-12-03）
+
+- 回归：`pnpm verify` **1096 条**全过（`verify/**/*.test.ts(x)`，`check()` 一条一事）；
+- 数据库：PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，端口 5433，`restart: unless-stopped`）；
+  Prisma 24 张表；迁移链为单一基线 `0_init` + 后续正式迁移；`db:push` 禁用
+  （会删运行期 `embeddingVec` 列）；
+- 分支：`main`；无 CI / git hooks —— 合入前手动 `npx tsc --noEmit` + `pnpm verify`；
+- 回归命令：`pnpm verify -- agent`（只跑名字含 agent 的文件）；涉及工具注册的改动要起服务验证
+  `/api/extensions`。

@@ -66,7 +66,7 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1205 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1265 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -106,7 +106,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，1205 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，1265 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 
@@ -164,6 +164,7 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/docs`
 | `landing.test.ts` | 首页（P5 重写）：织锦演示图自洽（id 唯一 / 边端点存在 / 无孤点）、文案非空、链接站内、**数量没被写死**、旧演示组件不得复活、演示剧本无 artifact 围栏 |
 | `command-palette.test.ts` | ⌘K 接线（P7）：cmdk 在依赖里、AppShell 挂面板并绑 ⌘K/Ctrl+K、两个 Rail 实例都有入口、面板取 `/api/documents` 且导航清单与左轨同源 |
 | `mcp-server.test.ts` | MCP 只读出口：三件套 schema 默认值/上限、只读不变量（零写库调用）、可见性与草稿闸静态扫描、stdout 纯净（无 console.log）、脚本 fail fast 接线；真实库行为归 `pnpm mcp:smoke` |
+| `wiki-clip.test.ts` | 网页剪藏 P0：URL 规范化与幂等键、SSRF 私网判定、readability 提取与 gfm 表格/围栏转换、Inbox 草稿闸与 import 管线复用静态扫描、路由/入口/徽标接线、provenance 数据模型 |
 | `blocks-parser-incremental.test.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
 | `block-cache.test.ts` | 块解析缓存：按消息分桶、淘汰最旧而非全清（机制见 `docs/block-cache.md`） |
 | `block-patch.test.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
@@ -483,6 +484,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 | `block.degraded` | **静默降级的唯一信号**（围栏写坏，带原因与字段路径） |
 | `prompt.picks` | 本轮预取挑中了什么 + 提示词长度 |
 | `mcp.start` / `mcp.tool` / `mcp.search_mode` | MCP 出口：身份绑定结果 / 每次工具调用（outcome + 耗时）/ 检索 hybrid 还是 lexical 降级 |
+| `wiki.clip` | 网页剪藏：ok / duplicate（幂等命中）/ error（reason：invalid_url / private_address / fetch_failed / too_large / not_html / extract_failed） |
 
 四条硬规矩：
 
@@ -647,6 +649,9 @@ presence 与实时同编未做），六（Agent 编排）**A0–A4 已实施**�
 阶段六路线到此全部落地，检索信号选题等后置项见方案 §八表）
 （`docs/Agent编排方案.md`：指令下发 / 提案签收 / 收件箱整理 / 体检 / 简报 / 主题页编译）。
 智库能力层 P0–P3 与感知层四阶段均已实施（`docs/智库实施方案.md`、`docs/智库可感知方案.md`）。
+外部上下文源 **P0 网页剪藏已实施（2026-12-03）**：`/docs` 工具条「剪藏」→ Inbox 草稿
+（带出处与原文链接），复用 import 落库管线；P1 RSS / P2 Notion 未排期
+（`docs/外部上下文源方案.md`）。
 新功能先过三条理念，再对号入座，别跳步。
 
 路线文档五个核心任务**全部完成**：块可交互 + 回流、就地编辑回写、工具产出块、表格/表单块、
@@ -727,7 +732,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/块个性化定制方案.md` | 动块取色/默认值/偏好注入前先看（**方案未实施**）：BlockPrefs 模型、applyBlockDefaults 渲染合并、生成注入与快照冻结；含与用户个性化系统的合流点清单 |
 | `docs/UI优化与旧功能淘汰方案.md` | **UI 重构与旧功能淘汰（P1–P7 已实施 2026-12-03）**：素麻/夜织双主题、织机壳 + 左轨、首页交互织机、Radix+cmdk 原语、字号/圆角阶梯、工件整页线拆除与 `/projects` 下线；§10 是七批实施记录。动 UI/交互件/落地页或问「工件/项目页去哪了」时看 |
 | `scripts/demo.ps1` | 临时演示部署：一键起隧道出公网链接（`pnpm demo`，前置与原理见方案 §八） |
-| `docs/外部上下文源方案.md` | **外部内容进水口（方案已确认，未实施）**：信任级三档入口（自有转正 / 剪藏订阅进 Inbox / 实时数据走工具）、provenance 列、P0 网页剪藏（readability+linkedom+turndown）、RSS、Notion；查询时联邦检索已废弃。做剪藏/订阅/外部导入前必读 |
+| `docs/外部上下文源方案.md` | **外部内容进水口（P0 网页剪藏已实施 2026-12-03）**：信任级三档入口（自有转正 / 剪藏订阅进 Inbox / 实时数据走工具）、provenance 列、剪藏管线（readability+linkedom+turndown+gfm）、SSRF 防护；P1 RSS / P2 Notion 未排期；查询时联邦检索已废弃。做剪藏/订阅/外部导入前必读 |
 | `docs/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
 | `PLAN.md` | 里程碑进度 |
 

@@ -26,7 +26,7 @@ export function WikiIngestButton({
 
   if (sent) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground">
+      <span className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground">
         <BookMarked className="size-3 text-brand" />
         整理中，看下一条回复
       </span>
@@ -47,7 +47,7 @@ export function WikiIngestButton({
           );
         }}
         title="让 AI 把这条回答引用的文档要点整理成主题页（先进收件箱草稿，你在文档区确认后转正）"
-        className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+        className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
       >
         {disabled ? (
           <Loader2 className="size-3 animate-spin" />

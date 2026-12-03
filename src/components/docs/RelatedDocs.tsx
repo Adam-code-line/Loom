@@ -56,7 +56,7 @@ export function RelatedDocs({ id }: { id: string }) {
             <Link href={`/docs/${doc.id}`} className="group block">
               <div className="flex items-center gap-1.5">
                 {isWikiKind(doc.docKind) ? (
-                  <span className="shrink-0 rounded border border-brand/40 bg-brand/10 px-1 py-px text-[10px] text-brand">
+                  <span className="shrink-0 rounded border border-brand/40 bg-brand/10 px-1 py-px text-3xs text-brand">
                     {doc.docKind === "index" ? "索引页" : "主题页"}
                   </span>
                 ) : null}

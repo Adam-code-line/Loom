@@ -139,7 +139,7 @@ export function CanvasOpListEditor({ draft, setField, blockId }: CustomBlockEdit
                       : "border-foreground/10 bg-foreground/[0.02] text-foreground hover:border-foreground/25"
                   }`}
                 >
-                  <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                  <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
                     {TYPE_LABEL[type] ?? type}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
@@ -160,7 +160,7 @@ export function CanvasOpListEditor({ draft, setField, blockId }: CustomBlockEdit
         </div>
       )}
 
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
+      <p className="text-2xs leading-relaxed text-muted-foreground">
         在画布上点图元也能选中对应的这一行。位置与增删图元是结构修改——用块工具条的
         「追问」让 AI 重画，箭头与节点的几何关系不会断。
       </p>
@@ -212,7 +212,7 @@ function OpFields({
         return (
           <label
             key={key}
-            className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"
+            className="flex min-w-0 items-center gap-1 text-2xs text-muted-foreground"
           >
             {label}
             <input
@@ -220,7 +220,7 @@ function OpFields({
               value={typeof op[key] === "string" ? (op[key] as string) : ""}
               onChange={(e) => onPatch({ [key]: e.target.value })}
               placeholder="brand / #1e5a8a / var(--chart-1)"
-              className="w-full min-w-0 rounded-md border border-foreground/12 bg-background px-2 py-1 font-mono text-[11px] text-foreground outline-none transition placeholder:text-muted-foreground focus:border-foreground/30"
+              className="w-full min-w-0 rounded-md border border-foreground/12 bg-background px-2 py-1 font-mono text-2xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-foreground/30"
             />
           </label>
         );
@@ -241,7 +241,7 @@ function NumberBox({
 }) {
   const hasValue = typeof value === "number" && Number.isFinite(value);
   return (
-    <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+    <label className="flex items-center gap-1 text-2xs text-muted-foreground">
       {label}
       <input
         type="number"

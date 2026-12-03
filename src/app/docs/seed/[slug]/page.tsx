@@ -52,7 +52,7 @@ export default async function SeedPage({
             <span className="truncate text-sm font-medium text-foreground">
               {page.title}
             </span>
-            <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground">
               示例
             </span>
           </div>
@@ -61,7 +61,7 @@ export default async function SeedPage({
               `帮我起草一篇《${page.title}》主题页：用 wiki_upsert 归档。` +
                 "结论先行、说人话，可以用表格块，不确定的标「待确认」。",
             )}`}
-            className="shrink-0 rounded-md bg-brand px-3 py-1.5 text-xs font-medium text-brand-foreground transition hover:opacity-95"
+            className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition hover:opacity-95"
           >
             建一篇我自己的
           </Link>

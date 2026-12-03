@@ -132,7 +132,7 @@ function Hero() {
         </div>
         <div className="relative flex items-center justify-between gap-4 border-t border-foreground/[0.08] px-5 py-3">
           <span className="text-xs tracking-wide text-muted-foreground">{canvasCaption}</span>
-          <span className="hidden text-[11px] text-thread/90 md:inline">{canvasHint}</span>
+          <span className="hidden text-2xs text-thread/90 md:inline">{canvasHint}</span>
         </div>
       </div>
     </section>
@@ -192,7 +192,7 @@ function WeaveSection() {
           <KnowledgeWeave />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-foreground/[0.08] px-5 py-3">
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-2xs text-muted-foreground">
             {nodes.length} 个节点 · {links.length} 条关联 · {hint}
           </span>
           <Link

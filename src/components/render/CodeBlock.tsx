@@ -152,7 +152,7 @@ export function CodeBlock({
   return (
     <figure className="group my-4 overflow-hidden rounded-xl border border-border bg-foreground/[0.03]">
       <figcaption className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
-        <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+        <span className="font-mono text-2xs uppercase tracking-wider text-muted-foreground">
           {label}
         </span>
         <div className="flex items-center gap-0.5">
@@ -168,7 +168,7 @@ export function CodeBlock({
           </CodeAction>
         </div>
       </figcaption>
-      <pre className="overflow-x-auto p-4 text-[13px] leading-relaxed">
+      <pre className="overflow-x-auto p-4 text-sm leading-relaxed">
         <code className="font-mono">{children}</code>
       </pre>
     </figure>
@@ -198,7 +198,7 @@ function CodeAction({
       onClick={onClick}
       title={label}
       aria-label={label}
-      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors hover:bg-foreground/[0.06] ${
+      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-2xs transition-colors hover:bg-foreground/[0.06] ${
         done ? "text-primary" : "text-muted-foreground hover:text-foreground"
       }`}
     >

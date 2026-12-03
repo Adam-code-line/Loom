@@ -148,7 +148,7 @@ export function MentionTextarea({
               ))}
             </ul>
           ) : (
-            <p className="px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="px-3 py-2 text-2xs leading-relaxed text-muted-foreground">
               {mentionOptions.length > 0
                 ? "没有匹配的协作者"
                 : "还没有协作者——先通过「共享」邀请，被邀请的人才能被 @ 到"}

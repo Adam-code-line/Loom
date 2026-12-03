@@ -65,7 +65,7 @@ export function LoginForm() {
           <button
             type="submit"
             disabled={phase === "sending"}
-            className="h-10 rounded-lg bg-brand px-4 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
+            className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
             {phase === "sending" ? "发送中…" : "发送登录链接"}
           </button>

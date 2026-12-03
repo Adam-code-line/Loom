@@ -68,7 +68,7 @@ export function TagEditor({
       {tags.map((tag) => (
         <span
           key={tag}
-          className="group/tag inline-flex items-center gap-1 rounded border border-foreground/12 bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+          className="group/tag inline-flex items-center gap-1 rounded border border-foreground/12 bg-muted/40 px-1.5 py-0.5 text-3xs text-muted-foreground"
         >
           <a href={`/docs?tag=${encodeURIComponent(tag)}`} className="hover:text-foreground">
             #{tag}
@@ -103,14 +103,14 @@ export function TagEditor({
             }}
             onBlur={commit}
             placeholder="标签"
-            className="w-16 bg-transparent text-[10px] text-foreground outline-none placeholder:text-muted-foreground"
+            className="w-16 bg-transparent text-3xs text-foreground outline-none placeholder:text-muted-foreground"
           />
         </span>
       ) : (
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="inline-flex items-center gap-0.5 rounded border border-dashed border-foreground/15 px-1.5 py-0.5 text-[10px] text-muted-foreground transition hover:border-foreground/30 hover:text-foreground"
+          className="inline-flex items-center gap-0.5 rounded border border-dashed border-foreground/15 px-1.5 py-0.5 text-3xs text-muted-foreground transition hover:border-foreground/30 hover:text-foreground"
         >
           {busy ? <Loader2 className="size-2.5 animate-spin" /> : <Plus className="size-2.5" />}
           标签
@@ -118,7 +118,7 @@ export function TagEditor({
       )}
 
       {error ? (
-        <span className="text-[10px] text-destructive" title={error}>
+        <span className="text-3xs text-destructive" title={error}>
           {error}
         </span>
       ) : null}

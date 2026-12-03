@@ -186,7 +186,7 @@ export function ModelSwitcher({
         {/* 本会话累计用量：收进面板的第一节。0 token 时也显示，保持结构稳定。 */}
         {usage ? (
             <div className="mb-2 rounded-lg bg-secondary/70 px-3 py-2">
-              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
                 <Activity className="size-3" aria-hidden />
                 本会话累计
               </div>
@@ -203,7 +203,7 @@ export function ModelSwitcher({
                     <div className="font-mono text-sm text-foreground">
                       {item.value.toLocaleString()}
                     </div>
-                    <div className="text-[10px] text-muted-foreground">
+                    <div className="text-3xs text-muted-foreground">
                       {item.label} tokens
                     </div>
                   </div>

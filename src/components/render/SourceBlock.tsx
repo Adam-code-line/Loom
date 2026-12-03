@@ -25,7 +25,7 @@ export function SourceBlock({ block }: { block: SourceBlockT }) {
       </span>
       {/* 编译知识徽标（智库实施方案 任务 0.2）：这页结论已被整理过，与原始节选区分。 */}
       {level === "wiki" ? (
-        <span className="shrink-0 rounded border border-brand/40 bg-brand/10 px-1 py-px text-[10px] text-brand">
+        <span className="shrink-0 rounded border border-brand/40 bg-brand/10 px-1 py-px text-3xs text-brand">
           主题页
         </span>
       ) : null}

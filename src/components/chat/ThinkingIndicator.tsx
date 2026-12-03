@@ -66,7 +66,7 @@ export function ThinkingIndicator({
       <span role="status">{label}</span>
       {seconds >= 3 ? (
         <span
-          className="font-mono text-[10px] text-muted-foreground/70"
+          className="font-mono text-3xs text-muted-foreground/70"
           aria-hidden
         >
           已等待 {seconds}s

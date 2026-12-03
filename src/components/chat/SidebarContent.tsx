@@ -155,7 +155,7 @@ export function SidebarContent({
       {/* 顶部：品牌 + 新对话 */}
       <div className="shrink-0 border-b border-foreground/[0.07] p-3">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          <span className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
             Loom
           </span>
           {onClose ? (
@@ -204,7 +204,7 @@ export function SidebarContent({
         ) : null}
 
         {error ? (
-          <p className="mx-2 mt-1 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-[11px] text-destructive">
+          <p className="mx-2 mt-1 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-2xs text-destructive">
             {error}
           </p>
         ) : null}
@@ -224,7 +224,7 @@ export function SidebarContent({
 
         {groups.map((group) => (
           <section key={group.label} className="mt-1">
-            <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground/70">
+            <div className="px-2 py-1 text-3xs uppercase tracking-wider text-muted-foreground/70">
               {group.label}
             </div>
             <ul className="space-y-0.5">
@@ -300,7 +300,7 @@ function ConversationRow({
         <span className="block truncate text-xs font-medium">
           {item.title}
         </span>
-        <span className="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">
+        <span className="mt-0.5 block truncate text-2xs font-normal text-muted-foreground">
           {item.preview
             ? markdownToPlainText(item.preview, 40)
             : `（还没有消息）· ${item.modelId}`}
@@ -312,7 +312,7 @@ function ConversationRow({
       <span className="relative block h-4 w-14 shrink-0">
         <span
           className={cn(
-            "absolute right-0 top-0 max-w-[3.5rem] truncate text-right text-[10px] leading-4 text-muted-foreground/70 transition-opacity group-hover/item:opacity-0",
+            "absolute right-0 top-0 max-w-[3.5rem] truncate text-right text-3xs leading-4 text-muted-foreground/70 transition-opacity group-hover/item:opacity-0",
             deleting && "opacity-0",
           )}
         >
@@ -355,7 +355,7 @@ function PendingRow({ pending }: { pending: PendingConversation }) {
         <span className="block truncate text-xs font-medium">
           {markdownToPlainText(pending.preview, 40) || "新对话"}
         </span>
-        <span className="mt-0.5 flex items-center gap-1 text-[11px] font-normal text-muted-foreground">
+        <span className="mt-0.5 flex items-center gap-1 text-2xs font-normal text-muted-foreground">
           <Loader2 className="size-3 shrink-0 animate-spin" />
           {pending.saving ? "保存中…" : "生成中…"}
         </span>

@@ -88,7 +88,7 @@ export function DocRowActions({
         <SelectTrigger
           title="移动到目录"
           aria-label="移动到目录"
-          className="h-6 w-auto max-w-24 gap-0.5 border-0 bg-transparent px-1 py-0.5 text-[10px] text-muted-foreground hover:border-0 hover:text-foreground"
+          className="h-6 w-auto max-w-24 gap-0.5 border-0 bg-transparent px-1 py-0.5 text-3xs text-muted-foreground hover:border-0 hover:text-foreground"
         >
           <SelectValue />
         </SelectTrigger>

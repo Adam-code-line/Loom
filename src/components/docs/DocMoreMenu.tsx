@@ -33,7 +33,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
  */
 
 const CHIP =
-  "inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground";
+  "inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground";
 
 export function DocMoreMenu({
   id,

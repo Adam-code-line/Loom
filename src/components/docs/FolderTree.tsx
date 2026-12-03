@@ -127,7 +127,7 @@ export function FolderTree({
   return (
     <aside className="text-sm">
       <div className="flex items-center justify-between px-1">
-        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
           目录
         </span>
         <button
@@ -153,7 +153,7 @@ export function FolderTree({
           }`}
         >
           <span className="truncate">全部文档</span>
-          <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{total}</span>
+          <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">{total}</span>
         </Link>
 
         {folders.map((folder) => (
@@ -172,7 +172,7 @@ export function FolderTree({
                 <Folder className="size-3 shrink-0 opacity-70" />
                 <span className="truncate">{folder.name}</span>
               </span>
-              <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground group-hover/folder:hidden">
+              <span className="shrink-0 text-3xs tabular-nums text-muted-foreground group-hover/folder:hidden">
                 {counts[folder.id] ?? 0}
               </span>
               <span className="hidden shrink-0 items-center gap-0.5 group-hover/folder:flex">
@@ -224,7 +224,7 @@ export function FolderTree({
       ) : null}
 
       {error ? (
-        <p className="mt-2 px-1 text-[11px] leading-relaxed text-destructive" title={error}>
+        <p className="mt-2 px-1 text-2xs leading-relaxed text-destructive" title={error}>
           {error}
         </p>
       ) : null}

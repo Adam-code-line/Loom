@@ -150,7 +150,7 @@ export function ProposalReview({ proposals }: { proposals: PendingProposalView[]
                 type="button"
                 disabled={busy !== null}
                 onClick={() => void batchAccept(lowRisk.map((p) => p.id))}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 bg-card px-2.5 py-1 text-[11px] text-foreground transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 bg-card px-2.5 py-1 text-2xs text-foreground transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-60"
               >
                 {busy === "batch" ? <Loader2 className="size-3 animate-spin" /> : null}
                 全部接受
@@ -200,11 +200,11 @@ function ProposalCard({
       <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
+          <span className="text-2xs uppercase tracking-wider text-muted-foreground">
             {meta.label}
           </span>
-          <span className="text-[10px] text-muted-foreground/70">{proposal.timeLabel}</span>
-          <span className="text-[10px] text-muted-foreground/70">{proposal.taskLabel}</span>
+          <span className="text-3xs text-muted-foreground/70">{proposal.timeLabel}</span>
+          <span className="text-3xs text-muted-foreground/70">{proposal.taskLabel}</span>
         </div>
 
         {proposal.broken ? (
@@ -212,7 +212,7 @@ function ProposalCard({
         ) : proposal.newDoc ? (
           <div className="mt-1">
             <p className="text-sm font-medium text-foreground">{proposal.newDoc.title}</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
+            <p className="mt-0.5 text-2xs text-muted-foreground">
               {proposal.newDoc.docKind ? `${proposal.newDoc.docKind} · ` : ""}
               {proposal.newDoc.tags.length > 0 ? `#${proposal.newDoc.tags.join(" #")} · ` : ""}
               正式文档
@@ -223,18 +223,18 @@ function ProposalCard({
           </div>
         ) : proposal.edit ? (
           <div className="mt-1">
-            <p className="truncate text-[11px] text-muted-foreground">
+            <p className="truncate text-2xs text-muted-foreground">
               {proposal.docTitle ?? "（目标文档已不可见）"}
               {proposal.edit.title ? ` → 《${proposal.edit.title}》` : ""}
             </p>
-            <p className="mt-0.5 text-[10px] tabular-nums text-muted-foreground/70">
+            <p className="mt-0.5 text-3xs tabular-nums text-muted-foreground/70">
               <span className="text-emerald-600">+{proposal.edit.added}</span>
               <span className="mx-1 text-muted-foreground/50">/</span>
               <span className="text-destructive">-{proposal.edit.removed}</span>
               {proposal.edit.truncated ? "（仅展示变更附近片段）" : ""}
             </p>
             {proposal.edit.lines.length > 0 ? (
-              <div className="mt-1 max-h-56 overflow-auto rounded-lg border border-foreground/10 bg-muted/30 px-2 py-1.5 font-mono text-[10px] leading-relaxed">
+              <div className="mt-1 max-h-56 overflow-auto rounded-lg border border-foreground/10 bg-muted/30 px-2 py-1.5 font-mono text-3xs leading-relaxed">
                 {proposal.edit.lines.map((line, index) => (
                   <div
                     key={index}
@@ -254,7 +254,7 @@ function ProposalCard({
           </div>
         ) : proposal.links ? (
           <div className="mt-1">
-            <p className="truncate text-[11px] text-muted-foreground">
+            <p className="truncate text-2xs text-muted-foreground">
               {proposal.docTitle ?? "（目标文档已不可见）"}
             </p>
             <ul className="mt-0.5 space-y-0.5">
@@ -262,7 +262,7 @@ function ProposalCard({
                 <li key={link.targetTitle} className="text-xs text-foreground">
                   <span className="text-brand">[[{link.targetTitle}]]</span>
                   {link.reason ? (
-                    <span className="text-[10px] text-muted-foreground"> — {link.reason}</span>
+                    <span className="text-3xs text-muted-foreground"> — {link.reason}</span>
                   ) : null}
                 </li>
               ))}
@@ -270,17 +270,17 @@ function ProposalCard({
           </div>
         ) : proposal.tags ? (
           <div className="mt-1 text-xs text-foreground">
-            <p className="truncate text-[11px] text-muted-foreground">
+            <p className="truncate text-2xs text-muted-foreground">
               {proposal.docTitle ?? "（目标文档已不可见）"}
             </p>
             <p className="mt-0.5 flex flex-wrap gap-1">
               {proposal.tags.add.map((tag) => (
-                <span key={`a-${tag}`} className="rounded border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">
+                <span key={`a-${tag}`} className="rounded border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-3xs text-brand">
                   +{tag}
                 </span>
               ))}
               {proposal.tags.remove.map((tag) => (
-                <span key={`r-${tag}`} className="rounded border border-foreground/15 bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted-foreground line-through">
+                <span key={`r-${tag}`} className="rounded border border-foreground/15 bg-muted/40 px-1.5 py-0.5 text-3xs text-muted-foreground line-through">
                   {tag}
                 </span>
               ))}
@@ -295,7 +295,7 @@ function ProposalCard({
         ) : null}
 
         {proposal.rationale ? (
-          <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground/80">
+          <p className="mt-1.5 line-clamp-2 text-2xs leading-relaxed text-muted-foreground/80">
             理由：{proposal.rationale}（{proposal.taskGoal}）
           </p>
         ) : null}
@@ -306,7 +306,7 @@ function ProposalCard({
           type="button"
           disabled={busy}
           onClick={() => onAct("accept")}
-          className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-[11px] font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
         >
           {busy ? <Loader2 className="size-3 animate-spin" /> : null}
           {proposal.newDoc ? "接受并转正" : "接受"}
@@ -315,7 +315,7 @@ function ProposalCard({
           type="button"
           disabled={busy}
           onClick={() => onAct("reject")}
-          className="rounded-lg border border-foreground/12 px-2.5 py-1 text-[11px] text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
+          className="rounded-lg border border-foreground/12 px-2.5 py-1 text-2xs text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
         >
           拒绝
         </button>

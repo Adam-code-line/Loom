@@ -98,11 +98,11 @@ export function QuickCommentPopover({
           <div className="mb-1.5 flex items-center gap-1.5">
             <MessageSquare className="size-3 text-brand" />
             {seq !== null ? (
-              <span className="rounded-md border border-brand/40 bg-brand/10 px-2 py-0.5 text-[11px] text-foreground">
+              <span className="rounded-md border border-brand/40 bg-brand/10 px-2 py-0.5 text-2xs text-foreground">
                 锚定到第 {seq + 1} 块
               </span>
             ) : (
-              <span className="text-[11px] text-muted-foreground">整篇评论</span>
+              <span className="text-2xs text-muted-foreground">整篇评论</span>
             )}
             <button
               type="button"
@@ -137,13 +137,13 @@ export function QuickCommentPopover({
             className="w-full rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-1.5 text-sm text-foreground outline-none transition focus:border-primary/60"
           />
           <div className="mt-1.5 flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground/70">Ctrl+⏎ 发送</span>
-            {error ? <span className="text-[10px] text-destructive">{error}</span> : null}
+            <span className="text-3xs text-muted-foreground/70">Ctrl+⏎ 发送</span>
+            {error ? <span className="text-3xs text-destructive">{error}</span> : null}
             <button
               type="button"
               onClick={() => void post()}
               disabled={posting || !draft.trim()}
-              className="ml-auto inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-background/60 px-2.5 py-1 text-[11px] font-medium text-foreground transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-50"
+              className="ml-auto inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-background/60 px-2.5 py-1 text-2xs font-medium text-foreground transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-50"
             >
               {posting ? <Loader2 className="size-3 animate-spin" /> : null}
               发送

@@ -11,7 +11,9 @@
  *
  * 跑法：npx vitest run verify/theme-tokens.test.ts
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { APP_TOKENS } from "../src/lib/theme/tokens";
 
@@ -119,4 +121,45 @@ check(
       .join("\n");
     return reduced.includes(`.${k}`);
   }),
+);
+
+// ── 5. 字号阶梯与圆角语义（UI 优化与旧功能淘汰方案 P6）──────────
+// 阶梯：3xs(10) 角标 / 2xs(11) 辅助 / xs(12) caption / sm(14) 正文与控件；
+// 圆角：控件 md=10 / 面板 lg=xl=12 / 浮层 2xl=16 / 胶囊 full。
+// P6 已把全库 text-[Npx] 换成阶梯类，这里守住"不许回来"。
+check(
+  "字号阶梯 3xs/2xs 定义在 Tailwind 主题里",
+  twSrc.includes('"3xs": ["0.625rem"') && twSrc.includes('"2xs": ["0.6875rem"'),
+);
+check(
+  "圆角基准 --radius = 0.75rem（md→10 / lg=xl→12 / 2xl→16）",
+  readFileSync(new URL("../src/lib/theme/tokens.ts", import.meta.url), "utf8").includes(
+    '"--radius": "0.75rem"',
+  ),
+);
+
+const srcRoot = fileURLToPath(new URL("../src", import.meta.url));
+const srcFiles = readdirSync(srcRoot, { recursive: true, encoding: "utf8" }).filter((p) =>
+  /\.(ts|tsx)$/.test(p),
+);
+const arbitrarySizes: string[] = [];
+const arbitraryRadii: string[] = [];
+for (const rel of srcFiles) {
+  const src = readFileSync(path.join(srcRoot, rel), "utf8");
+  for (const m of src.matchAll(/text-\[\d+(?:\.\d+)?px\]/g)) {
+    arbitrarySizes.push(`${rel}:${m[0]}`);
+  }
+  for (const m of src.matchAll(/rounded-\[[^\]]+\]/g)) {
+    arbitraryRadii.push(`${rel}:${m[0]}`);
+  }
+}
+check(
+  "src 里没有 text-[Npx] 任意字号（走 3xs/2xs/xs/sm 阶梯）",
+  arbitrarySizes.length === 0,
+  arbitrarySizes.slice(0, 5).join("、"),
+);
+check(
+  "src 里没有 rounded-[…] 任意圆角（走 md/xl/2xl/full 语义）",
+  arbitraryRadii.length === 0,
+  arbitraryRadii.slice(0, 5).join("、"),
 );

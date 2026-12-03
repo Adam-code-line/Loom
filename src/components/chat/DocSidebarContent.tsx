@@ -114,7 +114,7 @@ export function DocSidebarContent({
       {/* 顶部：标题 + 关闭（仅窄屏抽屉） */}
       <div className="shrink-0 border-b border-foreground/[0.07] p-3">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          <span className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
             我的文档
           </span>
           <div className="flex items-center gap-0.5">
@@ -213,7 +213,7 @@ function DocList({
       ) : null}
 
       {error ? (
-        <p className="mx-2 mt-1 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-[11px] text-destructive">
+        <p className="mx-2 mt-1 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-2xs text-destructive">
           {error}
         </p>
       ) : null}
@@ -289,11 +289,11 @@ function DocRow({
           <span className="block truncate text-xs font-medium text-foreground">
             {item.title}
           </span>
-          <span className="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">
+          <span className="mt-0.5 block truncate text-2xs font-normal text-muted-foreground">
             {item.excerpt || "（还没有正文）"}
           </span>
         </span>
-        <span className="shrink-0 pt-0.5 text-[10px] text-muted-foreground/70">
+        <span className="shrink-0 pt-0.5 text-3xs text-muted-foreground/70">
           {formatRelativeTime(item.updatedAt)}
         </span>
       </button>
@@ -366,7 +366,7 @@ function DocPreview({
   if (error || !doc) {
     return (
       <div className="min-h-0 flex-1 px-3 py-3">
-        <p className="rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-[11px] text-destructive">
+        <p className="rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-2xs text-destructive">
           {error ?? "文档加载失败"}
         </p>
         <button
@@ -410,7 +410,7 @@ function DocPreview({
           <button
             type="button"
             onClick={() => onCite(doc.title)}
-            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-[11px] text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-2xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
           >
             <Quote className="size-3" />
             引用提问
@@ -418,7 +418,7 @@ function DocPreview({
           <button
             type="button"
             onClick={() => void onCopy(`doc:${doc.id}`, doc.content)}
-            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-[11px] text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-2xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
           >
             {copiedKey === `doc:${doc.id}` ? (
               <>
@@ -496,7 +496,7 @@ function DocPreview({
           );
         })}
         {truncated ? (
-          <p className="px-2 py-2 text-[11px] text-muted-foreground">
+          <p className="px-2 py-2 text-2xs text-muted-foreground">
             正文较长，只预览前 {PREVIEW_SPAN_LIMIT} 块——
             <Link
               href={`/docs/${doc.id}`}

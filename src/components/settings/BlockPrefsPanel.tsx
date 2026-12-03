@@ -52,7 +52,7 @@ export function BlockPrefsPanel() {
 
   return (
     <section className="rounded-xl border border-foreground/[0.08] bg-card/60 p-4">
-      <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-3 text-2xs text-muted-foreground">
         <Glyph />
         块偏好
       </div>
@@ -113,7 +113,7 @@ function KindRow({
               type="button"
               disabled={!loaded}
               onClick={() => void clearPref(scope)}
-              className="cursor-pointer text-[10px] text-muted-foreground transition hover:text-destructive"
+              className="cursor-pointer text-3xs text-muted-foreground transition hover:text-destructive"
             >
               清除
             </button>
@@ -122,7 +122,7 @@ function KindRow({
             type="button"
             disabled={!loaded}
             onClick={() => void setPref(scope, { ...(pref ?? {}), enabled: !enabled })}
-            className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] transition ${
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-3xs transition ${
               enabled
                 ? "border-brand/40 bg-brand/[0.08] text-brand"
                 : "border-foreground/15 text-muted-foreground"
@@ -134,7 +134,7 @@ function KindRow({
         </div>
       </div>
 
-      <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground/80">{def.hint}</p>
+      <p className="mt-1 text-3xs leading-relaxed text-muted-foreground/80">{def.hint}</p>
 
       {/* 色板词汇表：点选组成用户的系列色板（有序，角标显示取色顺序）。 */}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -155,7 +155,7 @@ function KindRow({
               }}
             >
               {idx >= 0 ? (
-                <span className="absolute -right-1.5 -top-2 rounded bg-brand px-1 text-[9px] font-medium leading-tight text-white">
+                <span className="absolute -right-1.5 -top-2 rounded bg-brand px-1 text-3xs font-medium leading-tight text-white">
                   {idx + 1}
                 </span>
               ) : null}
@@ -163,7 +163,7 @@ function KindRow({
           );
         })}
         {palette.length > 0 ? (
-          <span className="ml-1 text-[10px] text-muted-foreground">已选 {palette.length} 色</span>
+          <span className="ml-1 text-3xs text-muted-foreground">已选 {palette.length} 色</span>
         ) : null}
       </div>
 
@@ -176,21 +176,21 @@ function KindRow({
             rows={2}
             maxLength={200}
             placeholder="结构偏好（可选，只影响 AI 生成，如：节点用圆角矩形、流程横向布局）"
-            className="w-full resize-none rounded-md border border-foreground/12 bg-background/60 px-2 py-1.5 text-[11px] text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60"
+            className="w-full resize-none rounded-md border border-foreground/12 bg-background/60 px-2 py-1.5 text-2xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60"
           />
           {structuralDraft !== null ? (
             <div className="mt-1 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setStructuralDraft(null)}
-                className="cursor-pointer text-[10px] text-muted-foreground hover:text-foreground"
+                className="cursor-pointer text-3xs text-muted-foreground hover:text-foreground"
               >
                 放弃
               </button>
               <button
                 type="button"
                 onClick={() => void saveStructural()}
-                className="cursor-pointer text-[10px] font-medium text-brand hover:underline"
+                className="cursor-pointer text-3xs font-medium text-brand hover:underline"
               >
                 保存
               </button>

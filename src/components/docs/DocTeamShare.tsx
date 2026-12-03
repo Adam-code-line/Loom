@@ -25,7 +25,7 @@ import { authClient } from "@/lib/auth-client";
  */
 
 const CHIP =
-  "inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground";
+  "inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground";
 const FIELD =
   "w-full rounded-md border border-foreground/12 bg-background px-2 py-1 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-foreground/30";
 
@@ -136,18 +136,18 @@ export function DocTeamShare({ id, isOwner }: { id: string; isOwner: boolean }) 
 
       <PopoverContent className="w-72 space-y-2 p-2">
         {error ? (
-          <p className="text-[11px] text-destructive">{error}</p>
+          <p className="text-2xs text-destructive">{error}</p>
         ) : null}
 
         {/* 已授权列表 */}
         <div className="space-y-1">
           {rows === null ? (
-            <p className="flex items-center gap-1 px-1 py-1 text-[11px] text-muted-foreground">
+            <p className="flex items-center gap-1 px-1 py-1 text-2xs text-muted-foreground">
               <Loader2 className="size-3 animate-spin" />
               加载中…
             </p>
           ) : rows.length === 0 ? (
-            <p className="px-1 py-1 text-[11px] text-muted-foreground">
+            <p className="px-1 py-1 text-2xs text-muted-foreground">
               还没有共享给任何人。接收者会在「与我共享」里看到这篇文档。
             </p>
           ) : (
@@ -160,7 +160,7 @@ export function DocTeamShare({ id, isOwner }: { id: string; isOwner: boolean }) 
                   {row.subjectType === "team" ? "👥 " : ""}
                   {row.label}
                 </span>
-                <span className="shrink-0 rounded bg-foreground/[0.06] px-1 py-0.5 text-[10px] text-muted-foreground">
+                <span className="shrink-0 rounded bg-foreground/[0.06] px-1 py-0.5 text-3xs text-muted-foreground">
                   {ROLE_LABEL[row.role]}
                 </span>
                 <button
@@ -193,7 +193,7 @@ export function DocTeamShare({ id, isOwner }: { id: string; isOwner: boolean }) 
             </Select>
             {subjectType === "team" ? (
               teams.length === 0 ? (
-                <p className="min-w-0 flex-1 text-[11px] text-muted-foreground">
+                <p className="min-w-0 flex-1 text-2xs text-muted-foreground">
                   你还没有加入任何团队
                 </p>
               ) : (

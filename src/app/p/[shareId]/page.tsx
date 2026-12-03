@@ -75,7 +75,7 @@ export default async function SharePage({ params }: Props) {
               {docSnapshot.title}
             </span>
           </div>
-          <span className="shrink-0 text-[11px] text-muted-foreground">{views} 次浏览</span>
+          <span className="shrink-0 text-2xs text-muted-foreground">{views} 次浏览</span>
         </div>
       </header>
 
@@ -87,7 +87,7 @@ export default async function SharePage({ params }: Props) {
 
       <Link
         href="/"
-        className="group fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2.5 text-sm font-medium text-brand-foreground shadow-panel-lg transition hover:-translate-y-0.5 hover:opacity-95 print:hidden"
+        className="group fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-panel-lg transition hover:-translate-y-0.5 hover:opacity-95 print:hidden"
       >
         <Sparkles className="size-4" />
         自己做一个

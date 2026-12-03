@@ -58,7 +58,7 @@ export function SuggestionBar({ suggestions }: { suggestions: TaskSuggestion[] }
             disabled={busy !== null}
             onClick={() => void run(suggestion)}
             title={suggestion.hint}
-            className="group inline-flex items-center gap-1.5 rounded-full border border-foreground/12 bg-card px-3 py-1.5 text-[11px] text-foreground transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
+            className="group inline-flex items-center gap-1.5 rounded-full border border-foreground/12 bg-card px-3 py-1.5 text-2xs text-foreground transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {busy === suggestion.label ? (
               <Loader2 className="size-3 animate-spin" />
@@ -69,7 +69,7 @@ export function SuggestionBar({ suggestions }: { suggestions: TaskSuggestion[] }
           </button>
         ))}
       </div>
-      {error ? <p className="mt-2 text-[11px] text-destructive">{error}</p> : null}
+      {error ? <p className="mt-2 text-2xs text-destructive">{error}</p> : null}
     </div>
   );
 }

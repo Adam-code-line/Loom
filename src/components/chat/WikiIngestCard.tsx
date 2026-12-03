@@ -38,7 +38,7 @@ export function WikiIngestRunningCard({
           ) : null}
         </span>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground">
         {sources ? <span>归纳 {sources} 个来源</span> : null}
         {/* 阶段指示：真实顺序逐步亮起（300ms 缓动）；reduced-motion 静态全亮。 */}
         <span className="flex items-center gap-1.5" aria-hidden>

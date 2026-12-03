@@ -73,7 +73,7 @@ export function UserMenu() {
             // eslint-disable-next-line @next/next/no-img-element -- better-auth 头像 URL 任意域，next/image 白名单化不值得
             <img src={user.image} alt="" className="size-full object-cover" />
           ) : (
-            <span className="flex size-full items-center justify-center bg-brand/85 text-[11px] font-medium text-white">
+            <span className="flex size-full items-center justify-center bg-brand/85 text-2xs font-medium text-white">
               {initial}
             </span>
           )}

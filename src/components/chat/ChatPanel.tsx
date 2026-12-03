@@ -473,7 +473,7 @@ function ChatPanelInner({
             {/* 保存状态：只在"保存中"这一瞬态才出现。"已保存"是常驻文案，
                 容易被误解成"已存成文档"（那是右边的转文档按钮），平时不占地方。 */}
             {meta.saving ? (
-              <span className="hidden text-[11px] text-muted-foreground sm:inline">
+              <span className="hidden text-2xs text-muted-foreground sm:inline">
                 保存中…
               </span>
             ) : null}

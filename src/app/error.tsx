@@ -86,7 +86,7 @@ export default function ErrorPage({
           重试
         </button>
         {error.digest ? (
-          <p className="mt-3 font-mono text-[10px] text-muted-foreground/70">
+          <p className="mt-3 font-mono text-3xs text-muted-foreground/70">
             digest: {error.digest}
           </p>
         ) : null}

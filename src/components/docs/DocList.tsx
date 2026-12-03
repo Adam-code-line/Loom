@@ -49,10 +49,10 @@ export function DocList({
                 <div className="truncate text-sm font-medium text-foreground">
                   {doc.title}
                   {doc.pinned ? (
-                    <span className="ml-1.5 text-[10px] font-normal text-brand">置顶</span>
+                    <span className="ml-1.5 text-3xs font-normal text-brand">置顶</span>
                   ) : null}
                   {doc.tags.slice(0, 3).map((tag) => (
-                    <span key={tag} className="ml-1.5 text-[10px] font-normal text-muted-foreground">
+                    <span key={tag} className="ml-1.5 text-3xs font-normal text-muted-foreground">
                       #{tag}
                     </span>
                   ))}
@@ -64,7 +64,7 @@ export function DocList({
 
               {actions ? actions(doc) : null}
 
-              <div className="hidden shrink-0 text-right text-[11px] text-muted-foreground sm:block">
+              <div className="hidden shrink-0 text-right text-2xs text-muted-foreground sm:block">
                 <div>{formatRelativeTime(doc.updatedAt)}</div>
                 <div>
                   {doc.blockCount} 块

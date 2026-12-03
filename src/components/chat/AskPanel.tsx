@@ -72,13 +72,13 @@ export function AskPanel({
       <button
         type="button"
         onClick={() => setShowQuote((v) => !v)}
-        className="mb-2 flex w-full items-center gap-1 rounded-md bg-muted/40 px-2 py-1 text-left text-[11px] text-muted-foreground transition hover:text-foreground"
+        className="mb-2 flex w-full items-center gap-1 rounded-md bg-muted/40 px-2 py-1 text-left text-2xs text-muted-foreground transition hover:text-foreground"
       >
         {showQuote ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
         已引用{quoteLabel}（点击{showQuote ? "收起" : "查看"}）
       </button>
       {showQuote ? (
-        <pre className="mb-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-foreground/10 bg-muted/30 p-2 font-mono text-[10px] leading-relaxed text-muted-foreground">
+        <pre className="mb-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-foreground/10 bg-muted/30 p-2 font-mono text-3xs leading-relaxed text-muted-foreground">
           {quote}
         </pre>
       ) : null}

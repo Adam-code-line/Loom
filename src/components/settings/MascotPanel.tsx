@@ -40,7 +40,7 @@ export function MascotPanel() {
 
   return (
     <section className="rounded-xl border border-foreground/[0.08] bg-card/60 p-4">
-      <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-3 text-2xs text-muted-foreground">
         <Sparkles className="size-3 text-brand" />
         虚拟形象
       </div>
@@ -59,7 +59,7 @@ export function MascotPanel() {
               disabled={!hydrated}
               onClick={toggle}
               className={`relative h-5 w-9 shrink-0 rounded-full border transition disabled:opacity-50 ${
-                checked ? "border-brand bg-brand" : "border-border bg-muted"
+                checked ? "border-primary bg-primary" : "border-border bg-muted"
               }`}
             >
               <span

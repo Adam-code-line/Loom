@@ -135,7 +135,7 @@ export function DocHistory({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
+        className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
       >
         <History className="size-3" />
         历史
@@ -158,7 +158,7 @@ export function DocHistory({
                 type="button"
                 onClick={() => void saveVersion()}
                 disabled={busy !== null}
-                className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-panel transition hover:border-foreground/25 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-foreground shadow-panel transition hover:border-foreground/25 disabled:opacity-50"
               >
                 {busy === "save" ? (
                   <Loader2 className="size-3 animate-spin" />
@@ -179,7 +179,7 @@ export function DocHistory({
           </div>
 
             {error ? (
-              <p className="border-b border-destructive/20 bg-destructive/[0.06] px-4 py-2 text-[11px] text-destructive">
+              <p className="border-b border-destructive/20 bg-destructive/[0.06] px-4 py-2 text-2xs text-destructive">
                 {error}
               </p>
             ) : null}
@@ -187,9 +187,9 @@ export function DocHistory({
             <div className="grid min-h-0 flex-1 grid-cols-[180px_minmax(0,1fr)]">
               <div className="min-h-0 overflow-y-auto border-r border-foreground/[0.07]">
                 {loading ? (
-                  <p className="px-3 py-4 text-[11px] text-muted-foreground">读取中…</p>
+                  <p className="px-3 py-4 text-2xs text-muted-foreground">读取中…</p>
                 ) : items.length === 0 ? (
-                  <p className="px-3 py-4 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="px-3 py-4 text-2xs leading-relaxed text-muted-foreground">
                     还没有版本。发布或回滚时会自动存一条，也可以点上面的「存一个版本」。
                   </p>
                 ) : (
@@ -203,10 +203,10 @@ export function DocHistory({
                             selected?.id === item.id ? "bg-foreground/[0.06]" : ""
                           }`}
                         >
-                          <div className="truncate text-[11px] font-medium text-foreground">
+                          <div className="truncate text-2xs font-medium text-foreground">
                             {item.note}
                           </div>
-                          <div className="mt-0.5 text-[10px] text-muted-foreground">
+                          <div className="mt-0.5 text-3xs text-muted-foreground">
                             {item.author ? `${item.author} · ` : ""}
                             {formatRelativeTime(item.createdAt)} · {item.chars} 字
                           </div>
@@ -220,7 +220,7 @@ export function DocHistory({
               <div className="min-h-0 overflow-y-auto">
                 {selected ? (
                   <>
-                    <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-foreground/[0.07] bg-card px-3 py-2 text-[10px] text-muted-foreground">
+                    <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-foreground/[0.07] bg-card px-3 py-2 text-3xs text-muted-foreground">
                       <span>
                         与当前相比：
                         <span className="ml-1 text-emerald-600">+{stats.added}</span>
@@ -230,7 +230,7 @@ export function DocHistory({
                         type="button"
                         onClick={() => setConfirmRestore(true)}
                         disabled={busy !== null}
-                        className="inline-flex items-center gap-1 rounded border border-foreground/12 px-1.5 py-0.5 text-[10px] font-medium text-foreground transition hover:border-foreground/25 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded border border-foreground/12 px-1.5 py-0.5 text-3xs font-medium text-foreground transition hover:border-foreground/25 disabled:opacity-50"
                       >
                         {busy === "restore" ? (
                           <Loader2 className="size-2.5 animate-spin" />
@@ -240,7 +240,7 @@ export function DocHistory({
                         回滚到此版本
                       </button>
                     </div>
-                    <pre className="whitespace-pre-wrap break-words px-3 py-2 font-mono text-[11px] leading-relaxed">
+                    <pre className="whitespace-pre-wrap break-words px-3 py-2 font-mono text-2xs leading-relaxed">
                       {lines.map((line, index) => (
                         <div
                           key={`${index}-${line.kind}`}
@@ -261,7 +261,7 @@ export function DocHistory({
                     </pre>
                   </>
                 ) : (
-                  <p className="px-3 py-6 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="px-3 py-6 text-2xs leading-relaxed text-muted-foreground">
                     选左边一条版本，看它和当前内容的差异。
                   </p>
                 )}

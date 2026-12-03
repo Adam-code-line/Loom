@@ -162,7 +162,7 @@ export function DocSemanticsPanel({
       aria-label="文档语义"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-2 text-2xs text-muted-foreground">
           <Sparkles className="size-3 text-brand" />
           <span>AI 语义</span>
           {canEdit ? (
@@ -173,7 +173,7 @@ export function DocSemanticsPanel({
             >
               <SelectTrigger
                 aria-label="文档类型"
-                className="h-auto w-auto gap-0.5 border-foreground/12 px-1.5 py-0.5 text-[11px]"
+                className="h-auto w-auto gap-0.5 border-foreground/12 px-1.5 py-0.5 text-2xs"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -189,19 +189,19 @@ export function DocSemanticsPanel({
             <span>{KIND_LABELS[semantics.docKind] ?? (semantics.docKind || "未分类")}</span>
           )}
           {semantics.summaryManual || semantics.aiTagsManual || semantics.docKindManual ? (
-            <span className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-[10px]">
+            <span className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs">
               含人工修改（不再自动覆盖）
             </span>
           ) : null}
           {/* 生成状态徽章：生成中转圈；失败只提醒一个窗口期，不是永久标签。 */}
           {generating ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] text-foreground">
+            <span className="inline-flex items-center gap-1 rounded-full border border-brand/40 bg-brand/10 px-2 py-0.5 text-3xs text-foreground">
               <Loader2 className="size-3 animate-spin" aria-hidden />
               {status === "queued" ? "已排队，即将生成…" : "正在生成…"}
             </span>
           ) : null}
           {showFailure ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-[10px] text-destructive">
+            <span className="inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-3xs text-destructive">
               <AlertCircle className="size-3" aria-hidden />
               生成失败
               <button
@@ -230,7 +230,7 @@ export function DocSemanticsPanel({
                     ? "上次生成失败，点这里重试"
                     : "按当前内容重新生成 AI 摘要与标签"
             }
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition hover:text-foreground disabled:cursor-wait disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground transition hover:text-foreground disabled:cursor-wait disabled:opacity-50"
           >
             {regenerating || generating ? (
               <Loader2 className="size-3 animate-spin" />
@@ -257,7 +257,7 @@ export function DocSemanticsPanel({
               <button
                 type="button"
                 onClick={() => void saveSummary()}
-                className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-panel transition hover:border-foreground/25"
+                className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-foreground shadow-panel transition hover:border-foreground/25"
               >
                 <Check className="size-3" /> 保存摘要
               </button>
@@ -267,7 +267,7 @@ export function DocSemanticsPanel({
                   setSummaryDraft(semantics.summary);
                   setEditingSummary(false);
                 }}
-                className="rounded-md px-2 py-1 text-[11px] text-muted-foreground transition hover:text-foreground"
+                className="rounded-md px-2 py-1 text-2xs text-muted-foreground transition hover:text-foreground"
               >
                 取消
               </button>
@@ -311,7 +311,7 @@ export function DocSemanticsPanel({
       {/* AI 建议标签 */}
       {semantics.aiTags.length > 0 ? (
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-muted-foreground">建议标签：</span>
+          <span className="text-2xs text-muted-foreground">建议标签：</span>
           {semantics.aiTags.map((tag) => {
             const accepted = !pendingTags.includes(tag);
             // 只读视角：徽章退化为静态展示（采纳是 PATCH 写动作）。
@@ -319,7 +319,7 @@ export function DocSemanticsPanel({
               return (
                 <span
                   key={tag}
-                  className="rounded-full border border-foreground/12 bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                  className="rounded-full border border-foreground/12 bg-muted/60 px-2 py-0.5 text-2xs text-muted-foreground"
                 >
                   {tag}
                 </span>
@@ -332,7 +332,7 @@ export function DocSemanticsPanel({
                 onClick={() => void acceptTags([tag])}
                 disabled={accepted}
                 title={accepted ? "已在人工标签里" : "点一下采纳为正式标签"}
-                className={`rounded-full border px-2 py-0.5 text-[11px] transition ${
+                className={`rounded-full border px-2 py-0.5 text-2xs transition ${
                   accepted
                     ? "border-foreground/12 bg-muted/60 text-muted-foreground"
                     : "border-brand/40 bg-brand/10 text-foreground hover:border-brand/70"
@@ -346,7 +346,7 @@ export function DocSemanticsPanel({
             <button
               type="button"
               onClick={() => void acceptTags(pendingTags)}
-              className="rounded-full border border-foreground/12 bg-card px-2 py-0.5 text-[11px] text-foreground shadow-panel transition hover:border-foreground/25"
+              className="rounded-full border border-foreground/12 bg-card px-2 py-0.5 text-2xs text-foreground shadow-panel transition hover:border-foreground/25"
             >
               全部采纳
             </button>

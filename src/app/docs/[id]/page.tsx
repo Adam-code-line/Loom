@@ -122,11 +122,11 @@ export default async function DocPage({
         titleExtra={
           <>
             {doc.inbox ? (
-              <span className="shrink-0 rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              <span className="shrink-0 rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground">
                 草稿
               </span>
             ) : null}
-            {doc.pinned ? <span className="shrink-0 text-[10px] text-brand">置顶</span> : null}
+            {doc.pinned ? <span className="shrink-0 text-3xs text-brand">置顶</span> : null}
           </>
         }
         actions={
@@ -142,7 +142,7 @@ export default async function DocPage({
                     ? `回到来源对话「${source.title}」（文档是当时的副本，对话之后的改动不会同步）`
                     : "回到来源对话（会话可能已被删除）"
                 }
-                className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
+                className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
               >
                 <MessagesSquare className="size-3" />
                 回到对话
@@ -180,7 +180,7 @@ export default async function DocPage({
           />
         ) : null}
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground">
           <span>更新于 {formatRelativeTime(doc.updatedAt)}</span>
           <span aria-hidden>·</span>
           <TagEditor id={doc.id} tags={doc.tags} readOnly={!canEdit} />

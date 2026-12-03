@@ -954,11 +954,11 @@ function RoomCard({
           </div>
         </div>
         {clash ? (
-          <span className="shrink-0 rounded-full border border-dashed px-2.5 py-1 text-[11px] text-muted-foreground">
+          <span className="shrink-0 rounded-full border border-dashed px-2.5 py-1 text-2xs text-muted-foreground">
             已被取代
           </span>
         ) : isHere ? (
-          <span className="shrink-0 rounded-full border border-brand/30 bg-brand/10 px-2.5 py-1 text-[11px] text-brand">
+          <span className="shrink-0 rounded-full border border-brand/30 bg-brand/10 px-2.5 py-1 text-2xs text-brand">
             你在这里
           </span>
         ) : (
@@ -1311,7 +1311,7 @@ function GameScene({ block, room }: { block: Scene3dBlockT; room?: RoomCtl }) {
               e.preventDefault();
               containerRef.current?.focus({ preventScroll: true });
             }}
-            className="pointer-events-auto rounded-full border bg-background/90 px-3 py-1 text-[11px] text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground"
+            className="pointer-events-auto rounded-full border bg-background/90 px-3 py-1 text-2xs text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground"
           >
             {started ? "已暂停 · 点这里继续（Esc 也可暂停）" : "点这里开始 · WASD / 方向键移动"}
           </button>
@@ -1321,7 +1321,7 @@ function GameScene({ block, room }: { block: Scene3dBlockT; room?: RoomCtl }) {
           的墙堵住时，玩家走不到触发圈里（差半米就是过不去），按钮是兜底出口。 */}
       {doorHint ? (
         <div className="absolute inset-x-0 top-12 flex justify-center">
-          <div className="flex items-center gap-2 rounded-full border bg-background/90 px-3 py-1.5 text-[11px] shadow-sm">
+          <div className="flex items-center gap-2 rounded-full border bg-background/90 px-3 py-1.5 text-2xs shadow-sm">
             <span className="text-muted-foreground">
               {doorHint.visual === "ghost"
                 ? `${doorHint.door.label ?? "这扇门"}：目标房间还没生成`
@@ -1357,7 +1357,7 @@ function GameScene({ block, room }: { block: Scene3dBlockT; room?: RoomCtl }) {
         </div>
       ) : null}
       {/* HUD（DOM overlay，不用 drei Text）：房间名 + 复位提示。 */}
-      <div className="pointer-events-none absolute inset-x-0 top-2 flex items-start justify-between gap-2 px-3 text-[11px]">
+      <div className="pointer-events-none absolute inset-x-0 top-2 flex items-start justify-between gap-2 px-3 text-2xs">
         <div className="flex flex-wrap gap-1.5">
           {room ? (
             <span className="rounded-full border bg-background/85 px-2.5 py-1 text-muted-foreground shadow-sm">

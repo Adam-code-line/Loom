@@ -27,12 +27,12 @@ export function TaskCancelButton({ taskId }: { taskId: string }) {
 
   return (
     <span className="inline-flex items-center gap-1.5">
-      {error ? <span className="text-[10px] text-destructive">{error}</span> : null}
+      {error ? <span className="text-3xs text-destructive">{error}</span> : null}
       <button
         type="button"
         disabled={busy}
         onClick={() => void cancel()}
-        className="rounded-lg border border-foreground/12 px-2 py-0.5 text-[10px] text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
+        className="rounded-lg border border-foreground/12 px-2 py-0.5 text-3xs text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
       >
         {busy ? <Loader2 className="size-3 animate-spin" /> : "取消"}
       </button>

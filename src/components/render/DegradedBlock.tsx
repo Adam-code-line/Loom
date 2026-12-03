@@ -47,23 +47,23 @@ export function DegradedBlock({ block }: { block: DegradedBlockT }) {
           {block.issues.length > 0 ? (
             <ul className="mt-1 space-y-0.5 text-muted-foreground">
               {block.issues.map((issue, i) => (
-                <li key={i} className="font-mono text-[11px] break-words">
+                <li key={i} className="font-mono text-2xs break-words">
                   {issue}
                 </li>
               ))}
             </ul>
           ) : null}
-          <p className="mt-1.5 text-[11px] text-muted-foreground/80">
+          <p className="mt-1.5 text-2xs text-muted-foreground/80">
             可以让 AI 按上面的错误重写一次；原文保留在下方，改好参数贴回去也能恢复。
           </p>
         </div>
       </div>
 
       <details className="group mt-2">
-        <summary className="cursor-pointer list-none text-[11px] text-muted-foreground/70 transition-colors hover:text-muted-foreground">
+        <summary className="cursor-pointer list-none text-2xs text-muted-foreground/70 transition-colors hover:text-muted-foreground">
           查看原始内容
         </summary>
-        <pre className="mt-1.5 max-h-64 overflow-auto rounded-lg border border-foreground/10 bg-muted/40 p-2.5 font-mono text-[11px] leading-relaxed text-muted-foreground">
+        <pre className="mt-1.5 max-h-64 overflow-auto rounded-lg border border-foreground/10 bg-muted/40 p-2.5 font-mono text-2xs leading-relaxed text-muted-foreground">
           {block.source}
         </pre>
       </details>

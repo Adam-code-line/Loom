@@ -179,7 +179,7 @@ export function DocBlock({
           aria-label="这一块的评论"
           className="pointer-events-none absolute left-full top-0 z-10 ml-3 hidden w-60 xl:block print:hidden"
         >
-          <div className="space-y-0.5 border-l-2 border-foreground/[0.08] pl-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
+          <div className="space-y-0.5 border-l-2 border-foreground/[0.08] pl-2.5 text-2xs leading-relaxed text-muted-foreground/80">
             {inlineComments.slice(0, 2).map((c) => (
               <button
                 key={c.id}

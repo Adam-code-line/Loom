@@ -82,7 +82,7 @@ export function ComponentBlockEditor({ draft, setField, errors, blockId }: Custo
 
   return (
     <div className="space-y-3">
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-2xs text-muted-foreground">
         组件 <code className="font-mono">{blockKind}</code>（{target.label}）
         ——下面编辑它的内容；组件类型本身不可改（改了等于整个换组件，请走追问）。
       </p>
@@ -99,7 +99,7 @@ export function ComponentBlockEditor({ draft, setField, errors, blockId }: Custo
                 onChange={(next) => setInner(field.key, next)}
               />
               {errors?.[`props.${field.key}`] ? (
-                <p className="mt-1 text-[11px] text-destructive">
+                <p className="mt-1 text-2xs text-destructive">
                   {errors[`props.${field.key}`]}
                 </p>
               ) : null}
@@ -109,7 +109,7 @@ export function ComponentBlockEditor({ draft, setField, errors, blockId }: Custo
       )}
 
       {target.editHint ? (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">{target.editHint}</p>
+        <p className="text-2xs leading-relaxed text-muted-foreground">{target.editHint}</p>
       ) : null}
     </div>
   );

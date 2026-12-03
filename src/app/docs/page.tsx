@@ -318,7 +318,7 @@ export default async function DocsPage({
           <div className="min-w-0">
             {/* 当前位置 + 已生效的筛选：每一项都能单独摘掉 */}
             {q || tag || activeFolder || validKind ? (
-              <div className="mb-4 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <div className="mb-4 flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
                 {breadcrumb.length > 0 ? (
                   <span className="inline-flex items-center gap-1">
                     {breadcrumb.map((node, index) => (
@@ -390,7 +390,7 @@ export default async function DocsPage({
                     <Link
                       key={value}
                       href={linkWith({ kind: active ? undefined : value, page: undefined })}
-                      className={`rounded border px-1.5 py-0.5 text-[10px] transition ${
+                      className={`rounded border px-1.5 py-0.5 text-3xs transition ${
                         active
                           ? "border-brand/40 bg-brand/10 text-brand"
                           : "border-foreground/12 bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground"
@@ -405,7 +405,7 @@ export default async function DocsPage({
                     "星系视角看库"放在它语义上属于的位置。 */}
                 <Link
                   href="/docs/graph"
-                  className="rounded border border-foreground/12 bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground transition hover:border-foreground/25 hover:text-foreground"
+                  className="rounded border border-foreground/12 bg-card px-1.5 py-0.5 text-3xs text-muted-foreground transition hover:border-foreground/25 hover:text-foreground"
                 >
                   <Network className="mr-0.5 inline size-2.5" />
                   图谱
@@ -418,7 +418,7 @@ export default async function DocsPage({
                   <Link
                     key={name}
                     href={linkWith({ tag: tag === name ? undefined : name, page: undefined })}
-                    className={`rounded border px-1.5 py-0.5 text-[10px] transition ${
+                    className={`rounded border px-1.5 py-0.5 text-3xs transition ${
                       tag === name
                         ? "border-brand/40 bg-brand/10 text-brand"
                         : "border-foreground/12 bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground"
@@ -440,7 +440,7 @@ export default async function DocsPage({
                   ) : (
                     <>
                       还没有文档。在对话里对一条回答点
-                      <span className="mx-1 rounded border border-foreground/12 bg-card px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                      <span className="mx-1 rounded border border-foreground/12 bg-card px-1.5 py-0.5 font-mono text-2xs text-foreground">
                         存为文档
                       </span>
                       ，它就会出现在这里。
@@ -545,7 +545,7 @@ export default async function DocsPage({
             ) : null}
 
             {totalPages > 1 ? (
-              <nav className="mt-6 flex items-center justify-between text-[11px] text-muted-foreground print:hidden">
+              <nav className="mt-6 flex items-center justify-between text-2xs text-muted-foreground print:hidden">
                 {page > 1 ? (
                   <Link
                     href={linkWith({ page: String(page - 1) })}

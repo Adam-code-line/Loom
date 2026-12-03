@@ -212,7 +212,7 @@ export function WikiGraph() {
           </Link>
           <span className="text-sm font-medium text-foreground">知识图谱</span>
           {data ? (
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-2xs text-muted-foreground">
               {data.nodes.length} 篇 · {data.links.length} 条关联
             </span>
           ) : null}
@@ -221,7 +221,7 @@ export function WikiGraph() {
             onClick={() => setMode(mode === "2d" ? "3d" : "2d")}
             disabled={!data || data.nodes.length === 0}
             title="切换星系模式（WebGL 3D，首次切换才加载分包）"
-            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-foreground/12 bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-foreground/12 bg-card px-2.5 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Boxes className="size-3.5" />
             {mode === "2d" ? "星系模式" : "回到平面"}
@@ -289,7 +289,7 @@ export function WikiGraph() {
         {/* 零连线提示条：边是真实派生的，小库没有关联是常态——但不说清楚
             "边从哪来"，用户只会觉得"图谱什么都没有"。 */}
         {canRender && data?.links.length === 0 ? (
-          <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-lg border border-foreground/10 bg-background/85 px-3 py-2 text-center text-[11px] leading-relaxed text-muted-foreground backdrop-blur">
+          <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-lg border border-foreground/10 bg-background/85 px-3 py-2 text-center text-2xs leading-relaxed text-muted-foreground backdrop-blur">
             这几篇之间还没有连线。图谱的边来自三种真实关联：
             <br />
             整理时<b className="text-foreground">引用</b>其它文档 · 给文档打
@@ -304,7 +304,7 @@ export function WikiGraph() {
 
         {/* 图例：左下角常驻（看懂颜色映射是理念①的底线） */}
         {colors && canRender ? (
-          <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-foreground/10 bg-background/80 px-3 py-1.5 text-[10px] text-muted-foreground backdrop-blur">
+          <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-foreground/10 bg-background/80 px-3 py-1.5 text-3xs text-muted-foreground backdrop-blur">
             {(Object.keys(KIND_LABEL) as Array<GraphNode["kind"]>).map((kind) => (
               <span key={kind} className="inline-flex items-center gap-1">
                 <span
@@ -325,7 +325,7 @@ export function WikiGraph() {
         {selected ? (
           <aside className="absolute right-3 top-3 z-20 w-72 rounded-xl border border-foreground/10 bg-card p-4 shadow-panel-lg">
             <div className="flex items-center justify-between gap-2">
-              <span className="rounded border border-foreground/15 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+              <span className="rounded border border-foreground/15 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground">
                 {KIND_LABEL[selected.kind]}
               </span>
               <button
@@ -346,7 +346,7 @@ export function WikiGraph() {
             ) : null}
             <Link
               href={`/docs/${selected.id}`}
-              className="mt-3 inline-flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-[11px] font-medium text-background transition hover:opacity-90"
+              className="mt-3 inline-flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90"
             >
               打开文档
             </Link>

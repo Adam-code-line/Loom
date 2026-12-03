@@ -555,7 +555,7 @@ export function BlockNoteDocEditor({
           style={{ top: row.top }}
           className="pointer-events-none absolute left-full z-10 ml-3 hidden w-60 xl:block print:hidden"
         >
-          <div className="space-y-0.5 border-l-2 border-foreground/[0.08] pl-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
+          <div className="space-y-0.5 border-l-2 border-foreground/[0.08] pl-2.5 text-2xs leading-relaxed text-muted-foreground/80">
             {row.items.slice(0, 2).map((item) => (
               <button
                 key={item.id}

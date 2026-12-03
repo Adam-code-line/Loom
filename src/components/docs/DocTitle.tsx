@@ -116,7 +116,7 @@ export function DocTitle({
           <X className="size-3" />
         </button>
       </div>
-      {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
+      {error ? <p className="text-2xs text-destructive">{error}</p> : null}
     </div>
   );
 }

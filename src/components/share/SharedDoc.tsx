@@ -36,7 +36,7 @@ export function SharedDoc({ content }: { content: string }) {
             return (
               <pre
                 key={block.id}
-                className="overflow-x-auto rounded-lg border border-foreground/10 bg-muted/40 p-3 font-mono text-[11px] text-muted-foreground"
+                className="overflow-x-auto rounded-lg border border-foreground/10 bg-muted/40 p-3 font-mono text-2xs text-muted-foreground"
               >
                 {block.kind === "markdown" ? "" : `\`\`\`${block.kind}\n（这个区块的渲染器已不可用）\n\`\`\``}
               </pre>

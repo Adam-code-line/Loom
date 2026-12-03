@@ -142,7 +142,7 @@ export default async function ExtensionsPage() {
                         <span className="truncate text-xs text-muted-foreground">
                           {item.description ?? ""}
                         </span>
-                        <span className="shrink-0 rounded-full border border-foreground/12 px-2 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+                        <span className="shrink-0 rounded-full border border-foreground/12 px-2 py-0.5 text-3xs uppercase tracking-wider text-muted-foreground">
                           {item.source === "builtin" ? "内置" : "用户"}
                         </span>
                       </li>

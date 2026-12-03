@@ -177,7 +177,7 @@ function Field({
       )}
 
       {invalid ? (
-        <p className="text-[11px] text-destructive">这一项是必填的</p>
+        <p className="text-2xs text-destructive">这一项是必填的</p>
       ) : null}
     </div>
   );

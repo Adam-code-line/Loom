@@ -26,7 +26,7 @@ export function AppearancePanel() {
 
   return (
     <section className="rounded-xl border border-foreground/[0.08] bg-card/60 p-4">
-      <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-3 text-2xs text-muted-foreground">
         <PaletteGlyph />
         外观与主题
       </div>

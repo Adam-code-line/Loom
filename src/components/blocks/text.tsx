@@ -55,7 +55,7 @@ export function TextBlock({ payload }: { payload: TextProps }) {
         ) : null}
 
         <div
-          className="text-[15px] leading-relaxed"
+          className="text-sm leading-relaxed"
           style={{ color: "var(--loom-body)" }}
         >
           <Markdown source={source ?? ""} />

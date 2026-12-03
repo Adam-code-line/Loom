@@ -20,7 +20,7 @@ import { useBlockContext } from "@/components/render/block-context";
  */
 
 const CHIP =
-  "inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card/95 px-1.5 py-1 text-[11px] font-medium text-foreground shadow-panel backdrop-blur transition hover:border-foreground/25 disabled:cursor-not-allowed disabled:opacity-45";
+  "inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card/95 px-1.5 py-1 text-2xs font-medium text-foreground shadow-panel backdrop-blur transition hover:border-foreground/25 disabled:cursor-not-allowed disabled:opacity-45";
 
 /**
  * 整条消息复制（AI 回答与用户消息共用）。
@@ -89,7 +89,7 @@ export function MessageCopyButton({
         {copied ? "已复制" : "复制"}
       </button>
       {error ? (
-        <span className="mt-2 max-w-40 truncate text-[11px] text-destructive" title={error}>
+        <span className="mt-2 max-w-40 truncate text-2xs text-destructive" title={error}>
           {error}
         </span>
       ) : null}
@@ -228,7 +228,7 @@ function BlockToDocButton({ block, messageId }: { block: ParsedBlock; messageId:
         存为文档
       </button>
       {error ? (
-        <span className="mt-2 max-w-40 truncate text-[11px] text-destructive" title={error}>
+        <span className="mt-2 max-w-40 truncate text-2xs text-destructive" title={error}>
           {error}
         </span>
       ) : null}
@@ -286,7 +286,7 @@ export function MessageToDocButton({ messageId }: { messageId: string }) {
         onClick={() => void save()}
         disabled={busy}
         title="把这条回答存成文档（进本会话草稿，可在文档页移出草稿正式化）"
-        className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+        className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
       >
         {busy ? (
           <Loader2 className="size-3 animate-spin" />
@@ -296,7 +296,7 @@ export function MessageToDocButton({ messageId }: { messageId: string }) {
         存为文档
       </button>
       {error ? (
-        <span className="mt-2 max-w-40 truncate text-[11px] text-destructive" title={error}>
+        <span className="mt-2 max-w-40 truncate text-2xs text-destructive" title={error}>
           {error}
         </span>
       ) : null}
@@ -365,7 +365,7 @@ export function ConversationToDocButton({
         )}
       </button>
       {error ? (
-        <span className="absolute right-0 top-full mt-1 max-w-56 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] text-destructive shadow-panel">
+        <span className="absolute right-0 top-full mt-1 max-w-56 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs text-destructive shadow-panel">
           {error}
         </span>
       ) : null}

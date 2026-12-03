@@ -41,7 +41,7 @@ export default async function SettingsPage() {
       <main className="mx-auto max-w-3xl px-4 py-10">
         {/* 账号卡：只读展示（better-auth 管理的登录态，应用侧不改字段）。 */}
         <section className="rounded-xl border border-foreground/[0.08] bg-card/60 p-4">
-          <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-3 text-2xs text-muted-foreground">
             <User className="size-3 text-brand" />
             账号
           </div>
@@ -89,7 +89,7 @@ export default async function SettingsPage() {
                   <p className="flex items-center gap-2 text-sm font-medium text-foreground">
                     {title}
                     {!ready ? (
-                      <span className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      <span className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground">
                         待实施
                       </span>
                     ) : null}

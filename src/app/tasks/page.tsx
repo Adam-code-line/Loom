@@ -420,9 +420,9 @@ export default async function TasksPage() {
 function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
     <div className="rounded-xl border border-foreground/10 bg-card px-3 py-3 shadow-panel">
-      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="text-3xs uppercase tracking-wider text-muted-foreground">{label}</p>
       <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">{value}</p>
-      <p className="mt-0.5 text-[10px] text-muted-foreground/70">{hint}</p>
+      <p className="mt-0.5 text-3xs text-muted-foreground/70">{hint}</p>
     </div>
   );
 }
@@ -441,14 +441,14 @@ function TaskCard({ task }: { task: TaskView }) {
     <li className="rounded-xl border border-foreground/10 bg-card px-3 py-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-xs font-medium text-foreground">{task.kindLabel}</span>
-        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${badgeClass}`}>
+        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-3xs ${badgeClass}`}>
           {STATUS_LABELS[task.status] ?? task.status}
         </span>
       </div>
-      <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
         {task.goal}
       </p>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground/80">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-3xs text-muted-foreground/80">
         <span>{task.createdLabel}</span>
         {task.status === "running" || task.status === "awaiting_review" || task.status === "done" ? (
           <span className="tabular-nums">
@@ -464,10 +464,10 @@ function TaskCard({ task }: { task: TaskView }) {
         {task.status === "queued" ? <TaskCancelButton taskId={task.id} /> : null}
       </div>
       {task.status === "failed" && task.error ? (
-        <p className="mt-1 line-clamp-2 text-[10px] text-destructive">{task.error}</p>
+        <p className="mt-1 line-clamp-2 text-3xs text-destructive">{task.error}</p>
       ) : null}
       {task.status === "done" && task.summary ? (
-        <p className="mt-1 line-clamp-2 text-[10px] text-muted-foreground">{task.summary}</p>
+        <p className="mt-1 line-clamp-2 text-3xs text-muted-foreground">{task.summary}</p>
       ) : null}
     </li>
   );

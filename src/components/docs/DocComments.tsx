@@ -193,7 +193,7 @@ export function DocComments({
       className="mt-4 rounded-xl border border-foreground/[0.08] bg-card/60 p-4 print:hidden"
       aria-label="文档评论"
     >
-      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-2 text-2xs text-muted-foreground">
         <MessageSquare className="size-3 text-brand" />
         <span>评论</span>
         <span className="text-muted-foreground/70">
@@ -226,14 +226,14 @@ export function DocComments({
                 type="button"
                 onClick={() => setAnchorSeq(null)}
                 title="取消锚定，发为整篇评论"
-                className="inline-flex items-center gap-1 rounded-md border border-brand/40 bg-brand/10 px-2 py-0.5 text-[11px] text-foreground transition hover:border-brand/70"
+                className="inline-flex items-center gap-1 rounded-md border border-brand/40 bg-brand/10 px-2 py-0.5 text-2xs text-foreground transition hover:border-brand/70"
               >
                 <ScrollText className="size-3" />
                 锚定到第 {anchorSeq + 1} 块
                 <X className="size-3" />
               </button>
             ) : (
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-2xs text-muted-foreground">
                 整篇评论（悬停正文可快捷锚定某段）
               </span>
             )}
@@ -257,7 +257,7 @@ export function DocComments({
                         })
                       }
                       title={picked ? "取消提及" : `提及 ${u.label}`}
-                      className={`rounded-full border px-2 py-0.5 text-[11px] transition ${
+                      className={`rounded-full border px-2 py-0.5 text-2xs transition ${
                         picked
                           ? "border-brand/60 bg-brand/15 text-foreground"
                           : "border-foreground/12 bg-card text-muted-foreground hover:border-foreground/30 hover:text-foreground"
@@ -275,7 +275,7 @@ export function DocComments({
               type="button"
               onClick={() => void post()}
               disabled={posting || !draft.trim()}
-              className="ml-auto inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-panel transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-50"
+              className="ml-auto inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-foreground shadow-panel transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-50"
             >
               {posting ? <Loader2 className="size-3 animate-spin" /> : null}
               发送
@@ -284,15 +284,15 @@ export function DocComments({
         </div>
       ) : null}
 
-      {error ? <p className="mt-2 text-[11px] text-destructive">{error}</p> : null}
+      {error ? <p className="mt-2 text-2xs text-destructive">{error}</p> : null}
 
       {/* 列表 */}
       {loading ? (
-        <p className="mt-3 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <p className="mt-3 flex items-center gap-1.5 text-2xs text-muted-foreground">
           <Loader2 className="size-3 animate-spin" /> 加载中…
         </p>
       ) : items.length === 0 ? (
-        <p className="mt-3 text-[11px] text-muted-foreground">还没有评论。</p>
+        <p className="mt-3 text-2xs text-muted-foreground">还没有评论。</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {items.map((item, index) => {
@@ -308,7 +308,7 @@ export function DocComments({
               >
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium text-foreground/90">{item.author}</span>
-                  <span className="text-[10px] text-muted-foreground">
+                  <span className="text-3xs text-muted-foreground">
                     {new Date(item.createdAt).toLocaleString()}
                   </span>
                   {item.anchor && ra && ra.status !== "lost" ? (
@@ -316,7 +316,7 @@ export function DocComments({
                       type="button"
                       onClick={() => scrollToSeq(ra.seq)}
                       title={ra.status === "moved" ? "原文移动过，按内容对位到新位置" : "滚到这一块"}
-                      className={`rounded border px-1.5 py-0.5 text-[10px] transition ${
+                      className={`rounded border px-1.5 py-0.5 text-3xs transition ${
                         ra.status === "moved"
                           ? "border-foreground/12 bg-muted/60 text-muted-foreground hover:text-foreground"
                           : "border-brand/30 bg-brand/10 text-foreground hover:border-brand/60"
@@ -327,14 +327,14 @@ export function DocComments({
                     </button>
                   ) : item.anchor ? (
                     <span
-                      className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                      className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground"
                       title="锚定的块已改得对不上号，评论按整篇显示"
                     >
                       原文已改
                     </span>
                   ) : null}
                   {item.resolved ? (
-                    <span className="rounded-full border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-[10px]">
+                    <span className="rounded-full border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs">
                       已解决
                     </span>
                   ) : null}
@@ -343,7 +343,7 @@ export function DocComments({
                     <button
                       type="button"
                       onClick={() => void toggleResolved(item)}
-                      className="ml-auto text-[10px] text-muted-foreground transition hover:text-foreground"
+                      className="ml-auto text-3xs text-muted-foreground transition hover:text-foreground"
                     >
                       {item.resolved ? "重新打开" : "标记解决"}
                     </button>

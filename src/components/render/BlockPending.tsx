@@ -33,7 +33,7 @@ export function BlockPending({
         <Loader2 className="size-3.5 shrink-0 animate-spin" />
         <span>正在生成{label}…</span>
         {received > 0 ? (
-          <span className="font-mono text-[10px] text-muted-foreground/70">
+          <span className="font-mono text-3xs text-muted-foreground/70">
             {received.toLocaleString()} 字
           </span>
         ) : null}

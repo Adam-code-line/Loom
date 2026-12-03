@@ -175,7 +175,7 @@ export function BlockEditPanel({
         <span className="text-xs font-medium text-foreground">
           编辑{spec?.label ? `「${spec.label}」` : ""}
         </span>
-        <code className="font-mono text-[10px] text-muted-foreground">{block.kind}</code>
+        <code className="font-mono text-3xs text-muted-foreground">{block.kind}</code>
       </div>
 
       {CustomEditor ? (
@@ -195,7 +195,7 @@ export function BlockEditPanel({
                 onChange={(next) => update(field.key, next)}
               />
               {errors[field.key] ? (
-                <p className="mt-1 text-[11px] text-destructive">{errors[field.key]}</p>
+                <p className="mt-1 text-2xs text-destructive">{errors[field.key]}</p>
               ) : null}
             </div>
           ))}
@@ -203,13 +203,13 @@ export function BlockEditPanel({
       )}
 
       {Object.keys(errors).length > 0 ? (
-        <p className="mt-3 text-[11px] text-destructive">
+        <p className="mt-3 text-2xs text-destructive">
           有 {Object.keys(errors).length} 个字段未通过校验，修改后才能保存（原文不会被写坏）。
         </p>
       ) : null}
 
       {spec?.editHint ? (
-        <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="mt-3 flex items-start gap-1.5 text-2xs leading-relaxed text-muted-foreground">
           <MessageSquareText className="mt-0.5 size-3 shrink-0" />
           {spec.editHint}
         </p>

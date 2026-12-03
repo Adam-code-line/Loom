@@ -446,7 +446,7 @@ export function DocEditor({
               onClick={() => setCommentsOpen((v) => !v)}
               title="块级评论"
               aria-expanded={commentsOpen}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
                 commentsOpen
                   ? "border-brand/50 bg-brand/10 text-foreground"
                   : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
@@ -455,7 +455,7 @@ export function DocEditor({
               <MessageSquare className="size-3" />
               评论
               {unresolvedCount > 0 ? (
-                <span className="rounded-full bg-brand/15 px-1.5 text-[10px] text-foreground">
+                <span className="rounded-full bg-brand/15 px-1.5 text-3xs text-foreground">
                   {unresolvedCount}
                 </span>
               ) : null}
@@ -511,14 +511,14 @@ export function DocEditor({
             <button
               type="button"
               onClick={takeServer}
-              className="rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-panel transition hover:border-foreground/25 hover:border-foreground/25"
+              className="rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-foreground shadow-panel transition hover:border-foreground/25 hover:border-foreground/25"
             >
               以服务端为准
             </button>
             <button
               type="button"
               onClick={overwrite}
-              className="rounded-md border border-destructive/30 px-2 py-1 text-[11px] font-medium text-destructive transition hover:bg-destructive/10"
+              className="rounded-md border border-destructive/30 px-2 py-1 text-2xs font-medium text-destructive transition hover:bg-destructive/10"
             >
               用我的覆盖
             </button>
@@ -534,7 +534,7 @@ export function DocEditor({
             linkTargets={linkTargets?.filter((t) => t.id !== docId)}
             slashItems={slashItems}
           />
-          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="mt-2 text-2xs leading-relaxed text-muted-foreground">
             改的是事实来源：围栏写坏了不会被清洗，预览里会退化成源码文本（和对话里的降级行为一致）。
             Tab / Shift+Tab 缩进，Ctrl/⌘+F 查找。行首输入 <b className="text-foreground">/</b>{" "}
             弹插入块菜单；输入 [[{" "}
@@ -627,7 +627,7 @@ function SourceModeMenu({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
           active
             ? "border-foreground/25 bg-foreground/[0.06] text-foreground"
             : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
@@ -642,7 +642,7 @@ function SourceModeMenu({
           onMouseLeave={() => setOpen(false)}
         >
           {/* 块数从工具栏搬来：要看的时刻在这（排查渲染问题时），不必常驻。 */}
-          <p className="border-b border-foreground/[0.06] px-3 pb-1.5 pt-0.5 text-[10px] text-muted-foreground/70">
+          <p className="border-b border-foreground/[0.06] px-3 pb-1.5 pt-0.5 text-3xs text-muted-foreground/70">
             当前 {blocksCount} 块
           </p>
           <button
@@ -656,7 +656,7 @@ function SourceModeMenu({
             <Code2 className="size-3" />
             {active ? "回到预览" : "源码模式（修复出口）"}
           </button>
-          <p className="px-3 pb-1.5 pt-1 text-[10px] leading-relaxed text-muted-foreground/70">
+          <p className="px-3 pb-1.5 pt-1 text-3xs leading-relaxed text-muted-foreground/70">
             直接改 markdown 原文，围栏渲染不出来时从这里看与修。
           </p>
         </div>
@@ -678,11 +678,11 @@ function SaveIndicator({
   savedAt: number | null;
 }) {
   if (conflict) {
-    return <span className="text-[11px] text-destructive">有冲突，未保存</span>;
+    return <span className="text-2xs text-destructive">有冲突，未保存</span>;
   }
   if (status === "saving") {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+      <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground">
         <Loader2 className="size-3 animate-spin" />
         保存中…
       </span>
@@ -690,7 +690,7 @@ function SaveIndicator({
   }
   if (status === "saved") {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+      <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground">
         <Check className="size-3" />
         已保存{savedAt ? <SavedAgo at={savedAt} /> : null}
       </span>
@@ -698,7 +698,7 @@ function SaveIndicator({
   }
   if (status === "error") {
     return (
-      <span className="inline-flex max-w-64 items-center gap-1 truncate text-[11px] text-destructive" title={error ?? undefined}>
+      <span className="inline-flex max-w-64 items-center gap-1 truncate text-2xs text-destructive" title={error ?? undefined}>
         <AlertTriangle className="size-3 shrink-0" />
         {error ?? "保存失败"}
       </span>

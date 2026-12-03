@@ -351,3 +351,12 @@ docs 本文档 + AGENTS 硬规矩（新交互件禁止手写浮层；新颜色�
   `verify/landing.test.ts` 重写为 13 条：织锦图自洽（id 唯一 / 边端点存在 / 无孤点）、
   文案非空、站内链接、数字不写死、旧组件不得复活、演示剧本无 artifact 围栏。
   测试 1154 → 1160。
+- **P6**（本批）：字号阶梯机械收编 214 处（`text-[11px]`→`text-2xs`、
+  `text-[10px]`→`text-3xs`、`text-[13px]`→`text-sm`，另有两个漏网值
+  `text-[9px]`→`text-3xs`、`text-[15px]`→`text-sm`；`text-[0.9em]` 是相对字号，保留）。
+  圆角语义核对无批量改动：`--radius=0.75rem` 已使 md=10 / lg=xl=12 / 2xl=16 成立，
+  全库无 `rounded-[…]` 任意值。控件底色收口（§1.3 语义）：登录提交、种子页 CTA、
+  分享页浮动 CTA、鲁姆开关、未读徽标/未读点从 `--brand` 改回 `--primary`
+  （brand 只留标识性位置）。`theme-tokens.test.ts` 新增 4 条守卫：阶梯类定义、
+  `--radius` 基准、src 全量扫描禁用 `text-[Npx]` 与 `rounded-[…]`。
+  测试 1160 → 1164。

@@ -115,7 +115,7 @@ export function ActivityBell() {
         >
           <Bell className="size-4" />
           {unread > 0 ? (
-            <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-brand px-1 text-center text-[10px] font-medium leading-4 text-white">
+            <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-center text-3xs font-medium leading-4 text-primary-foreground">
               {unread > 99 ? "99+" : unread}
             </span>
           ) : null}
@@ -123,9 +123,9 @@ export function ActivityBell() {
       </PopoverTrigger>
 
       <PopoverContent className="w-80 p-2">
-        <p className="px-2 py-1 text-[11px] font-medium text-muted-foreground">协作动态</p>
+        <p className="px-2 py-1 text-2xs font-medium text-muted-foreground">协作动态</p>
         {items.length === 0 ? (
-          <p className="px-2 py-3 text-[11px] text-muted-foreground">还没有动态。</p>
+          <p className="px-2 py-3 text-2xs text-muted-foreground">还没有动态。</p>
         ) : (
           <ul className="max-h-80 overflow-y-auto">
             {items.map((item) => (
@@ -142,11 +142,11 @@ export function ActivityBell() {
                   }`}
                 >
                   {/* 未读的行：左侧红点 + 字重加重；已读的整个弱化。 */}
-                  <span className="flex items-start gap-1.5 text-[11px] leading-relaxed">
+                  <span className="flex items-start gap-1.5 text-2xs leading-relaxed">
                     <span
                       aria-hidden
                       className={`mt-1.5 size-1.5 shrink-0 rounded-full ${
-                        item.read ? "bg-transparent" : "bg-brand"
+                        item.read ? "bg-transparent" : "bg-primary"
                       }`}
                     />
                     <span
@@ -159,7 +159,7 @@ export function ActivityBell() {
                       {typeLabel(item)}
                     </span>
                   </span>
-                  <span className="ml-3 block text-[10px] text-muted-foreground/70">
+                  <span className="ml-3 block text-3xs text-muted-foreground/70">
                     {new Date(item.createdAt).toLocaleString()}
                   </span>
                 </button>

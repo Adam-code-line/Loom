@@ -52,7 +52,7 @@ export function FieldControl({
           {field.label}
         </label>
         {field.optional ? (
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          <span className="text-3xs uppercase tracking-wider text-muted-foreground">
             可留空
           </span>
         ) : null}
@@ -61,7 +61,7 @@ export function FieldControl({
       <FieldInput field={field} value={value} onChange={onChange} />
 
       {field.hint && field.hint.length <= 90 ? (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
+        <p className="text-2xs leading-relaxed text-muted-foreground">
           {field.hint}
         </p>
       ) : null}
@@ -356,7 +356,7 @@ function JsonControl({
         )}
       />
       {error ? (
-        <p className="text-[11px] text-destructive">{error}</p>
+        <p className="text-2xs text-destructive">{error}</p>
       ) : null}
     </div>
   );

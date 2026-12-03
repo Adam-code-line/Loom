@@ -55,17 +55,17 @@ export function DocProposalStrip({ proposals }: { proposals: DocProposalItem[] }
       <ul className="mt-2 space-y-1.5">
         {proposals.map((proposal) => (
           <li key={proposal.id} className="flex items-center gap-2">
-            <span className="shrink-0 rounded border border-foreground/12 bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            <span className="shrink-0 rounded border border-foreground/12 bg-muted/40 px-1.5 py-0.5 text-3xs text-muted-foreground">
               {PROPOSAL_KIND_LABELS[proposal.kind as ProposalKind] ?? proposal.kind}
             </span>
-            <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
               {proposal.rationale || "（无说明）"}
             </span>
             <button
               type="button"
               disabled={busy !== null}
               onClick={() => void act(proposal.id, "accept")}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-foreground px-2 py-0.5 text-[10px] font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-foreground px-2 py-0.5 text-3xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
             >
               {busy === proposal.id ? <Loader2 className="size-2.5 animate-spin" /> : null}
               接受
@@ -74,7 +74,7 @@ export function DocProposalStrip({ proposals }: { proposals: DocProposalItem[] }
               type="button"
               disabled={busy !== null}
               onClick={() => void act(proposal.id, "reject")}
-              className="shrink-0 rounded-md border border-foreground/12 px-2 py-0.5 text-[10px] text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
+              className="shrink-0 rounded-md border border-foreground/12 px-2 py-0.5 text-3xs text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
             >
               拒绝
             </button>
@@ -82,7 +82,7 @@ export function DocProposalStrip({ proposals }: { proposals: DocProposalItem[] }
         ))}
       </ul>
       {notice ? (
-        <p className="mt-2 rounded-lg border border-foreground/12 bg-muted/40 px-2.5 py-1.5 text-[11px] text-foreground">
+        <p className="mt-2 rounded-lg border border-foreground/12 bg-muted/40 px-2.5 py-1.5 text-2xs text-foreground">
           {notice}
         </p>
       ) : null}

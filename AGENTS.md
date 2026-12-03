@@ -494,24 +494,27 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 
 | 场景 | 用什么 |
 | --- | --- |
-| 按钮底 / 聚焦环 | `--primary`（宇宙蓝，600 步进，白字 5.44:1） |
-| Logo / 渐变 / 光晕 / 星点 | `--brand`（更亮）——**不承载正文** |
+| 按钮底 / 聚焦环 | `--primary`（靛蓝 232°，600 步进，白字 7.05:1） |
+| Logo / 渐变 / 光晕 / 织线 | `--brand`（更亮）——**不承载正文** |
 | 装饰位置（卡片底、徽章、图标容器、图表数据系列） | 中性灰阶，**禁止用品牌色** |
 | 功能色（成功 / 警告 / 错误） | 各自独立值，不并入品牌色系 |
-| 工件内容区块（hero / features …） | 只引用 `--loom-*`，不要写死色值 |
-| **图表 / 画布**（ChartBlock / CanvasBlock） | `--chart-1..5` / `--chart-grid` / `--chart-axis`，**必须是变量** |
+| 织机符号（梭标 / 缝合线 / 经线纹理） | `--thread` 金线（恒不旋转）/ `--warp` / `--cloth-line`，工具类 `weave-field` / `cloth-surface` / `selvedge` |
+| 页面区块（hero / features …） | 只引用 `--loom-*`，不要写死色值 |
+| **图表 / 画布**（ChartBlock / CanvasBlock） | `--chart-1..5` / `--chart-grid` / `--chart-axis`，**必须是变量**（靛调灰阶，两套模式翻转） |
 | 色卡、提示词示例色 | `BRAND_HEX` / `NEUTRAL_HEX`（这些位置喂不进 CSS 变量） |
 
 四条硬规矩：
 
-1. **改主题色改 `tokens.ts` 一处**，整套（应用 + 工件品牌主题 + 阴影）自动跟随；
-   新增颜色先归类（品牌 / 中性 / 功能）再加进去，不要就地写字面量。
+1. **改主题色改 `tokens.ts` 一处**，整套（应用 + 色板派生 + 阴影）自动跟随；
+   新增颜色先归类（品牌 / 中性 / 功能 / 织机）再加进去，不要就地写字面量。
 2. **图表色不能是常量**（2026-11-01 的 bug：`NEUTRAL_HEX` 在深色下接近黑、压在近黑
    卡片上看不见）。系列色用 `--chart-1..5` 且**两套模式必须不同**；SVG 里用**内联 style**
    （attribute 对 `var()` 支持不可靠），回退值写 HSL 分量而不是 hex。
 3. **调底色是联动的**：压暗 `--background` 会把文字对比度一起压下去，
    `--muted-foreground` 最先掉出 AA（4.5:1），`--border` 要跟一档。
-4. **工件主题 = 换一组 `--loom-*`**（`artifacts/themes.ts`，4 套），`.dark` 不覆盖它。
+4. **双表面语义**：素麻（浅，暖布面）不随色板旋转，夜织（深，靛黑）随色板换温但表面饱和度
+   被阻尼；`.dark` 不覆盖 `--loom-*`（区块长相由语义变量决定）。色板换装归
+   `verify/appearance.test.ts` 把守，鲁姆丝线的补偿滤镜归 `verify/mascot.test.ts`。
 
 派生关系、Tailwind 落地、首页背景层（`.cosmic-field`）、明暗模式机制的细节见
 `docs/主题色与明暗模式.md`。守着这些的是 `npx vitest run verify/theme-tokens.test.ts`。

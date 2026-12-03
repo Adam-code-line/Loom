@@ -67,3 +67,56 @@ for (const file of [
   check(`${file} 不含硬编码 hex 颜色`, hex === null, hex?.[0] ?? "");
   check(`${file} 的颜色走 CSS 变量`, src.includes("var(--chart-"));
 }
+
+// ── 4. 织机设计基础（UI 优化与旧功能淘汰方案 P2）────────────────
+// 织机三色：金线 / 经线 / 布纹线，两套模式都必须有值。
+const WEAVE_TOKENS = ["--thread", "--warp", "--cloth-line"];
+for (const mode of ["light", "dark"] as const) {
+  const missing = WEAVE_TOKENS.filter((k) => !APP_TOKENS[mode][k]);
+  check(`${mode} 模式有织机三色（金线/经线/布纹）`, missing.length === 0, missing.join(","));
+}
+check(
+  "金线两套模式不同值（素麻上压深、夜织里发光）",
+  APP_TOKENS.light["--thread"] !== APP_TOKENS.dark["--thread"],
+);
+
+// 字体接线三处缺一不可：layout 挂变量 → tailwind 字体栈引用 → globals body 消费。
+const layoutSrc = readFileSync(new URL("../src/app/layout.tsx", import.meta.url), "utf8");
+check(
+  "layout 用 next/font/local 自托管 Inter 变量字体（--font-inter）",
+  layoutSrc.includes("inter-latin-var.woff2") &&
+    layoutSrc.includes('variable: "--font-inter"') &&
+    layoutSrc.includes("inter.variable"),
+);
+const twSrc = readFileSync(new URL("../tailwind.config.ts", import.meta.url), "utf8");
+check(
+  "Tailwind 字体栈首项是 var(--font-inter)（中文回退含雅黑）",
+  /sans:\s*\[\s*"var\(--font-inter\)"/.test(twSrc) && twSrc.includes("Microsoft YaHei"),
+);
+
+const cssSrc = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+check(
+  "globals body 字体栈消费 --font-inter",
+  /font-family:\s*\n?\s*var\(--font-inter\)/.test(cssSrc),
+);
+
+// 织机工具与四个动效：定义存在，且全部进 reduced-motion 清单。
+check(
+  "织机工具（weave-field/cloth-surface/selvedge）已定义",
+  ["weave-field", "cloth-surface", "selvedge"].every((c) => cssSrc.includes(`.${c} {`)),
+);
+check(
+  "四个织机动效 keyframes 已定义",
+  ["weft-in", "shuttle-sweep", "thread-draw", "stitch-pop"].every((k) =>
+    cssSrc.includes(`@keyframes ${k}`),
+  ),
+);
+check(
+  "四个织机动效都在 prefers-reduced-motion 里关闭",
+  ["weft-in", "shuttle-sweep", "thread-draw", "stitch-pop"].every((k) => {
+    const reduced = [...cssSrc.matchAll(/@media \(prefers-reduced-motion: reduce\) \{([^}]*)\}/g)]
+      .map((m) => m[1])
+      .join("\n");
+    return reduced.includes(`.${k}`);
+  }),
+);

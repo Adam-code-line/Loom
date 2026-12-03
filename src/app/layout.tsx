@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
@@ -7,6 +8,20 @@ import { AppearanceSync } from "@/components/theme/AppearanceSync";
 import { MascotDock } from "@/components/mascot/MascotDock";
 import { getAppearanceCssFor } from "@/lib/preferences/server";
 import { sessionUser } from "@/lib/session";
+
+/*
+ * Inter 可变字体（latin 子集，wght 100–900，48KB，方案 §2.3）：
+ * 自托管而不是走 Google Fonts CDN——Loom 的部署形态是本地/自托管，
+ * 外部字体请求会拖慢首屏且在内网直接失败。字体栈与中文回退见
+ * tailwind.config.ts 的 fontFamily.sans 与 globals.css 的 body。
+ */
+const inter = localFont({
+  src: "./fonts/inter-latin-var.woff2",
+  weight: "100 900",
+  style: "normal",
+  display: "swap",
+  variable: "--font-inter",
+});
 
 export const metadata: Metadata = {
   title: "Loom · Weave any conversation into any interface",
@@ -43,7 +58,7 @@ export default async function RootLayout({
           suppressHydrationWarning 正是为此存在的，别删。
         */}
       </head>
-      <body className="min-h-screen font-sans">
+      <body className={`${inter.variable} min-h-screen font-sans`}>
         {/* Query Provider 放在最外层：切换对话不重挂它，缓存才活得下来。
             ThemeProvider（next-themes）在其内：明暗模式三态 + 防闪烁。 */}
         <QueryProvider>

@@ -19,8 +19,10 @@
   }
   body {
     font-family:
+      var(--font-inter),
       "Inter",
       "PingFang SC",
+      "Microsoft YaHei",
       "Noto Sans SC",
       ui-sans-serif,
       system-ui,
@@ -239,6 +241,84 @@
     background-size: 200% 100%;
     background-repeat: repeat-x;
     animation: shuttle-line 7s linear infinite;
+  }
+
+  /* ---------- 织机工具（UI 优化与旧功能淘汰方案 §2.4） ----------
+     三个纹理 utility + 四个动效 keyframes，构成"织"这套视觉语言的最小集。
+     全部只引用 --warp / --cloth-line / --thread 变量（tokens.ts），不写色值：
+     - weave-field  经线竖纹：页面背景 / 侧栏边缘的"织机"暗示；
+     - cloth-surface 布纹交叉：卡片、输入框等"布面"素材的极浅经纬纹；
+     - selvedge     缝合虚线：金线色的虚线边，用于提案条 / 待签收等"未织完"状态；
+     - weft-in      纬线入场：列表行 / 卡片出现时从左侧轻推入；
+     - shuttle-sweep 梭子扫过：高亮条 / 骨架屏的光带横穿；
+     - thread-draw  引线：细分隔线从左向右"拉"出来（transform-origin: left）；
+     - stitch-pop   缝合落针：小元素出现的一次轻弹。 */
+  .weave-field {
+    background-image: repeating-linear-gradient(
+      90deg,
+      hsl(var(--warp) / 0.5) 0 1px,
+      transparent 1px 22px
+    );
+  }
+  .cloth-surface {
+    background-image:
+      repeating-linear-gradient(0deg, hsl(var(--cloth-line) / 0.55) 0 1px, transparent 1px 4px),
+      repeating-linear-gradient(90deg, hsl(var(--cloth-line) / 0.55) 0 1px, transparent 1px 4px);
+  }
+  .selvedge {
+    border: 1px dashed hsl(var(--thread) / 0.5);
+  }
+
+  @keyframes weft-in {
+    from {
+      opacity: 0;
+      transform: translateX(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  .weft-in {
+    animation: weft-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes shuttle-sweep {
+    from {
+      transform: translateX(-120%);
+    }
+    to {
+      transform: translateX(320%);
+    }
+  }
+  .shuttle-sweep {
+    animation: shuttle-sweep 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+  @keyframes thread-draw {
+    from {
+      opacity: 0;
+      transform: scaleX(0);
+    }
+    to {
+      opacity: 1;
+      transform: scaleX(1);
+    }
+  }
+  .thread-draw {
+    transform-origin: left;
+    animation: thread-draw 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes stitch-pop {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  .stitch-pop {
+    animation: stitch-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   /* panel-pop：块编辑面板的弹出动画（方案 docs/块编辑方案.md §5）。
@@ -491,7 +571,11 @@
     .woven-char,
     .shuttle-rule,
     .panel-pop,
-    .saving-bar {
+    .saving-bar,
+    .weft-in,
+    .shuttle-sweep,
+    .thread-draw,
+    .stitch-pop {
       animation: none;
     }
   }

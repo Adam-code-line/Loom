@@ -238,19 +238,22 @@ check(
 );
 
 /* ── P2：丝线跟随色板换装 ──────────────────────────────────────────────
- * 素材丝线是基准色相 222 的品牌蓝；换色板时按 tokens 的派生策略
- * （dh = 目标色相 − 222）做 hue-rotate + saturate，中性身体不动。 */
+ * 素材丝线烤在历史品牌蓝（基准色相 222）里；当前品牌已移到 232。
+ * 换色板时按 tokens 的派生策略做 hue-rotate + saturate，默认色板也要
+ * 补偿 10°（素材色相 ≠ 当前品牌色相），中性身体不动。 */
 
 check(
-  "ART_SILK_HUE 与 tokens 基准色相同源（BRAND_HSL 600 的色相）",
-  ART_SILK_HUE === parseInt(BRAND_HSL[600], 10),
+  "默认色板的丝线滤镜把素材色相补偿到当前品牌 600 档",
+  ART_SILK_HUE === 222 &&
+    mascotSilkFilter("cosmos") ===
+      `hue-rotate(${parseInt(BRAND_HSL[600], 10) - ART_SILK_HUE}deg) saturate(1)`,
 );
 
 check(
-  "mascotSilkFilter：默认色板不加 filter，五个预设色板按色相旋转 + 饱和倍率",
+  "mascotSilkFilter：未知/未加载不加 filter，六个预设色板按色相差旋转 + 饱和倍率",
   mascotSilkFilter(undefined) === undefined &&
-    mascotSilkFilter("cosmos") === undefined &&
     mascotSilkFilter("不存在的色板") === undefined &&
+    mascotSilkFilter("cosmos") === "hue-rotate(10deg) saturate(1)" &&
     mascotSilkFilter("indigo") === "hue-rotate(23deg) saturate(1)" &&
     mascotSilkFilter("violet") === "hue-rotate(46deg) saturate(1)" &&
     mascotSilkFilter("ember") === "hue-rotate(127deg) saturate(1)" &&

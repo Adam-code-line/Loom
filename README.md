@@ -235,21 +235,21 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
   `tailwind.config.ts` 用 `addBase` 插件把它编译成 CSS 变量（`--primary` / `--brand` / `--loom-*` …）
   并生成 `bg-brand` / `text-brand-foreground` 等工具类，**`globals.css` 与组件里不出现颜色字面量**。
   **改主题色只改这一个文件**
-- **主色：宇宙蓝**。两个语义**刻意不同值**：
-  - `--primary` = `#2C61DD`（`222 72% 52%`，色阶 600）—— 按钮底 / 聚焦环，**白字对比度 5.44:1（过 AA）**
-  - `--brand` = `#3E69EA`（`225 80% 58%`）—— Logo / 渐变 / 光晕 / 星点，这些位置不承载正文，可以取更亮的一档
+- **主色：靛蓝**（色相 232）。两个语义**刻意不同值**：
+  - `--primary` = `#2C44DD`（`232 72% 52%`，色阶 600）—— 按钮底 / 聚焦环，**白字对比度 7.05:1（过 AA）**
+  - `--brand` = `#3A50E4`（`232 76% 56%`）—— Logo / 渐变 / 光晕 / 织线，这些位置不承载正文，可以取更亮的一档
   - 分工依据：`--primary` 回答"主操作是什么"，`--brand` 回答"Loom 是谁"。合成一个值只能二选一：取亮则按钮字发虚，取稳则整体发灰
-- **中性灰阶**：背景 `#F8F9FC`（HSL `222 40% 98%`，近白带一层冷蓝）、卡片纯白 `#ffffff`、标题 `#0f172a`、正文 `#475569`、边框 `#e2e8f0`
-- **顶栏 / 浮层**：半透明浅灰 `220 18% 98.5%` + `backdrop-blur`，body 顶部 360px 白色高光
-- **首页背景层**：`cosmic-field` / `cosmic-drift` 两个 utility（`globals.css`）——星云光晕 + 星点 + 细网格，
-  纯 CSS 渐变合成，不引图片、不用 canvas；30s 极慢漂浮，系统开启"减少动效"时自动关闭。
-  颜色只引用 `--brand`，换主题色时背景自动跟随
-- **工件主题**：4 套 —— 中性灰 / 品牌蓝灰 / 暖调 / 深色（见 `src/lib/artifacts/themes.ts`）。
-  主题不是"换一套组件"，而是**换一组 `--loom-*` CSS 变量**，所以新增区块自动跟随
-- **图表 / 自绘图 / 画布 / 知识图谱**：刻意与主题色解耦，只用中性灰阶 + `--chart-*` 数据系列色，
-  灰阶同样来自 `tokens.ts`；知识图谱复用现有 `--chart-*` 变量（零新增 token）
-- **字体**：Inter / PingFang SC / Noto Sans SC，等宽 JetBrains Mono
-- **支持深色模式**：`.dark` 覆写应用变量；`--loom-*` **不**随深色模式变（工件长什么样由工件主题决定）
+- **双表面（织机隐喻）**：素麻（浅色，暖亚麻布面 `40 33% 95%` + 暖墨文字）与夜织（深色，靛黑夜空 `232 40% 5%` + 暖米文字）；
+  换色板只换"墨与线"，素麻的布面保持亚麻底色（`verify/appearance.test.ts` 锁定）
+- **织机三色**（`tokens.ts`）：`--thread` 金线（梭标/缝合线，恒不随色板旋转）、`--warp` 经线（竖纹）、`--cloth-line` 布纹线；
+  配套工具类 `weave-field` / `cloth-surface` / `selvedge` 与动效 `weft-in` / `shuttle-sweep` / `thread-draw` / `stitch-pop`
+  （`globals.css`，全部进 reduced-motion 清单），过渡统一 `ease-weave`（`cubic-bezier(0.22,1,0.36,1)`）
+- **顶栏 / 浮层**：半透明布面色 + `backdrop-blur`，body 顶部 360px 高光
+- **图表 / 自绘图 / 画布 / 知识图谱**：刻意与主题色解耦，用靛调灰阶 + `--chart-*` 数据系列色（两套模式翻转），
+  色值同样来自 `tokens.ts`；知识图谱复用现有 `--chart-*` 变量（零新增 token）
+- **字体**：自托管 Inter 可变字体（`next/font/local`，latin 子集 48KB）+ PingFang SC / Microsoft YaHei / Noto Sans SC 回退，
+  等宽 JetBrains Mono
+- **支持深色模式**：`.dark` 覆写应用变量；页面区块的 `--loom-*` 默认值**不**随深色模式变（区块自己的语义变量决定长相）
 
 ## 文档
 

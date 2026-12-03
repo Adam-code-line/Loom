@@ -68,6 +68,13 @@ const config: Config = {
           DEFAULT: "hsl(var(--brand))",
           foreground: "hsl(var(--brand-foreground))",
         },
+        /* 织机三色（方案 §1.3）：金线 / 经线 / 布纹线。
+           带 <alpha-value> 才能用 bg-warp/40 这类透明度修饰；
+           用法示例：border-thread（缝合线）、bg-warp（经线纹理）、
+           text-thread（梭标）。含义见 tokens.ts 的 APP_TOKENS。 */
+        thread: "hsl(var(--thread) / <alpha-value>)",
+        warp: "hsl(var(--warp) / <alpha-value>)",
+        "cloth-line": "hsl(var(--cloth-line) / <alpha-value>)",
       },
       boxShadow: {
         /* 浮在灰白底上的卡片阴影：更柔、更收敛，避免"脏灰"。
@@ -83,14 +90,34 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
+          "var(--font-inter)",
           "Inter",
           "PingFang SC",
+          "Microsoft YaHei",
           "Noto Sans SC",
           "ui-sans-serif",
           "system-ui",
           "sans-serif",
         ],
         mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"],
+      },
+      /* 小字号档（方案 §2.3）：10px/11px 在界面上大量出现（徽章、eyebrow、
+         快捷键提示），散落的 text-[10px] 无法统一调行高。收编成两档。 */
+      fontSize: {
+        "3xs": ["0.625rem", { lineHeight: "0.875rem" }],
+        "2xs": ["0.6875rem", { lineHeight: "1rem" }],
+      },
+      /* 动效 token（方案 §2.4）：织机的一切过渡都用 ease-weave——
+         起步快、收尾缓，像梭子穿过经线后自然停住。时长四档，
+         普通 hover 用 quick，面板进出用 weave。 */
+      transitionTimingFunction: {
+        weave: "cubic-bezier(0.22, 1, 0.36, 1)",
+      },
+      transitionDuration: {
+        quick: "120ms",
+        base: "180ms",
+        slow: "280ms",
+        weave: "420ms",
       },
       keyframes: {
         "accordion-down": {

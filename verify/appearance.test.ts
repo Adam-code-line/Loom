@@ -120,22 +120,45 @@ check(
   logoSrc.includes("hsl(var(--brand))") && !logoSrc.includes("logo-icon.svg") && !/#[0-9a-fA-F]{6}/.test(logoSrc),
 );
 
-/* ── 表面系压饱和（用户反馈：换色板后大面积底色太浓）──────────────── */
+/* ── 表面系：素麻不换布，夜织换夜色但压饱和（织机版 §1.3 语义）──── */
 const ember = APPEARANCE_PALETTES.find((x) => x.id === "ember")!;
 const emberTokens = deriveAppearanceTokens(ember);
 const satOf = (t: string) => parseFloat(t.split(/\s+/)[1] ?? "");
-// 背景/卡片/顶栏：旋转后饱和度 ≤ 默认表的 40%（0.4 阻尼），大面积不再浓；
+const hueOf = (t: string) => parseFloat(t.split(/\s+/)[0] ?? "");
+// 素麻的暖布面（H 30–42）不属于靛蓝家族 → 色板旋转完全碰不到它们，
+// "换色板只换墨与线，布面保持亚麻底色"就是这条断言。
 check(
-  "表面系（background/card/popover/surface-bar）饱和度被阻尼压档",
+  "素麻表面保持亚麻底色（不参与色板旋转）",
+  ["--background", "--card", "--popover", "--surface-bar"].every(
+    (k) => emberTokens.light[k] === APP_TOKENS.light[k],
+  ),
+);
+// 夜织的深靛表面随色板换色温（349°），但饱和度被阻尼压到 40%，
+// 大面积不会变成"粉夜/紫夜"。
+check(
+  "夜织表面随色板换色温且饱和度被阻尼（大面积不浓）",
   ["--background", "--card", "--popover", "--surface-bar"].every((k) => {
-    const base = satOf(APP_TOKENS.light[k]);
-    const got = satOf(emberTokens.light[k]);
-    return got <= base * 0.4 + 0.05 && got > 0;
+    const base = satOf(APP_TOKENS.dark[k]);
+    const got = satOf(emberTokens.dark[k]);
+    return (
+      hueOf(emberTokens.dark[k]) === 349 &&
+      got <= base * 0.4 + 0.05 &&
+      got > 0
+    );
   }),
 );
-// 小面积元素保留色相个性：边框/图表灰阶不被阻尼（只随色相旋转与全局 satMul）。
+// 小面积元素保留色相个性：深色下的边框/经线/图表灰阶只旋转、不阻尼。
 check(
-  "小面积元素（border/chart-grid）不被表面阻尼",
-  satOf(emberTokens.light["--border"]) > satOf(APP_TOKENS.light["--border"]) * 0.5 &&
-    satOf(emberTokens.light["--chart-grid"]) > satOf(APP_TOKENS.light["--chart-grid"]) * 0.5,
+  "小面积元素（border/warp/chart-grid）不被阻尼",
+  ["--border", "--warp", "--chart-grid"].every(
+    (k) =>
+      hueOf(emberTokens.dark[k]) === 349 &&
+      satOf(emberTokens.dark[k]) > satOf(APP_TOKENS.dark[k]) * 0.5,
+  ),
+);
+// 金线是织机叙事的固定符号，任何色板都不旋转它。
+check(
+  "金线 --thread 不随色板旋转（两套模式都恒定金）",
+  emberTokens.light["--thread"] === APP_TOKENS.light["--thread"] &&
+    emberTokens.dark["--thread"] === APP_TOKENS.dark["--thread"],
 );

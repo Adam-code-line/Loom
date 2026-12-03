@@ -3,14 +3,18 @@ import { scheduleSemantics } from "@/lib/context/semantics";
 import { prisma } from "@/lib/db";
 import { deriveDocumentBlocks, docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { notifyActivity } from "@/lib/documents/activity";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 
 import {
+  mergeRelatedSection,
   mergeTags,
   normalizeTag,
   parseProposalPayload,
+  type EditPayload,
+  type LinkSuggestionsPayload,
   type MovePayload,
   type NewDocPayload,
   type TagsPayload,
@@ -184,6 +188,63 @@ export async function acceptProposal(
     return { status: "accepted", docId: doc.id };
   }
 
+  if (proposal.kind === "edit_doc") {
+    const p = payload as EditPayload;
+    const doc = await loadEditableDoc(ownerId, proposal.targetDocId);
+    if (!doc) {
+      await markStale(proposal.id, proposal.kind);
+      return { status: "stale" };
+    }
+    // 并发复验（方案 §7.2）：提案基于的版本 ≠ 当前版本 → stale，
+    // 提示用户基于最新版重跑任务。与 PATCH 的 409 同一语义，只是出口不同。
+    const base = proposal.baseUpdatedAt === null ? null : Number(proposal.baseUpdatedAt);
+    if (base !== null && doc.updatedAt.getTime() !== base) {
+      await markStale(proposal.id, proposal.kind);
+      return { status: "stale" };
+    }
+    const newTitle = p.title ?? doc.title;
+    if (p.newContent === doc.content && newTitle === doc.title) {
+      // 提案的目标状态已经是现状（别处先改到位了）：没有可应用的改动。
+      await markStale(proposal.id, proposal.kind);
+      return { status: "stale" };
+    }
+    const outcome = await applyContentProposal({
+      proposalId: proposal.id,
+      kind: proposal.kind,
+      doc,
+      newTitle,
+      newContent: p.newContent,
+      reviewerId: ownerId,
+    });
+    logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
+    return outcome;
+  }
+
+  if (proposal.kind === "link_suggestions") {
+    const p = payload as LinkSuggestionsPayload;
+    const doc = await loadEditableDoc(ownerId, proposal.targetDocId);
+    if (!doc) {
+      await markStale(proposal.id, proposal.kind);
+      return { status: "stale" };
+    }
+    const merged = mergeRelatedSection(doc.content, p.links);
+    if (!merged) {
+      // 全部链接都已在正文里（别人先链过 / 重复签收）：没有可追加的内容。
+      await markStale(proposal.id, proposal.kind);
+      return { status: "stale" };
+    }
+    const outcome = await applyContentProposal({
+      proposalId: proposal.id,
+      kind: proposal.kind,
+      doc,
+      newTitle: doc.title,
+      newContent: merged,
+      reviewerId: ownerId,
+    });
+    logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
+    return outcome;
+  }
+
   throw new ReviewError(422, `该提案类型（${proposal.kind}）暂不支持签收`);
 }
 
@@ -271,8 +332,76 @@ async function loadEditableDoc(ownerId: string, docId: string | null) {
   const visibility = await loadVisibility(ownerId);
   return prisma.document.findFirst({
     where: { AND: [{ id: docId }, docVisibleWhere(visibility, "edit")] },
-    select: { id: true, title: true, content: true, summary: true, tags: true },
+    select: {
+      id: true,
+      title: true,
+      content: true,
+      summary: true,
+      tags: true,
+      ownerId: true,
+      updatedAt: true,
+    },
   });
+}
+
+/**
+ * edit_doc / link_suggestions 共用的正文落库：抢占 → 更新正文（+标题）→
+ * 版本快照「AI 提案转正」→ 事务外派生（语义排程 / 双链重算 / 活动流）。
+ * 与 PATCH 写路径同款（docWriteData 的派生列在这里手算，因为标题可能同时变）。
+ */
+async function applyContentProposal(input: {
+  proposalId: string;
+  kind: string;
+  doc: { id: string; title: string; ownerId: string; summary: string; tags: string };
+  newTitle: string;
+  newContent: string;
+  reviewerId: string;
+}): Promise<ReviewOutcome> {
+  const blocks = deriveDocumentBlocks(input.newContent);
+  const searchText = buildSearchText({
+    title: input.newTitle,
+    content: input.newContent,
+    summary: input.doc.summary,
+    tags: parseStringArray(input.doc.tags),
+  });
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.agentProposal.updateMany({
+      where: { id: input.proposalId, status: "pending" },
+      data: { status: "accepted", reviewedAt: new Date() },
+    });
+    if (claimed.count === 0) throw new ReviewError(409, "提案已被处理过");
+    await tx.document.update({
+      where: { id: input.doc.id },
+      data: { title: input.newTitle, content: input.newContent, blocks, searchText },
+    });
+    await tx.documentRevision.create({
+      data: {
+        documentId: input.doc.id,
+        content: input.newContent,
+        blocks,
+        note: "AI 提案转正",
+        authorId: input.reviewerId,
+      },
+    });
+    await tx.agentProposal.update({
+      where: { id: input.proposalId },
+      data: { appliedDocId: input.doc.id },
+    });
+  });
+  // 事务外派生（与 PATCH 一致）：语义重生成 + 双链重算（按文档 owner 的库解析标题）。
+  scheduleSemantics(input.doc.id, 0);
+  await syncDocumentLinks(input.doc.id, input.doc.ownerId, input.newContent);
+  // 活动流合流（方案 §M6.3）：改的是别人的共享文档 → 通知 owner（与 PATCH 同款）。
+  if (input.doc.ownerId !== input.reviewerId) {
+    await notifyActivity({
+      type: "edit",
+      documentId: input.doc.id,
+      actorId: input.reviewerId,
+      targetId: input.doc.ownerId,
+      payload: { docTitle: input.newTitle },
+    });
+  }
+  return { status: "accepted", docId: input.doc.id };
 }
 
 /** 把 pending 提案标 stale（原子；抢不到说明已被别人处理 → 409）。 */

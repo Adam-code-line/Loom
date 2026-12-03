@@ -1,5 +1,5 @@
 /**
- * 文档体检（智库实施方案 P2）的回归：纯函数直测，不连库。
+ * 文档体检（智库实施方案 P2 + Agent A2 扩展）的回归：纯函数直测，不连库。
  *
  *   npx vitest run verify/wiki-lint.test.ts
  *
@@ -7,17 +7,26 @@
  *   1. 孤儿四条判据各自成立、占一不报 / 占二才报
  *   2. 语义缺失：failed / 哈希过期 / 从未生成；草稿跳过
  *   3. 引用失效：存在/缺失混合、顺序保持
- *   4. lintWiki 汇总：三张清单一次算完、checked 计数
+ *   4. A2 新规则：幽灵双链 / 空壳主题 / 重复主题（标题 Dice + 向量否决）
+ *   5. lintWiki 汇总：六类问题一次算完、checked 计数、重复主题成对记账
  */
 import { describe, expect, it } from "vitest";
 
 import { contentHash } from "../src/lib/wiki/content-hash";
 import {
+  DUPLICATE_TOPIC_VECTOR_MIN,
+  EMPTY_TOPIC_MAX_SOURCES,
   ORPHAN_MIN_REASONS,
+  TITLE_DUPLICATE_THRESHOLD,
+  cosineSimilarity,
   danglingSourceIds,
+  emptyTopicReasons,
+  findDuplicateTopics,
+  ghostLinkReasons,
   lintWiki,
   orphanReasons,
   semanticReasons,
+  titleSimilarity,
 } from "../src/lib/wiki/lint";
 import type { LintDocInput } from "../src/lib/wiki/lint";
 
@@ -29,7 +38,8 @@ function healthy(partial: Partial<LintDocInput> = {}): LintDocInput {
     title: "定价策略",
     ownerId: "user_1",
     inbox: false,
-    docKind: "synthesis",
+    // 基线用普通笔记：synthesis（主题页）会触发"空壳主题"规则，基线不该背这个。
+    docKind: "note",
     tags: ["定价"],
     sourceConversationId: "conv_1",
     sourceMessageIds: ["msg_1"],
@@ -101,8 +111,80 @@ describe("引用失效判据", () => {
   });
 });
 
+describe("幽灵双链（A2）", () => {
+  it("每条未解析出链报一条原因；空列表不报", () => {
+    expect(ghostLinkReasons(healthy({ ghostLinkTitles: ["不存在的页"] }))).toEqual([
+      "幽灵双链：[[不存在的页]] 没有对应文档",
+    ]);
+    expect(ghostLinkReasons(healthy())).toEqual([]);
+  });
+});
+
+describe("空壳主题页（A2）", () => {
+  it("synthesis 来源 ≤ 1 才报；普通笔记不报", () => {
+    expect(emptyTopicReasons(healthy({ docKind: "synthesis", sourceDocIds: [] }))).toEqual([
+      `主题页只有 0 个来源文档（至少 2 篇才算有支撑）`,
+    ]);
+    expect(
+      emptyTopicReasons(
+        healthy({ docKind: "synthesis", sourceDocIds: Array(EMPTY_TOPIC_MAX_SOURCES).fill("d") }),
+      ),
+    ).toHaveLength(1);
+    expect(
+      emptyTopicReasons(healthy({ docKind: "synthesis", sourceDocIds: ["a", "b"] })),
+    ).toEqual([]);
+    // 普通笔记不背这条——空 sourceDocIds 是常态。
+    expect(emptyTopicReasons(healthy({ docKind: "note" }))).toEqual([]);
+  });
+});
+
+describe("重复主题页（A2：标题近似 + 向量否决）", () => {
+  it("titleSimilarity：归一化后相同记 1，近似按 bigram、无关为 0", () => {
+    expect(titleSimilarity("定价策略", "定价策略")).toBe(1);
+    expect(titleSimilarity(" 定价 策略！", "定价策略")).toBe(1);
+    expect(titleSimilarity("定价策略分析", "定价策略")).toBeGreaterThanOrEqual(
+      TITLE_DUPLICATE_THRESHOLD,
+    );
+    expect(titleSimilarity("定价策略", "团队协作")).toBeLessThan(TITLE_DUPLICATE_THRESHOLD);
+    // 单字没有 bigram：不误报
+    expect(titleSimilarity("前", "钱")).toBe(0);
+  });
+
+  it("cosineSimilarity：同向 = 1、维度不一致 / 零向量记 0", () => {
+    expect(cosineSimilarity([1, 2], [1, 2])).toBeCloseTo(1);
+    expect(cosineSimilarity([1, 0], [0, 1])).toBeCloseTo(0);
+    expect(cosineSimilarity([1, 2], [1, 2, 3])).toBe(0);
+    expect(cosineSimilarity([0, 0], [1, 1])).toBe(0);
+  });
+
+  it("只比 synthesis 对；标题近似 + 无向量 → 报（仅标题判断）", () => {
+    const dups = findDuplicateTopics([
+      healthy({ id: "a", title: "定价策略", docKind: "synthesis", sourceDocIds: ["s1", "s2"] }),
+      healthy({ id: "b", title: "定价策略分析", docKind: "synthesis", sourceDocIds: ["s1", "s2"] }),
+    ]);
+    expect(dups).toHaveLength(1);
+    expect(dups[0].vectorScore).toBeNull();
+  });
+
+  it("有向量时向量是否决权：低于门槛不报，高于门槛才报", () => {
+    const near = [
+      healthy({ id: "a", title: "定价策略", docKind: "synthesis", docEmbedding: [1, 0] }),
+      healthy({ id: "b", title: "定价策略分析", docKind: "synthesis", docEmbedding: [0.5, 0.5] }),
+    ];
+    expect(cosineSimilarity([1, 0], [0.5, 0.5])).toBeLessThan(DUPLICATE_TOPIC_VECTOR_MIN);
+    expect(findDuplicateTopics(near)).toHaveLength(0);
+
+    const same = findDuplicateTopics([
+      healthy({ id: "a", title: "定价策略", docKind: "synthesis", docEmbedding: [1, 0] }),
+      healthy({ id: "b", title: "定价策略分析", docKind: "synthesis", docEmbedding: [1, 0.05] }),
+    ]);
+    expect(same).toHaveLength(1);
+    expect(same[0].vectorScore).toBeGreaterThanOrEqual(DUPLICATE_TOPIC_VECTOR_MIN);
+  });
+});
+
 describe("lintWiki 汇总", () => {
-  it("三张清单一次算完，checked 计数正确", () => {
+  it("各清单一次算完，checked 计数正确", () => {
     const existing = new Set(["doc_a"]);
     const report = lintWiki(
       [
@@ -110,14 +192,18 @@ describe("lintWiki 汇总", () => {
         healthy({ id: "doc_2", tags: [], shared: false, content: "正文二" }),
         healthy({ id: "doc_3", semanticsStatus: "failed", content: "正文三" }),
         healthy({ id: "doc_4", sourceDocIds: ["doc_a", "doc_gone"], content: "正文四" }),
+        healthy({ id: "doc_5", ghostLinkTitles: ["幽灵页"], content: "正文五" }),
+        healthy({ id: "doc_6", docKind: "synthesis", sourceDocIds: [], content: "正文六" }),
       ],
       existing,
     );
-    expect(report.checked).toBe(4);
+    expect(report.checked).toBe(6);
     expect(report.issues.map((i) => i.kind)).toEqual([
       "orphan", // doc_2
       "semantic", // doc_3
       "dangling_source", // doc_4
+      "ghost_link", // doc_5
+      "empty_topic", // doc_6
     ]);
     expect(report.issues[2].missingDocIds).toEqual(["doc_gone"]);
   });
@@ -128,5 +214,20 @@ describe("lintWiki 汇总", () => {
       new Set<string>(),
     );
     expect(report.issues.map((i) => i.kind)).toEqual(["orphan", "dangling_source"]);
+  });
+
+  it("重复主题成对记账：两侧各一条，原因带对方标题与相似度", () => {
+    const report = lintWiki(
+      [
+        healthy({ id: "doc_a", title: "定价策略", docKind: "synthesis", sourceDocIds: ["s1", "s2"] }),
+        healthy({ id: "doc_b", title: "定价策略分析", docKind: "synthesis", sourceDocIds: ["s1", "s2"] }),
+      ],
+      new Set<string>(),
+    );
+    const dups = report.issues.filter((i) => i.kind === "duplicate_topic");
+    expect(dups).toHaveLength(2);
+    expect(dups[0].reasons[0]).toContain("《定价策略分析》");
+    expect(dups[1].reasons[0]).toContain("《定价策略》");
+    expect(dups[0].reasons[0]).toContain("仅按标题判断");
   });
 });

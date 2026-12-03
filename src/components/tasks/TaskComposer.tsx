@@ -2,26 +2,26 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Inbox, Loader2, Sparkles } from "lucide-react";
+import { Inbox, Loader2, Sparkles, Stethoscope } from "lucide-react";
 
 /**
  * 任务下发面板（任务台顶部）。
  *
- * 两个入口：
- *   - **模板卡**（收件箱整理）：一键建任务，不需要写目标——kind 自带默认目标
- *     （lib/agent/types 的 DEFAULT_GOALS，偏好不写进前端）；
- *   - **自定义目标**：A1 的 custom 只带只读工具（查文档），面板上如实说明，
+ * 三个入口：
+ *   - **模板卡**（收件箱整理 / 文档体检）：一键建任务，不需要写目标——kind 自带
+ *     默认目标（lib/agent/types 的 DEFAULT_GOALS，偏好不写进前端）；
+ *   - **自定义目标**：custom 只带只读工具（查文档），面板上如实说明，
  *     不让人期待"它能替你改库"。
  *
  * 建完任务 router.refresh()：任务行会出现在"进行中"，worker（dev 内嵌）随后接活。
  */
 export function TaskComposer({ inboxCount }: { inboxCount: number }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<"inbox_triage" | "custom" | null>(null);
+  const [busy, setBusy] = useState<"inbox_triage" | "lint_audit" | "custom" | null>(null);
   const [goal, setGoal] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  async function submit(kind: "inbox_triage" | "custom", text?: string) {
+  async function submit(kind: "inbox_triage" | "lint_audit" | "custom", text?: string) {
     setBusy(kind);
     setError(null);
     try {
@@ -63,13 +63,31 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
         </span>
       </button>
 
+      <button
+        type="button"
+        disabled={busy !== null}
+        onClick={() => void submit("lint_audit")}
+        className="group flex items-start gap-3 rounded-2xl border border-foreground/10 bg-card px-4 py-4 text-left shadow-panel transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        <Stethoscope className="mt-0.5 size-4 shrink-0 text-brand" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+            跑一次文档体检
+            {busy === "lint_audit" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+          </span>
+          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+            六类规则全库扫描（孤儿 / 语义 / 引用 / 幽灵双链 / 空壳与重复主题），产出体检报告与修复提案。
+          </span>
+        </span>
+      </button>
+
       <form
         onSubmit={(e) => {
           e.preventDefault();
           const text = goal.trim();
           if (text) void submit("custom", text);
         }}
-        className="flex flex-col rounded-2xl border border-foreground/10 bg-card px-4 py-4 shadow-panel"
+        className="flex flex-col rounded-2xl border border-foreground/10 bg-card px-4 py-4 shadow-panel md:col-span-2"
       >
         <span className="flex items-center gap-2 text-sm font-medium text-foreground">
           <Sparkles className="size-4 text-muted-foreground" />
@@ -85,7 +103,7 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
         />
         <div className="mt-2 flex items-center justify-between gap-2">
           <span className="text-[10px] text-muted-foreground/70">
-            写操作（整理 / 改文档）走收件箱整理，产出提案待签收
+            写操作（整理 / 体检修复）走上面的模板任务，产出提案待签收
           </span>
           <button
             type="submit"

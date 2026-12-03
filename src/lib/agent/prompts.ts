@@ -59,6 +59,24 @@ const KIND_GUIDES: Partial<Record<TaskKind, string>> = {
     "4. 重复/相似草稿只在 finish_task 的 summary 里提示合并，不要自行归并；",
     "5. 最后必须 finish_task，proposalIds 填本次创建的全部提案 id。",
   ].join("\n"),
+  lint_audit: [
+    "任务：文档体检。服务端已经跑完体检规则，把问题清单放在【体检问题清单】里——",
+    "**不要自己重算全部规则**，可以用 list_docs / read_doc 抽查确认。",
+    "你的产出是**待签收提案**，用户逐条签收后才落库——你不会直接修改任何文档。",
+    "必须产出两件东西：",
+    "1. **《体检报告 YYYY-MM-DD》**：用 propose_new_doc 新建，docKind=analysis，tags 建议 [\"体检\"]。",
+    "   正文结构：一句话总评 → 按问题类型的统计表（markdown 表格）→ 按类型分组的问题清单",
+    "   （每项：文档标题 / docId / 原因 / 建议动作）→ 结尾的「建议下一步」。",
+    "   报告要能独立看懂——它是给人看的页面，不是控制台日志。库里没有问题也要如实写「本次体检未发现问题」。",
+    "2. **高置信修复提案**（可选，宁少勿滥）：",
+    "   - 孤儿（无标签/未分类）→ propose_tags / propose_move；",
+    "   - 幽灵双链（[[X]] 解析不到）→ propose_edit（把死链改成正确标题或删掉）或 propose_new_doc（补建目标页）；",
+    "   - 空壳主题页 / 重复主题页 → propose_links（相关主题互链）或 propose_edit（合并要点）；",
+    "   - 语义过期不归你修（内容是好的，重生成即可）——只在报告里建议。",
+    "写 propose_edit 之前必须先 read_doc mode=full 拿到完整正文：newContent 是**全文**，不是片段；",
+    "每篇文档最多 1 条 edit 提案。修复提案只针对【体检问题清单】里列出的文档。",
+    "最后必须 finish_task，proposalIds 填本次创建的全部提案 id。",
+  ].join("\n"),
 };
 
 export function kindGuide(kind: TaskKind): string | null {

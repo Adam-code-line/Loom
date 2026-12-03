@@ -7,6 +7,7 @@ import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
 import { TaskComposer } from "@/components/tasks/TaskComposer";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { diffLines, diffStats } from "@/lib/documents/diff";
 import { folderPath } from "@/lib/documents/folders";
 import { sessionUser } from "@/lib/session";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
@@ -20,6 +21,8 @@ import {
 } from "@/lib/agent/types";
 import {
   parseProposalPayload,
+  type EditPayload,
+  type LinkSuggestionsPayload,
   type MovePayload,
   type NewDocPayload,
   type TagsPayload,
@@ -103,6 +106,7 @@ export default async function TasksPage() {
     ]);
 
   // 目标文档标题：只查**当前仍可见**的（提案生成后被撤权的，标题也不该再露出来）。
+  // content 给 edit 提案算 diff（典型待签收是几十条，正文只在需要时拼片段）。
   const vis = await loadVisibility(user.id);
   const targetIds = [
     ...new Set(pendingRows.map((row) => row.targetDocId).filter((id): id is string => Boolean(id))),
@@ -110,9 +114,10 @@ export default async function TasksPage() {
   const targetDocs = targetIds.length
     ? await prisma.document.findMany({
         where: { AND: [{ id: { in: targetIds } }, docVisibleWhere(vis)] },
-        select: { id: true, title: true },
+        select: { id: true, title: true, content: true },
       })
     : [];
+  const docById = new Map(targetDocs.map((doc) => [doc.id, doc]));
   const docTitleById = new Map(targetDocs.map((doc) => [doc.id, doc.title]));
 
   // 提案行的任务语境（任务可能已不在最近 30 条里，单独查一次）。
@@ -166,6 +171,30 @@ export default async function TasksPage() {
     if (row.kind === "move") {
       const p = payload as MovePayload;
       return { ...base, move: { folderId: p.folderId, folderPath: folderPathOf(p.folderId) } };
+    }
+    if (row.kind === "edit_doc") {
+      const p = payload as EditPayload;
+      const current = row.targetDocId ? docById.get(row.targetDocId) : undefined;
+      // diff 用"当前库里的正文 → 提案正文"，窗口截在首个变更附近（最多 60 行）。
+      const allLines = current ? diffLines(current.content, p.newContent) : [];
+      const stats = diffStats(allLines);
+      const firstChange = allLines.findIndex((line) => line.kind !== "same");
+      const start = firstChange === -1 ? 0 : Math.max(0, firstChange - 3);
+      const end = Math.min(allLines.length, start + 60);
+      return {
+        ...base,
+        edit: {
+          title: p.title,
+          added: stats.added,
+          removed: stats.removed,
+          truncated: start > 0 || end < allLines.length,
+          lines: allLines.slice(start, end),
+        },
+      };
+    }
+    if (row.kind === "link_suggestions") {
+      const p = payload as LinkSuggestionsPayload;
+      return { ...base, links: p.links };
     }
     return { ...base, broken: true };
   });

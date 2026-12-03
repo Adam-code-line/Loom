@@ -85,12 +85,13 @@
 
 ### M6.3 · 文档体检 + 编辑提案签收
 
-- [ ] `lint_audit`：`lint.ts` 预计算注入 + 新规则（过时摘要 / 幽灵双链 / 空壳主题 / 重复主题）；
-- [ ] 《体检报告》提案文档；修复提案走 `propose_tags` / `propose_links` / `propose_edit`；
-- [ ] edit_doc 的 diff 审阅、`baseUpdatedAt` 复验、stale 状态与重跑；
-- [ ] 文档页"待签收提案"入口；活动流合流（有目标文档时）。
+- [x] `lint_audit`：`lint.ts` 预计算注入 + 新规则（过时摘要 / 幽灵双链 / 空壳主题 / 重复主题）；
+- [x] 《体检报告》提案文档；修复提案走 `propose_tags` / `propose_links` / `propose_edit`；
+- [x] edit_doc 的 diff 审阅、`baseUpdatedAt` 复验、stale 状态与重跑；
+- [x] 文档页"待签收提案"入口；活动流合流（有目标文档时）。
 
 验收：手工改文档使提案 stale；接受 edit 后版本抽屉出现「AI 提案转正」。
+（2026-12-03 完成，`pnpm agent:a2` 端到端全绿，记录见方案 §13-A2）
 
 ### M6.4 · 每日简报 + 调度
 

@@ -16,6 +16,7 @@
     "agent:worker": "tsx scripts/agent-worker.ts",
     "agent:smoke": "tsx scripts/agent-smoke.ts",
     "agent:a1": "tsx scripts/agent-a1-smoke.ts",
+    "agent:a2": "tsx scripts/agent-a2-smoke.ts",
     "db:status": "tsx scripts/db-status.ts",
     "ctx:check": "tsx scripts/context-status.ts",
     "db:studio": "prisma studio",

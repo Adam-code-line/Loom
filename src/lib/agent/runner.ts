@@ -5,6 +5,8 @@ import { zodToJsonSchema } from "@/lib/schema/zod-json-schema";
 import { logEvent, newTurnId, withTurnContext } from "@/lib/observability";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { prisma } from "@/lib/db";
+import { lintWiki } from "@/lib/wiki/lint";
+import type { LintDocInput } from "@/lib/wiki/lint";
 import type { ChatMessage, ToolCallRequest, ToolDefinition } from "@/lib/extensions/types";
 
 import { buildTaskMessages } from "./prompts";
@@ -233,6 +235,7 @@ async function precompute(
             visible,
             { inbox: true },
             ...(scope.folderId ? [{ folderId: scope.folderId }] : []),
+            ...(scope.docIds?.length ? [{ id: { in: scope.docIds } }] : []),
           ],
         },
         orderBy: { updatedAt: "desc" },
@@ -274,28 +277,126 @@ async function precompute(
       );
     }
 
-    if (folderRows.length === 0) {
-      lines.push("", "【可选目录】库里还没有目录；不要提移动提案（除非建议移回根目录 null）。");
-    } else {
-      const byId = new Map(folderRows.map((f) => [f.id, f]));
-      const pathOf = (id: string): string => {
-        const parts: string[] = [];
-        const seen = new Set<string>();
-        let cursor = byId.get(id);
-        while (cursor && !seen.has(cursor.id)) {
-          seen.add(cursor.id);
-          parts.unshift(cursor.name);
-          cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
-        }
-        return parts.join("/");
-      };
-      lines.push(
-        "",
-        "【可选目录】（propose_move 的 folderId 只能从此清单选；移回根目录传 null）",
-        ...folderRows.map((f) => `${f.id} | ${pathOf(f.id)}`),
-      );
-    }
+    lines.push("", ...folderLines(folderRows));
     return { docs: inboxDocs.length, text: lines.join("\n") };
+  }
+
+  if (kind === "lint_audit") {
+    // 文档体检：规则全部在这里跑完（确定性，不花 token），模型只负责写报告与开药。
+    // 范围收窄到"有写权限"的文档——修复提案只能落在这些文档上。
+    const docs = await prisma.document.findMany({
+      where: {
+        AND: [
+          docVisibleWhere(visibility, "edit"),
+          ...(scope.folderId ? [{ folderId: scope.folderId }] : []),
+          ...(scope.docIds?.length ? [{ id: { in: scope.docIds } }] : []),
+        ],
+      },
+      orderBy: { updatedAt: "desc" },
+      take: budget.maxDocs,
+      select: {
+        id: true,
+        title: true,
+        ownerId: true,
+        inbox: true,
+        docKind: true,
+        tags: true,
+        sourceConversationId: true,
+        sourceMessageIds: true,
+        sourceDocIds: true,
+        semanticsStatus: true,
+        semanticsHash: true,
+        content: true,
+        shareId: true,
+        publishedAt: true,
+        docEmbedding: true,
+      },
+    });
+    const ids = docs.map((d) => d.id);
+    const [shares, ghostLinks, folderRows] = await Promise.all([
+      ids.length
+        ? prisma.documentShare.findMany({
+            where: { documentId: { in: ids } },
+            select: { documentId: true },
+          })
+        : Promise.resolve([]),
+      ids.length
+        ? prisma.documentLink.findMany({
+            where: { sourceId: { in: ids }, resolved: false },
+            select: { sourceId: true, targetTitle: true },
+          })
+        : Promise.resolve([]),
+      prisma.folder.findMany({
+        where: { ownerId },
+        select: { id: true, name: true, parentId: true },
+        take: 50,
+      }),
+    ]);
+    const sharedIds = new Set(shares.map((s) => s.documentId));
+    const ghostByDoc = new Map<string, string[]>();
+    for (const link of ghostLinks) {
+      const list = ghostByDoc.get(link.sourceId) ?? [];
+      list.push(link.targetTitle);
+      ghostByDoc.set(link.sourceId, list);
+    }
+    // 引用失效要按**全局存在性**判定：源文档可能不在本次范围内（甚至在别的用户库里）。
+    const allSourceIds = [...new Set(docs.flatMap((d) => parseTags(d.sourceDocIds)))];
+    const existingIds = allSourceIds.length
+      ? new Set(
+          (
+            await prisma.document.findMany({
+              where: { id: { in: allSourceIds } },
+              select: { id: true },
+            })
+          ).map((d) => d.id),
+        )
+      : new Set<string>();
+
+    const inputs: LintDocInput[] = docs.map((d) => ({
+      id: d.id,
+      title: d.title,
+      ownerId: d.ownerId,
+      inbox: d.inbox,
+      docKind: d.docKind,
+      tags: parseTags(d.tags),
+      sourceConversationId: d.sourceConversationId,
+      sourceMessageIds: parseTags(d.sourceMessageIds),
+      shared: Boolean(d.shareId && d.publishedAt) || sharedIds.has(d.id),
+      semanticsStatus: d.semanticsStatus,
+      semanticsHash: d.semanticsHash,
+      content: d.content,
+      sourceDocIds: parseTags(d.sourceDocIds),
+      ghostLinkTitles: ghostByDoc.get(d.id) ?? [],
+      docEmbedding: parseEmbedding(d.docEmbedding),
+    }));
+    const report = lintWiki(inputs, existingIds);
+    const count = (kindOf: string): number =>
+      report.issues.filter((i) => i.kind === kindOf).length;
+
+    const lines: string[] = [
+      `【体检问题清单】检查 ${report.checked} 篇（有写权限的文档），问题 ${report.issues.length} 项`,
+      `计数：孤儿 ${count("orphan")} ｜ 语义缺失 ${count("semantic")} ｜ 引用失效 ${count(
+        "dangling_source",
+      )} ｜ 幽灵双链 ${count("ghost_link")} ｜ 空壳主题 ${count("empty_topic")} ｜ 重复主题 ${count(
+        "duplicate_topic",
+      )}`,
+    ];
+    if (report.issues.length === 0) {
+      lines.push("没有问题。按提示词如实写「本次体检未发现问题」，不要编造问题。");
+    } else {
+      const SHOWN_LIMIT = 80;
+      const shown = report.issues.slice(0, SHOWN_LIMIT);
+      for (const issue of shown) {
+        lines.push(`[${issue.kind}] ${issue.docId}《${issue.title}》：${issue.reasons.join("；")}`);
+      }
+      if (report.issues.length > shown.length) {
+        lines.push(
+          `（另有 ${report.issues.length - shown.length} 项未列出——报告里注明"仅列前 ${SHOWN_LIMIT} 项"）`,
+        );
+      }
+    }
+    lines.push("", ...folderLines(folderRows));
+    return { docs: docs.length, text: lines.join("\n") };
   }
 
   const [total, inbox] = await Promise.all([
@@ -310,12 +411,50 @@ async function precompute(
   return { docs: total, text: lines.join("\n") };
 }
 
-/** 草稿行的 JSON 数组列（tags / aiTags）安全解析。 */
+/** 目录清单（propose_move 的 folderId 只能从这里选；两条预计算路径共用）。 */
+function folderLines(
+  folderRows: ReadonlyArray<{ id: string; name: string; parentId: string | null }>,
+): string[] {
+  if (folderRows.length === 0) {
+    return ["【可选目录】库里还没有目录；不要提移动提案（除非建议移回根目录 null）。"];
+  }
+  const byId = new Map(folderRows.map((f) => [f.id, f]));
+  const pathOf = (id: string): string => {
+    const parts: string[] = [];
+    const seen = new Set<string>();
+    let cursor = byId.get(id);
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      parts.unshift(cursor.name);
+      cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+    }
+    return parts.join("/");
+  };
+  return [
+    "【可选目录】（propose_move 的 folderId 只能从此清单选；移回根目录传 null）",
+    ...folderRows.map((f) => `${f.id} | ${pathOf(f.id)}`),
+  ];
+}
+
+/** 草稿行的 JSON 数组列（tags / aiTags / sourceDocIds）安全解析。 */
 function parseTags(raw: string): string[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
   } catch {
     return [];
+  }
+}
+
+/** 代表向量列（docEmbedding）安全解析；坏了返回 null（重复判定退回仅标题）。 */
+function parseEmbedding(raw: string | null): number[] | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every((x) => typeof x === "number")
+      ? (parsed as number[])
+      : null;
+  } catch {
+    return null;
   }
 }

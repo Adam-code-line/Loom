@@ -549,6 +549,37 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 - 文档页顶部"待签收"入口；`dispatch_task`（可后挪）。
 - **验收**：手工改文档让提案 stale；接受 edit 后版本抽屉出现「AI 提案转正」。
 
+> **A2 实施记录（2026-12-03，验收全绿，`pnpm agent:a2` 可复跑）**：
+> - 端到端冒烟：种子 3 篇问题文档（孤儿特质 + 幽灵双链 / 空壳 synthesis /
+>   正常链接目标），任务 scope 收窄到这三篇——模型不会碰真实用户文档 →
+>   `lint_audit` 3 步 / 23k tokens / 67–94s 收尾 `awaiting_review`，产出
+>   **5 条提案**：《体检报告》new_doc（docKind=analysis，结构符合提示词）+
+>   tag_suggestions ×2 + edit_doc ×1（修幽灵链）+ link_suggestions ×1（空壳互链）；
+> - 报告接受即转正：`inbox=false` + `docKind=analysis` + 版本「AI 提案转正」；
+>   模型提案逐条签收 4 accepted / 1 stale（见下③）；事件数与签收数一致（6=6），
+>   无残留 pending，探针数据全部回收；
+> - 确定性覆盖（合成提案，不赌模型当轮判断）：edit_doc 签收 → 正文/标题/派生列
+>   （blocks + searchText）更新 + 版本「AI 提案转正」；**先改文档再签 edit →
+>   stale**（并发复验）；link_suggestions 签收 → 正文出现「## 相关主题」与
+>   `[[目标]]`，全部已链后再签 → stale（不写空改动）；
+> - 五处实施取舍（与方案字面 / A1 的差异，特此报备）：
+>   ① **baseUpdatedAt 由服务端填充**（建提案时读当前行 `updatedAt`，模型不抄
+>   毫秒时间戳）——并发语义不变（接受时比对），少一个"模型抄错时间戳"的失败模式；
+>   ② 体检审计范围收窄到**有写权限**的文档（修复提案总可落地）；`scope.docIds`
+>   在两种预计算路径（体检 / 收件箱整理）都被尊重，冒烟据此圈定范围；
+>   ③ 并发复验按**整行 `updatedAt`**（与 PATCH 409 同口径）：同一文档先签标签、
+>   后签基于旧版本的 edit 会让后者 stale——这是语义正确而非缺陷（文档行确实变了），
+>   审阅顺序上先签 edit 即可；内容级判定留 A3 再评估；
+>   ④ link_suggestions **只做加法**：并入 / 追加「## 相关主题」段，正文任何位置
+>   已含 `[[标题]]` 的跳过（重复签收 / 人工已链过），全部已链 → stale；
+>   删除类修改是 edit_doc 的职责；
+>   ⑤ propose_edit / propose_links **只进 lint_audit 的工具子集**（inbox_triage
+>   不给——整理草稿阶段不该整篇改写；回归锁这条隔离）；
+> - 体检六规则口径（新增三条）：幽灵双链 = `DocumentLink.resolved=false`；
+>   空壳主题 = synthesis 且 sourceDocIds ≤ 1；重复主题 = 标题 Dice ≥ 0.75 且
+>   **向量存在时**余弦 ≥ 0.9（向量是**否决权**不是补充证据；无向量退回仅标题）。
+>   体检报告提案生成后，语义过期只在报告里建议、不修（内容是好的，重生成即可）。
+
 ### A3 每日简报 + 调度
 
 - `daily_brief`；建议条（现算）；worker 定时器（每天/每周）+ `LOOM_AGENT_AUTO` 开关；

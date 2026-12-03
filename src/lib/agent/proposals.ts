@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { prisma } from "@/lib/db";
+import { appendSection } from "@/lib/documents/compose";
 import { logEvent } from "@/lib/observability";
 
 import type { ProposalKind } from "./types";
@@ -8,7 +9,7 @@ import type { ProposalKind } from "./types";
 /**
  * 提案负载（AgentProposal.payload）的 schema 与写入路径（docs/Agent编排方案.md §4.2/§7，A1）。
  *
- * 三种 kind 的 payload 形状各不相同，但共用两条规矩：
+ * 五种 kind 的 payload 形状各不相同，但共用两条规矩：
  *   1. **schema 是唯一事实来源**——工具产出先校验、签收（review.ts）再校验一次；
  *      任何不合法负载都不许落库、不许应用；
  *   2. **提案只是意图**——这里只写 AgentProposal 行，不碰任何文档。
@@ -49,12 +50,42 @@ export const movePayloadSchema = z.object({
 });
 export type MovePayload = z.infer<typeof movePayloadSchema>;
 
-export type ProposalPayload = NewDocPayload | TagsPayload | MovePayload;
+/** edit_doc 正文上限（方案 §5.4 硬规矩 2：与 new_doc 40k 同口径）。 */
+export const MAX_EDIT_CONTENT = 40_000;
+
+/** edit_doc：整篇改写（A2）。title 可选——只改正文就不传。 */
+export const editPayloadSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  newContent: z.string().min(1).max(MAX_EDIT_CONTENT),
+});
+export type EditPayload = z.infer<typeof editPayloadSchema>;
+
+/**
+ * link_suggestions：在文末「## 相关主题」段补 [[双链]]（A2）。
+ * 只做加法——接受时不删除既有内容（删除属于 edit_doc 的职责）。
+ */
+export const linkSuggestionsPayloadSchema = z.object({
+  links: z
+    .array(
+      z.object({
+        targetTitle: z.string().trim().min(1).max(60),
+        reason: z.string().trim().max(120).default(""),
+      }),
+    )
+    .min(1)
+    .max(8),
+});
+export type LinkSuggestionsPayload = z.infer<typeof linkSuggestionsPayloadSchema>;
+
+export type ProposalPayload =
+  | NewDocPayload
+  | TagsPayload
+  | MovePayload
+  | EditPayload
+  | LinkSuggestionsPayload;
 
 /**
  * 按 kind 解析 payload；任何损坏一律 null（调用方决定报错还是标 stale）。
- * A1 未涉及的 kind（edit_doc / link_suggestions）也返回 null——
- * 它们的接受路径还没实现，宁可拒绝也不要错误地"应用"。
  */
 export function parseProposalPayload(
   kind: string,
@@ -77,6 +108,14 @@ export function parseProposalPayload(
     }
     case "move": {
       const parsed = movePayloadSchema.safeParse(json);
+      return parsed.success ? parsed.data : null;
+    }
+    case "edit_doc": {
+      const parsed = editPayloadSchema.safeParse(json);
+      return parsed.success ? parsed.data : null;
+    }
+    case "link_suggestions": {
+      const parsed = linkSuggestionsPayloadSchema.safeParse(json);
       return parsed.success ? parsed.data : null;
     }
     default:
@@ -110,7 +149,53 @@ export function mergeTags(
   return [...out].slice(0, MAX_DOC_TAGS);
 }
 
-/* ------------------------------ 写入 ------------------------------ */
+/** 相关主题段的固定标题（link_suggestions 的落点，方案 §7.2）。 */
+export const RELATED_HEADING = "## 相关主题";
+
+/**
+ * 把链接子弹并入「## 相关主题」段（link_suggestions 接受路径的纯逻辑）：
+ *   - 正文任何位置已出现 `[[标题]]` 的跳过（重复签收 / 人工已链过）；
+ *   - 已有该段落 → 新子弹插到该段末尾（下一个标题之前），不另起一段；
+ *   - 没有 → 追加完整段落。
+ * 返回 null = 全部链接都已在正文里（调用方据此标 stale，不写空改动）。
+ */
+export function mergeRelatedSection(
+  content: string,
+  links: readonly { targetTitle: string; reason: string }[],
+): string | null {
+  const seen = new Set<string>();
+  const fresh: { title: string; reason: string }[] = [];
+  for (const link of links) {
+    const title = link.targetTitle.replace(/\s+/g, " ").trim();
+    if (!title || seen.has(title)) continue;
+    seen.add(title);
+    if (content.includes(`[[${title}]]`)) continue;
+    fresh.push({ title, reason: link.reason.trim() });
+  }
+  if (fresh.length === 0) return null;
+
+  const bullets = fresh
+    .map((link) => (link.reason ? `- [[${link.title}]] — ${link.reason}` : `- [[${link.title}]]`))
+    .join("\n");
+
+  const lines = content.split("\n");
+  const headIdx = lines.findIndex((line) => line.trim() === RELATED_HEADING);
+  if (headIdx === -1) {
+    return appendSection(content, `${RELATED_HEADING}\n\n${bullets}`);
+  }
+  // 段落末尾 = 下一个标题行之前（去掉尾部空行，插完补回一个空行）。
+  let end = lines.length;
+  for (let i = headIdx + 1; i < lines.length; i += 1) {
+    if (/^#{1,6}\s/.test(lines[i].trim())) {
+      end = i;
+      break;
+    }
+  }
+  let insertAt = end;
+  while (insertAt > headIdx + 1 && lines[insertAt - 1].trim() === "") insertAt -= 1;
+  const tail = end < lines.length ? ["", ...lines.slice(end)] : lines.slice(end);
+  return [...lines.slice(0, insertAt), bullets, ...tail].join("\n");
+}
 
 export interface CreateProposalInput {
   taskId: string;
@@ -118,6 +203,12 @@ export interface CreateProposalInput {
   kind: ProposalKind;
   /** new_doc 没有目标文档；其余 kind 必填。 */
   targetDocId?: string | null;
+  /**
+   * edit_doc 的并发依据：建提案那一刻目标文档的 updatedAt 毫秒数。
+   * **由服务端从当前行读取**，模型不需要也不应该抄一串毫秒数——
+   * 并发语义不变（接受时比对），少一个"模型抄错时间戳"的失败模式。
+   */
+  baseUpdatedAt?: number | null;
   payload: ProposalPayload;
   rationale: string;
 }
@@ -154,6 +245,8 @@ export async function createAgentProposal(
       ownerId: input.ownerId,
       kind: input.kind,
       targetDocId: input.targetDocId ?? null,
+      baseUpdatedAt:
+        typeof input.baseUpdatedAt === "number" ? BigInt(input.baseUpdatedAt) : null,
       payload: JSON.stringify(input.payload),
       rationale: input.rationale.trim().slice(0, 300),
     },

@@ -1,10 +1,11 @@
 /**
- * Agent 编排回归（docs/Agent编排方案.md §13，A0 + A1）。
+ * Agent 编排回归（docs/Agent编排方案.md §13，A0 + A1 + A2）。
  *
  * 只测纯函数与提示词契约（verify 不拉数据库、不调模型）：
  * 预算表、scope 解析、租约判定、工具子集隔离、提案负载 schema、标签合并、
- * 提示词注入防护、事件级别。
- * 走真库的路径（queue / runner / worker / review）用 `pnpm agent:smoke` 实测。
+ * 相关主题段合并、提示词注入防护、事件级别。
+ * 走真库的路径（queue / runner / worker / review）用 `pnpm agent:smoke` /
+ * `pnpm agent:a2` 实测。
  */
 
 import {
@@ -15,6 +16,7 @@ import {
   LEASE_MARGIN_MS,
   LOW_RISK_PROPOSAL_KINDS,
   PROPOSAL_KINDS,
+  PROPOSAL_KIND_LABELS,
   TOOLS_BY_KIND,
   isLeaseExpired,
   isTaskKind,
@@ -24,10 +26,14 @@ import {
 } from "../src/lib/agent/types";
 import {
   MAX_DOC_TAGS,
+  MAX_EDIT_CONTENT,
   MAX_NEW_DOC_CONTENT,
+  RELATED_HEADING,
+  mergeRelatedSection,
   mergeTags,
   normalizeTag,
   parseProposalPayload,
+  type NewDocPayload,
 } from "../src/lib/agent/proposals";
 import {
   agentPreamble,
@@ -56,10 +62,11 @@ check(
 );
 
 check(
-  "A1 实现了 custom + inbox_triage（其余 kind 允许建、runner 诚实失败）",
-  IMPLEMENTED_KINDS.length === 2 &&
+  "A2 实现了 custom + inbox_triage + lint_audit（其余 kind 允许建、runner 诚实失败）",
+  IMPLEMENTED_KINDS.length === 3 &&
     IMPLEMENTED_KINDS.includes("custom") &&
-    IMPLEMENTED_KINDS.includes("inbox_triage"),
+    IMPLEMENTED_KINDS.includes("inbox_triage") &&
+    IMPLEMENTED_KINDS.includes("lint_audit"),
   JSON.stringify(IMPLEMENTED_KINDS),
 );
 
@@ -84,7 +91,7 @@ check(
 );
 
 check(
-  "inbox_triage 的工具子集含三种 propose_* + finish_task，且没有 propose_edit",
+  "inbox_triage 的工具子集含三种 propose_* + finish_task，且没有 propose_edit / propose_links",
   (() => {
     const subset = TOOLS_BY_KIND.inbox_triage ?? [];
     return (
@@ -94,10 +101,30 @@ check(
       subset.includes(FINISH_TOOL) &&
       subset.includes("list_docs") &&
       subset.includes("read_doc") &&
-      !subset.includes("propose_edit")
+      !subset.includes("propose_edit") &&
+      !subset.includes("propose_links")
     );
   })(),
   JSON.stringify(TOOLS_BY_KIND.inbox_triage),
+);
+
+check(
+  "lint_audit 的工具子集含全部五种 propose_*（含 edit / links），是唯一拿到 propose_edit 的 kind",
+  (() => {
+    const subset = TOOLS_BY_KIND.lint_audit ?? [];
+    const editors = TASK_KINDS.filter((k) => TOOLS_BY_KIND[k]?.includes("propose_edit") ?? false);
+    return (
+      subset.includes("propose_new_doc") &&
+      subset.includes("propose_tags") &&
+      subset.includes("propose_move") &&
+      subset.includes("propose_links") &&
+      subset.includes("propose_edit") &&
+      subset.includes(FINISH_TOOL) &&
+      editors.length === 1 &&
+      editors[0] === "lint_audit"
+    );
+  })(),
+  JSON.stringify(TOOLS_BY_KIND.lint_audit),
 );
 
 check(
@@ -110,9 +137,17 @@ check(
 );
 
 check(
-  "DEFAULT_GOALS：inbox_triage 有默认目标，custom 必须自己写",
+  "五种提案 kind 都有人话标签（审阅界面与文档页提案条直接用）",
+  PROPOSAL_KINDS.every((k) => (PROPOSAL_KIND_LABELS[k] ?? "").length > 0),
+  JSON.stringify(PROPOSAL_KIND_LABELS),
+);
+
+check(
+  "DEFAULT_GOALS：模板 kind（inbox_triage / lint_audit）有默认目标，custom 必须自己写",
   typeof DEFAULT_GOALS.inbox_triage === "string" &&
     DEFAULT_GOALS.inbox_triage.length > 10 &&
+    typeof DEFAULT_GOALS.lint_audit === "string" &&
+    DEFAULT_GOALS.lint_audit.length > 10 &&
     DEFAULT_GOALS.custom === undefined,
 );
 
@@ -243,10 +278,9 @@ check(
     const p = parseProposalPayload(
       "new_doc",
       JSON.stringify({ title: "  整理结果  ", content: "正文" }),
-    );
+    ) as NewDocPayload | null;
     return (
       p !== null &&
-      "title" in p &&
       p.title === "整理结果" &&
       Array.isArray(p.tags) &&
       p.tags.length === 0 &&
@@ -266,10 +300,56 @@ check(
 );
 
 check(
-  "未实现签收路径的 kind（edit_doc / link_suggestions）解析为 null",
-  PROPOSAL_KINDS.includes("edit_doc") &&
-    parseProposalPayload("edit_doc", JSON.stringify({ ops: [] })) === null &&
-    parseProposalPayload("link_suggestions", JSON.stringify({ links: [] })) === null,
+  "edit_doc 负载（A2）：newContent 必填可带 title，缺正文 / 超长 / 坏 JSON 一律 null",
+  (() => {
+    const ok = parseProposalPayload(
+      "edit_doc",
+      JSON.stringify({ newContent: "# 正文", title: "  新标题 " }),
+    );
+    const bare = parseProposalPayload("edit_doc", JSON.stringify({ newContent: "正文" }));
+    return (
+      ok !== null &&
+      "newContent" in ok &&
+      ok.newContent === "# 正文" &&
+      ok.title === "新标题" &&
+      bare !== null &&
+      "newContent" in bare &&
+      bare.title === undefined &&
+      parseProposalPayload("edit_doc", JSON.stringify({ title: "t" })) === null &&
+      parseProposalPayload(
+        "edit_doc",
+        JSON.stringify({ newContent: "x".repeat(MAX_EDIT_CONTENT + 1) }),
+      ) === null &&
+      parseProposalPayload("edit_doc", "{broken") === null
+    );
+  })(),
+);
+
+check(
+  "link_suggestions 负载（A2）：1–8 条、缺 targetTitle / 空数组 / 超量一律 null",
+  (() => {
+    const ok = parseProposalPayload(
+      "link_suggestions",
+      JSON.stringify({ links: [{ targetTitle: " 主题页 ", reason: "同主题" }] }),
+    );
+    return (
+      ok !== null &&
+      "links" in ok &&
+      ok.links.length === 1 &&
+      ok.links[0].targetTitle === "主题页" &&
+      parseProposalPayload("link_suggestions", JSON.stringify({ links: [] })) === null &&
+      parseProposalPayload(
+        "link_suggestions",
+        JSON.stringify({ links: [{ reason: "缺标题" }] }),
+      ) === null &&
+      parseProposalPayload(
+        "link_suggestions",
+        JSON.stringify({
+          links: Array.from({ length: 9 }, (_, i) => ({ targetTitle: `t${i}` })),
+        }),
+      ) === null
+    );
+  })(),
 );
 
 check(
@@ -323,6 +403,40 @@ check(
   })(),
 );
 
+check(
+  "mergeRelatedSection：追加「## 相关主题」，跳过已在正文的 [[标题]]，全重复返回 null",
+  (() => {
+    const doc = "# 甲\n\n正文提到 [[乙]]。\n";
+    const merged = mergeRelatedSection(doc, [
+      { targetTitle: "乙", reason: "已链接" },
+      { targetTitle: "丙", reason: "同主题" },
+    ]);
+    const again = mergeRelatedSection(merged ?? "", [{ targetTitle: "丙", reason: "重复" }]);
+    return (
+      merged !== null &&
+      merged.includes(RELATED_HEADING) &&
+      merged.includes("- [[丙]] — 同主题") &&
+      !merged.includes("[[乙]] — 已链接") &&
+      again === null
+    );
+  })(),
+);
+
+check(
+  "mergeRelatedSection：已有相关主题小节时并进去，不另起一节、不动其它段落",
+  (() => {
+    const doc = "# 甲\n\n## 相关主题\n\n- [[乙]] — 旧\n\n## 其他\n尾部";
+    const merged = mergeRelatedSection(doc, [{ targetTitle: "丙", reason: "" }]);
+    return (
+      merged !== null &&
+      merged.split(RELATED_HEADING).length === 2 &&
+      merged.includes("- [[丙]]") &&
+      merged.indexOf("- [[丙]]") < merged.indexOf("## 其他") &&
+      merged.includes("尾部")
+    );
+  })(),
+);
+
 /* ── 6. 提示词：注入防护与收尾纪律 ─────────────────────────── */
 
 {
@@ -366,15 +480,20 @@ check(
 );
 
 check(
-  "kindGuide：custom / inbox_triage 有玩法说明，未实现的 kind 没有",
+  "kindGuide：已实现的三个 kind 都有玩法说明，未实现的没有",
   (() => {
     const triage = kindGuide("inbox_triage");
+    const lint = kindGuide("lint_audit");
     return (
       kindGuide("custom") !== null &&
       triage !== null &&
       triage.includes("proposalIds") &&
       triage.includes("【可选目录】") &&
-      kindGuide("lint_audit") === null
+      lint !== null &&
+      lint.includes("体检报告") &&
+      lint.includes("propose_edit") &&
+      kindGuide("daily_brief") === null &&
+      kindGuide("wiki_compile") === null
     );
   })(),
 );

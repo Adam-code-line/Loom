@@ -3,6 +3,8 @@ import { requireUser } from "@/lib/session";
 import { createAgentTask } from "@/lib/agent/queue";
 import {
   DEFAULT_GOALS,
+  IMPLEMENTED_KINDS,
+  KIND_LABELS,
   isImplementedKind,
   isTaskKind,
   parseTaskScope,
@@ -33,7 +35,11 @@ export const POST = route(async (req: Request): Promise<Response> => {
   }
   if (!isImplementedKind(kind)) {
     return Response.json(
-      { error: "该任务类型尚未实现（当前开放：收件箱整理、自定义任务）" },
+      {
+        error: `该任务类型尚未实现（当前开放：${IMPLEMENTED_KINDS.map(
+          (implemented) => KIND_LABELS[implemented],
+        ).join("、")}）`,
+      },
       { status: 422 },
     );
   }

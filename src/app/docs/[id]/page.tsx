@@ -6,6 +6,7 @@ import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { DocEditor } from "@/components/docs/DocEditor";
 import { DocMoreMenu } from "@/components/docs/DocMoreMenu";
+import { DocProposalStrip } from "@/components/docs/DocProposalStrip";
 import { DocSemanticsPanel } from "@/components/docs/DocSemanticsPanel";
 import { DocShare } from "@/components/docs/DocShare";
 import { DocTeamShare } from "@/components/docs/DocTeamShare";
@@ -103,6 +104,15 @@ export default async function DocPage({
   });
   const wikiLinkMap = Object.fromEntries(linkTargets.map((d) => [d.title, d.id]));
 
+  // 本页的待签收提案（A2）：只查"我做任务、目标是这篇"的 pending 行——
+  // 提案的签收权属于任务发起人（agentProposal.ownerId）。
+  const docProposals = await prisma.agentProposal.findMany({
+    where: { ownerId: user.id, targetDocId: id, status: "pending" },
+    orderBy: { createdAt: "asc" },
+    take: 10,
+    select: { id: true, kind: true, rationale: true },
+  });
+
   return (
     <div className="min-h-screen bg-transparent">
       <AppHeader
@@ -189,6 +199,9 @@ export default async function DocPage({
             </>
           ) : null}
         </div>
+
+        {/* 待签收提案（A2）：AI 想改这篇哪里，就地签收；diff 预览在任务台。 */}
+        <DocProposalStrip proposals={docProposals} />
 
         <div className="mt-8">
           <WikiLinkProvider map={wikiLinkMap}>

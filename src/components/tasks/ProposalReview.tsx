@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { FilePlus2, FolderInput, Loader2, Tags } from "lucide-react";
+import { FilePenLine, FilePlus2, FolderInput, Link2, Loader2, Tags } from "lucide-react";
 
 /**
  * 待签收提案的视图模型（RSC 页组装，客户端只渲染）。
@@ -21,6 +21,16 @@ export type PendingProposalView = {
   newDoc?: { title: string; docKind?: string; tags: string[]; preview: string };
   tags?: { add: string[]; remove: string[] };
   move?: { folderId: string | null; folderPath: string };
+  /** edit_doc：标题变更 + 行级 diff 片段（服务端算好并截断，客户端只渲染）。 */
+  edit?: {
+    title?: string;
+    added: number;
+    removed: number;
+    truncated: boolean;
+    lines: Array<{ kind: "same" | "add" | "del"; text: string }>;
+  };
+  /** link_suggestions：要补的 [[双链]]。 */
+  links?: Array<{ targetTitle: string; reason: string }>;
 };
 
 /**
@@ -37,7 +47,9 @@ export type PendingProposalView = {
 
 const KIND_META: Record<string, { label: string; icon: typeof Tags }> = {
   new_doc: { label: "新建文档", icon: FilePlus2 },
+  edit_doc: { label: "编辑建议", icon: FilePenLine },
   tag_suggestions: { label: "标签建议", icon: Tags },
+  link_suggestions: { label: "相关主题", icon: Link2 },
   move: { label: "移动目录", icon: FolderInput },
 };
 
@@ -57,7 +69,7 @@ export function ProposalReview({ proposals }: { proposals: PendingProposalView[]
       const data = (await res.json().catch(() => ({}))) as { error?: string; status?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       if (action === "accept" && data.status === "stale") {
-        setNotice("目标文档已不可用（被删 / 撤权 / 目录没了），该提案已标记为失效。");
+        setNotice("该提案已标记为失效：目标被删 / 撤权 / 目录没了，或文档已有新版本。基于最新内容重跑任务即可。");
       }
       router.refresh();
     } catch (e) {
@@ -208,6 +220,53 @@ function ProposalCard({
             <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
               {proposal.newDoc.preview}
             </p>
+          </div>
+        ) : proposal.edit ? (
+          <div className="mt-1">
+            <p className="truncate text-[11px] text-muted-foreground">
+              {proposal.docTitle ?? "（目标文档已不可见）"}
+              {proposal.edit.title ? ` → 《${proposal.edit.title}》` : ""}
+            </p>
+            <p className="mt-0.5 text-[10px] tabular-nums text-muted-foreground/70">
+              <span className="text-emerald-600">+{proposal.edit.added}</span>
+              <span className="mx-1 text-muted-foreground/50">/</span>
+              <span className="text-destructive">-{proposal.edit.removed}</span>
+              {proposal.edit.truncated ? "（仅展示变更附近片段）" : ""}
+            </p>
+            {proposal.edit.lines.length > 0 ? (
+              <div className="mt-1 max-h-56 overflow-auto rounded-lg border border-foreground/10 bg-muted/30 px-2 py-1.5 font-mono text-[10px] leading-relaxed">
+                {proposal.edit.lines.map((line, index) => (
+                  <div
+                    key={index}
+                    className={
+                      line.kind === "add"
+                        ? "whitespace-pre-wrap break-all text-emerald-600"
+                        : line.kind === "del"
+                          ? "whitespace-pre-wrap break-all text-destructive"
+                          : "whitespace-pre-wrap break-all text-muted-foreground"
+                    }
+                  >
+                    {(line.kind === "add" ? "+ " : line.kind === "del" ? "- " : "  ") + line.text}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : proposal.links ? (
+          <div className="mt-1">
+            <p className="truncate text-[11px] text-muted-foreground">
+              {proposal.docTitle ?? "（目标文档已不可见）"}
+            </p>
+            <ul className="mt-0.5 space-y-0.5">
+              {proposal.links.map((link) => (
+                <li key={link.targetTitle} className="text-xs text-foreground">
+                  <span className="text-brand">[[{link.targetTitle}]]</span>
+                  {link.reason ? (
+                    <span className="text-[10px] text-muted-foreground"> — {link.reason}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           </div>
         ) : proposal.tags ? (
           <div className="mt-1 text-xs text-foreground">

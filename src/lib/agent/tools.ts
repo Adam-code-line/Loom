@@ -5,6 +5,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import type { AnyToolSpec, ToolSpec } from "@/lib/extensions/types";
 
 import {
+  MAX_EDIT_CONTENT,
   MAX_NEW_DOC_CONTENT,
   MAX_TAG_LENGTH,
   createAgentProposal,
@@ -53,6 +54,8 @@ export function buildAgentTools(task: TaskRef, state: AgentRunState): Map<string
     proposeNewDocTool(task),
     proposeTagsTool(task),
     proposeMoveTool(task),
+    proposeEditTool(task),
+    proposeLinksTool(task),
     finishTool(task, state),
   ];
   return new Map(all.filter((t) => allowed.includes(t.name)).map((t) => [t.name, t]));
@@ -62,11 +65,11 @@ export function buildAgentTools(task: TaskRef, state: AgentRunState): Map<string
 async function editVisibleDoc(
   ownerId: string,
   docId: string,
-): Promise<{ id: string; title: string } | null> {
+): Promise<{ id: string; title: string; content: string; updatedAt: Date } | null> {
   const visibility = await loadVisibility(ownerId);
   return prisma.document.findFirst({
     where: { AND: [{ id: docId }, docVisibleWhere(visibility, "edit")] },
-    select: { id: true, title: true },
+    select: { id: true, title: true, content: true, updatedAt: true },
   });
 }
 
@@ -361,6 +364,137 @@ function proposeMoveTool(task: TaskRef): ToolSpec<{
           `已创建提案 ${proposal.id}（移动《${doc.title}》）。` +
           "finish_task 的 proposalIds 里要包含这个 id。",
         meta: { proposalId: proposal.id, kind: "move" },
+      };
+    },
+  };
+}
+
+/* ------------------------------ propose_edit / propose_links（A2） ------------------------------ */
+
+/**
+ * propose_edit：整篇改写建议（用户签收后才生效）。
+ * baseUpdatedAt 由服务端在建提案时从当前行读取（AgentProposal.baseUpdatedAt），
+ * 签收时比对——文档被别处改过 → 提案自动 stale（与 PATCH 409 同语义）。
+ */
+function proposeEditTool(task: TaskRef): ToolSpec<{
+  docId: string;
+  title?: string;
+  newContent: string;
+  rationale: string;
+}> {
+  return {
+    name: "propose_edit",
+    description:
+      "建议整篇改写一篇文档（用户签收后才生效，签收时会校验文档没有被别处改过）。" +
+      "newContent 必须是**完整正文**（不是片段）——先用 read_doc mode=full 拿到全文再改。" +
+      "title 可选：只改正文就不传。改完正文记得保留原有 [[双链]] 与块围栏。",
+    parameters: z.object({
+      docId: z.string().min(1).max(64).describe("目标文档 id（真实出现过的）"),
+      title: z.string().trim().min(1).max(120).optional().describe("可选：同时修改标题"),
+      newContent: z
+        .string()
+        .min(1)
+        .max(MAX_EDIT_CONTENT)
+        .describe("改写后的完整 markdown 正文"),
+      rationale: z.string().trim().min(1).max(300).describe("为什么提这个修改（一句话）"),
+    }),
+    execute: async (args) => {
+      const doc = await editVisibleDoc(task.ownerId, args.docId);
+      if (!doc) {
+        return {
+          text: `找不到文档或你没有写权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,
+        };
+      }
+      const sameContent = args.newContent === doc.content;
+      const sameTitle = !args.title || args.title === doc.title;
+      if (sameContent && sameTitle) {
+        return {
+          text: "改写内容与当前正文完全相同——没有可改的就不该调用 propose_edit。换别的修复方式，或只写进总结。",
+        };
+      }
+      const proposal = await createAgentProposal({
+        taskId: task.id,
+        ownerId: task.ownerId,
+        kind: "edit_doc",
+        targetDocId: doc.id,
+        baseUpdatedAt: doc.updatedAt.getTime(),
+        payload: { title: args.title, newContent: args.newContent },
+        rationale: args.rationale,
+      });
+      return {
+        text:
+          `已创建提案 ${proposal.id}（改写《${doc.title}》，基于 ${doc.updatedAt.toISOString()} 的版本）。` +
+          "用户签收前文档不会变；finish_task 的 proposalIds 里要包含这个 id。",
+        meta: { proposalId: proposal.id, kind: "edit_doc" },
+      };
+    },
+  };
+}
+
+/**
+ * propose_links：在「## 相关主题」段补 [[双链]]。
+ * 只做加法（接受时不删既有内容）；正文已有的链接在工具与签收两侧都会跳过。
+ */
+function proposeLinksTool(task: TaskRef): ToolSpec<{
+  docId: string;
+  links: Array<{ targetTitle: string; reason: string }>;
+  rationale: string;
+}> {
+  return {
+    name: "propose_links",
+    description:
+      "建议在文档末尾的「## 相关主题」段落里补充 [[双链]]（用户签收后追加，不会删除既有内容）。" +
+      "targetTitle 必须与目标文档的**标题原文**一致（用 list_docs 里的标题），reason 一句话说明为什么相关；" +
+      "正文里已经链接过的会被自动跳过。",
+    parameters: z.object({
+      docId: z.string().min(1).max(64).describe("目标文档 id（真实出现过的）"),
+      links: z
+        .array(
+          z.object({
+            targetTitle: z.string().trim().min(1).max(60).describe("被链接文档的标题原文"),
+            reason: z.string().trim().max(120).default("").describe("为什么相关（一句话，可空）"),
+          }),
+        )
+        .min(1)
+        .max(8),
+      rationale: z.string().trim().min(1).max(300).describe("为什么提这个建议（一句话）"),
+    }),
+    execute: async (args) => {
+      const doc = await editVisibleDoc(task.ownerId, args.docId);
+      if (!doc) {
+        return {
+          text: `找不到文档或你没有写权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,
+        };
+      }
+      const seen = new Set<string>();
+      const fresh: Array<{ targetTitle: string; reason: string }> = [];
+      for (const link of args.links) {
+        const title = link.targetTitle.replace(/\s+/g, " ").trim();
+        if (!title || seen.has(title) || title === doc.title) continue;
+        seen.add(title);
+        if (doc.content.includes(`[[${title}]]`)) continue;
+        fresh.push({ targetTitle: title, reason: link.reason.trim() });
+      }
+      if (fresh.length === 0) {
+        return {
+          text:
+            "这些链接要么就是文档自己，要么正文里已经链过了——没有可补的就不该调用 propose_links。" +
+            "换别的相关文档，或只写进总结。",
+        };
+      }
+      const proposal = await createAgentProposal({
+        taskId: task.id,
+        ownerId: task.ownerId,
+        kind: "link_suggestions",
+        targetDocId: doc.id,
+        payload: { links: fresh },
+        rationale: args.rationale,
+      });
+      return {
+        text:
+          `已创建提案 ${proposal.id}（给《${doc.title}》补 ${fresh.length} 个相关主题链接）。` +
+          "finish_task 的 proposalIds 里要包含这个 id。",
+        meta: { proposalId: proposal.id, kind: "link_suggestions" },
       };
     },
   };

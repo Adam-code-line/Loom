@@ -27,7 +27,7 @@ export function isTaskKind(value: unknown): value is TaskKind {
  * 未实现的 kind 允许建任务但 runner 会诚实失败（kind_not_implemented），
  * 不做"假装跑一下"的假完成。
  */
-export const IMPLEMENTED_KINDS: readonly TaskKind[] = ["custom", "inbox_triage"];
+export const IMPLEMENTED_KINDS: readonly TaskKind[] = ["custom", "inbox_triage", "lint_audit"];
 
 export function isImplementedKind(kind: TaskKind): boolean {
   return IMPLEMENTED_KINDS.includes(kind);
@@ -46,6 +46,8 @@ export const KIND_LABELS: Record<TaskKind, string> = {
 export const DEFAULT_GOALS: Partial<Record<TaskKind, string>> = {
   inbox_triage:
     "整理我的收件箱草稿：为每篇建议标签与目录，必要时提出归并；跨篇重复只在总结里提示，不要自动合并。",
+  lint_audit:
+    "体检我的知识库：按服务端给出的问题清单写一份体检报告，并为高置信问题提出修复提案（标签/目录/正文/双链）。",
 };
 
 export const TASK_STATUSES = [
@@ -204,6 +206,26 @@ export const TOOLS_BY_KIND: Partial<Record<TaskKind, readonly string[]>> = {
     "propose_move",
     "finish_task",
   ],
+  // 体检是"开药"任务：唯一拿到 propose_edit / propose_links 的 kind（方案 §六）。
+  lint_audit: [
+    "list_docs",
+    "read_doc",
+    "propose_new_doc",
+    "propose_tags",
+    "propose_move",
+    "propose_links",
+    "propose_edit",
+    "finish_task",
+  ],
+};
+
+/** 提案 kind 的中文名（任务台 / 文档页提案条共用；纯常量，客户端可 import）。 */
+export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
+  new_doc: "新建文档",
+  edit_doc: "编辑建议",
+  tag_suggestions: "标签建议",
+  link_suggestions: "相关主题",
+  move: "移动目录",
 };
 
 /** 低风险提案（支持批量接受，方案 §7.2：new_doc / edit_doc 必须逐条预览）。 */

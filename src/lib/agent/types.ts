@@ -27,11 +27,26 @@ export function isTaskKind(value: unknown): value is TaskKind {
  * 未实现的 kind 允许建任务但 runner 会诚实失败（kind_not_implemented），
  * 不做"假装跑一下"的假完成。
  */
-export const IMPLEMENTED_KINDS: readonly TaskKind[] = ["custom"];
+export const IMPLEMENTED_KINDS: readonly TaskKind[] = ["custom", "inbox_triage"];
 
 export function isImplementedKind(kind: TaskKind): boolean {
   return IMPLEMENTED_KINDS.includes(kind);
 }
+
+/** kind 的中文名（任务台 / 提示词共用；纯常量，客户端可 import）。 */
+export const KIND_LABELS: Record<TaskKind, string> = {
+  inbox_triage: "收件箱整理",
+  lint_audit: "文档体检",
+  daily_brief: "每日简报",
+  wiki_compile: "主题页编译",
+  custom: "自定义任务",
+};
+
+/** 模板卡的默认目标（任务台只传 kind 时用它；custom 必须自定义目标）。 */
+export const DEFAULT_GOALS: Partial<Record<TaskKind, string>> = {
+  inbox_triage:
+    "整理我的收件箱草稿：为每篇建议标签与目录，必要时提出归并；跨篇重复只在总结里提示，不要自动合并。",
+};
 
 export const TASK_STATUSES = [
   "queued",
@@ -181,7 +196,21 @@ export interface TaskOutput {
  */
 export const TOOLS_BY_KIND: Partial<Record<TaskKind, readonly string[]>> = {
   custom: ["list_docs", "read_doc", "finish_task"],
+  inbox_triage: [
+    "list_docs",
+    "read_doc",
+    "propose_new_doc",
+    "propose_tags",
+    "propose_move",
+    "finish_task",
+  ],
 };
+
+/** 低风险提案（支持批量接受，方案 §7.2：new_doc / edit_doc 必须逐条预览）。 */
+export const LOW_RISK_PROPOSAL_KINDS: readonly ProposalKind[] = [
+  "tag_suggestions",
+  "move",
+];
 
 /** 收尾工具名：所有 kind 都必须有（没有它的任务不算完成）。 */
 export const FINISH_TOOL = "finish_task";

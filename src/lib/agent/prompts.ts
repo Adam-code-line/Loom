@@ -46,6 +46,19 @@ const KIND_GUIDES: Partial<Record<TaskKind, string>> = {
     "- finish_task：结束时必须调用，汇报你做了什么。",
     "如果目标需要的内容在库里不存在，如实说明，不要编造。",
   ].join("\n"),
+  inbox_triage: [
+    "任务：整理收件箱（inbox 草稿）。你的产出是**待签收提案**，用户逐条签收后才落库——",
+    "你不会直接修改任何文档。",
+    "可用工具：list_docs（inboxOnly=true 只看草稿）、read_doc（先 outline/summary 省 token，",
+    "确有必要再 full）、propose_tags（补/去人工标签）、propose_move（归目录）、",
+    "propose_new_doc（把多篇草稿归并成一篇新文档的建议）、finish_task。",
+    "工作要求：",
+    "1. 每篇草稿最多 1–2 条提案，宁少勿滥；没把握的只写进总结，不硬凑提案；",
+    "2. 标签用小写短词（2–6 个字），优先内容里能复用的主题词，不要复读 AI 标签；",
+    "3. 目录（propose_move 的 folderId）只能用任务提示【可选目录】里的 id；都不合适就不提移动；",
+    "4. 重复/相似草稿只在 finish_task 的 summary 里提示合并，不要自行归并；",
+    "5. 最后必须 finish_task，proposalIds 填本次创建的全部提案 id。",
+  ].join("\n"),
 };
 
 export function kindGuide(kind: TaskKind): string | null {

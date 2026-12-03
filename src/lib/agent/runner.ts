@@ -102,7 +102,7 @@ async function execute(
     return;
   }
 
-  const precomputed = await precompute(task.ownerId, scope);
+  const precomputed = await precompute(task.ownerId, scope, kind, budget);
   logEvent("agent.task.started", {
     taskId: task.id.slice(0, 8),
     kind,
@@ -192,12 +192,16 @@ async function execute(
     if (finished) {
       const ms = Date.now() - startedAt;
       const summary = state.finish!.summary;
-      // A0 还没有提案工具：完成即 done。A1 起 proposals > 0 走 awaiting_review。
-      await finishAgentTask(task.id, "done", { summary, proposals: 0, stats: { ...stats, ms } });
+      // 有提案 → awaiting_review（任务台待签收）；没有 → done（A0 的 custom 走这条路）。
+      const proposals = await prisma.agentProposal.count({
+        where: { taskId: task.id },
+      });
+      const status = proposals > 0 ? "awaiting_review" : "done";
+      await finishAgentTask(task.id, status, { summary, proposals, stats: { ...stats, ms } });
       logEvent("agent.task.finished", {
         taskId: task.id.slice(0, 8),
         kind,
-        proposals: 0,
+        proposals,
         steps: stats.steps,
         tokens: stats.tokens,
         ms,
@@ -214,9 +218,86 @@ async function execute(
 async function precompute(
   ownerId: string,
   scope: TaskScope,
+  kind: TaskKind,
+  budget: TaskBudget,
 ): Promise<{ docs: number; text: string }> {
   const visibility = await loadVisibility(ownerId);
   const visible = docVisibleWhere(visibility, "view");
+
+  if (kind === "inbox_triage") {
+    // 收件箱整理：草稿清单 + 目录清单（模型没工具查目录，folderId 从这里选）。
+    const [inboxDocs, folderRows] = await Promise.all([
+      prisma.document.findMany({
+        where: {
+          AND: [
+            visible,
+            { inbox: true },
+            ...(scope.folderId ? [{ folderId: scope.folderId }] : []),
+          ],
+        },
+        orderBy: { updatedAt: "desc" },
+        take: budget.maxDocs,
+        select: {
+          id: true,
+          title: true,
+          summary: true,
+          aiTags: true,
+          tags: true,
+          docKind: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.folder.findMany({
+        where: { ownerId },
+        select: { id: true, name: true, parentId: true },
+        take: 50,
+      }),
+    ]);
+
+    const lines: string[] = [];
+    if (inboxDocs.length === 0) {
+      lines.push(
+        "【收件箱清单】收件箱里没有草稿（inbox=0）。没有可整理的内容：直接 finish_task 如实说明，不要编造提案。",
+      );
+    } else {
+      lines.push(
+        `【收件箱清单】共 ${inboxDocs.length} 篇（按最近更新，最多处理 ${budget.maxDocs} 篇）`,
+        "docId | 标题 | 更新时间 | 类型 | 人工标签 | AI 标签 | 摘要",
+        ...inboxDocs.map((d) => {
+          const aiTags = parseTags(d.aiTags).join(",") || "—";
+          const tags = parseTags(d.tags).join(",") || "—";
+          const summary = d.summary ? d.summary.replace(/\s+/g, " ").slice(0, 120) : "（暂无摘要）";
+          return `${d.id} | ${d.title} | ${d.updatedAt.toISOString().slice(0, 10)} | ${
+            d.docKind || "未分类"
+          } | ${tags} | ${aiTags} | ${summary}`;
+        }),
+      );
+    }
+
+    if (folderRows.length === 0) {
+      lines.push("", "【可选目录】库里还没有目录；不要提移动提案（除非建议移回根目录 null）。");
+    } else {
+      const byId = new Map(folderRows.map((f) => [f.id, f]));
+      const pathOf = (id: string): string => {
+        const parts: string[] = [];
+        const seen = new Set<string>();
+        let cursor = byId.get(id);
+        while (cursor && !seen.has(cursor.id)) {
+          seen.add(cursor.id);
+          parts.unshift(cursor.name);
+          cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+        }
+        return parts.join("/");
+      };
+      lines.push(
+        "",
+        "【可选目录】（propose_move 的 folderId 只能从此清单选；移回根目录传 null）",
+        ...folderRows.map((f) => `${f.id} | ${pathOf(f.id)}`),
+      );
+    }
+    return { docs: inboxDocs.length, text: lines.join("\n") };
+  }
+
   const [total, inbox] = await Promise.all([
     prisma.document.count({
       where: { AND: [visible, ...(scope.inboxOnly ? [{ inbox: true }] : [])] },
@@ -227,4 +308,14 @@ async function precompute(
   if (scope.tag) lines.push(`作用域标签：${scope.tag}`);
   if (scope.folderId) lines.push(`作用域目录：${scope.folderId}`);
   return { docs: total, text: lines.join("\n") };
+}
+
+/** 草稿行的 JSON 数组列（tags / aiTags）安全解析。 */
+function parseTags(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }

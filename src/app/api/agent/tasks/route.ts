@@ -1,0 +1,66 @@
+import { readJson, route } from "@/lib/api";
+import { requireUser } from "@/lib/session";
+import { createAgentTask } from "@/lib/agent/queue";
+import {
+  DEFAULT_GOALS,
+  isImplementedKind,
+  isTaskKind,
+  parseTaskScope,
+} from "@/lib/agent/types";
+
+/**
+ * /api/agent/tasks
+ *
+ *   POST 建一条任务（任务台模板卡 / 自定义目标共用）。
+ *
+ * A1 只开放已实现的 kind；未实现的其它类型在入口就 422，不建"注定失败"的任务。
+ * 预算不从这里暴露——默认值即方案口径（§9-4），调参是后续任务台的高级项。
+ */
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export const POST = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
+  const body = (await readJson(req)) as Partial<{
+    kind: string;
+    goal: string;
+    scope: Record<string, unknown>;
+  }> | null;
+
+  const kind = body?.kind;
+  if (!isTaskKind(kind)) {
+    return Response.json({ error: `未知任务类型：${String(kind)}` }, { status: 422 });
+  }
+  if (!isImplementedKind(kind)) {
+    return Response.json(
+      { error: "该任务类型尚未实现（当前开放：收件箱整理、自定义任务）" },
+      { status: 422 },
+    );
+  }
+
+  const goal = (typeof body?.goal === "string" ? body.goal.trim() : "") || DEFAULT_GOALS[kind];
+  if (!goal) {
+    return Response.json({ error: "请填写任务目标" }, { status: 422 });
+  }
+
+  const scope =
+    body?.scope && typeof body.scope === "object"
+      ? parseTaskScope(JSON.stringify(body.scope))
+      : undefined;
+
+  try {
+    const task = await createAgentTask({ ownerId: user.id, kind, goal, scope });
+    return Response.json({
+      task: {
+        id: task.id,
+        kind: task.kind,
+        status: task.status,
+        goal: task.goal,
+        createdAt: task.createdAt,
+      },
+    });
+  } catch (e) {
+    // createAgentTask 的抛错只有一种来源：入参 / 模型可用性校验（方案 §5.2）。
+    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 422 });
+  }
+});

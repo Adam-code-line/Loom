@@ -1,16 +1,20 @@
 /**
- * Agent 编排 A0 回归（docs/Agent编排方案.md §13-A0）。
+ * Agent 编排回归（docs/Agent编排方案.md §13，A0 + A1）。
  *
  * 只测纯函数与提示词契约（verify 不拉数据库、不调模型）：
- * 预算表、scope 解析、租约判定、工具子集隔离、提示词注入防护、事件级别。
- * 走真库的路径（queue / runner / worker）用 `pnpm agent:smoke` 实测。
+ * 预算表、scope 解析、租约判定、工具子集隔离、提案负载 schema、标签合并、
+ * 提示词注入防护、事件级别。
+ * 走真库的路径（queue / runner / worker / review）用 `pnpm agent:smoke` 实测。
  */
 
 import {
   DEFAULT_BUDGETS,
+  DEFAULT_GOALS,
   FINISH_TOOL,
   IMPLEMENTED_KINDS,
   LEASE_MARGIN_MS,
+  LOW_RISK_PROPOSAL_KINDS,
+  PROPOSAL_KINDS,
   TOOLS_BY_KIND,
   isLeaseExpired,
   isTaskKind,
@@ -18,6 +22,13 @@ import {
   parseTaskScope,
   TASK_KINDS,
 } from "../src/lib/agent/types";
+import {
+  MAX_DOC_TAGS,
+  MAX_NEW_DOC_CONTENT,
+  mergeTags,
+  normalizeTag,
+  parseProposalPayload,
+} from "../src/lib/agent/proposals";
 import {
   agentPreamble,
   buildTaskMessages,
@@ -45,8 +56,11 @@ check(
 );
 
 check(
-  "A0 只实现了 custom（其余 kind 允许建、runner 诚实失败）",
-  IMPLEMENTED_KINDS.length === 1 && IMPLEMENTED_KINDS[0] === "custom",
+  "A1 实现了 custom + inbox_triage（其余 kind 允许建、runner 诚实失败）",
+  IMPLEMENTED_KINDS.length === 2 &&
+    IMPLEMENTED_KINDS.includes("custom") &&
+    IMPLEMENTED_KINDS.includes("inbox_triage"),
+  JSON.stringify(IMPLEMENTED_KINDS),
 );
 
 check(
@@ -67,6 +81,39 @@ check(
     );
   })(),
   JSON.stringify(TOOLS_BY_KIND.custom),
+);
+
+check(
+  "inbox_triage 的工具子集含三种 propose_* + finish_task，且没有 propose_edit",
+  (() => {
+    const subset = TOOLS_BY_KIND.inbox_triage ?? [];
+    return (
+      subset.includes("propose_new_doc") &&
+      subset.includes("propose_tags") &&
+      subset.includes("propose_move") &&
+      subset.includes(FINISH_TOOL) &&
+      subset.includes("list_docs") &&
+      subset.includes("read_doc") &&
+      !subset.includes("propose_edit")
+    );
+  })(),
+  JSON.stringify(TOOLS_BY_KIND.inbox_triage),
+);
+
+check(
+  "批量签收只放开低风险两类（new_doc 必须逐条预览，拍板②）",
+  LOW_RISK_PROPOSAL_KINDS.length === 2 &&
+    LOW_RISK_PROPOSAL_KINDS.includes("tag_suggestions") &&
+    LOW_RISK_PROPOSAL_KINDS.includes("move") &&
+    !LOW_RISK_PROPOSAL_KINDS.includes("new_doc"),
+  JSON.stringify(LOW_RISK_PROPOSAL_KINDS),
+);
+
+check(
+  "DEFAULT_GOALS：inbox_triage 有默认目标，custom 必须自己写",
+  typeof DEFAULT_GOALS.inbox_triage === "string" &&
+    DEFAULT_GOALS.inbox_triage.length > 10 &&
+    DEFAULT_GOALS.custom === undefined,
 );
 
 /* ── 2. 预算表（方案 §9-4 的口径，改这里 = 改全局） ───────────── */
@@ -188,6 +235,94 @@ check(
   );
 }
 
+/* ── 5.5 提案负载（唯一事实来源：schema 校验 + 标签合并） ─────── */
+
+check(
+  "new_doc 负载：合法即过、缺省字段补默认、title 归一化",
+  (() => {
+    const p = parseProposalPayload(
+      "new_doc",
+      JSON.stringify({ title: "  整理结果  ", content: "正文" }),
+    );
+    return (
+      p !== null &&
+      "title" in p &&
+      p.title === "整理结果" &&
+      Array.isArray(p.tags) &&
+      p.tags.length === 0 &&
+      p.sourceDocIds.length === 0
+    );
+  })(),
+);
+
+check(
+  "new_doc 负载：缺 title / 超长正文 / 坏 JSON 一律 null（不许进库）",
+  parseProposalPayload("new_doc", JSON.stringify({ content: "正文" })) === null &&
+    parseProposalPayload(
+      "new_doc",
+      JSON.stringify({ title: "t", content: "x".repeat(MAX_NEW_DOC_CONTENT + 1) }),
+    ) === null &&
+    parseProposalPayload("new_doc", "{broken") === null,
+);
+
+check(
+  "未实现签收路径的 kind（edit_doc / link_suggestions）解析为 null",
+  PROPOSAL_KINDS.includes("edit_doc") &&
+    parseProposalPayload("edit_doc", JSON.stringify({ ops: [] })) === null &&
+    parseProposalPayload("link_suggestions", JSON.stringify({ links: [] })) === null,
+);
+
+check(
+  "tags / move 负载：缺省补空数组、folderId 可为 null、字段类型不对即 null",
+  (() => {
+    const tags = parseProposalPayload("tag_suggestions", "{}");
+    const moveRoot = parseProposalPayload("move", JSON.stringify({ folderId: null }));
+    const badTags = parseProposalPayload(
+      "tag_suggestions",
+      JSON.stringify({ add: [1] }),
+    );
+    const badMove = parseProposalPayload("move", JSON.stringify({}));
+    return (
+      tags !== null &&
+      "add" in tags &&
+      tags.add.length === 0 &&
+      tags.remove.length === 0 &&
+      moveRoot !== null &&
+      "folderId" in moveRoot &&
+      moveRoot.folderId === null &&
+      badTags === null &&
+      badMove === null
+    );
+  })(),
+);
+
+check(
+  "normalizeTag：trim + 小写",
+  normalizeTag("  知识库 ") === "知识库" && normalizeTag(" ABC ") === "abc",
+);
+
+check(
+  "mergeTags：现有 ∪ add − remove，统一小写去重，remove 优先",
+  (() => {
+    const merged = mergeTags(["A", " ab ", ""], ["a", "c"], ["c"]);
+    return (
+      merged.length === 2 &&
+      merged.includes("a") &&
+      merged.includes("ab") &&
+      !merged.includes("c")
+    );
+  })(),
+  JSON.stringify(mergeTags(["A"], ["a", "c"], ["c"])),
+);
+
+check(
+  `mergeTags：结果截到 ${MAX_DOC_TAGS} 条（提案不许把标签灌爆）`,
+  (() => {
+    const existing = Array.from({ length: MAX_DOC_TAGS + 5 }, (_, i) => `tag${i}`);
+    return mergeTags(existing, ["额外"], []).length === MAX_DOC_TAGS;
+  })(),
+);
+
 /* ── 6. 提示词：注入防护与收尾纪律 ─────────────────────────── */
 
 {
@@ -231,8 +366,17 @@ check(
 );
 
 check(
-  "kindGuide：custom 有玩法说明，未实现的 kind 没有",
-  kindGuide("custom") !== null && kindGuide("lint_audit") === null,
+  "kindGuide：custom / inbox_triage 有玩法说明，未实现的 kind 没有",
+  (() => {
+    const triage = kindGuide("inbox_triage");
+    return (
+      kindGuide("custom") !== null &&
+      triage !== null &&
+      triage.includes("proposalIds") &&
+      triage.includes("【可选目录】") &&
+      kindGuide("lint_audit") === null
+    );
+  })(),
 );
 
 /* ── 7. outlineOf（read_doc 的纯函数核心） ──────────────────── */
@@ -265,6 +409,9 @@ check(
     logEvent("agent.task.failed", { taskId: "abcd1234" });
     logEvent("agent.task.finished", { taskId: "abcd1234" });
     logEvent("agent.proposal.stale", { proposalId: "p1" });
+    logEvent("agent.proposal.accepted", { kind: "move" });
+    logEvent("agent.proposal.rejected", { kind: "new_doc" });
+    logEvent("agent.task.canceled", { taskId: "abcd1234" });
   } finally {
     resetSink();
   }
@@ -278,7 +425,10 @@ check(
       byLevel("agent.step", "warn") &&
       byLevel("agent.task.failed", "warn") &&
       byLevel("agent.task.finished", "debug") &&
-      byLevel("agent.proposal.stale", "warn"),
+      byLevel("agent.proposal.stale", "warn") &&
+      byLevel("agent.proposal.accepted", "debug") &&
+      byLevel("agent.proposal.rejected", "debug") &&
+      byLevel("agent.task.canceled", "debug"),
     records.map((r) => `${r.event}:${r.level}`).join(" "),
   );
 }

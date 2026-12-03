@@ -518,6 +518,31 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 - new_doc/tags/move 三类提案的接受路径。
 - **验收**：10 篇草稿一次整理出提案；逐条接受后文档状态正确；签收率事件有数。
 
+> **A1 实施记录（2026-12-03，验收全绿，`pnpm agent:a1` 可复跑）**：
+> - 端到端冒烟：种子 10 份 inbox 草稿 + 2 个目录 → `inbox_triage` 5 步 /
+>   48k tokens / 92s 收尾 `awaiting_review`，产出 **20 条提案**
+>   （tag_suggestions 10 + move 10）。模型判断无跨篇重复，**没有硬造 new_doc**——
+>   符合提示词"宁少勿滥 / 重复只进 summary"的口径（同日复跑同链路亦全绿，
+>   提案数与耗时随模型波动）；
+> - 逐条签收 20/20 accepted：标签并入（小写去重 + `searchText` 重算）、移动落点
+>   逐条核对到目录；`agent.proposal.accepted` 事件数与签收数一致（21 = 21，含下述
+>   合成 new_doc），无残留 pending；签收后探针数据全部回收；
+> - new_doc 路径用**合成提案**确定性覆盖（模型本轮没触发）：接受即转正
+>   （`inbox=false` + 版本「AI 提案转正」+ 语义排程 + 双链重算），拍板②落地；
+> - stale 路径确定性覆盖：提案生成后删掉目标文档 → 接受返回 `stale`
+>   （合法终态，不是 500，也不留死提案）；
+> - 三处实施取舍（与方案字面 / A0 的差异，特此报备）：
+>   ① **propose_\* 只写 AgentProposal，不碰文档**（爆炸半径 = 一条可拒绝的提案）；
+>   目录清单走**预计算注入**（没加 `list_folders` 工具：少一个工具面、少一轮调用，
+>   folderId 只能从真实清单里选）；
+>   ② 签收的错误语义用 `ReviewError(status)` 而不是 `HttpError`——`review.ts` 不
+>   import session / next-headers，**scripts 与 API 共用同一条签收路径**；
+>   ③ **先抢占再应用**：事务内 `updateMany where status=pending`，双击 / 双标签页
+>   抢同一条提案只有一个能落库；目标失效走原子标 stale（并发签收只生效一次）；
+>   批量接受只放开低风险两类（tags / move），new_doc 必须逐条预览（拍板②）；
+> - 任务台的"最新提案"由 `router.refresh()` 驱动（5s，仅在有 running/queued 时），
+>   不做客户端轮询——提案要拼目标文档标题与目录路径，整页重算才不出现"半新半旧"。
+
 ### A2 文档体检 + 编辑提案签收
 
 - `lint_audit`（预计算注入）+ 报告文档；edit_doc 的 diff 视图 / stale / 409 复验；

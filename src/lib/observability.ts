@@ -112,6 +112,8 @@ export type LoomEvent =
   | "agent.proposal.accepted"
   | "agent.proposal.rejected"
   | "agent.proposal.stale"
+  /** 人工取消（只能撤 queued；running 靠租约回收，方案 §5.2）。 */
+  | "agent.task.canceled"
   /** 定时任务真的触发了吗（A3）：自动调度是否在跑的唯一证据。 */
   | "agent.schedule.fired";
 
@@ -317,6 +319,7 @@ function defaultLevel(
     case "agent.proposal.created":
     case "agent.proposal.accepted":
     case "agent.proposal.rejected":
+    case "agent.task.canceled":
     case "agent.schedule.fired":
       return "debug";
     default:

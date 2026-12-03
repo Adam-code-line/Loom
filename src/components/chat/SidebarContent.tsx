@@ -8,6 +8,7 @@ import {
   FileText,
   FolderOpen,
   LayoutTemplate,
+  ListTodo,
   Loader2,
   MessageSquare,
   Puzzle,
@@ -42,6 +43,7 @@ const NAV_ITEMS = [
   // 没有"新建工件"入口：工件只能从对话里收藏（对话中块上的「转工件」），
   // 空手建一个空仓库没有意义。文档同理：只能由回答定稿而来。
   { href: "/docs", label: "文档", icon: FileText },
+  { href: "/tasks", label: "任务台", icon: ListTodo },
   { href: "/projects", label: "我的项目", icon: FolderOpen },
   { href: "/settings/extensions", label: "扩展管理", icon: Puzzle },
 ] as const;

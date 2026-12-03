@@ -115,6 +115,8 @@
 
 ### 阶段六之后（不排期）
 
+- **MCP 只读出口（已实施 2026-12-03）**：stdio + 直连库 + 官方 SDK，三件套
+  search_docs / read_doc / list_topics，`LOOM_MCP_USER` 绑身份——见 `docs/MCP服务端方案.md`；
 - 团队任务分配 / 通知中心深化（与团队协作 P1 剩余合流）；
 - 外部上下文源（网页剪藏 / 本地文件夹 / MCP 客户端）——智库闭环的最后一块；
 - 检索信号驱动的自动选题（需轻量统计表）；
@@ -189,7 +191,7 @@
 
 ## 7 · 工程状态（2026-12-03）
 
-- 回归：`pnpm verify` **1172 条**全过（58 文件，`verify/**/*.test.ts(x)`，`check()` 一条一事）；
+- 回归：`pnpm verify` **1205 条**全过（59 文件，`verify/**/*.test.ts(x)`，`check()` 一条一事）；
 - 数据库：PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，端口 5433，`restart: unless-stopped`）；
   Prisma 26 张表；迁移链为单一基线 `0_init` + 后续正式迁移；`db:push` 禁用
   （会删运行期 `embeddingVec` 列）；

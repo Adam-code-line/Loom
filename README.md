@@ -105,7 +105,7 @@ Agent 编排（阶段六）已实施（A0–A4，2026-12-03）。
 - **对话缓存**：消息走 TanStack Query —— 切换对话命中缓存不发请求，断网时从 IndexedDB 兜底；首屏由服务端预取，刷新不 loading
 - **持久化**：PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，26 张表）；消息按 id 幂等同步，块单独建索引行
 - **可观测性**：pino 结构化事件落盘，静默降级路径全部留痕（围栏降级 / 注入没命中 / 工具失败 / 整理体检）
-- **回归**：Vitest **1172 条**断言（58 个文件，`pnpm verify`），含组件级 jsdom 回归
+- **回归**：Vitest **1205 条**断言（59 个文件，`pnpm verify`），含组件级 jsdom 回归
 - **演示模式**：一个 API Key 都没配也有离线 Provider 播放全部能力；配好 Key 后自动消失
 
 ## 快速开始
@@ -201,7 +201,7 @@ pnpm dev                              # http://localhost:3000
 │   └── instrumentation.ts          # 启动时预加载扩展注册表
 ├── prisma/schema.prisma            # 26 张表（登录态 + 文档系 + 协作 + 智库派生 + Agent 任务/提案）
 ├── scripts/                        # db-status / context-status / demo / agent-worker / agent-a1~a4 / retire-artifacts
-├── verify/                         # 回归测试（Vitest：pnpm verify，58 文件 / 1172 条）
+├── verify/                         # 回归测试（Vitest：pnpm verify，59 文件 / 1205 条）
 ├── docs/                           # 技术文档、方案、故障记录
 └── README.md / AGENTS.md / PLAN.md # 项目说明 / AI 速查 / 实施计划
 ```
@@ -300,7 +300,9 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
   交互织机首页与知识织锦、赭金转正——见 [`docs/UI优化与旧功能淘汰方案.md`](./docs/UI优化与旧功能淘汰方案.md)。
 - **工件整页线与 `/projects` 已退役（2026-12-03）**：存量由 `scripts/retire-artifacts.ts`
   一键转成文档；`/p/<shareId>` 仍兼容渲染历史工件快照。
-- **可观测性与回归**：pino 结构化事件；`pnpm verify` 58 文件 / 1172 条断言全过。
+- **MCP 只读出口已实施（2026-12-03）**：`pnpm mcp:server` 起 stdio 服务，Cursor / Claude Desktop
+  等工具直接检索与阅读智库（权限与站内一致）——见 [`docs/MCP服务端方案.md`](./docs/MCP服务端方案.md)。
+- **可观测性与回归**：pino 结构化事件；`pnpm verify` 59 文件 / 1205 条断言全过。
 
 **接下来往哪走**：阶段六已全部落地，供给侧「可编译主题簇」建议信号已上线（任务台一键下发）。
 未排期的增量（团队任务分配、外部上下文源、按真实检索频率选题、索引页自动维护）

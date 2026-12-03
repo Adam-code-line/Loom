@@ -66,7 +66,7 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1172 条断言，`pnpm verify` 约 15s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1205 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -106,7 +106,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 15s，1172 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，1205 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 
@@ -119,6 +119,10 @@ pnpm agent:a3                # A3 端到端验收：调度开关 → 定时建�
 pnpm agent:a4                # A4 端到端验收：3 篇同标签 → 主题页提案（synthesis+来源）→ 转正 → 部分完成软着陆
 # 定时调度默认关：LOOM_AGENT_AUTO=1 才启用；LOOM_BRIEF_AT（默认 08:00）/
 # LOOM_LINT_AT（默认 09:00，周一）调时刻
+
+# ---- MCP 只读出口（docs/MCP服务端方案.md）----
+pnpm mcp:server            # MCP stdio 服务（通常由客户端拉起；LOOM_MCP_USER=邮箱 绑身份，缺失拒绝启动）
+pnpm mcp:smoke             # 端到端冒烟：握手 → 三件套 → 拒绝路径 → stdout 纯净（需 loom-db，不需 Web）
 ```
 
 数据库是**Docker 容器**（`loom-db`，`docker compose up -d` 启动，`restart: unless-stopped` 开机自启，
@@ -159,6 +163,7 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/docs`
 | --- | --- |
 | `landing.test.ts` | 首页（P5 重写）：织锦演示图自洽（id 唯一 / 边端点存在 / 无孤点）、文案非空、链接站内、**数量没被写死**、旧演示组件不得复活、演示剧本无 artifact 围栏 |
 | `command-palette.test.ts` | ⌘K 接线（P7）：cmdk 在依赖里、AppShell 挂面板并绑 ⌘K/Ctrl+K、两个 Rail 实例都有入口、面板取 `/api/documents` 且导航清单与左轨同源 |
+| `mcp-server.test.ts` | MCP 只读出口：三件套 schema 默认值/上限、只读不变量（零写库调用）、可见性与草稿闸静态扫描、stdout 纯净（无 console.log）、脚本 fail fast 接线；真实库行为归 `pnpm mcp:smoke` |
 | `blocks-parser-incremental.test.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
 | `block-cache.test.ts` | 块解析缓存：按消息分桶、淘汰最旧而非全清（机制见 `docs/block-cache.md`） |
 | `block-patch.test.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
@@ -234,6 +239,7 @@ src/
 │   ├── llm/                     Provider 接口 + SSE 解析 + 各家适配 + 工厂
 │   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt（八节，按需拼装）/ block-catalog（页面积木 + 组件两级清单）/ block-examples（示例生成 + 意图规则 + BM25 词法检索） / builtin-tools（emit_*）/ tool-gate（网关不认 tools 的进程内记忆）
 │   ├── agent/                   ★ Agent 任务（阶段六 A0–A4）：types(预算/租约/工具子集) / queue / runner / prompts / tools / clusters(主题页标签聚类·纯函数) / model / worker / scheduler(定时·默认关) / proposals(负载 schema + 建提案) / review(签收：抢占→落库→stale)——任务工具不入全局注册表，见 docs/Agent编排方案.md §十三
+│   ├── mcp/                     ★ MCP 只读工具层（三件套 handler，全复用现有 lib；传输壳在 scripts/mcp-server.ts，见 docs/MCP服务端方案.md）
 │   ├── observability.ts         ★ 结构化事件日志门面层（logEvent / logEventOnce / installSink），排查静默失效的唯一抓手
 │   ├── observability-node.ts    服务端：把 AsyncLocalStorage 注册进门面层（turn 上下文）
 │   ├── observability-pino.ts    服务端输出层：pino + redact + 落盘（只在 instrumentation 里 import）
@@ -476,6 +482,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 | `component.emit` | 组件块成功率：ok / invalid_props（带原因）/ unregistered |
 | `block.degraded` | **静默降级的唯一信号**（围栏写坏，带原因与字段路径） |
 | `prompt.picks` | 本轮预取挑中了什么 + 提示词长度 |
+| `mcp.start` / `mcp.tool` / `mcp.search_mode` | MCP 出口：身份绑定结果 / 每次工具调用（outcome + 耗时）/ 检索 hybrid 还是 lexical 降级 |
 
 四条硬规矩：
 
@@ -714,6 +721,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/智库实施方案.md` | **智库能力层 P0–P3（已实施）**：主题页/索引页 docKind、QUERY 三级注入、`wiki_upsert` 整理进 Inbox、SAVE 段落去重并入、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱。动 `src/lib/wiki/*`、source 块、docKind 前必读 |
 | `docs/智库可感知方案.md` | **感知层四阶段（已实施）**：模板卡/状态行/演示种子、知识图谱 2D/3D、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入。动 `/docs/graph`、整理状态帧、导入管线前必读 |
 | `docs/Agent编排方案.md` | **阶段六方案（A0–A4 已实施 2026-12-03）**：Agent 任务（指令）/ 提案 / 签收三层；`AgentTask`+`AgentProposal` 数据模型、worker 运行时、KB 工具面、四类任务（收件箱整理/体检/简报/主题页编译）、调度与预算、开源参考。**Agent 永不直接改定稿文档，只产提案**；§十三有 A0–A4 实施记录、验收数据与偏差清单 |
+| `docs/MCP服务端方案.md` | **MCP 只读出口（已实施 2026-12-03）**：stdio + 直连库 + SDK、三件套 search_docs/read_doc/list_topics、`LOOM_MCP_USER` 绑身份、stdout 只走协议。动 `src/lib/mcp/*` / `scripts/mcp-server.ts` 前必读；§十一有实施记录与偏差 |
 | `docs/文档编辑器升级方案.md` | **动文档编辑面（DocEditor/源码模式/保存撤销）前必读**：P0 撤销与保存体感、P1 slash/拖拽、P2 BlockNote 换编辑面（markdown 单一事实来源不动，拍板记录与往返无损验收在内）；**方案未实施** |
 | `docs/块编辑方案.md` | **动块编辑/编辑表单前必读**：可编辑面（editSchema，"编辑面板给意图，追问给结构"）、保存 safeParse + diff + editValidate 兜底、面板锚定浮层与 panel-pop 动画、canvas 图元点选高亮与正交字段列表（P0–P2 已实施） |
 | `docs/块个性化定制方案.md` | 动块取色/默认值/偏好注入前先看（**方案未实施**）：BlockPrefs 模型、applyBlockDefaults 渲染合并、生成注入与快照冻结；含与用户个性化系统的合流点清单 |

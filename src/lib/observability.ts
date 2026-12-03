@@ -119,7 +119,14 @@ export type LoomEvent =
   /** 预算耗尽但已有提案的软着陆（A4）：wiki_compile 的「部分完成」，值得看见。 */
   | "agent.task.partial"
   /** 提案全部签收、任务收进 done（A4 补）：任务生命周期闭环的一条证据。 */
-  | "agent.task.reviewed";
+  | "agent.task.reviewed"
+  /**
+   * MCP 只读出口（docs/MCP服务端方案.md §7.1）：身份绑定 / 工具调用 / 检索降级。
+   * 只记结构与原因——query 截断记前 40 字符，正文一概不进事件。
+   */
+  | "mcp.start"
+  | "mcp.tool"
+  | "mcp.search_mode";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -330,6 +337,16 @@ function defaultLevel(
     case "agent.task.canceled":
     case "agent.schedule.fired":
       return "debug";
+    case "mcp.start":
+      // 身份绑定失败 = 进程拒绝启动的原因，必须看得见。
+      return outcome === "ok" ? "debug" : "warn";
+    case "mcp.tool":
+      if (outcome === "error") return "error";
+      if (outcome === "invalid_args") return "warn";
+      return "debug";
+    case "mcp.search_mode":
+      // 向量路降级成纯词法：召回变窄的信号，与 context.vector_fallback 同口径留痕。
+      return outcome === "lexical" ? "warn" : "debug";
     default:
       return "info";
   }

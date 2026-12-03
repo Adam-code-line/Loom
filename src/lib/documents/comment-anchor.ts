@@ -27,6 +27,13 @@ export interface CommentAnchor {
   seq: number;
   kind: string;
   hash: string;
+  /**
+   * 旁注行展示位置线索（P1.5）：评论挂在哪个具体段落下的归一化块文本。
+   * 三元组只精确到 span（markdown 大段），没有它纯文本文档的旁注行只能
+   * 挂 span 首块（视觉上"跑到文档顶上"）。可空——旧评论没有，渲染层
+   * 降级挂 span 首块；块编辑后对不上同样降级，不影响锚点定位本身。
+   */
+  hint?: string;
 }
 
 /** 锚点解析结果：located=原位 / moved=全文对位成功 / lost=失配降级。 */
@@ -49,4 +56,65 @@ export function resolveAnchor(
   const moved = currentHashes.indexOf(anchor.hash);
   if (moved >= 0) return { status: "moved", seq: moved };
   return { status: "lost" };
+}
+
+/**
+ * 归一化一段 markdown，供"悬停块 → span 对位"与"旁注行 hint 比对"：
+ * 去转义符号（BlockNote 的 lossy 序列化会加 `\*` 这类转义）、去空白、
+ * 小写。列表符号（- vs *）与缩进差异在去空白后仍然不等——对不上就
+ * 返回 null 降级为整篇评论，不硬猜。
+ */
+export function normalizeAnchorText(text: string): string {
+  return text
+    .replace(/\\([\\`*_{}[\]()#+\-.!>|~])/g, "$1")
+    .toLowerCase()
+    .replace(/\s+/g, "");
+}
+
+/** 内部沿用旧名，语义同上（本文件内使用）。 */
+const normalizeForMatch = normalizeAnchorText;
+
+/**
+ * 生成旁注行展示位置线索（blockHint 列）：评论挂在哪个具体段落下的
+ * 归一化块文本。发表时取悬停块的 markdown 归一化，展示时逐块归一化
+ * 后比对。空串返回 undefined（整篇评论 / 空块没有位置可挂）。
+ */
+export function blockHintFor(blockMarkdown: string): string | undefined {
+  const norm = normalizeForMatch(blockMarkdown);
+  return norm ? norm.slice(0, 200) : undefined;
+}
+
+/** 展示侧比对：两段归一化文本是否指同一块。相等最可信；hint 被截断
+ * （>200 字的长块）或块有轻微编辑时用"块包含 hint"兜底，且 hint 要够长
+ * （≥12 字符）——同 span 里的短列表项互为子串太容易，宁缺毋滥。 */
+export function hintMatches(hint: string, blockNorm: string): boolean {
+  if (!hint || !blockNorm) return false;
+  if (hint === blockNorm) return true;
+  return hint.length >= 12 && blockNorm.includes(hint);
+}
+
+/**
+ * 把一个 BlockNote 块还原出的 markdown 对位回 span 序列，得到锚点 seq。
+ *
+ * BlockNote 编辑面没有 span 下标的概念（悬停的 DOM 块先经
+ * `bnBlocksToDoc([block])` 还原成 markdown 才进这里）。对位策略：
+ *   1. 归一化后**完全相等**的 span 最可信，直接取；
+ *   2. 退而求其次取第一个**包含**它的 span（列表项 → 所在列表 span、
+ *      段落 → 所在 markdown 段都是这种形态）；
+ *   3. 都没有 → null，调用方降级为整篇评论。
+ */
+export function matchSpanSeqForBlock(
+  blockMarkdown: string,
+  spanRaws: string[],
+): number | null {
+  const needle = normalizeForMatch(blockMarkdown);
+  if (!needle) return null;
+  let partial: number | null = null;
+  for (let seq = 0; seq < spanRaws.length; seq++) {
+    const hay = normalizeForMatch(spanRaws[seq]);
+    if (!hay) continue;
+    if (hay === needle) return seq;
+    if (partial === null && hay.includes(needle)) partial = seq;
+  }
+  return partial;
 }

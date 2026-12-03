@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { MessageSquare } from "lucide-react";
 import {
   BlockNoteEditor,
   BlockNoteSchema,
@@ -34,7 +42,15 @@ import {
   loomBlockPropSchema,
   type DocBlockNode,
 } from "@/lib/documents/blocknote-serialize";
+import {
+  blockHintFor,
+  hintMatches,
+  matchSpanSeqForBlock,
+  normalizeAnchorText,
+} from "@/lib/documents/comment-anchor";
 import { insertableBlocks, type InsertableBlock } from "@/lib/documents/serialize";
+
+import { QuickCommentPopover } from "./QuickCommentPopover";
 
 import { BlockScheduler } from "@/components/render/BlockScheduler";
 
@@ -129,13 +145,40 @@ export interface BlockNoteDocEditorProps {
   editable?: boolean;
   /** [[ 双链候选（owner 库标题清单，已剔除本文档）。 */
   linkTargets?: Array<{ id: string; title: string }>;
+  /** 块旁快捷评论（§5.1 飞书/语雀形态）：comment 档以上才挂。 */
+  canComment?: boolean;
+  /** 当前内容逐块原文（scanBlockSpans），供悬停块对位出锚点 seq。 */
+  spanRaws?: string[];
+  /** @ 候选人（协作成员，服务端下发）。 */
+  mentionOptions?: Array<{ id: string; label: string }>;
+  /** 块旁浮层的发表通路（DocEditor：POST 评论 + 刷新面板数据源）。 */
+  postComment?: (body: string, mentions: string[], seq: number | null) => Promise<void>;
+  /** 已发表评论的块旁淡显行（seq → 条目，与只读路径共用同一份 map）。 */
+  inlineComments?: Map<number, InlineItems>;
+  /** 点击块旁评论行 → 打开底部评论面板看全量。 */
+  onOpenComments?: () => void;
 }
+
+/** 块旁淡显行的条目（与 DocEditor 的 inlineBySeq 同构）。 */
+type InlineItems = Array<{
+  id: string;
+  author: string;
+  body: string;
+  moved: boolean;
+  hint?: string;
+}>;
 
 export function BlockNoteDocEditor({
   content,
   onChange,
   editable = true,
   linkTargets,
+  canComment = false,
+  spanRaws,
+  mentionOptions,
+  postComment,
+  inlineComments,
+  onOpenComments,
 }: BlockNoteDocEditorProps) {
   const { resolvedTheme } = useTheme();
   const onChangeRef = useRef(onChange);
@@ -313,11 +356,234 @@ export function BlockNoteDocEditor({
     };
   }, [editor, linkTargets]);
 
+  // ---- 块旁快捷评论（§5.1，飞书/语雀形态）----
+  // BlockNote 主路径里悬停任意块（含 markdown 段落/列表项），页边浮出 💬；
+  // 点击在该块旁弹出输入浮层就地评论（QuickCommentPopover），seq 由该块
+  // 还原出的 markdown 对位回 span 序列得到。对位是尽力而为：对不上传 null
+  // （整篇评论），不会错挂。
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const [quickComment, setQuickComment] = useState<{
+    blockId: string;
+    top: number;
+  } | null>(null);
+  /** 已点开的浮层：锚定 seq + 展示位置线索 + 位置。悬停按钮在浮层开着时让位。 */
+  const [quickComposer, setQuickComposer] = useState<{
+    seq: number | null;
+    top: number;
+    hint?: string;
+  } | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const handleMouseMove = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (!canComment || !postComment) return;
+      const { target } = event;
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        const wrap = wrapRef.current;
+        const node = target as HTMLElement | null;
+        // 指针在 💬 按钮上：保持现状（按钮是 wrapper 的 DOM 子节点，
+        // mousemove 会冒泡上来，不能把它当"移出块"清掉）。
+        if (btnRef.current?.contains(node)) return;
+        const el = node?.closest("[data-id]") as HTMLElement | null;
+        // 编辑器内边距 / 块间空隙没有 [data-id] 祖先：**保持当前按钮**。
+        // 之前在这里清除 hover，导致移向页边按钮的路上（先经过这些空白区）
+        // 按钮提前消失——永远够不着。
+        if (!el || !wrap || !wrap.contains(el)) return;
+        const blockId = el.getAttribute("data-id");
+        if (!blockId) return;
+        const elRect = el.getBoundingClientRect();
+        const wrapRect = wrap.getBoundingClientRect();
+        setQuickComment({
+          blockId,
+          top: Math.max(0, elRect.top - wrapRect.top),
+        });
+      });
+    },
+    [canComment, postComment],
+  );
+
+  function openQuickComposer() {
+    if (!quickComment || !postComment) return;
+    const block = editor.getBlock(quickComment.blockId) as unknown as
+      | DocBlockNode
+      | undefined;
+    let seq: number | null = null;
+    let hint: string | undefined;
+    if (block) {
+      const blockMarkdown = bnBlocksToDoc(getDocEditor(), [block]);
+      if (spanRaws) {
+        seq = matchSpanSeqForBlock(blockMarkdown, spanRaws);
+      }
+      // 展示位置线索：旁注行要挂回这一块（三元组只精确到 span，纯文本
+      // 文档的所有段落同属一个 span，没有 hint 旁注行会全挂到首块）。
+      hint = seq !== null ? blockHintFor(blockMarkdown) : undefined;
+    }
+    setQuickComposer({ seq, top: quickComment.top, hint });
+    setQuickComment(null);
+  }
+
+  // ---- 块旁淡显评论行（§5.1 旁注形态，BlockNote 主路径补齐）----
+  // 只读路径的 DocBlock 有 inlineComments 淡显行，主编辑路径之前没有——
+  // 发表过的评论只进底部面板，正文旁边看不到。两遍走：
+  //   第一遍：每个顶层块还原 markdown → 对位 seq + 归一化文本；
+  //   第二遍：评论带 hint（发表时的块文本）就精确挂回那一块；没有 hint
+  //   （旧评论）或块编辑后对不上的降级挂 span 首块。点击行打开面板。
+  const [inlineRows, setInlineRows] = useState<
+    Array<{ top: number; seq: number; items: InlineItems }>
+  >([]);
+
+  useEffect(() => {
+    const map = inlineComments;
+    if (!map || map.size === 0) {
+      setInlineRows([]);
+      return;
+    }
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const wrapRect = wrap.getBoundingClientRect();
+    // 第一遍（data-id 同时存在于 bn-block-outer 与内部块上，只取顶层）。
+    type Info = { top: number; seq: number; norm: string };
+    const infos: Info[] = [];
+    for (const el of wrap.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]")) {
+      const blockId = el.getAttribute("data-id");
+      if (!blockId) continue;
+      const block = editor.getBlock(blockId) as unknown as DocBlockNode | undefined;
+      if (!block) continue;
+      const md = bnBlocksToDoc(getDocEditor(), [block]);
+      const seq = matchSpanSeqForBlock(md, spanRaws ?? []);
+      if (seq === null || !map.has(seq)) continue;
+      infos.push({
+        // 页边批注与块**顶**对齐（与只读路径 DocBlock 的 aside top-0 一致）。
+        top: el.getBoundingClientRect().top - wrapRect.top,
+        seq,
+        norm: normalizeAnchorText(md),
+      });
+    }
+    // 第二遍：hint 精确挂块，落不下的进 leftovers。
+    const byBlock = new Map<Info, InlineItems>();
+    const leftovers = new Map<number, InlineItems>();
+    for (const [seq, items] of map) {
+      for (const item of items) {
+        const hint = item.hint;
+        const target = hint
+          ? infos.find((i) => i.seq === seq && hintMatches(hint, i.norm))
+          : undefined;
+        const bucket = target ?? undefined;
+        if (bucket) {
+          byBlock.set(bucket, [...(byBlock.get(bucket) ?? []), item]);
+        } else {
+          leftovers.set(seq, [...(leftovers.get(seq) ?? []), item]);
+        }
+      }
+    }
+    // 无 hint（旧评论）/对不上：挂该 span 的第一个块。
+    for (const [seq, items] of leftovers) {
+      const first = infos.find((i) => i.seq === seq);
+      if (!first) continue;
+      byBlock.set(first, [...(byBlock.get(first) ?? []), ...items]);
+    }
+    const rows: Array<{ top: number; seq: number; items: InlineItems }> = [];
+    for (const [info, items] of byBlock) {
+      rows.push({ top: info.top, seq: info.seq, items });
+    }
+    rows.sort((a, b) => a.top - b.top);
+    setInlineRows(rows);
+  }, [content, inlineComments, spanRaws, editor]);
+
   return (
     // 沉浸式编辑面（视觉对齐 B 档）：不做"大白纸片"——无卡片边框/背景，
     // 正文直接落在页面底色上，与阅读态视觉连续（点击正文即编辑，光标即入口）。
     // .blocknote-doc class 是 globals.css 覆盖层与 --bn-* 变量的作用域锚点。
-    <div className="blocknote-doc mt-4 min-h-[200px]">
+    <div
+      ref={wrapRef}
+      className="blocknote-doc relative mt-4 min-h-[200px]"
+      onMouseMove={handleMouseMove}
+      onMouseLeave={(e) => {
+        // 离开目标不是 💬 按钮才清除：按钮定位在 wrapper 边界之外，
+        // 移向它时会先离开 wrapper——这时清了按钮就永远点不到。
+        // relatedTarget 在快速移出窗口时可能不是 Node（实测会抛
+        // "parameter 1 is not of type 'Node'"），必须先 instanceof 判别。
+        const to = e.relatedTarget;
+        if (to instanceof Node && btnRef.current?.contains(to)) return;
+        setQuickComment(null);
+      }}
+    >
+      {/* 悬停块的 💬：浮在块的**右侧**页边——左侧是 BlockNote 拖拽把手
+          （hover 出现在块左上角）的地盘，放左边会和它重叠。右偏移取
+          -1.75rem（= 按钮宽度 size-7）：按钮左缘与 wrapper 右缘**齐平
+          无空隙**，鼠标从块内移向按钮不会中途命中 wrapper 外的元素触发
+          mouseleave（那是按钮"移过去就消失"的根因）。窄屏没有页边，
+          贴块右上角。getBoundingClientRect 的差值是滚动不变的，页面
+          滚动时按钮跟着块走。 */}
+      {quickComment && canComment && !quickComposer ? (
+        <button
+          ref={btnRef}
+          type="button"
+          onClick={openQuickComposer}
+          title="评论这一段"
+          aria-label="评论这一段"
+          style={{ top: quickComment.top }}
+          className="absolute right-[-1.75rem] z-20 flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-brand/60 hover:text-foreground max-lg:right-1 print:hidden"
+        >
+          <MessageSquare className="size-3.5" />
+        </button>
+      ) : null}
+      {/* 快捷评论浮层：贴着块的右侧就地弹出（panel-pop 动画），发表后
+          自动收起；位置只在打开那一刻定格，悬停别的块不会拖走它。 */}
+      {quickComposer && canComment && postComment ? (
+        <QuickCommentPopover
+          top={quickComposer.top}
+          seq={quickComposer.seq}
+          hint={quickComposer.hint}
+          mentionOptions={mentionOptions ?? []}
+          onPost={postComment}
+          onClose={() => setQuickComposer(null)}
+        />
+      ) : null}
+      {/* 已发表评论的**页边批注**：与只读路径 DocBlock 同一形态——挂在
+          wrapper 右缘之外（left-full ml-3 w-60，xl 屏才有页边），与被评论
+          块顶对齐，左侧细竖线 + 淡显小字，最多显 2 条 + "还有 N 条"。
+          点击打开底部评论面板看全量。absolute 定位不参与 BlockNote 的
+          文档流，top 由测量 effect 按 DOM 实测给出；同一 span 的多块按
+          hint 分挂，key 不能只用 seq（会同 seq 多行）。 */}
+      {inlineRows.map((row) => (
+        <div
+          key={`${row.seq}-${Math.round(row.top)}`}
+          style={{ top: row.top }}
+          className="pointer-events-none absolute left-full z-10 ml-3 hidden w-60 xl:block print:hidden"
+        >
+          <div className="space-y-0.5 border-l-2 border-foreground/[0.08] pl-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
+            {row.items.slice(0, 2).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={onOpenComments}
+                disabled={!onOpenComments}
+                title={`${item.author}：${item.body}`}
+                className="pointer-events-auto block max-w-full truncate text-left transition disabled:cursor-default hover:text-foreground"
+              >
+                <span className={item.moved ? "italic" : undefined}>
+                  {item.author}
+                  {item.moved ? "（已移动）" : ""}：
+                </span>
+                {item.body}
+              </button>
+            ))}
+            {row.items.length > 2 && onOpenComments ? (
+              <button
+                type="button"
+                onClick={onOpenComments}
+                className="pointer-events-auto block transition hover:text-foreground"
+              >
+                还有 {row.items.length - 2} 条评论…
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ))}
       <BlockNoteView
         editor={editor}
         editable={editable}

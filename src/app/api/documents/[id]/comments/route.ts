@@ -71,9 +71,14 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       label: u.name || u.email || "（用户已注销）",
     })),
     comments: rows.map((r) => {
-      let anchor: { seq: number; kind: string; hash: string } | null = null;
+      let anchor: { seq: number; kind: string; hash: string; hint?: string } | null = null;
       if (r.blockSeq !== null && r.blockKind !== null && r.blockHash !== null) {
-        anchor = { seq: r.blockSeq, kind: r.blockKind, hash: r.blockHash };
+        anchor = {
+          seq: r.blockSeq,
+          kind: r.blockKind,
+          hash: r.blockHash,
+          ...(r.blockHint ? { hint: r.blockHint } : {}),
+        };
       }
       return {
         id: r.id,
@@ -95,7 +100,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const { id } = await ctx.params;
   const body = (await readJson(req)) as Partial<{
     body: string;
-    anchor: { seq: number; kind: string; hash: string } | null;
+    anchor: { seq: number; kind: string; hash: string; hint?: string } | null;
     mentions: string[];
   }> | null;
 
@@ -115,7 +120,13 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const a = body?.anchor;
   const anchor =
     a && Number.isInteger(a.seq) && a.seq >= 0 && typeof a.kind === "string" && typeof a.hash === "string"
-      ? { seq: a.seq, kind: a.kind.slice(0, 40), hash: a.hash.slice(0, 64) }
+      ? {
+          seq: a.seq,
+          kind: a.kind.slice(0, 40),
+          hash: a.hash.slice(0, 64),
+          // 旁注行展示位置线索（可空）：只在真有内容时存，空串不占列。
+          blockHint: typeof a.hint === "string" && a.hint ? a.hint.slice(0, 200) : null,
+        }
       : null;
 
   const mentioned = Array.isArray(body?.mentions)
@@ -134,6 +145,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       blockSeq: anchor?.seq ?? null,
       blockKind: anchor?.kind ?? null,
       blockHash: anchor?.hash ?? null,
+      blockHint: anchor?.blockHint ?? null,
       authorId: user.id,
       body: text,
       mentions: JSON.stringify(mentioned),

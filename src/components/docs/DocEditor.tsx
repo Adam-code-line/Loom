@@ -202,19 +202,21 @@ export function DocEditor({
 
   // 评论锚点的"当前序列"（团队协作 §5.1）：与块解析同源（scanBlockSpans），
   // hash 只在内容真正变化时重算。面板的失配判定和发表的锚点三元组都用它。
-  const { spanKinds, spanHashes } = useMemo(() => {
+  // spanRaws 给 BlockNote 编辑面的悬停快捷评论做"块 → span"对位。
+  const { spanKinds, spanHashes, spanRaws } = useMemo(() => {
     const spans = scanBlockSpans(content);
     return {
       spanKinds: spans.map((s) => s.kind),
       spanHashes: spans.map((s) => blockHash(s.raw)),
+      spanRaws: spans.map((s) => s.raw),
     };
   }, [content]);
 
-  /** 评论面板开关 + "从第 N 块进面板"的预填锚点。 */
+  /** 评论面板开关 + "从第 N 块进面板"的预填锚点（null = 整篇评论）。 */
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [draftAnchorSeq, setDraftAnchorSeq] = useState<number | null>(null);
 
-  const commentBlock = useCallback((seq: number) => {
+  const commentBlock = useCallback((seq: number | null) => {
     setCommentsOpen(true);
     setDraftAnchorSeq(seq);
   }, []);
@@ -227,11 +229,40 @@ export function DocEditor({
   const unresolvedCount = commentsData.items.filter((c) => !c.resolved).length;
 
   /**
+   * 块旁快捷浮层的发表通路（§5.1）：锚点三元组在这里拼（面板 post 的
+   * 同款规则），hint 是发表时悬停块的归一化文本（旁注行挂对段落用的
+   * 展示线索，可空），发完刷新共享数据源——面板开着的话列表立刻出现。
+   */
+  const postQuickComment = useCallback(
+    async (body: string, mentionIds: string[], seq: number | null, hint?: string) => {
+      const anchor =
+        seq !== null && spanKinds[seq] && spanHashes[seq]
+          ? { seq, kind: spanKinds[seq], hash: spanHashes[seq], hint }
+          : null;
+      const res = await fetch(`/api/documents/${docId}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body, anchor, mentions: mentionIds }),
+      });
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(payload.error ?? `HTTP ${res.status}`);
+      }
+      await commentsData.reload();
+    },
+    [docId, spanKinds, spanHashes, commentsData.reload],
+  );
+
+  /**
    * 块旁淡显行（§5.1 的"旁注"形态）：未解决、锚定到块、且对位成功（located /
-   * moved）的评论按 seq 分组；失配的与已解决的不上块旁（面板里有全量）。
+   * moved）的评论按 seq 分组，附带锚点的 hint（挂对段落用的线索，可空）；
+   * 失配的与已解决的不上块旁（面板里有全量）。
    */
   const inlineBySeq = useMemo(() => {
-    const map = new Map<number, Array<{ id: string; author: string; body: string; moved: boolean }>>();
+    const map = new Map<
+      number,
+      Array<{ id: string; author: string; body: string; moved: boolean; hint?: string }>
+    >();
     if (!canViewComments) return map;
     for (const item of commentsData.items) {
       if (item.resolved || !item.anchor) continue;
@@ -243,7 +274,11 @@ export function DocEditor({
         author: item.author,
         body: item.body,
         moved: ra.status === "moved",
+        hint: item.anchor.hint,
       });
+      // list 组装完必须写回 map——之前漏了这行，淡显行永远是空的
+      // （面板能看到评论、块旁永远没有，就是这里断的）。
+      map.set(ra.seq, list);
     }
     return map;
   }, [canViewComments, commentsData.items, spanHashes]);
@@ -513,6 +548,12 @@ export function DocEditor({
           content={content}
           onChange={update}
           linkTargets={linkTargets?.filter((t) => t.id !== docId)}
+          canComment={canComment}
+          spanRaws={spanRaws}
+          mentionOptions={commentsData.mentionOptions}
+          postComment={postQuickComment}
+          inlineComments={inlineBySeq}
+          onOpenComments={() => commentBlock(null)}
         />
       ) : blocks.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-foreground/15 p-8 text-center">

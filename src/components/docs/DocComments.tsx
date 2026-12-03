@@ -5,6 +5,8 @@ import { Check, Loader2, MessageSquare, ScrollText, X } from "lucide-react";
 
 import { resolveAnchor } from "@/lib/documents/comment-anchor";
 
+import { MentionTextarea } from "./MentionTextarea";
+
 /**
  * 块级评论流（团队协作方案 §5.1 / §十一-3，P1 批次②）。
  *
@@ -22,7 +24,8 @@ export interface CommentItem {
   body: string;
   authorId: string;
   author: string;
-  anchor: { seq: number; kind: string; hash: string } | null;
+  /** 锚点三元组 + hint（旁注行展示位置线索，可空——旧评论没有）。 */
+  anchor: { seq: number; kind: string; hash: string; hint?: string } | null;
   mentions: string[];
   resolved: boolean;
   createdAt: number;
@@ -201,17 +204,19 @@ export function DocComments({
       {/* 发表区：comment 档以上才有输入；view 是纯阅读。 */}
       {canComment ? (
         <div className="mt-2.5">
-          <textarea
+          <MentionTextarea
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={setDraft}
+            mentionOptions={mentionOptions}
+            onMentionAdd={(id) => setMentions((set) => new Set(set).add(id))}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter") void post();
             }}
             rows={2}
             placeholder={
               anchorSeq !== null
-                ? `评论第 ${anchorSeq + 1} 块…（Ctrl+⏎ 发送）`
-                : "评论这篇文档…（Ctrl+⏎ 发送）"
+                ? `评论第 ${anchorSeq + 1} 块…（@ 提及协作者，Ctrl+⏎ 发送）`
+                : "评论这篇文档…（@ 提及协作者，Ctrl+⏎ 发送）"
             }
             className="w-full rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-1.5 text-sm text-foreground outline-none transition focus:border-primary/60"
           />
@@ -229,11 +234,12 @@ export function DocComments({
               </button>
             ) : (
               <span className="text-[11px] text-muted-foreground">
-                整篇评论（点某块的 💬 可锚定）
+                整篇评论（悬停正文可快捷锚定某段）
               </span>
             )}
 
-            {/* @ 提及：表单选人（§十一-3 收窄口径），候选 = owner + 授权对象。 */}
+            {/* @ 提及的已选通知对象（可见化）：正文里打 @ 也能加进来，
+                pill 供快速增删与确认将通知谁——候选 = owner + 授权对象。 */}
             {mentionOptions.length > 0 ? (
               <span className="flex flex-wrap items-center gap-1">
                 {mentionOptions.map((u) => {

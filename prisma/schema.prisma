@@ -452,6 +452,11 @@ model DocumentRevision {
 /// §十一-1 已验证：块 id 是字符偏移的位置型 id（blk_md_<at>），任何前置编辑
 /// 都会漂移。锚点失配时评论降级为整篇评论（渲染层按 kind+hash 对位）。
 /// blockSeq 等为空 = 整篇评论（不挂块）。
+///
+/// blockHint（P1.5 补充）：块旁淡显行的**展示位置线索**——评论挂在哪个
+/// 具体段落下的归一化块文本。三元组只精确到 span（markdown 大段），
+/// 没有它纯文本文档的旁注行只能挂 span 首块（视觉上"跑到文档顶上"）。
+/// 块编辑后 hint 对不上时降级回 span 首块，不影响锚点本身的定位。
 model DocumentComment {
   id         String   @id @default(cuid())
   documentId String
@@ -462,6 +467,8 @@ model DocumentComment {
   blockKind  String?
   /// 锚点：块原文哈希（失配检测的依据）
   blockHash  String?
+  /// 锚点：旁注行展示位置线索（归一化块文本，可空 = 挂 span 首块）
+  blockHint  String?
   authorId   String
   body       String
   /// 结构化提及（§十一-3：表单选人，不解析正文）：JSON 数组，元素是 User.id

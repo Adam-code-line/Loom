@@ -302,6 +302,7 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
   一键转成文档；`/p/<shareId>` 仍兼容渲染历史工件快照。
 - **MCP 只读出口已实施（2026-12-03）**：`pnpm mcp:server` 起 stdio 服务，Cursor / Claude Desktop
   等工具直接检索与阅读智库（权限与站内一致）——见 [`docs/MCP服务端方案.md`](./docs/MCP服务端方案.md)。
+  **在 Qoder 里一句话接入**：`/loom-mcp`（项目级 skill，自动完成检查、注册与验证）。
 - **可观测性与回归**：pino 结构化事件；`pnpm verify` 59 文件 / 1205 条断言全过。
 
 **接下来往哪走**：阶段六已全部落地，供给侧「可编译主题簇」建议信号已上线（任务台一键下发）。

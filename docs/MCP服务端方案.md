@@ -199,6 +199,11 @@ Windows 注意：部分客户端 spawn 不走 shell，`npx` 解析失败时换
 `"command": "cmd", "args": ["/c", "npx", "tsx", "…"]`。
 接入文档里两种都给，以 MCP Inspector 实测为准。
 
+**标准接入流程（2026-12-03 补）**：项目级 skill `.qoder/skills/loom-mcp/`——
+在 Qoder 里 `/loom-mcp` 一句话完成前置检查、身份解析、连接器注册与冒烟验证；
+配套脚本 `scripts/mcp-config.mjs`（skill 内）也能为 Cursor / Claude Desktop
+生成配置原文。拿到项目的人不需要手抄本节。
+
 ---
 
 ## 六、实施分期

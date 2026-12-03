@@ -66,6 +66,14 @@ export async function acceptProposal(
     throw new ReviewError(409, `提案已处理过（${proposal.status}），不能重复签收`);
   }
 
+  // 每条签收出口都过一遍任务收尾：最后一条待签收提案处理完 → 任务进 done。
+  // 不这么做，任务会永远挂在"进行中"（用户侧看到的是"签收了还不结束"）。
+  const taskId = proposal.taskId;
+  const reviewed = async (outcome: ReviewOutcome): Promise<ReviewOutcome> => {
+    await closeTaskIfReviewed(taskId);
+    return outcome;
+  };
+
   const payload = parseProposalPayload(proposal.kind, proposal.payload);
   if (!payload) {
     throw new ReviewError(422, "提案内容已损坏，无法应用——请拒绝它并重跑任务");
@@ -112,7 +120,7 @@ export async function acceptProposal(
     scheduleSemantics(created.id, 0);
     await syncDocumentLinks(created.id, ownerId, doc.content);
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
-    return { status: "accepted", docId: created.id };
+    return reviewed({ status: "accepted", docId: created.id });
   }
 
   if (proposal.kind === "tag_suggestions") {
@@ -120,7 +128,7 @@ export async function acceptProposal(
     const doc = await loadEditableDoc(ownerId, proposal.targetDocId);
     if (!doc) {
       await markStale(proposal.id, proposal.kind);
-      return { status: "stale" };
+      return reviewed({ status: "stale" });
     }
     const merged = mergeTags(parseStringArray(doc.tags), p.add, p.remove);
     await prisma.$transaction(async (tx) => {
@@ -148,7 +156,7 @@ export async function acceptProposal(
       });
     });
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
-    return { status: "accepted", docId: doc.id };
+    return reviewed({ status: "accepted", docId: doc.id });
   }
 
   if (proposal.kind === "move") {
@@ -156,7 +164,7 @@ export async function acceptProposal(
     const doc = await loadEditableDoc(ownerId, proposal.targetDocId);
     if (!doc) {
       await markStale(proposal.id, proposal.kind);
-      return { status: "stale" };
+      return reviewed({ status: "stale" });
     }
     if (p.folderId) {
       const folder = await prisma.folder.findFirst({
@@ -166,7 +174,7 @@ export async function acceptProposal(
       if (!folder) {
         // 目录被删了：提案永远无法按原意应用，标 stale 而不是报 500 留个死提案。
         await markStale(proposal.id, proposal.kind);
-        return { status: "stale" };
+        return reviewed({ status: "stale" });
       }
     }
     await prisma.$transaction(async (tx) => {
@@ -185,7 +193,7 @@ export async function acceptProposal(
       });
     });
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
-    return { status: "accepted", docId: doc.id };
+    return reviewed({ status: "accepted", docId: doc.id });
   }
 
   if (proposal.kind === "edit_doc") {
@@ -193,20 +201,20 @@ export async function acceptProposal(
     const doc = await loadEditableDoc(ownerId, proposal.targetDocId);
     if (!doc) {
       await markStale(proposal.id, proposal.kind);
-      return { status: "stale" };
+      return reviewed({ status: "stale" });
     }
     // 并发复验（方案 §7.2）：提案基于的版本 ≠ 当前版本 → stale，
     // 提示用户基于最新版重跑任务。与 PATCH 的 409 同一语义，只是出口不同。
     const base = proposal.baseUpdatedAt === null ? null : Number(proposal.baseUpdatedAt);
     if (base !== null && doc.updatedAt.getTime() !== base) {
       await markStale(proposal.id, proposal.kind);
-      return { status: "stale" };
+      return reviewed({ status: "stale" });
     }
     const newTitle = p.title ?? doc.title;
     if (p.newContent === doc.content && newTitle === doc.title) {
       // 提案的目标状态已经是现状（别处先改到位了）：没有可应用的改动。
       await markStale(proposal.id, proposal.kind);
-      return { status: "stale" };
+      return reviewed({ status: "stale" });
     }
     const outcome = await applyContentProposal({
       proposalId: proposal.id,
@@ -217,7 +225,7 @@ export async function acceptProposal(
       reviewerId: ownerId,
     });
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
-    return outcome;
+    return reviewed(outcome);
   }
 
   if (proposal.kind === "link_suggestions") {
@@ -225,13 +233,13 @@ export async function acceptProposal(
     const doc = await loadEditableDoc(ownerId, proposal.targetDocId);
     if (!doc) {
       await markStale(proposal.id, proposal.kind);
-      return { status: "stale" };
+      return reviewed({ status: "stale" });
     }
     const merged = mergeRelatedSection(doc.content, p.links);
     if (!merged) {
       // 全部链接都已在正文里（别人先链过 / 重复签收）：没有可追加的内容。
       await markStale(proposal.id, proposal.kind);
-      return { status: "stale" };
+      return reviewed({ status: "stale" });
     }
     const outcome = await applyContentProposal({
       proposalId: proposal.id,
@@ -242,7 +250,7 @@ export async function acceptProposal(
       reviewerId: ownerId,
     });
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
-    return outcome;
+    return reviewed(outcome);
   }
 
   throw new ReviewError(422, `该提案类型（${proposal.kind}）暂不支持签收`);
@@ -256,7 +264,7 @@ export async function rejectProposal(
 ): Promise<{ status: "rejected" }> {
   const proposal = await prisma.agentProposal.findUnique({
     where: { id: proposalId },
-    select: { id: true, ownerId: true, kind: true, status: true, createdAt: true },
+    select: { id: true, ownerId: true, kind: true, status: true, createdAt: true, taskId: true },
   });
   if (!proposal || proposal.ownerId !== ownerId) {
     throw new ReviewError(404, "提案不存在");
@@ -273,7 +281,28 @@ export async function rejectProposal(
     ageMs: Date.now() - proposal.createdAt.getTime(),
     ...(reason ? { reason: reason.slice(0, 120) } : {}),
   });
+  await closeTaskIfReviewed(proposal.taskId);
   return { status: "rejected" };
+}
+
+/**
+ * 签收收尾：任务的最后一条待签收提案处理完 → awaiting_review 收进 done。
+ * 接受 / 拒绝 / stale 三个出口共用；还有 pending 就不动任务——
+ * 任务台只在"全部处理完"时归档，不给人一个永远进行中的幽灵任务。
+ * 只对 awaiting_review 生效：任务还在跑（running）时提前签收不会误关。
+ */
+export async function closeTaskIfReviewed(taskId: string): Promise<void> {
+  const pending = await prisma.agentProposal.count({
+    where: { taskId, status: "pending" },
+  });
+  if (pending > 0) return;
+  const settled = await prisma.agentTask.updateMany({
+    where: { id: taskId, status: "awaiting_review" },
+    data: { status: "done", finishedAt: new Date() },
+  });
+  if (settled.count > 0) {
+    logEvent("agent.task.reviewed", { taskId: taskId.slice(0, 8) });
+  }
 }
 
 export interface BatchResult {

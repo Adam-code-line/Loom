@@ -117,7 +117,9 @@ export type LoomEvent =
   /** 定时任务真的触发了吗（A3）：自动调度是否在跑的唯一证据。 */
   | "agent.schedule.fired"
   /** 预算耗尽但已有提案的软着陆（A4）：wiki_compile 的「部分完成」，值得看见。 */
-  | "agent.task.partial";
+  | "agent.task.partial"
+  /** 提案全部签收、任务收进 done（A4 补）：任务生命周期闭环的一条证据。 */
+  | "agent.task.reviewed";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -321,6 +323,7 @@ function defaultLevel(
     case "agent.task.queued":
     case "agent.task.started":
     case "agent.task.finished":
+    case "agent.task.reviewed":
     case "agent.proposal.created":
     case "agent.proposal.accepted":
     case "agent.proposal.rejected":

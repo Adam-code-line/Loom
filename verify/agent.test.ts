@@ -790,6 +790,7 @@ check(
     logEvent("agent.task.canceled", { taskId: "abcd1234" });
     logEvent("agent.schedule.fired", { kind: "daily_brief" });
     logEvent("agent.task.partial", { taskId: "abcd1234", reason: "budget_tokens" });
+    logEvent("agent.task.reviewed", { taskId: "abcd1234" });
   } finally {
     resetSink();
   }
@@ -803,6 +804,7 @@ check(
       byLevel("agent.step", "warn") &&
       byLevel("agent.task.failed", "warn") &&
       byLevel("agent.task.finished", "debug") &&
+      byLevel("agent.task.reviewed", "debug") &&
       byLevel("agent.proposal.stale", "warn") &&
       byLevel("agent.proposal.accepted", "debug") &&
       byLevel("agent.proposal.rejected", "debug") &&

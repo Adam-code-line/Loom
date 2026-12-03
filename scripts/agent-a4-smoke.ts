@@ -1,6 +1,7 @@
 /**
  * A4 验收冒烟（docs/Agent编排方案.md §13-A4）：同标签三篇 → wiki_compile
  * → 主题页提案（docKind=synthesis，每条结论可追溯）→ 签收转正
+ * → 全部提案处理完任务自动收尾 done
  * → 预算耗尽的「部分完成」软着陆 → 清理。
  *
  *   npx tsx scripts/agent-a4-smoke.ts            # 默认清理探针数据
@@ -30,7 +31,7 @@ async function main(): Promise<void> {
   const { createAgentProposal, parseProposalPayload } = await import(
     "../src/lib/agent/proposals"
   );
-  const { acceptProposal } = await import("../src/lib/agent/review");
+  const { acceptProposal, rejectProposal } = await import("../src/lib/agent/review");
   const { runAgentTask } = await import("../src/lib/agent/runner");
   const { DEFAULT_GOALS } = await import("../src/lib/agent/types");
 
@@ -200,6 +201,21 @@ async function main(): Promise<void> {
     } else {
       check("主题页提案存在（签收路径前）", false, "没有 new_doc 提案");
     }
+
+    // ── 2b. 签收收尾：全部提案处理完 → 任务从 awaiting_review 进 done ──
+    const remaining = await prisma.agentProposal.findMany({
+      where: { taskId: task.id, status: "pending" },
+      select: { id: true },
+    });
+    for (const row of remaining) {
+      await rejectProposal(row.id, owner.id, "冒烟：清理剩余提案以验证任务收尾");
+    }
+    const closed = await prisma.agentTask.findUnique({ where: { id: task.id } });
+    check(
+      "全部提案处理完 → 任务自动收进 done（不再挂在进行中）",
+      closed?.status === "done",
+      `${closed?.status}（剩余待处理 ${remaining.length} 条已拒绝）`,
+    );
 
     // ── 3. 「部分完成」软着陆：maxTokens=1 强制预算耗尽 ─────────
     // token 检查发生在第一步流结束后、工具调用处理之前；先合成一条本任务提案，

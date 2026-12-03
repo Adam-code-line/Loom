@@ -95,7 +95,11 @@ async function execute(
         : 0;
     if (kind === "wiki_compile" && proposals > 0) {
       const ms = Date.now() - startedAt;
-      await finishAgentTask(task.id, "awaiting_review", {
+      // 状态看「还有没有待签收」：跑动期间用户已签收完的话直接 done，不留幽灵任务。
+      const pending = await prisma.agentProposal.count({
+        where: { taskId: task.id, status: "pending" },
+      });
+      await finishAgentTask(task.id, pending > 0 ? "awaiting_review" : "done", {
         summary: `部分完成（预算耗尽：${reason}）：已产出 ${proposals} 条提案，其余待续。`,
         proposals,
         stats: { ...stats, ms },
@@ -230,10 +234,12 @@ async function execute(
       const ms = Date.now() - startedAt;
       const summary = state.finish!.summary;
       // 有提案 → awaiting_review（任务台待签收）；没有 → done（A0 的 custom 走这条路）。
-      const proposals = await prisma.agentProposal.count({
-        where: { taskId: task.id },
-      });
-      const status = proposals > 0 ? "awaiting_review" : "done";
+      // 判定用「还有没有待签收」：模型调用期间用户可能已把提案签收完，此时直接 done。
+      const [proposals, pending] = await Promise.all([
+        prisma.agentProposal.count({ where: { taskId: task.id } }),
+        prisma.agentProposal.count({ where: { taskId: task.id, status: "pending" } }),
+      ]);
+      const status = pending > 0 ? "awaiting_review" : "done";
       await finishAgentTask(task.id, status, { summary, proposals, stats: { ...stats, ms } });
       logEvent("agent.task.finished", {
         taskId: task.id.slice(0, 8),

@@ -114,10 +114,11 @@ export interface LandingContent {
 
 export const landing = {
   header: {
-    // 顺序与侧边栏一致：对话（入口）→ 文档（成品）→ 项目（全部产物）
+    // 顺序与侧边栏一致：对话（入口）→ 文档（成品）→ 任务台（Agent 整理）→ 项目（全部产物）
     nav: [
       { href: "/c/new", label: "新对话" },
       { href: "/docs", label: "文档" },
+      { href: "/tasks", label: "任务台" },
       { href: "/projects", label: "我的项目" },
     ],
     cta: { href: "/c/new", label: "开始" },

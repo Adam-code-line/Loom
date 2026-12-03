@@ -401,7 +401,6 @@ const baseC = [
   ((baseN >> 8) & 255) / 255,
   (baseN & 255) / 255,
 ];
-const baseR = baseC[0]!;
 check(
   "孤立方块无遮蔽：所有顶点色 = 图例色（AO 满档，逐通道）",
   loneColors.every((c, i) => Math.abs(c - baseC[i % 3]!) < 1e-9),
@@ -418,15 +417,20 @@ const elShape = buildVoxelGeometries({
   cellSize: 1,
 });
 const elColors = [...elShape.values()][0]!.colors;
-const minR = Math.min(...elColors);
+// 每个顶点通道只能取两档：图例色原值，或恰好 ×0.8 的 AO 压暗值。
+// （旧写法拿"全局最小通道 vs 红色通道"比较；默认品牌色转暖金后红不再是
+//  最小通道，断言误报——AO 曲线本身没变，改成逐通道判定。）
+const aoLevels = elColors.map((c, i) => {
+  const b = baseC[i % 3]!;
+  return Math.abs(c - b) < 1e-9 ? 1 : Math.abs(c - b * 0.8) < 1e-9 ? 0.8 : NaN;
+});
 check(
-  "L 形遮蔽：存在顶点被 AO 压暗（低于图例色原值）",
-  minR < baseR - 1e-6,
-  `min=${minR.toFixed(3)} base=${baseR.toFixed(3)}`,
+  "L 形遮蔽：存在顶点被 AO 压暗（走 0.8 档）",
+  aoLevels.some((l) => l === 0.8),
 );
 check(
-  "AO 明暗在曲线上（压暗值恰好是 0.8 档，不是任意值）",
-  Math.abs(minR - baseR * 0.8) < 1e-9,
+  "AO 明暗在曲线上（每通道只取 1 或 0.8 两档，不是任意值）",
+  aoLevels.every((l) => !Number.isNaN(l)),
 );
 
 // 法线覆盖 ±x/±y/±z 六向（绕向正确性由 u×v = +axis 的构造保证）

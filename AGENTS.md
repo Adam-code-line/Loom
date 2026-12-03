@@ -501,13 +501,14 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 
 | 场景 | 用什么 |
 | --- | --- |
-| 按钮底 / 聚焦环 | `--primary`（靛蓝 232°，600 步进，白字 7.05:1） |
+| 按钮底 / 聚焦环 | `--primary`（赭金 30°，600 步进，白字 5.22:1；链接压在素麻上 4.74:1） |
 | Logo / 渐变 / 光晕 / 织线 | `--brand`（更亮）——**不承载正文** |
 | 装饰位置（卡片底、徽章、图标容器、图表数据系列） | 中性灰阶，**禁止用品牌色** |
 | 功能色（成功 / 警告 / 错误） | 各自独立值，不并入品牌色系 |
 | 织机符号（梭标 / 缝合线 / 经线纹理） | `--thread` 金线（恒不旋转）/ `--warp` / `--cloth-line`，工具类 `weave-field` / `cloth-surface` / `selvedge` |
 | 页面区块（hero / features …） | 只引用 `--loom-*`，不要写死色值 |
-| **图表 / 画布**（ChartBlock / CanvasBlock） | `--chart-1..5` / `--chart-grid` / `--chart-axis`，**必须是变量**（靛调灰阶，两套模式翻转） |
+| **图表 / 画布**（ChartBlock / CanvasBlock） | `--chart-1..5` / `--chart-grid` / `--chart-axis`，**必须是变量**（赭调灰阶，两套模式翻转） |
+| 外观预设（设置 → 外观） | 默认「赭金」= 恒等变换；换色板按**名单**旋转（`LIGHT_ROTATE_VARS` / `DARK_ROTATE_VARS`），素麻布面恒为亚麻、夜织表面换温但压饱和 |
 | 色卡、提示词示例色 | `BRAND_HEX` / `NEUTRAL_HEX`（这些位置喂不进 CSS 变量） |
 
 四条硬规矩：
@@ -519,9 +520,10 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
    （attribute 对 `var()` 支持不可靠），回退值写 HSL 分量而不是 hex。
 3. **调底色是联动的**：压暗 `--background` 会把文字对比度一起压下去，
    `--muted-foreground` 最先掉出 AA（4.5:1），`--border` 要跟一档。
-4. **双表面语义**：素麻（浅，暖布面）不随色板旋转，夜织（深，靛黑）随色板换温但表面饱和度
-   被阻尼；`.dark` 不覆盖 `--loom-*`（区块长相由语义变量决定）。色板换装归
-   `verify/appearance.test.ts` 把守，鲁姆丝线的补偿滤镜归 `verify/mascot.test.ts`。
+4. **双表面语义**：素麻（浅，暖布面）不随色板旋转，夜织（深，暖黑）随色板换温但表面饱和度
+   被阻尼；`.dark` 不覆盖 `--loom-*`（区块长相由语义变量决定）。**品牌色相与布面同属暖段
+   （30° vs 35–42°），"哪些变量参与旋转"只能靠显式名单判定，不要写回色相区间推断**。
+   色板换装归 `verify/appearance.test.ts` 把守，鲁姆丝线的补偿滤镜归 `verify/mascot.test.ts`。
 5. **字号阶梯与圆角语义**：`text-3xs`(10) 角标 / `text-2xs`(11) 辅助 / `text-xs`(12) caption /
    `text-sm`(14) 正文与控件；圆角 控件 `md`(10) / 面板 `lg`=`xl`(12，统一写 `xl`) / 浮层 `2xl`(16) /
    胶囊 `full`。**新代码禁用 `text-[Npx]` 与 `rounded-[…]`**，`theme-tokens.test.ts` 全库扫描把守。

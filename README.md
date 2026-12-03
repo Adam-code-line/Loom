@@ -235,17 +235,17 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
   `tailwind.config.ts` 用 `addBase` 插件把它编译成 CSS 变量（`--primary` / `--brand` / `--loom-*` …）
   并生成 `bg-brand` / `text-brand-foreground` 等工具类，**`globals.css` 与组件里不出现颜色字面量**。
   **改主题色只改这一个文件**
-- **主色：靛蓝**（色相 232）。两个语义**刻意不同值**：
-  - `--primary` = `#2C44DD`（`232 72% 52%`，色阶 600）—— 按钮底 / 聚焦环，**白字对比度 7.05:1（过 AA）**
-  - `--brand` = `#3A50E4`（`232 76% 56%`）—— Logo / 渐变 / 光晕 / 织线，这些位置不承载正文，可以取更亮的一档
+- **主色：赭金**（色相 30；2026-12-03 由靛蓝转正——织机隐喻里布是素麻、线是金线，赭金与织布配色同色温）。两个语义**刻意不同值**：
+  - `--primary` = `#9B5E22`（`30 64% 37%`，色阶 600）—— 按钮底 / 聚焦环，**白字对比度 5.22:1（过 AA）**，链接压在素麻布面上 4.74:1
+  - `--brand` = `#C1731F`（`31 72% 44%`）—— Logo / 渐变 / 光晕 / 织线，这些位置不承载正文，可以取更亮的一档
   - 分工依据：`--primary` 回答"主操作是什么"，`--brand` 回答"Loom 是谁"。合成一个值只能二选一：取亮则按钮字发虚，取稳则整体发灰
-- **双表面（织机隐喻）**：素麻（浅色，暖亚麻布面 `40 33% 95%` + 暖墨文字）与夜织（深色，靛黑夜空 `232 40% 5%` + 暖米文字）；
-  换色板只换"墨与线"，素麻的布面保持亚麻底色（`verify/appearance.test.ts` 锁定）
+- **双表面（织机隐喻）**：素麻（浅色，暖亚麻布面 `40 33% 95%` + 暖墨文字）与夜织（深色，暖黑夜空 `30 16% 5%` + 暖米文字，
+  表面饱和刻意压低——背景不要那么浓）；换色板只换"墨与线"，素麻的布面保持亚麻底色（`verify/appearance.test.ts` 锁定）
 - **织机三色**（`tokens.ts`）：`--thread` 金线（梭标/缝合线，恒不随色板旋转）、`--warp` 经线（竖纹）、`--cloth-line` 布纹线；
   配套工具类 `weave-field` / `cloth-surface` / `selvedge` 与动效 `weft-in` / `shuttle-sweep` / `thread-draw` / `stitch-pop`
   （`globals.css`，全部进 reduced-motion 清单），过渡统一 `ease-weave`（`cubic-bezier(0.22,1,0.36,1)`）
 - **顶栏 / 浮层**：半透明布面色 + `backdrop-blur`，body 顶部 360px 高光
-- **图表 / 自绘图 / 画布 / 知识图谱**：刻意与主题色解耦，用靛调灰阶 + `--chart-*` 数据系列色（两套模式翻转），
+- **图表 / 自绘图 / 画布 / 知识图谱**：用赭调灰阶 + `--chart-*` 数据系列色（两套模式翻转），
   色值同样来自 `tokens.ts`；知识图谱复用现有 `--chart-*` 变量（零新增 token）
 - **字体**：自托管 Inter 可变字体（`next/font/local`，latin 子集 48KB）+ PingFang SC / Microsoft YaHei / Noto Sans SC 回退，
   等宽 JetBrains Mono

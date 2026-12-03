@@ -123,10 +123,12 @@
     display: none;
   }
 
-  /* ---------- 宇宙蓝背景层 ----------
+  /* ---------- 背景层（星云 / 星点 / 网格） ----------
      星云光晕 + 星点 + 细网格，全部由 CSS 渐变合成：
      不引图片（零请求）、不用 canvas / JS（零 hydration 成本、移动端不掉帧）。
-     颜色只引用 --brand，不写字面量 —— 换主题色时背景自动跟随。
+     颜色只引用 --brand，不写字面量 —— 换主题色时背景自动跟随
+     （金比蓝亮得多，同样的 alpha 观感更重，透明度比靛蓝时代压低一档：
+     "背景不要那么浓"）。
 
      ::before 负责星云与星点（可加极慢动画），::after 负责网格（静态）。
      两者都用 z-index: -1 沉到内容后面，靠父级的 isolate 限制在自己的层叠上下文里，
@@ -145,14 +147,14 @@
     height: 900px;
     background-image:
       /* 星点：两层不同疏密与透明度的 1px 圆点，避免规则感 */
-        radial-gradient(hsl(var(--brand) / 0.35) 1px, transparent 1.6px),
-      radial-gradient(hsl(var(--brand) / 0.22) 1px, transparent 1.6px),
+        radial-gradient(hsl(var(--brand) / 0.26) 1px, transparent 1.6px),
+      radial-gradient(hsl(var(--brand) / 0.16) 1px, transparent 1.6px),
       /* 星云：两团大半径弥散，位置错开 */ radial-gradient(
           42rem 26rem at 16% 8%,
-          hsl(var(--brand) / 0.16),
+          hsl(var(--brand) / 0.10),
           transparent 65%
         ),
-      radial-gradient(34rem 22rem at 84% 2%, hsl(var(--brand) / 0.12), transparent 68%);
+      radial-gradient(34rem 22rem at 84% 2%, hsl(var(--brand) / 0.08), transparent 68%);
     background-size:
       260px 260px,
       410px 410px,
@@ -169,8 +171,8 @@
   .cosmic-field::after {
     /* 网格：交叉细线 + 径向遮罩，从顶部向下方淡出 */
     background-image:
-      linear-gradient(to right, hsl(var(--brand) / 0.07) 1px, transparent 1px),
-      linear-gradient(to bottom, hsl(var(--brand) / 0.07) 1px, transparent 1px);
+      linear-gradient(to right, hsl(var(--brand) / 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--brand) / 0.05) 1px, transparent 1px);
     background-size: 56px 56px;
     mask-image: radial-gradient(ellipse 75% 55% at 50% 0%, black 35%, transparent 78%);
     -webkit-mask-image: radial-gradient(ellipse 75% 55% at 50% 0%, black 35%, transparent 78%);

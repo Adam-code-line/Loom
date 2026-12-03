@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { BRAND_HEX, BRAND_HSL, NEUTRAL_HEX } from "@/lib/theme/tokens";
+import { BRAND_HEX, BRAND_HSL, DEFAULT_PALETTE_ID, NEUTRAL_HEX } from "@/lib/theme/tokens";
 import {
   IDLE_SLEEP_MS,
   pulseActionFor,
@@ -165,7 +165,7 @@ check(
 /* ── 色板：素材主色与 tokens 同源 ────────────────────────────────────── */
 
 check(
-  "色板出处锁定 tokens.ts（丝线品牌蓝 / 身体中性白）",
+  "色板出处锁定 tokens.ts（丝线品牌金 / 身体中性白）",
   ART_PALETTE_SOURCE.silk === BRAND_HEX[600] &&
     ART_PALETTE_SOURCE.silkHighlight === BRAND_HEX[400] &&
     ART_PALETTE_SOURCE.body === NEUTRAL_HEX[0] &&
@@ -238,14 +238,14 @@ check(
 );
 
 /* ── P2：丝线跟随色板换装 ──────────────────────────────────────────────
- * 素材丝线烤在历史品牌蓝（基准色相 222）里；当前品牌已移到 232。
+ * 素材丝线烤在历史品牌蓝（基准色相 222）里；当前品牌已移到赭金 30。
  * 换色板时按 tokens 的派生策略做 hue-rotate + saturate，默认色板也要
- * 补偿 10°（素材色相 ≠ 当前品牌色相），中性身体不动。 */
+ * 补偿 −192°（素材色相 ≠ 当前品牌色相），中性身体不动。 */
 
 check(
   "默认色板的丝线滤镜把素材色相补偿到当前品牌 600 档",
   ART_SILK_HUE === 222 &&
-    mascotSilkFilter("cosmos") ===
+    mascotSilkFilter(DEFAULT_PALETTE_ID) ===
       `hue-rotate(${parseInt(BRAND_HSL[600], 10) - ART_SILK_HUE}deg) saturate(1)`,
 );
 
@@ -253,11 +253,11 @@ check(
   "mascotSilkFilter：未知/未加载不加 filter，六个预设色板按色相差旋转 + 饱和倍率",
   mascotSilkFilter(undefined) === undefined &&
     mascotSilkFilter("不存在的色板") === undefined &&
+    mascotSilkFilter("ochre") === "hue-rotate(-192deg) saturate(1)" &&
     mascotSilkFilter("cosmos") === "hue-rotate(10deg) saturate(1)" &&
     mascotSilkFilter("indigo") === "hue-rotate(23deg) saturate(1)" &&
     mascotSilkFilter("violet") === "hue-rotate(46deg) saturate(1)" &&
     mascotSilkFilter("ember") === "hue-rotate(127deg) saturate(1)" &&
-    mascotSilkFilter("ochre") === "hue-rotate(-192deg) saturate(0.9)" &&
     mascotSilkFilter("graphite") === "hue-rotate(-2deg) saturate(0.55)",
 );
 

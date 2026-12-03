@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { APPEARANCE_SCOPE, usePref } from "@/lib/preferences/store";
 import { useMascotStore } from "@/lib/mascot/store";
 import { mascotSilkFilter, STATE_ANIM, STATE_ART, type MascotState } from "@/lib/mascot/sprite";
+import { DEFAULT_PALETTE_ID } from "@/lib/theme/tokens";
 
 /**
  * 鲁姆的右下角 dock（方案 §4）。
@@ -158,9 +159,14 @@ export function MascotDock() {
     return () => clearTimeout(t);
   }, [pulse, focusMode]);
 
-  // 丝线跟随色板（P2）：偏好 hydrate 前 appearance 是 undefined → 原生品牌蓝。
+  // 丝线跟随色板（P2）：偏好 hydrate 前也按默认色板（赭金）换装——
+  // 素材烤的是历史蓝 222，默认外观同样需要 −192° 的补偿，不能留"原生蓝"。
   const appearance = usePref(APPEARANCE_SCOPE);
-  const silkFilter = mascotSilkFilter(appearance?.palette as string | undefined);
+  const paletteId =
+    appearance && typeof appearance.palette === "string"
+      ? appearance.palette
+      : DEFAULT_PALETTE_ID;
+  const silkFilter = mascotSilkFilter(paletteId);
 
   // 窗口变小后把记忆位置拉回可视区，否则宠物会"消失"在屏幕外。
   useEffect(() => {

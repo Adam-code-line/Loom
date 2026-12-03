@@ -125,7 +125,8 @@ const ember = APPEARANCE_PALETTES.find((x) => x.id === "ember")!;
 const emberTokens = deriveAppearanceTokens(ember);
 const satOf = (t: string) => parseFloat(t.split(/\s+/)[1] ?? "");
 const hueOf = (t: string) => parseFloat(t.split(/\s+/)[0] ?? "");
-// 素麻的暖布面（H 30–42）不属于靛蓝家族 → 色板旋转完全碰不到它们，
+// 品牌转暖金后与布面同属暖色相段，旋转边界靠显式名单（LIGHT_ROTATE_VARS）——
+// 素麻的表面不在名单里，色板旋转完全碰不到它们，
 // "换色板只换墨与线，布面保持亚麻底色"就是这条断言。
 check(
   "素麻表面保持亚麻底色（不参与色板旋转）",
@@ -133,7 +134,7 @@ check(
     (k) => emberTokens.light[k] === APP_TOKENS.light[k],
   ),
 );
-// 夜织的深靛表面随色板换色温（349°），但饱和度被阻尼压到 40%，
+// 夜织的深色表面随色板换色温（349°），但饱和度被阻尼压到 40%，
 // 大面积不会变成"粉夜/紫夜"。
 check(
   "夜织表面随色板换色温且饱和度被阻尼（大面积不浓）",

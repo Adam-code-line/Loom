@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Folder, FolderPlus, Loader2, Pencil, Trash2 } from "lucide-react";
 
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+
 export interface FolderItem {
   id: string;
   name: string;
@@ -45,6 +47,7 @@ export function FolderTree({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<FolderItem | null>(null);
 
   const hrefFor = (folderId?: string) => {
     const params = new URLSearchParams();
@@ -98,6 +101,18 @@ export function FolderTree({
   }
 
   async function remove(folder: FolderItem) {
+    setPendingDelete(null);
+    const res = await fetch(`/api/folders/${folder.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(data.error ?? "删除失败");
+      return;
+    }
+    router.refresh();
+  }
+
+  /** 删除确认的描述：说清影响面（几个子目录、几份文档回根），再强调文档不删。 */
+  function deleteDescription(folder: FolderItem): string {
     const docs = totals[folder.id] ?? 0;
     const kids = folders.filter((item) => item.parentId === folder.id).length;
     const detail = [
@@ -106,16 +121,7 @@ export function FolderTree({
     ]
       .filter(Boolean)
       .join("，");
-    if (!window.confirm(`删除目录「${folder.name}」？${detail ? `${detail}。` : ""}文档不会被删除。`)) {
-      return;
-    }
-    const res = await fetch(`/api/folders/${folder.id}`, { method: "DELETE" });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      setError(data.error ?? "删除失败");
-      return;
-    }
-    router.refresh();
+    return `${detail ? `${detail}。` : ""}文档不会被删除。`;
   }
 
   return (
@@ -186,7 +192,7 @@ export function FolderTree({
                   title="删除目录"
                   onClick={(event) => {
                     event.preventDefault();
-                    void remove(folder);
+                    setPendingDelete(folder);
                   }}
                   className="rounded p-0.5 hover:bg-destructive/15 hover:text-destructive"
                 >
@@ -222,6 +228,20 @@ export function FolderTree({
           {error}
         </p>
       ) : null}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(next) => {
+          if (!next) setPendingDelete(null);
+        }}
+        title={pendingDelete ? `删除目录「${pendingDelete.name}」？` : "删除目录？"}
+        description={pendingDelete ? deleteDescription(pendingDelete) : undefined}
+        confirmLabel="删除"
+        destructive
+        onConfirm={async () => {
+          if (pendingDelete) await remove(pendingDelete);
+        }}
+      />
     </aside>
   );
 }

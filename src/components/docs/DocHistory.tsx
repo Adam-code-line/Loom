@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Clock, History, Loader2, RotateCcw, Save, X } from "lucide-react";
 
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { diffLines, diffStats } from "@/lib/documents/diff";
 import { formatRelativeTime } from "@/lib/format";
 
@@ -43,6 +44,7 @@ export function DocHistory({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<"save" | "restore" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState(false);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -100,7 +102,7 @@ export function DocHistory({
 
   async function restore() {
     if (!selected) return;
-    if (!window.confirm("回滚到这一版？当前内容会先存成一条「回滚前」版本，可以再滚回来。")) return;
+    setConfirmRestore(false);
     setBusy("restore");
     setError(null);
     try {
@@ -226,7 +228,7 @@ export function DocHistory({
                       </span>
                       <button
                         type="button"
-                        onClick={() => void restore()}
+                        onClick={() => setConfirmRestore(true)}
                         disabled={busy !== null}
                         className="inline-flex items-center gap-1 rounded border border-foreground/12 px-1.5 py-0.5 text-[10px] font-medium text-foreground transition hover:border-foreground/25 disabled:opacity-50"
                       >
@@ -268,6 +270,15 @@ export function DocHistory({
           </div>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmRestore}
+        onOpenChange={setConfirmRestore}
+        title="回滚到这一版？"
+        description="当前内容会先存成一条「回滚前」版本，之后想回来还能再滚。"
+        confirmLabel="回滚"
+        onConfirm={() => void restore()}
+      />
     </>
   );
 }

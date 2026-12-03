@@ -14,8 +14,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import {
   conversationKey,
@@ -101,9 +103,9 @@ export function SidebarContent({
 
   const [query, setQuery] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  // 删除失败是"用户刚点的那个操作"的反馈，和列表取数的 error 不是一回事，
-  // 单独存一份（后者现在来自 query 自身）。
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // 待确认删除的行（AlertDialog 受控打开）；失败反馈走 toast，
+  // 与列表取数的 error（内联展示）分开。
+  const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null);
 
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -130,7 +132,6 @@ export function SidebarContent({
 
   const onDelete = useCallback(
     async (item: ConversationSummary) => {
-      if (!window.confirm(`删除对话「${item.title}」？该操作不可撤销。`)) return;
       setDeletingId(item.id);
       try {
         const res = await fetch(`/api/conversations/${item.id}`, {
@@ -151,7 +152,7 @@ export function SidebarContent({
         // 删的正是当前会话：跳回新对话，否则页面上的内容会"指向一条已消失的记录"。
         if (item.id === activeId) router.push("/c/new");
       } catch (e) {
-        setDeleteError(e instanceof Error ? e.message : "删除失败，请稍后重试");
+        toast.error(e instanceof Error ? e.message : "删除失败，请稍后重试");
       } finally {
         setDeletingId(null);
       }
@@ -225,9 +226,9 @@ export function SidebarContent({
           </p>
         ) : null}
 
-        {deleteError ?? error ? (
+        {error ? (
           <p className="mx-2 mt-1 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-[11px] text-destructive">
-            {deleteError ?? error}
+            {error}
           </p>
         ) : null}
 
@@ -257,13 +258,29 @@ export function SidebarContent({
                   active={item.id === activeId}
                   deleting={deletingId === item.id}
                   onNavigate={onNavigate}
-                  onDelete={() => void onDelete(item)}
+                  onDelete={() => setPendingDelete(item)}
                 />
               ))}
             </ul>
           </section>
         ))}
       </div>
+
+      {/* 删除确认（替代 window.confirm）：显式选按钮，不因点空白而"看起来取消了"。 */}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(next) => {
+          if (!next) setPendingDelete(null);
+        }}
+        title={pendingDelete ? `删除对话「${pendingDelete.title}」？` : "删除对话？"}
+        description="该操作不可撤销，对话与其消息记录都会删除。"
+        confirmLabel="删除"
+        destructive
+        onConfirm={async () => {
+          if (pendingDelete) await onDelete(pendingDelete);
+          setPendingDelete(null);
+        }}
+      />
     </div>
   );
 }

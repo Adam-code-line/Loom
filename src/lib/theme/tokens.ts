@@ -229,6 +229,9 @@ export const APP_TOKENS: {
     /* 边框跟着布面压一档暖褐。 */
     "--border": "35 16% 85%",
     "--input": "35 16% 85%",
+    /* 遮罩（Dialog/AlertDialog 的 scrim）：暖墨而不是纯黑，
+       压在麻布上像一层深色纱，不显脏。 */
+    "--scrim": "30 30% 8%",
     "--radius": "0.75rem",
 
     /* 图表（ChartBlock / CanvasBlock）：
@@ -312,6 +315,8 @@ export const APP_TOKENS: {
 
     "--border": "232 24% 20%",
     "--input": "232 24% 20%",
+    /* 遮罩：夜织下比背景更深的靛黑。 */
+    "--scrim": "232 40% 2%",
 
     /* 深色下的图表：把浅色那套**整体翻过来**（浅灰在最前），
        否则柱子的深灰压在近黑卡片上看不见。见 light 那份的详细说明。 */

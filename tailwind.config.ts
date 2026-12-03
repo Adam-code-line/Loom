@@ -75,6 +75,13 @@ const config: Config = {
         thread: "hsl(var(--thread) / <alpha-value>)",
         warp: "hsl(var(--warp) / <alpha-value>)",
         "cloth-line": "hsl(var(--cloth-line) / <alpha-value>)",
+        /* 浮层遮罩（Dialog / AlertDialog）：bg-scrim/50 */
+        scrim: "hsl(var(--scrim) / <alpha-value>)",
+        /* 功能色（tokens.ts 已定义，这里接进 Tailwind）：
+           text-success / bg-destructive 等。语义各自独立，不并入品牌色系。 */
+        success: "hsl(var(--success) / <alpha-value>)",
+        warning: "hsl(var(--warning) / <alpha-value>)",
+        info: "hsl(var(--info) / <alpha-value>)",
       },
       boxShadow: {
         /* 浮在灰白底上的卡片阴影：更柔、更收敛，避免"脏灰"。

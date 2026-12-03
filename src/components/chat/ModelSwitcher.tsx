@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ChevronDown, Cpu, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { ChatUsage, ModelCatalog, ModelOption } from "@/lib/chat/types";
 
 /**
@@ -38,6 +39,27 @@ export function ModelSwitcher({
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  /* 悬浮开合：面板被 portal 到 body，所以"移进面板不算离开"要自己画——
+     离开触发器后延迟 140ms 再关，面板的 mouseenter 会取消这个计时。 */
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverOpened = useRef(false);
+  const cancelClose = () => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+  const hoverOpen = () => {
+    cancelClose();
+    hoverOpened.current = true;
+    setOpen(true);
+  };
+  const hoverClose = () => {
+    cancelClose();
+    closeTimer.current = setTimeout(() => setOpen(false), 140);
+  };
+  useEffect(() => cancelClose, []);
 
   const onCatalogRef = useRef(onCatalog);
   onCatalogRef.current = onCatalog;
@@ -124,39 +146,45 @@ export function ModelSwitcher({
 
   return (
     // min-w-0 + max-w-full：作为 flex 子项时默认 min-width:auto 不可收缩，
-    // 在工作台 320px 左栏里会把整行按钮撑出面板、盖住预览区。
+    // 在 320px 左栏里会把整行按钮撑出面板、盖住预览区。
     // 有了这两条，按钮才能被压缩，内部文字走 truncate 截断。
-    // onMouseLeave 挂在**容器**上（按钮 + 面板一体）：鼠标从按钮滑进面板不会
-    // 被误判成"离开了"，只有真正离开整个控件才收起。
-    <div
-      className="relative min-w-0 max-w-full"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-    >
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => setOpen((v) => !v)}
-        className="min-w-0 max-w-full gap-2"
-        aria-expanded={open}
-      >
-        <Cpu className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate text-foreground">
-          {value.providerDisplayName}
-        </span>
-        <span className="shrink-0 text-muted-foreground">/</span>
-        <span className="min-w-0 truncate font-mono text-xs">
-          {value.modelDisplayName ?? value.modelId}
-        </span>
-        <ChevronDown
-          className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
-        />
-      </Button>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          onMouseEnter={hoverOpen}
+          onMouseLeave={hoverClose}
+          className="min-w-0 max-w-full gap-2"
+        >
+          <Cpu className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 truncate text-foreground">
+            {value.providerDisplayName}
+          </span>
+          <span className="shrink-0 text-muted-foreground">/</span>
+          <span className="min-w-0 truncate font-mono text-xs">
+            {value.modelDisplayName ?? value.modelId}
+          </span>
+          <ChevronDown
+            className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </Button>
+      </PopoverTrigger>
 
-      {open && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border bg-popover p-2 shadow-panel-lg animate-in fade-in-0 slide-in-from-top-2 duration-200">
-          {/* 本会话累计用量：收进面板的第一节。0 token 时也显示，保持结构稳定。 */}
-          {usage ? (
+      <PopoverContent
+        className="w-80"
+        onMouseEnter={hoverOpen}
+        onMouseLeave={hoverClose}
+        // 悬浮打开时不抢焦点（键盘打开时 Radix 照常把焦点移进面板）。
+        onOpenAutoFocus={(event) => {
+          if (hoverOpened.current) {
+            event.preventDefault();
+            hoverOpened.current = false;
+          }
+        }}
+      >
+        {/* 本会话累计用量：收进面板的第一节。0 token 时也显示，保持结构稳定。 */}
+        {usage ? (
             <div className="mb-2 rounded-lg bg-secondary/70 px-3 py-2">
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                 <Activity className="size-3" aria-hidden />
@@ -247,9 +275,8 @@ export function ModelSwitcher({
               })}
             </div>
           )}
-        </div>
-      )}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 

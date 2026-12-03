@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { ExtensionsBootstrap } from "@/components/ExtensionsBootstrap";
 import { AppearanceSync } from "@/components/theme/AppearanceSync";
 import { MascotDock } from "@/components/mascot/MascotDock";
+import { Toaster } from "@/components/ui/sonner";
 import { getAppearanceCssFor } from "@/lib/preferences/server";
 import { sessionUser } from "@/lib/session";
 
@@ -70,6 +71,8 @@ export default async function RootLayout({
             {children}
             {/* 鲁姆：客户端壳层组件，分享页 / 登录页自行收敛，见组件注释 */}
             <MascotDock />
+            {/* 全局轻提示（sonner）：主题跟随 ThemeProvider，样式只吃 tokens */}
+            <Toaster />
           </ThemeProvider>
         </QueryProvider>
       </body>

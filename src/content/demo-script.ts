@@ -1,22 +1,17 @@
-import { serializeBlockFence } from "@/lib/chat/block-fence";
 import { BRAND_HEX, NEUTRAL_HEX } from "@/lib/theme/tokens";
 
 /**
  * 演示剧本：五类块全览的预置文本。
  *
- * 一个剧本、两个消费者：
- *   - `extensions/providers/demo.ts`（服务端）：把它按 token 节奏流式吐出，
- *     作为"离线演示 Provider"的回复——没配 Key 时对话页的演示模式播的就是它；
- *   - `components/landing/LiveDemo.tsx`（客户端）：landing 的现场演示在
- *     浏览器里按同样的节奏本地播放，不依赖任何 API——配了 Key 的环境
- *     demo Provider 不会注册，landing 的演示不能再走 `/api/chat`。
+ * 唯一消费者：`extensions/providers/demo.ts`（服务端）——把它按 token 节奏
+ * 流式吐出，作为"离线演示 Provider"的回复；没配 Key 时对话页的演示模式
+ * 播的就是它。首页在 P5 已不再本地回放剧本（交互演示换成织机画布，
+ * 见 docs/UI优化与旧功能淘汰方案.md §5）。
  *
- * 两个消费者拿到的**是同一份文本**：对话页演示模式和首页演示看到的内容
- * 完全一致，改剧本只改这一个文件。围栏语法必须与 lib/chat/blocks-parser.ts
- * 的正则严格对齐。工件整页线退役后剧本里不再有 artifact 围栏
- * （docs/UI优化与旧功能淘汰方案.md §2）。
+ * 围栏语法必须与 lib/chat/blocks-parser.ts 的正则严格对齐。工件整页线
+ * 退役后剧本里不再有 artifact 围栏（docs/UI优化与旧功能淘汰方案.md §2）。
  *
- * 这个文件必须是纯数据 + 纯函数：客户端 bundle 会直接 import 它，
+ * 这个文件必须是纯数据 + 纯函数：客户端 bundle 不应直接 import 它，
  * 不允许牵进任何服务端依赖（registerProvider、db、node API）。
  */
 
@@ -71,9 +66,9 @@ export const SHOWCASE_LINES: string[] = [
   "想让模型真的回答你的问题，就在 `.env.local` 里配一个 `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY` 再刷新。",
 ];
 
-/** 表格段落：演示"块由工具产出"这条路。demo Provider 用 toolCall 帧走真实工具链；
- *  landing 的本地模拟拿 `landingTableFence()` 生成的围栏文本直接播——渲染层看到的
- *  输入完全一致（这正是 serializeBlockFence 存在的意义）。 */
+/** 表格段落：演示"块由工具产出"这条路。demo Provider 用 toolCall 帧走真实
+ *  工具链——emit_table 的参数在 `extensions/providers/demo.ts` 里定义，
+ *  围栏由服务端 serializeBlockFence 生成。 */
 export const TABLE_OUTRO_LINES: string[] = [
   "",
   "---",
@@ -85,29 +80,3 @@ export const TABLE_OUTRO_LINES: string[] = [
     + "「把裸 JSON 贴在正文里」这类手写失误。",
   "",
 ];
-
-/** landing 演示里那张表格的参数（与 demo Provider 的 toolCall 参数一致）。 */
-const DEMO_TABLE_ARGS = {
-  title: "三种接入方式对比",
-  caption: "由 emit_table 工具产出",
-  columns: ["方式", "成本", "上线周期", "适用"],
-  data: [
-    { 方式: "手写围栏", 成本: "低", 上线周期: "即时", 适用: "一次性展示" },
-    { 方式: "工具产出", 成本: "低", 上线周期: "即时", 适用: "任何结构化数据" },
-    { 方式: "接外部数据源", 成本: "中", 上线周期: "1–2 天", 适用: "真实业务数据" },
-  ],
-};
-
-/** 把演示表格序列化成围栏原文（前后自带空行，与 /api/chat 吐出的形状一致）。 */
-export function landingTableFence(): string {
-  return serializeBlockFence("table", DEMO_TABLE_ARGS);
-}
-
-/** landing 现场演示的完整剧本：正文 + 表格段落 + 表格围栏，一次播完。 */
-export function landingDemoScript(): string {
-  return (
-    SHOWCASE_LINES.join("\n") +
-    TABLE_OUTRO_LINES.join("\n") +
-    landingTableFence()
-  );
-}

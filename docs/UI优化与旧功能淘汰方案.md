@@ -340,3 +340,14 @@ docs 本文档 + AGENTS 硬规矩（新交互件禁止手写浮层；新颜色�
   `ChatSidebar` / `ChatDocSidebar` 移动抽屉换 Radix Dialog（焦点陷阱 / Esc / 外点 /
   滚动锁由原语提供，手写进退场与 Esc 监听删除）。`ChatStream` key 边界与取数逻辑
   未动。测试计数不变（1154）。
+- **P5**（本批）：首页重做。新增 `LoomHero`（Canvas 2D 交互织机：经线随指针拨动、
+  当前行金梭往返、布面渐隐）与 `KnowledgeWeave`（知识织锦演示图：引用实线 / 标签虚线 /
+  相似点线，悬停点亮邻接；节点与边从 `landing.weave` 数据驱动）两块画布，均按
+  WikiGraph 纪律实现（运行时读 CSS 变量、主题翻转重绘、DPR≤2、IO 暂停、
+  reduced-motion 只画静态帧）。`content/landing.ts` 叙事改为「织机」并补齐织锦图数据；
+  `app/page.tsx` 重排：hero + 三步工序 + 织锦 + Agent + 注册表 + CTA。
+  退役 `LiveDemo` / `Scene3dShowcase` / `LiveBlockCard` / `use-demo-stream`；
+  `demo-script.ts` 删首页回放专用导出（对话页演示 Provider 的剧本保留）。
+  `verify/landing.test.ts` 重写为 13 条：织锦图自洽（id 唯一 / 边端点存在 / 无孤点）、
+  文案非空、站内链接、数字不写死、旧组件不得复活、演示剧本无 artifact 围栏。
+  测试 1154 → 1160。

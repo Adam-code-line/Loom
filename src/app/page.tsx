@@ -1,33 +1,29 @@
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { LogoMark } from "@/components/brand/Logo";
+import { ThreadDivider } from "@/components/brand/ThreadDivider";
 import { HeaderUserArea } from "@/components/auth/HeaderUserArea";
-import { LiveDemo } from "@/components/landing/LiveDemo";
-import { LiveBlockCard } from "@/components/landing/LiveBlockCard";
+import { KnowledgeWeave } from "@/components/landing/KnowledgeWeave";
+import { LoomHero } from "@/components/landing/LoomHero";
 import { arrowIcon as ArrowRight, landing } from "@/content/landing";
 import { registryStats } from "@/lib/extensions";
 
 /**
- * 首页。
+ * 首页（P5：交互织机 + 知识织锦）。
  *
  * 这一页**不含任何文案**：全部来自 `src/content/landing.ts`，
  * 改文案只改那一个文件。这里只负责排布，以及把注册表的真实数字填进去
  * （数字不写死在数据文件里 —— 否则加一个扩展就过期一次）。
  *
- * 与产品绑定的核心设计：**能"做"就不"讲"**——Hero 是本地模拟的流式演示
- * （LiveDemo，数据源是预置剧本、渲染链路与真实对话完全一致），块墙嵌的是
- * 真渲染器（LiveBlockCard）。别的落地页放截图，这里的每一块都会动，
- * 且随主题换肤、随代码改进，永远不会过期。
- * 主题跟随全局（顶栏 ThemeToggle 可切换），cosmic-field 在深色下最出彩。
+ * 叙事从"能动的演示"换成"一台运转的织机"：
+ *   - LoomHero：Canvas 织机场——梭子把对话一行行织进布面，指针能拨动经线；
+ *   - 三步主线：产生 → 沉淀 → 复用，用织机语言重述；
+ *   - KnowledgeWeave：知识织锦——相关文档不是列表，是布面上连着的线；
+ *   - Agent 一节：理线的织工（任务台 / 体检 / 简报 / 编译）。
  *
- * 校验见 `verify/landing.ts`：它会核对数据文件里列的块 kind 是否真的注册过。
+ * 校验见 `verify/landing.test.ts`：文案非空、链接站内、织锦演示图的
+ * 节点与边自洽、数字不写死。
  */
 export default function HomePage() {
   // 从中央注册表实时读取扩展数量（块 / 模型 / 主题 / 工具 / 包）。
@@ -37,24 +33,13 @@ export default function HomePage() {
     <main className="cosmic-field cosmic-drift relative isolate min-h-screen overflow-hidden bg-transparent">
       <Header />
       <Hero />
-      <Capabilities />
-      <BlockWall />
-      <ShuttleRule />
-      <Flow />
+      <Steps />
+      <WeaveSection />
+      <AgentSection />
       <RegistryBar stats={stats} />
       <CallToAction />
       <Footer />
     </main>
-  );
-}
-
-/** section 之间的"梭线"：一段品牌色光沿细线往复穿行（globals.css 的 shuttle-rule）。 */
-function ShuttleRule() {
-  return (
-    <div
-      aria-hidden
-      className="shuttle-rule container mx-auto mt-24 max-w-3xl opacity-70"
-    />
   );
 }
 
@@ -64,7 +49,6 @@ function Header() {
     <header className="bar-surface sticky top-0 z-40 border-b border-foreground/[0.07]">
       <div className="container mx-auto flex h-16 items-center justify-between">
         <div className="flex items-center gap-2">
-          {/* 图形本身已是品牌蓝，不再需要品牌色底块 —— 直接放图 */}
           <LogoMark size={30} />
           <span className="text-lg font-semibold tracking-tight text-foreground">Loom</span>
         </div>
@@ -73,7 +57,7 @@ function Header() {
             <Link
               key={item.href}
               href={item.href}
-              className="text-sm text-muted-foreground transition hover:text-foreground"
+              className="hidden text-sm text-muted-foreground transition hover:text-foreground sm:inline"
             >
               {item.label}
             </Link>
@@ -91,82 +75,75 @@ function Header() {
 }
 
 function Hero() {
-  const { eyebrow, titleLines, subtitle } = landing.hero;
+  const { eyebrow, titleLines, subtitle, primary, secondary, canvasCaption, canvasHint } =
+    landing.hero;
   return (
-    <section className="container mx-auto mt-20 text-center">
-      <span className="inline-flex items-center gap-2 rounded-full border border-brand/25 bg-card/80 px-4 py-1.5 text-xs text-brand shadow-panel">
-        <span className="size-1.5 rounded-full bg-brand" />
-        {eyebrow}
-      </span>
+    <section className="container mx-auto mt-16">
+      <div className="mx-auto max-w-3xl text-center">
+        <span className="inline-flex items-center gap-2 rounded-full border border-brand/25 bg-card/80 px-4 py-1.5 text-xs text-brand shadow-panel">
+          <span className="size-1.5 rounded-full bg-thread" />
+          {eyebrow}
+        </span>
 
-      {/* 织字标题：字符逐个从模糊里"织"出来（globals.css 的 woven-char）。
-          完整文字写在 aria-label 上供读屏，字符 span 一律 aria-hidden——
-          SSR 输出的是全文，动画只负责节奏，SEO 与可读性都不受影响。 */}
-      <h1
-        aria-label={titleLines.join("")}
-        className="mx-auto mt-6 max-w-3xl text-balance text-5xl font-semibold leading-tight tracking-tight text-foreground md:text-6xl"
-      >
-        {titleLines.map((line, li) => (
-          <span key={li} className="block" aria-hidden>
-            {Array.from(line).map((ch, ci) => (
-              <span
-                key={ci}
-                className="woven-char"
-                style={{ animationDelay: `${(li * 0.3 + ci * 0.045).toFixed(3)}s` }}
-              >
-                {ch === " " ? "\u00A0" : ch}
-              </span>
-            ))}
-          </span>
-        ))}
-      </h1>
+        {/* 织字标题：字符逐个从模糊里"织"出来（globals.css 的 woven-char）。
+            完整文字写在 aria-label 上供读屏，字符 span 一律 aria-hidden——
+            SSR 输出的是全文，动画只负责节奏，SEO 与可读性都不受影响。 */}
+        <h1
+          aria-label={titleLines.join("")}
+          className="mx-auto mt-6 max-w-3xl text-balance text-5xl font-semibold leading-tight tracking-tight text-foreground md:text-6xl"
+        >
+          {titleLines.map((line, li) => (
+            <span key={li} className="block" aria-hidden>
+              {Array.from(line).map((ch, ci) => (
+                <span
+                  key={ci}
+                  className="woven-char"
+                  style={{ animationDelay: `${(li * 0.3 + ci * 0.045).toFixed(3)}s` }}
+                >
+                  {ch === " " ? "\u00A0" : ch}
+                </span>
+              ))}
+            </span>
+          ))}
+        </h1>
 
-      <p className="mx-auto mt-5 max-w-2xl text-pretty text-base text-muted-foreground md:text-lg">
-        {subtitle}
-      </p>
+        <p className="mx-auto mt-5 max-w-2xl text-pretty text-base text-muted-foreground md:text-lg">
+          {subtitle}
+        </p>
 
-      {/* Hero 即产品：下面的演示接的是真的流式链路（use-chat-stream + demo provider），
-          不落库、不可写——只有渲染层的那一半是"活"的。 */}
-      <LiveDemo />
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <Button asChild size="lg">
+            <Link href={primary.href}>
+              {primary.label} <ArrowRight className="size-4" />
+            </Link>
+          </Button>
+          <Button asChild size="lg" variant="outline">
+            <Link href={secondary.href}>{secondary.label}</Link>
+          </Button>
+        </div>
+      </div>
+
+      {/* 织机场：画布本体 + 上下机架线 + 眉题。
+          hint 摆在画布旁，告诉用户可以上手（指针拨线）。 */}
+      <div className="relative mx-auto mt-12 max-w-5xl overflow-hidden rounded-2xl border border-foreground/[0.08] bg-card/40 shadow-panel-lg">
+        <div className="weave-field absolute inset-0 opacity-40" aria-hidden />
+        <div className="relative">
+          <LoomHero />
+        </div>
+        <div className="relative flex items-center justify-between gap-4 border-t border-foreground/[0.08] px-5 py-3">
+          <span className="text-xs tracking-wide text-muted-foreground">{canvasCaption}</span>
+          <span className="hidden text-[11px] text-thread/90 md:inline">{canvasHint}</span>
+        </div>
+      </div>
     </section>
   );
 }
 
-function Capabilities() {
-  return (
-    <section className="container mx-auto mt-24 grid gap-6 md:grid-cols-3">
-      {landing.capabilities.map(({ icon: Icon, title, desc }) => (
-        <Card key={title} className="bg-card/90 backdrop-blur-sm">
-          <CardHeader>
-            {/* 图标容器用品牌色描边 + 极淡品牌底色：比原来的灰框更亮，
-                但仍是"描边"而不是"填充"，避免在三张卡上大面积用色。 */}
-            <div className="mb-3 inline-flex size-10 items-center justify-center rounded-xl border border-brand/25 bg-brand/[0.06] text-brand">
-              <Icon className="size-5" />
-            </div>
-            <CardTitle>{title}</CardTitle>
-            <CardDescription>{desc}</CardDescription>
-          </CardHeader>
-        </Card>
-      ))}
-    </section>
-  );
-}
-
-/**
- * 块种类墙：数据文件给文案，Registry 保证这些 kind 真实存在（verify/landing.ts）。
- *
- * 分两组：
- *   - 带 `sample` 的 kind → 活卡（LiveBlockCard）：卡内直接渲染真渲染器，
- *     进入视口时"生长"出来。不放截图——截图会过期，真组件不会。
- *   - 其余 → 保持原来的小图标卡（markdown 的样例是长文本，塞进小卡会挤；
- *     component 的完整体验在 LiveDemo 里能看到）。
- */
-function BlockWall() {
-  const { title, desc, items } = landing.blocks;
-  const liveItems = items.filter((i) => i.sample && i.kind !== "markdown");
-  const plainItems = items.filter((i) => !(i.sample && i.kind !== "markdown"));
+function Steps() {
+  const { title, desc, items } = landing.steps;
   return (
     <section className="container mx-auto mt-24">
+      <ThreadDivider className="mx-auto mb-16 max-w-3xl opacity-70" />
       <div className="mx-auto max-w-2xl text-center">
         <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
           {title}
@@ -174,72 +151,104 @@ function BlockWall() {
         <p className="mt-3 text-sm text-muted-foreground md:text-base">{desc}</p>
       </div>
 
-      {/* 活卡：2×2，左文右块。icon 在服务端渲染成节点传入——
-          组件（函数）不能跨 server→client 边界序列化。 */}
-      <div className="mt-10 grid gap-4 lg:grid-cols-2">
-        {liveItems.map(({ kind, icon: Icon, label, desc, sample }, i) => (
-          <LiveBlockCard
-            key={kind}
-            kind={kind}
-            label={label}
-            desc={desc}
-            sample={sample}
-            index={i}
-            icon={<Icon className="size-4" />}
-          />
-        ))}
-      </div>
-
-      {/* 小卡：一行三个 */}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {plainItems.map(({ kind, icon: Icon, label, desc: itemDesc }) => (
-          <div
-            key={kind}
-            className="group rounded-2xl border border-foreground/10 bg-card/90 p-5 shadow-panel backdrop-blur-sm transition hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-panel-lg"
-          >
-            <div className="inline-flex size-9 items-center justify-center rounded-lg border border-foreground/12 text-brand transition group-hover:border-brand/40">
-              <Icon className="size-4" />
-            </div>
-            <h3 className="mt-3 text-sm font-medium text-foreground">{label}</h3>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{itemDesc}</p>
-            <code className="mt-3 inline-block rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-              {kind}
-            </code>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function Flow() {
-  const { title, desc, steps } = landing.flow;
-  return (
-    <section className="container mx-auto mt-24">
-      <div className="mx-auto max-w-2xl text-center">
-        <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
-          {title}
-        </h2>
-        <p className="mt-3 text-sm text-muted-foreground md:text-base">{desc}</p>
-      </div>
-
-      <ol className="mt-10 grid gap-4 md:grid-cols-4">
-        {steps.map(({ icon: Icon, title: stepTitle, desc: stepDesc }, i) => (
+      <ol className="mx-auto mt-12 grid max-w-5xl gap-4 md:grid-cols-3">
+        {items.map(({ icon: Icon, kicker, title: stepTitle, desc: stepDesc }, i) => (
           <li
-            key={stepTitle}
-            className="relative rounded-2xl border border-foreground/10 bg-card/90 p-5 shadow-panel backdrop-blur-sm"
+            key={kicker}
+            className="weft-in relative rounded-2xl border border-foreground/10 bg-card/80 p-6 shadow-panel backdrop-blur-sm"
+            style={{ animationDelay: `${i * 90}ms` }}
           >
-            <div className="flex items-center gap-2">
-              <span className="inline-flex size-7 items-center justify-center rounded-lg bg-brand/10 text-xs font-medium text-brand">
-                {String(i + 1).padStart(2, "0")}
+            {/* 工序号 + 金线节点：把三步串成一根线上的三个梭口。 */}
+            <div className="flex items-center gap-3">
+              <span className="inline-flex size-9 items-center justify-center rounded-xl border border-thread/40 bg-thread/[0.08] text-thread">
+                <Icon className="size-4" />
               </span>
-              <Icon className="size-4 text-muted-foreground" />
+              <span className="text-xs font-medium tracking-[0.2em] text-muted-foreground">
+                {String(i + 1).padStart(2, "0")} · {kicker}
+              </span>
             </div>
-            <h3 className="mt-3 text-sm font-medium text-foreground">{stepTitle}</h3>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{stepDesc}</p>
+            <h3 className="mt-4 text-base font-semibold text-foreground">{stepTitle}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{stepDesc}</p>
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+function WeaveSection() {
+  const { title, desc, hint, cta, nodes, links } = landing.weave;
+  return (
+    <section className="container mx-auto mt-24">
+      <div className="mx-auto max-w-2xl text-center">
+        <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
+          {title}
+        </h2>
+        <p className="mt-3 text-sm text-muted-foreground md:text-base">{desc}</p>
+      </div>
+
+      <div className="mx-auto mt-10 max-w-5xl overflow-hidden rounded-2xl border border-foreground/10 bg-card/60 shadow-panel-lg">
+        <div className="cloth-surface">
+          <KnowledgeWeave />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-foreground/[0.08] px-5 py-3">
+          <span className="text-[11px] text-muted-foreground">
+            {nodes.length} 个节点 · {links.length} 条关联 · {hint}
+          </span>
+          <Link
+            href={cta.href}
+            className="inline-flex items-center gap-1.5 rounded-md border border-thread/40 bg-thread/[0.08] px-3 py-1 text-xs font-medium text-thread transition hover:bg-thread/[0.14]"
+          >
+            {cta.label} <ArrowRight className="size-3.5" />
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function AgentSection() {
+  const { kicker, title, desc, points } = landing.agent;
+  return (
+    <section className="container mx-auto mt-24">
+      <div className="mx-auto max-w-5xl overflow-hidden rounded-2xl border border-foreground/10 bg-card/80 shadow-panel backdrop-blur-sm">
+        <div className="panel-header-surface flex items-center justify-between gap-4 border-b border-foreground/[0.07] px-8 py-3">
+          <span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            Agent
+          </span>
+          <span className="hidden text-xs text-muted-foreground md:inline">{kicker}</span>
+        </div>
+
+        <div className="p-8 md:p-10">
+          <div className="max-w-2xl">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h2>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{desc}</p>
+          </div>
+
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {points.map(({ icon: Icon, title: pointTitle, desc: pointDesc }) => (
+              <div
+                key={pointTitle}
+                className="rounded-xl border border-foreground/[0.08] bg-background/40 p-4"
+              >
+                <Icon className="size-4 text-thread" />
+                <h3 className="mt-3 text-sm font-medium text-foreground">{pointTitle}</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                  {pointDesc}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-8">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/tasks">
+                去任务台看看 <ArrowRight className="size-3.5" />
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
@@ -285,19 +294,24 @@ function CallToAction() {
   return (
     <section className="container mx-auto mt-24">
       <div className="relative overflow-hidden rounded-3xl border border-brand/20 bg-card/90 px-8 py-14 text-center shadow-panel-lg backdrop-blur-sm">
-        <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
-          {title}
-        </h2>
-        <p className="mx-auto mt-3 max-w-xl text-sm text-muted-foreground md:text-base">{desc}</p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <Button asChild size="lg">
-            <Link href={primary.href}>
-              {primary.label} <ArrowRight className="size-4" />
-            </Link>
-          </Button>
-          <Button asChild size="lg" variant="outline">
-            <Link href={secondary.href}>{secondary.label}</Link>
-          </Button>
+        <div className="weave-field pointer-events-none absolute inset-0 opacity-30" aria-hidden />
+        <div className="relative">
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
+            {title}
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-sm text-muted-foreground md:text-base">
+            {desc}
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Button asChild size="lg">
+              <Link href={primary.href}>
+                {primary.label} <ArrowRight className="size-4" />
+              </Link>
+            </Button>
+            <Button asChild size="lg" variant="outline">
+              <Link href={secondary.href}>{secondary.label}</Link>
+            </Button>
+          </div>
         </div>
       </div>
     </section>

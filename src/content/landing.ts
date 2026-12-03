@@ -1,17 +1,12 @@
 import {
   ArrowRight,
-  BarChart3,
-  Blocks,
-  Boxes,
-  ClipboardList,
   FileText,
-  MousePointerClick,
+  Inbox,
+  Library,
+  ListChecks,
   MessageSquare,
-  Puzzle,
-  Shapes,
-  Share2,
   Sparkles,
-  Table,
+  Sunrise,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -23,84 +18,77 @@ import type { LucideIcon } from "lucide-react";
  *   改一句话要动组件、要过编译；现在改这里即可，组件只负责排布。
  *
  * 为什么是 `.ts` 而不是 `.json`：
- *   1. 图标是**组件**（`icon: Blocks`），JSON 里表达不了，只能退化成
- *      字符串 + 一张映射表，两个地方要对得上；
+ *   1. 图标是**组件**（`icon: MessageSquare`），JSON 里表达不了；
  *   2. `satisfies` 让字段写错、少写在编译期就报出来；
  *   3. 可以直接写 `href`，配合类型收窄避免拼错路由。
  *
  * 什么**不该**写在这里：
  *   数量（几个块 / 模型 / 主题 / 工具 / 包）不写死——它们从
  *   `registryStats()` 实时读，否则改一次扩展就过期一次。
- *   见 `src/app/page.tsx` 里的用法，以及 `verify/landing.ts` 的校验。
+ *   见 `src/app/page.tsx` 里的用法，以及 `verify/landing.test.ts` 的校验。
+ *
+ * P5 起首页叙事改为「织机」：对话是纱线 → 文档是布 → 主题页是纹样。
+ * 展示组件（LiveDemo / 场景 tab / 块墙）已退役，交互演示交给
+ * `components/landing/LoomHero.tsx` 与 `KnowledgeWeave.tsx` 两块画布。
  */
 
-/** 一个图标 + 一句卖点。icon 存组件而不是字符串，省掉一层映射。 */
-export interface Capability {
+export interface LandingStep {
   icon: LucideIcon;
+  /** 工序名：产生 / 沉淀 / 复用。 */
+  kicker: string;
   title: string;
   desc: string;
 }
 
-/**
- * 首页展示的块。
- *
- * `kind` 必须与 Registry 里真实注册的块一致 ——
- * `verify/landing.ts` 会逐个核对，写错（或块被删了）会红。
- * `desc` 是**给人看**的一句话，不等于块的 `description`（那是给模型看的）。
- *
- * `sample`（可选）：一张**真块**的围栏 JSON，形状与模型产出完全一致。
- * 有 sample 的卡片直接渲染注册表里的真渲染器——不放截图，截图会过期，
- * 真组件随主题换肤、随代码改进，永远不会。解析失败时渲染层降级回图标卡。
- */
-export interface BlockShowcase {
-  kind: string;
-  icon: LucideIcon;
+/** 知识织锦演示图的节点形态（与图谱页 /docs/graph 同一套口径）。 */
+export type WeaveKind = "synthesis" | "index" | "doc" | "draft";
+
+export interface WeaveDemoNode {
+  id: string;
   label: string;
-  desc: string;
-  sample?: string;
+  kind: WeaveKind;
+  /** 归一化坐标（0–1），手摆的布局比力导向稳。 */
+  x: number;
+  y: number;
 }
 
-/**
- * 给样例补上围栏。
- *
- * `parseBlocks` 解析的是**模型回复文本**：只有 ```` ```kind\n{json}\n``` ```` 
- * 这样的围栏才会被识别成块，裸 JSON 只会被当成 markdown——忘记围栏的
- * 表现是活卡静默变空（第一次真机验证就踩了），所以这一步收进一个函数，
- * 想漏都难。
- */
-const fence = (kind: string, json: string) => "```" + kind + "\n" + json + "\n```";
-
-export interface FlowStep {
-  icon: LucideIcon;
-  title: string;
-  desc: string;
+export interface WeaveDemoLink {
+  source: string;
+  target: string;
+  type: "cite" | "tag" | "similar";
 }
 
 export interface LandingContent {
-  header: { nav: { href: string; label: string }[]; cta: { href: string; label: string } };
+  header: {
+    nav: { href: string; label: string }[];
+    cta: { href: string; label: string };
+  };
   hero: {
     eyebrow: string;
     titleLines: string[];
     subtitle: string;
-    placeholder: string;
-    cta: string;
-    hint: string;
-    /** Hero 现场演示的预置问题：点一条就用内置 Provider 真流式播一遍。 */
-    demoPrompts: string[];
-    /** 演示面板的三种形态：流式对话 / 三维场景 / 体素小屋，顶栏可切换。 */
-    demoTabs: { stream: string; scene3d: string; voxel: string };
-    /** 3D 场景 tab 里预演的用户提问（同样走流式链路，先有问再有答）。 */
-    scene3dPrompt: string;
-    /** 切到 3D 场景时，面板底部的一句话说明。 */
-    scene3dHint: string;
-    /** 体素小屋 tab 里预演的用户提问。 */
-    voxelPrompt: string;
-    /** 切到体素小屋时，面板底部的一句话说明。 */
-    voxelHint: string;
+    primary: { href: string; label: string };
+    secondary: { href: string; label: string };
+    /** 画布下的一句眉题。 */
+    canvasCaption: string;
+    /** 画布旁的操作提示（告诉用户可以上手拨线）。 */
+    canvasHint: string;
   };
-  capabilities: Capability[];
-  blocks: { title: string; desc: string; items: BlockShowcase[] };
-  flow: { title: string; desc: string; steps: FlowStep[] };
+  steps: { title: string; desc: string; items: LandingStep[] };
+  weave: {
+    title: string;
+    desc: string;
+    hint: string;
+    cta: { href: string; label: string };
+    nodes: WeaveDemoNode[];
+    links: WeaveDemoLink[];
+  };
+  agent: {
+    kicker: string;
+    title: string;
+    desc: string;
+    points: Array<{ icon: LucideIcon; title: string; desc: string }>;
+  };
   registry: { label: string; aside: string; title: string; desc: string };
   cta: {
     title: string;
@@ -113,145 +101,131 @@ export interface LandingContent {
 
 export const landing = {
   header: {
-    // 顺序与侧边栏一致：对话（入口）→ 文档（成品）→ 任务台（Agent 整理）
+    // 顺序与左轨一致：对话（入口）→ 文档（成品）→ 图谱 → 任务台（Agent）
     nav: [
-      { href: "/c/new", label: "新对话" },
+      { href: "/c/new", label: "对话" },
       { href: "/docs", label: "文档" },
+      { href: "/docs/graph", label: "图谱" },
       { href: "/tasks", label: "任务台" },
     ],
     cta: { href: "/c/new", label: "开始" },
   },
 
   hero: {
-    eyebrow: "Loom 0.1 · 富渲染 · 富交互 · 扩展优先",
-    titleLines: ["把对话", "编织成任意界面。"],
+    eyebrow: "Loom · 本地自托管的个人智库",
+    titleLines: ["对话是纱线，", "知识是织出来的布。"],
     subtitle:
-      "AI 的回复不再是一段文本，而是一串类型化块——图表、表格、表单、示意图流式渲染出来，能点、能改、能定稿成文档。",
-    placeholder: "随便问点什么，看它当场织出来",
-    cta: "开始",
-    hint: "下面这段演示在浏览器里按真实节奏流式播放——文字逐字织出、块逐个成型，和对话页里真实模型走的是同一条渲染链路。",
-    demoPrompts: [
-      "现场织一张数据看板出来看看",
-      "把你的能力画成一张架构图",
-      "演示一遍：从一句话到定稿的文档",
-    ],
-    demoTabs: { stream: "流式渲染", scene3d: "3D 场景", voxel: "MC 小屋" },
-    scene3dPrompt: "把「编织」织成一幅三维场景看看",
-    scene3dHint:
-      "同一个块协议的另一种形态：AI 用一份声明式 JSON 描述结构与配色，three.js 按需加载、不进首包。",
-    voxelPrompt: "用方块搭一个 Minecraft 的经典村民小屋",
-    voxelHint:
-      "体素结构：小屋是十层字符画 + 图例声明，每个方块的位置由字符算出，棱角阴影由渲染器烘焙（voxel AO）。",
+      "聊散的结论、各处的上下文——在 Loom 里织一次就留着：回答定稿成文档，文档反哺 AI，越用越值钱。",
+    primary: { href: "/c/new", label: "开始对话" },
+    secondary: { href: "/docs/graph", label: "看看知识图谱" },
+    canvasCaption: "对话 · 文档 · 主题页 —— 一匹织出来的知识",
+    canvasHint: "指针放到经线上，拨一缕。",
   },
 
-  // 三栏：富渲染 / 富交互 / 可扩展 —— 对应项目现在真正的三条主线
-  capabilities: [
-    {
-      icon: Blocks,
-      title: "富渲染",
-      desc: "多类块流式调度：Markdown、白名单组件、图表、Canvas、表格、表单、三维场景。模型写围栏，服务端校验，渲染器各司其职。",
-    },
-    {
-      icon: MousePointerClick,
-      title: "富交互",
-      desc: "块不是死的：悬浮取值、点击追问、表格点表头排序、表单填完回传，还能就地改完直接回写这条消息。",
-    },
-    {
-      icon: Puzzle,
-      title: "可扩展",
-      desc: "块、模型、主题、工具都注册在运行时注册表里。丢一个文件进 src/extensions/，框架一行代码都不用改。",
-    },
-  ],
-
-  blocks: {
-    title: "块是这里的公民",
-    desc: "每一种块都有 Zod schema：它同时用于校验渲染、派生编辑表单、生成给模型看的示例——一处定义，三处生效。",
+  steps: {
+    title: "一块布是怎么织出来的",
+    desc: "三条主线对应三道织造工序——知识在 Loom 里也是这么一层层织起来的。",
     items: [
       {
-        kind: "chart",
-        icon: BarChart3,
-        label: "图表",
-        desc: "柱状 / 折线 / 饼图，悬浮取值，点击追问",
-        sample: fence(
-          "chart",
-          '{"kind":"chart","id":"wall-chart","chartType":"bar","title":"一周活跃会话","data":[{"周":"周一","会话":42},{"周":"周二","会话":58},{"周":"周三","会话":51},{"周":"周四","会话":73}],"xKey":"周","yKeys":["会话"]}',
-        ),
+        icon: MessageSquare,
+        kicker: "产生",
+        title: "对话是布料的出生方式",
+        desc: "AI 的回复不是一段文字，而是一串类型化块：图表、表格、表单、示意图流式织出，能看、能点、能改、能回问。",
       },
       {
-        kind: "canvas",
-        icon: Shapes,
-        label: "示意图",
-        desc: "自绘 SVG 的架构图与流程，比文字直观",
-        sample: fence(
-          "canvas",
-          '{"kind":"canvas","id":"wall-canvas","width":440,"height":120,"ops":[{"op":"rect","x":8,"y":36,"w":112,"h":48},{"op":"text","x":34,"y":66,"text":"输入","size":12},{"op":"arrow","x1":120,"y1":60,"x2":162,"y2":60},{"op":"rect","x":164,"y":36,"w":112,"h":48},{"op":"text","x":186,"y":66,"text":"块解析","size":12},{"op":"arrow","x1":276,"y1":60,"x2":318,"y2":60},{"op":"rect","x":320,"y":36,"w":112,"h":48},{"op":"text","x":342,"y":66,"text":"渲染","size":12},{"op":"text","x":8,"y":112,"text":"token 流 → 增量重组 → 按 kind 调度","size":11}]}',
-        ),
-      },
-      {
-        kind: "table",
-        icon: Table,
-        label: "表格",
-        desc: "点表头排序，点某一行接着问",
-        sample: fence(
-          "table",
-          '{"kind":"table","id":"wall-table","title":"接入方式","columns":["方式","成本","适用"],"data":[{"方式":"手写围栏","成本":"低","适用":"一次性"},{"方式":"工具产出","成本":"低","适用":"结构化"},{"方式":"外部数据","成本":"中","适用":"真实业务"}]}',
-        ),
-      },
-      {
-        kind: "form",
-        icon: ClipboardList,
-        label: "表单",
-        desc: "收集结构化输入，提交即作为下一轮输入",
-        sample: fence(
-          "form",
-          '{"kind":"form","id":"wall-form","title":"快速登记","fields":[{"key":"name","label":"怎么称呼","type":"text"},{"key":"focus","label":"最想看的","type":"choice","options":["富渲染","富交互","可扩展"]}],"submitLabel":"提交"}',
-        ),
-      },
-      {
-        kind: "markdown",
         icon: FileText,
-        label: "Markdown",
-        desc: "正文、代码块、表格与列表，默认形态",
-        sample:
-          '`canvas` 块由 **SVG 指令**组成，颜色走主题变量、随明暗换肤：\n\n```ts\nconst ops = [{ op: "rect", fill: "var(--canvas-node)" }]\n```',
+        kicker: "沉淀",
+        title: "好内容定稿成文档",
+        desc: "每条回答一键成稿。目录、标签、版本、检索、分享都以文档为边界——上下文从对话里来，但不困在对话里。",
       },
-      { kind: "component", icon: Boxes, label: "白名单组件", desc: "受控 React 组件，渲染前先过 schema" },
+      {
+        icon: Sparkles,
+        kicker: "复用",
+        title: "文档反哺 AI",
+        desc: "高频知识前置编译成主题页，长尾知识即时检索——RAG 管长尾、Wiki 管高频，同一段上下文只织一遍。",
+      },
     ],
   },
 
-  flow: {
-    title: "四步，从一句话到能用的界面",
-    desc: "整个过程都在对话里完成，不需要跳转到别的编辑器。",
-    steps: [
-      { icon: MessageSquare, title: "说出需求", desc: "像平常一样提问。要图、要表、要页面，直接说就行。" },
-      { icon: Sparkles, title: "AI 产出块", desc: "模型调工具填参数，围栏由服务端生成——不会写出坏 JSON。" },
-      { icon: MousePointerClick, title: "点着改", desc: "悬浮取值、点击追问、就地编辑回写，不用重聊一遍。" },
+  weave: {
+    title: "相关文档不是列表，是布面上连着的线",
+    desc: "引用、共同标签、语义相似——三种真实关联把文档织在一起。悬停一颗线头，看它连着谁。",
+    hint: "这里是演示数据；你自己的图谱，从第一篇文档开始生长。",
+    cta: { href: "/docs/graph", label: "打开我的知识图谱" },
+    // 手摆的演示布局：主题页居中外围，文档成簇，草稿挂在边上。
+    nodes: [
+      { id: "blocks", label: "块协议", kind: "synthesis", x: 0.3, y: 0.28 },
+      { id: "agent", label: "Agent 编排", kind: "synthesis", x: 0.72, y: 0.24 },
+      { id: "context", label: "上下文系统", kind: "index", x: 0.22, y: 0.64 },
+      { id: "stream", label: "流式渲染管线", kind: "doc", x: 0.46, y: 0.16 },
+      { id: "retrieval", label: "检索与切片", kind: "doc", x: 0.1, y: 0.48 },
+      { id: "write-path", label: "文档写路径", kind: "doc", x: 0.4, y: 0.72 },
+      { id: "permissions", label: "团队权限模型", kind: "doc", x: 0.6, y: 0.6 },
+      { id: "tasks", label: "任务与提案", kind: "doc", x: 0.88, y: 0.42 },
+      { id: "compile", label: "主题页编译", kind: "draft", x: 0.56, y: 0.4 },
+      { id: "visual", label: "织机视觉规范", kind: "draft", x: 0.82, y: 0.8 },
+    ],
+    links: [
+      { source: "context", target: "retrieval", type: "cite" },
+      { source: "blocks", target: "stream", type: "cite" },
+      { source: "agent", target: "tasks", type: "cite" },
+      { source: "agent", target: "compile", type: "tag" },
+      { source: "write-path", target: "permissions", type: "tag" },
+      { source: "tasks", target: "compile", type: "tag" },
+      { source: "compile", target: "write-path", type: "similar" },
+      { source: "visual", target: "blocks", type: "similar" },
+      { source: "tasks", target: "write-path", type: "similar" },
+      { source: "stream", target: "compile", type: "similar" },
+    ],
+  },
+
+  agent: {
+    kicker: "阶段六 · Agent 编排已就位",
+    title: "还有一台替你理线的织机",
+    desc: "后台的 Agent 不写正文、不碰定稿——它只递提案。你负责判断与签收，它负责把杂乱的线理顺。",
+    points: [
       {
-        icon: Share2,
-        title: "定稿与分享",
-        desc: "整段回答存成文档（可搜索、可继续写、可导出），发布成只读链接。",
+        icon: Inbox,
+        title: "收件箱整理",
+        desc: "散落的对话自动整理成草稿，只留下值得织的线头。",
+      },
+      {
+        icon: ListChecks,
+        title: "文档体检",
+        desc: "发现过期、断链与重复，提交低风险编辑提案，签收即生效。",
+      },
+      {
+        icon: Sunrise,
+        title: "每日简报",
+        desc: "每天早上递上一份库况：昨天织了什么、今天可以织什么。",
+      },
+      {
+        icon: Library,
+        title: "主题页编译",
+        desc: "标签聚出主题簇，把散落的文档编译成一篇主题页。",
       },
     ],
   },
 
   registry: {
     label: "运行时注册表",
-    aside: "本页的块样例与数字均实时取自注册表，没有一张截图、没有一个写死的数",
+    aside: "首页的数字实时取自注册表，没有一个是写死的",
     title: "由注册表驱动",
-    desc: "扩展包会声明需要的能力（网络 / 存储 / 工具 / 视觉），宿主缺哪个就在加载阶段降级，并说明原因——不会装了却静默失效。",
+    desc: "块、模型、主题、工具都注册在运行时注册表里。扩展包声明需要的能力（网络 / 存储 / 工具 / 视觉），宿主缺哪个就在加载阶段降级，并说明原因——不会装了却静默失效。",
   },
 
   cta: {
-    title: "从一个问题开始",
-    desc: "没配 Key 也能进演示模式，完整走一遍「块协议 → 流式渲染 → 定稿成文档」的链路。",
+    title: "从一句话开始织",
+    desc: "没配 Key 也能进演示模式：完整走一遍对话 → 文档 → 主题页的链路。",
     primary: { href: "/c/new", label: "开始对话" },
     secondary: { href: "/settings/extensions", label: "看看扩展" },
   },
 
   footer: {
-    tagline: "Loom · 把任意对话编织成任意界面。",
+    tagline: "Loom · 本地自托管的知识织机。",
     links: [
       { href: "/docs", label: "文档" },
+      { href: "/docs/graph", label: "图谱" },
       { href: "/c/new", label: "新对话" },
       { href: "/settings/extensions", label: "扩展管理" },
     ],

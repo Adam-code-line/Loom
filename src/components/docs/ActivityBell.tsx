@@ -16,7 +16,7 @@ import { Bell } from "lucide-react";
 
 interface ActivityItem {
   id: string;
-  type: "shared" | "revoke" | "comment" | "edit" | "mention" | "resolve";
+  type: "shared" | "revoke" | "comment" | "edit" | "mention" | "resolve" | "agent";
   documentId: string;
   actor: string;
   docTitle: string;
@@ -41,6 +41,8 @@ function typeLabel(item: ActivityItem): string {
       return `${item.actor} 编辑了 ${where}`;
     case "resolve":
       return `${item.actor} 处理了你在 ${where} 的评论`;
+    case "agent":
+      return `${item.actor} 的 Agent 在 ${where} 留下了建议`;
   }
 }
 
@@ -51,6 +53,7 @@ const TYPE_STYLES: Record<ActivityItem["type"], string> = {
   mention: "text-brand",
   edit: "text-foreground/80",
   resolve: "text-muted-foreground",
+  agent: "text-brand",
 };
 
 export function ActivityBell() {

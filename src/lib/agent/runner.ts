@@ -399,6 +399,92 @@ async function precompute(
     return { docs: docs.length, text: lines.join("\n") };
   }
 
+  if (kind === "daily_brief") {
+    // 每日简报（方案 §6.3）：变更扫描 + 待签收 + 收件箱 + 最近对话，全部确定性查询。
+    // 时间窗口默认 2 天——覆盖周末：周一早上也能看到周六日的变更（scope.sinceDays 可调）。
+    const sinceDays = scope.sinceDays ?? 2;
+    const since = new Date(Date.now() - sinceDays * 24 * 60 * 60 * 1000);
+    const [changedDocs, pendingByKind, inboxCount, conversations] = await Promise.all([
+      prisma.document.findMany({
+        where: { AND: [visible, { updatedAt: { gte: since } }] },
+        orderBy: { updatedAt: "desc" },
+        take: budget.maxDocs,
+        select: {
+          id: true,
+          title: true,
+          summary: true,
+          aiTags: true,
+          tags: true,
+          docKind: true,
+          inbox: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.agentProposal.groupBy({
+        by: ["kind"],
+        where: { ownerId, status: "pending" },
+        _count: { _all: true },
+      }),
+      prisma.document.count({ where: { AND: [visible, { inbox: true }] } }),
+      prisma.conversation.findMany({
+        where: { ownerId },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+        select: { title: true, updatedAt: true },
+      }),
+    ]);
+
+    const pendingTotal = pendingByKind.reduce((sum, row) => sum + row._count._all, 0);
+    // 日期由服务端注入：模型不知道"今天"是哪天，不注入就会把标题日期写错
+    // （A3 冒烟实测：空库日模型把标题写成了昨天）。
+    const now = new Date();
+    const todayLabel = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+      now.getDate(),
+    ).padStart(2, "0")}`;
+    const lines: string[] = [
+      `【今日简报素材】今天：${todayLabel}（标题日期就用它）；窗口：近 ${sinceDays} 天（自 ${since
+        .toISOString()
+        .slice(0, 10)} 起）`,
+    ];
+    if (changedDocs.length === 0) {
+      lines.push(
+        "变更文档：0 篇——素材为空时正文如实写「今天没有新的上下文」，不要编造任何文档或问题。",
+      );
+    } else {
+      lines.push(
+        `变更文档：${changedDocs.length} 篇（按最近更新）`,
+        "docId | 标题 | 更新时间 | 类型 | 人工标签 | AI 标签 | 摘要",
+        ...changedDocs.map((d) => {
+          const tags = parseTags(d.tags).join(",") || "—";
+          const aiTags = parseTags(d.aiTags).join(",") || "—";
+          const summary = d.summary
+            ? d.summary.replace(/\s+/g, " ").slice(0, 120)
+            : "（暂无摘要）";
+          return `${d.id} | ${d.title} | ${d.updatedAt.toISOString().slice(0, 10)} | ${
+            d.docKind || "未分类"
+          }${d.inbox ? "（草稿）" : ""} | ${tags} | ${aiTags} | ${summary}`;
+        }),
+      );
+    }
+    lines.push(
+      "",
+      pendingTotal === 0
+        ? "待签收提案：0 条"
+        : `待签收提案：${pendingTotal} 条（${pendingByKind
+            .map((row) => `${row.kind}=${row._count._all}`)
+            .join(" ")}）`,
+      `收件箱草稿：${inboxCount} 篇`,
+    );
+    if (conversations.length > 0) {
+      lines.push(
+        `最近对话：${conversations
+          .map((c) => `《${c.title}》（${c.updatedAt.toISOString().slice(0, 10)}）`)
+          .join(" / ")}`,
+      );
+    }
+    return { docs: changedDocs.length, text: lines.join("\n") };
+  }
+
   const [total, inbox] = await Promise.all([
     prisma.document.count({
       where: { AND: [visible, ...(scope.inboxOnly ? [{ inbox: true }] : [])] },

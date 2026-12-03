@@ -2,10 +2,12 @@ import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { ProposalReview, type PendingProposalView } from "@/components/tasks/ProposalReview";
+import { SuggestionBar, type TaskSuggestion } from "@/components/tasks/SuggestionBar";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
 import { TaskComposer } from "@/components/tasks/TaskComposer";
 import { prisma } from "@/lib/db";
+import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { diffLines, diffStats } from "@/lib/documents/diff";
 import { folderPath } from "@/lib/documents/folders";
@@ -42,6 +44,8 @@ import {
 export const dynamic = "force-dynamic";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const INBOX_SUGGEST_MIN = 5;
+const SHELL_TOPIC_SUGGEST_MIN = 3;
 
 const STATUS_LABELS: Record<string, string> = {
   queued: "排队中",
@@ -76,7 +80,7 @@ export default async function TasksPage() {
     redirect(`/login?next=${encodeURIComponent("/tasks")}`);
   }
 
-  const [pendingRows, tasks, inboxCount, folderRows, reviewedWeek, pendingByTask] =
+  const [pendingRows, tasks, inboxCount, folderRows, reviewedWeek, pendingByTask, lastLint, shellTopics] =
     await Promise.all([
       prisma.agentProposal.findMany({
         where: { ownerId: user.id, status: "pending" },
@@ -102,6 +106,23 @@ export default async function TasksPage() {
         by: ["taskId"],
         where: { ownerId: user.id, status: "pending" },
         _count: { _all: true },
+      }),
+      // 建议条信号②：上次体检（跑完产提案的都算）。
+      prisma.agentTask.findFirst({
+        where: {
+          ownerId: user.id,
+          kind: "lint_audit",
+          status: { in: ["done", "awaiting_review"] },
+        },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      }),
+      // 建议条信号③：空壳主题页（synthesis 且来源 ≤1）——sourceDocIds 是 JSON
+      // 字符串列，SQL 里没法数元素，取候选集后在 JS 里过滤（封顶 500）。
+      prisma.document.findMany({
+        where: { ownerId: user.id, docKind: "synthesis", inbox: false },
+        select: { sourceDocIds: true },
+        take: 500,
       }),
     ]);
 
@@ -232,6 +253,36 @@ export default async function TasksPage() {
   const acceptedTotal = reviewedWeek.find((row) => row.status === "accepted")?._count._all ?? 0;
   const weekRate = reviewedTotal > 0 ? Math.round((acceptedTotal / reviewedTotal) * 100) : null;
 
+  // 建议条（方案 §11，A3）：三个信号现算，不在后台维护一张待办表。
+  const suggestions: TaskSuggestion[] = [];
+  if (inboxCount >= INBOX_SUGGEST_MIN) {
+    suggestions.push({
+      kind: "inbox_triage",
+      label: `收件箱积了 ${inboxCount} 份草稿`,
+      hint: "让 Agent 为草稿建议标签与目录，产出提案等你签收",
+    });
+  }
+  const lintAgeDays = lastLint
+    ? Math.floor((Date.now() - lastLint.createdAt.getTime()) / (24 * 60 * 60 * 1000))
+    : null;
+  if (lintAgeDays === null || lintAgeDays > 7) {
+    suggestions.push({
+      kind: "lint_audit",
+      label: lintAgeDays === null ? "还没有跑过体检" : `距上次体检已 ${lintAgeDays} 天`,
+      hint: "六类规则全库扫描，产出体检报告与修复提案",
+    });
+  }
+  const shellTopicCount = shellTopics.filter(
+    (doc) => parseStringArray(doc.sourceDocIds).length <= 1,
+  ).length;
+  if (shellTopicCount >= SHELL_TOPIC_SUGGEST_MIN) {
+    suggestions.push({
+      kind: "lint_audit",
+      label: `${shellTopicCount} 个主题页缺来源`,
+      hint: "体检会把这些空壳主题列进报告，并给出补链建议",
+    });
+  }
+
   return (
     <div className="min-h-screen bg-transparent">
       <AppHeader
@@ -266,6 +317,12 @@ export default async function TasksPage() {
             hint={hasRunning ? "每 5s 自动刷新" : "空闲"}
           />
         </div>
+
+        {suggestions.length > 0 ? (
+          <div className="mt-4">
+            <SuggestionBar suggestions={suggestions} />
+          </div>
+        ) : null}
 
         <div className="mt-6">
           <TaskComposer inboxCount={inboxCount} />

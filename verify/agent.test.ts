@@ -1,11 +1,11 @@
 /**
- * Agent 编排回归（docs/Agent编排方案.md §13，A0 + A1 + A2）。
+ * Agent 编排回归（docs/Agent编排方案.md §13，A0 + A1 + A2 + A3）。
  *
  * 只测纯函数与提示词契约（verify 不拉数据库、不调模型）：
  * 预算表、scope 解析、租约判定、工具子集隔离、提案负载 schema、标签合并、
- * 相关主题段合并、提示词注入防护、事件级别。
- * 走真库的路径（queue / runner / worker / review）用 `pnpm agent:smoke` /
- * `pnpm agent:a2` 实测。
+ * 相关主题段合并、调度判定（时刻 / 去重 / 周一限定）、提示词注入防护、事件级别。
+ * 走真库的路径（queue / runner / worker / review / 调度扇出）用 `pnpm agent:smoke` /
+ * `pnpm agent:a2` / `pnpm agent:a3` 实测。
  */
 
 import {
@@ -43,6 +43,15 @@ import {
 } from "../src/lib/agent/prompts";
 import { outlineOf } from "../src/lib/agent/tools";
 import {
+  DEFAULT_BRIEF_AT,
+  DEFAULT_LINT_AT,
+  dueSchedules,
+  parseHhMm,
+  schedulerConfig,
+  startOfDay,
+  startOfWeek,
+} from "../src/lib/agent/scheduler";
+import {
   installSink,
   logEvent,
   resetSink,
@@ -62,11 +71,13 @@ check(
 );
 
 check(
-  "A2 实现了 custom + inbox_triage + lint_audit（其余 kind 允许建、runner 诚实失败）",
-  IMPLEMENTED_KINDS.length === 3 &&
+  "A3 实现了 custom + inbox_triage + lint_audit + daily_brief（wiki_compile 仍诚实失败）",
+  IMPLEMENTED_KINDS.length === 4 &&
     IMPLEMENTED_KINDS.includes("custom") &&
     IMPLEMENTED_KINDS.includes("inbox_triage") &&
-    IMPLEMENTED_KINDS.includes("lint_audit"),
+    IMPLEMENTED_KINDS.includes("lint_audit") &&
+    IMPLEMENTED_KINDS.includes("daily_brief") &&
+    !IMPLEMENTED_KINDS.includes("wiki_compile"),
   JSON.stringify(IMPLEMENTED_KINDS),
 );
 
@@ -128,6 +139,24 @@ check(
 );
 
 check(
+  "daily_brief 的工具子集只写新文档（propose_new_doc），不改任何已有文档",
+  (() => {
+    const subset = TOOLS_BY_KIND.daily_brief ?? [];
+    return (
+      subset.includes("list_docs") &&
+      subset.includes("read_doc") &&
+      subset.includes("propose_new_doc") &&
+      subset.includes(FINISH_TOOL) &&
+      !subset.includes("propose_edit") &&
+      !subset.includes("propose_links") &&
+      !subset.includes("propose_tags") &&
+      !subset.includes("propose_move")
+    );
+  })(),
+  JSON.stringify(TOOLS_BY_KIND.daily_brief),
+);
+
+check(
   "批量签收只放开低风险两类（new_doc 必须逐条预览，拍板②）",
   LOW_RISK_PROPOSAL_KINDS.length === 2 &&
     LOW_RISK_PROPOSAL_KINDS.includes("tag_suggestions") &&
@@ -143,11 +172,13 @@ check(
 );
 
 check(
-  "DEFAULT_GOALS：模板 kind（inbox_triage / lint_audit）有默认目标，custom 必须自己写",
+  "DEFAULT_GOALS：模板 kind（inbox_triage / lint_audit / daily_brief）有默认目标，custom 必须自己写",
   typeof DEFAULT_GOALS.inbox_triage === "string" &&
     DEFAULT_GOALS.inbox_triage.length > 10 &&
     typeof DEFAULT_GOALS.lint_audit === "string" &&
     DEFAULT_GOALS.lint_audit.length > 10 &&
+    typeof DEFAULT_GOALS.daily_brief === "string" &&
+    DEFAULT_GOALS.daily_brief.includes("今日上下文") &&
     DEFAULT_GOALS.custom === undefined,
 );
 
@@ -480,10 +511,11 @@ check(
 );
 
 check(
-  "kindGuide：已实现的三个 kind 都有玩法说明，未实现的没有",
+  "kindGuide：已实现的四个 kind 都有玩法说明，未实现的没有",
   (() => {
     const triage = kindGuide("inbox_triage");
     const lint = kindGuide("lint_audit");
+    const brief = kindGuide("daily_brief");
     return (
       kindGuide("custom") !== null &&
       triage !== null &&
@@ -492,11 +524,127 @@ check(
       lint !== null &&
       lint.includes("体检报告") &&
       lint.includes("propose_edit") &&
-      kindGuide("daily_brief") === null &&
+      brief !== null &&
+      brief.includes("今日上下文") &&
+      brief.includes("不要编造") &&
+      brief.includes("不要重新全面扫描") &&
       kindGuide("wiki_compile") === null
     );
   })(),
 );
+
+/* ── 6.5 定时调度（A3：时刻解析 / 去重 / 周一限定） ───────────── */
+
+check(
+  "parseHhMm：标准与单数字小时都能解析，坏值回退 fallback",
+  parseHhMm("08:00", "09:00") === 480 &&
+    parseHhMm(" 8:05 ", "09:00") === 485 &&
+    parseHhMm("23:59", "09:00") === 23 * 60 + 59 &&
+    parseHhMm("24:00", "09:00") === 540 &&
+    parseHhMm("8点", "09:00") === 540 &&
+    parseHhMm(undefined, DEFAULT_BRIEF_AT) === 480 &&
+    parseHhMm(undefined, DEFAULT_LINT_AT) === 540,
+);
+
+check(
+  "schedulerConfig：默认关，LOOM_AGENT_AUTO=1 才启用；时刻可从环境覆盖",
+  (() => {
+    const off = schedulerConfig({});
+    const on = schedulerConfig({
+      LOOM_AGENT_AUTO: "1",
+      LOOM_BRIEF_AT: "07:30",
+    });
+    return (
+      off.enabled === false &&
+      off.briefAt === 480 &&
+      off.lintAt === 540 &&
+      on.enabled === true &&
+      on.briefAt === 450 &&
+      on.lintAt === 540
+    );
+  })(),
+);
+
+check(
+  "startOfDay / startOfWeek：本地零点；周日归到上一个周一",
+  (() => {
+    const thu = new Date(2026, 11, 3, 15, 30); // 2026-12-03 周四
+    const sun = new Date(2026, 11, 6, 10, 0); // 2026-12-06 周日
+    const day = startOfDay(thu);
+    const weekThu = startOfWeek(thu);
+    const weekSun = startOfWeek(sun);
+    return (
+      day.getDate() === 3 &&
+      day.getHours() === 0 &&
+      day.getMinutes() === 0 &&
+      weekThu.getDate() === 30 && // 2026-11-30 周一
+      weekThu.getMonth() === 10 &&
+      weekSun.getDate() === 30 &&
+      weekSun.getMonth() === 10
+    );
+  })(),
+);
+
+{
+  const enabled = { enabled: true, briefAt: 480, lintAt: 540 };
+  const disabled = { ...enabled, enabled: false };
+  const none = { daily_brief: null, lint_audit: null };
+  const thuMorning = new Date(2026, 11, 3, 7, 59); // 周四 07:59，未到简报时刻
+  const thuDay = new Date(2026, 11, 3, 9, 0); // 周四 09:00
+  const monDay = new Date(2026, 11, 7, 9, 30); // 2026-12-07 周一 09:30
+
+  check(
+    "dueSchedules：开关关 / 未到时刻 → 什么都不触发",
+    dueSchedules(thuMorning, enabled, none).length === 0 &&
+      dueSchedules(thuDay, disabled, none).length === 0,
+  );
+
+  check(
+    "dueSchedules：周四 09:00 只触发简报（体检仅周一），当天没跑过才触发",
+    (() => {
+      const fired = dueSchedules(thuDay, enabled, none);
+      const again = dueSchedules(thuDay, enabled, {
+        daily_brief: new Date(2026, 11, 3, 8, 0), // 今天已建过
+        lint_audit: null,
+      });
+      return (
+        fired.length === 1 &&
+        fired[0].kind === "daily_brief" &&
+        again.length === 0
+      );
+    })(),
+  );
+
+  check(
+    "dueSchedules：周一 09:30 简报 + 体检都到期；本周建过的体检不重复",
+    (() => {
+      const fired = dueSchedules(monDay, enabled, none);
+      const lintDone = dueSchedules(monDay, enabled, {
+        daily_brief: new Date(2026, 11, 7, 8, 1),
+        lint_audit: new Date(2026, 11, 7, 9, 1), // 本周一早跑过
+      });
+      const lastWeek = dueSchedules(monDay, enabled, {
+        daily_brief: null,
+        lint_audit: new Date(2026, 10, 30, 9, 1), // 上周一：不算本周
+      });
+      return (
+        fired.length === 2 &&
+        fired.some((f) => f.kind === "daily_brief") &&
+        fired.some((f) => f.kind === "lint_audit") &&
+        lintDone.length === 0 &&
+        lastWeek.some((f) => f.kind === "lint_audit")
+      );
+    })(),
+  );
+
+  check(
+    "dueSchedules：周中不补体检；简报过了时刻当天补发（服务晚启动也出简报）",
+    (() => {
+      const midweek = dueSchedules(new Date(2026, 11, 2, 10, 0), enabled, none);
+      return midweek.length === 1 && midweek[0].kind === "daily_brief";
+    })(),
+  );
+}
 
 /* ── 7. outlineOf（read_doc 的纯函数核心） ──────────────────── */
 
@@ -531,6 +679,7 @@ check(
     logEvent("agent.proposal.accepted", { kind: "move" });
     logEvent("agent.proposal.rejected", { kind: "new_doc" });
     logEvent("agent.task.canceled", { taskId: "abcd1234" });
+    logEvent("agent.schedule.fired", { kind: "daily_brief" });
   } finally {
     resetSink();
   }
@@ -547,7 +696,8 @@ check(
       byLevel("agent.proposal.stale", "warn") &&
       byLevel("agent.proposal.accepted", "debug") &&
       byLevel("agent.proposal.rejected", "debug") &&
-      byLevel("agent.task.canceled", "debug"),
+      byLevel("agent.task.canceled", "debug") &&
+      byLevel("agent.schedule.fired", "debug"),
     records.map((r) => `${r.event}:${r.level}`).join(" "),
   );
 }

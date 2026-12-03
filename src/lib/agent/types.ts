@@ -27,7 +27,12 @@ export function isTaskKind(value: unknown): value is TaskKind {
  * 未实现的 kind 允许建任务但 runner 会诚实失败（kind_not_implemented），
  * 不做"假装跑一下"的假完成。
  */
-export const IMPLEMENTED_KINDS: readonly TaskKind[] = ["custom", "inbox_triage", "lint_audit"];
+export const IMPLEMENTED_KINDS: readonly TaskKind[] = [
+  "custom",
+  "inbox_triage",
+  "lint_audit",
+  "daily_brief",
+];
 
 export function isImplementedKind(kind: TaskKind): boolean {
   return IMPLEMENTED_KINDS.includes(kind);
@@ -48,6 +53,8 @@ export const DEFAULT_GOALS: Partial<Record<TaskKind, string>> = {
     "整理我的收件箱草稿：为每篇建议标签与目录，必要时提出归并；跨篇重复只在总结里提示，不要自动合并。",
   lint_audit:
     "体检我的知识库：按服务端给出的问题清单写一份体检报告，并为高置信问题提出修复提案（标签/目录/正文/双链）。",
+  daily_brief:
+    "生成今天的《今日上下文》：按服务端给出的素材整理最近值得关注的变更、待决问题与建议动作，编不出内容就如实说明。",
 };
 
 export const TASK_STATUSES = [
@@ -217,6 +224,8 @@ export const TOOLS_BY_KIND: Partial<Record<TaskKind, readonly string[]>> = {
     "propose_edit",
     "finish_task",
   ],
+  // 简报只写"今天的上下文"这一篇新文档，不改任何已有文档（方案 §6.3）。
+  daily_brief: ["list_docs", "read_doc", "propose_new_doc", "finish_task"],
 };
 
 /** 提案 kind 的中文名（任务台 / 文档页提案条共用；纯常量，客户端可 import）。 */

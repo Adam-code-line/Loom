@@ -2,6 +2,7 @@ import { ensureExtensions } from "@/lib/extensions/loader";
 
 import { claimNextTask, requeueStaleTasks } from "./queue";
 import { runAgentTask } from "./runner";
+import { startScheduler, stopScheduler } from "./scheduler";
 
 /**
  * Agent worker（docs/Agent编排方案.md §5.2，A0）。
@@ -36,6 +37,8 @@ export function startAgentWorker(): void {
   const state: WorkerState = { stopped: false };
   globalThis.__loomAgentWorker = state;
   ensureExtensions();
+  // 定时调度与 worker 同生命周期（方案 §8，A3）：开关关着时它是空操作。
+  startScheduler();
   void loop(state);
 }
 
@@ -43,6 +46,7 @@ export function startAgentWorker(): void {
 export function stopAgentWorker(): void {
   const state = globalThis.__loomAgentWorker;
   if (state) state.stopped = true;
+  stopScheduler();
 }
 
 async function loop(state: WorkerState): Promise<void> {

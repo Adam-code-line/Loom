@@ -36,7 +36,7 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 
 六阶段路线：一、富渲染对话 ✅ → 二、文档载体 ✅ → 三、自托管底座 🔶（登录/隔离/演示已落地）→
 四、上下文语义 ✅（P0–P2 + 智库 P0–P3）→ 五、团队协作 🔶（P0 共享 ACL + P1 评论/活动流）→
-六、Agent 编排 🔶（A0–A2 已实施 2026-12-03：任务模型 + worker + 收件箱整理 + 任务台 + 文档体检与编辑提案签收；方案见 `docs/Agent编排方案.md`）。
+六、Agent 编排 🔶（A0–A3 已实施 2026-12-03：任务模型 + worker + 收件箱整理 + 任务台 + 文档体检与编辑提案签收 + 每日简报与调度；方案见 `docs/Agent编排方案.md`）。
 
 最重要的四条规矩（违反了会出真故障）：
 
@@ -66,7 +66,7 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例（`artifacts/store.ts` 等）不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1137 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1145 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -106,7 +106,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，1137 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 20s，1145 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 
@@ -115,6 +115,9 @@ pnpm agent:worker            # worker 独立进程（生产形态；dev 默认�
 pnpm agent:smoke [--wait]    # 冒烟：建一条 custom 任务，--wait 等终态（需 worker 在跑）
 pnpm agent:a1                # A1 端到端验收：种子 10 草稿 → 整理 → 签收 → 验证 → 清理（自带执行，不依赖 worker）
 pnpm agent:a2                # A2 端到端验收：种子 3 篇问题文档 → 体检 → 签收 → stale → 清理（自带执行）
+pnpm agent:a3                # A3 端到端验收：调度开关 → 定时建简报 → 空库不编造 → 转正 → 活动流（自带执行）
+# 定时调度默认关：LOOM_AGENT_AUTO=1 才启用；LOOM_BRIEF_AT（默认 08:00）/
+# LOOM_LINT_AT（默认 09:00，周一）调时刻
 ```
 
 数据库是**Docker 容器**（`loom-db`，`docker compose up -d` 启动，`restart: unless-stopped` 开机自启，
@@ -214,7 +217,7 @@ src/
 │   ├── blocks/                  工件白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text）
 │   ├── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
 │   ├── docs/                    DocEditor（写视图：插入块 / 源码模式 / 自动保存 / 删块撤销）/ DocBlock / useDocumentEditor（防抖 + 冲突 + reset）/ DocHistory（版本抽屉 + diff）/ DocShare（发布 + 复制链接）/ DocProposalStrip（本页待签收提案条）/ FolderTree / TagEditor / DocRowActions（置顶 + 移动）/ DocList / DocTitle / DocActions
-│   ├── tasks/                   TaskComposer（模板卡 + 自定义目标）/ ProposalReview（逐条预览 + 低风险批量）/ TaskAutoRefresh（5s）/ TaskCancelButton
+│   ├── tasks/                   TaskComposer（模板卡 + 自定义目标）/ SuggestionBar（建议条·现算）/ ProposalReview（逐条预览 + 低风险批量）/ TaskAutoRefresh（5s）/ TaskCancelButton
 │   ├── mascot/                  MascotDock（右下角鲁姆：状态换图 / 拖拽 / 专注 / 隐藏）
 │   ├── settings/                MascotPanel 等设置面板
 │   └── providers/               QueryProvider（Query + devtools + IndexedDB 持久化）
@@ -224,7 +227,7 @@ src/
 │   ├── extensions/              ★ 扩展机制核心：registry / loader / builtins / types
 │   ├── llm/                     Provider 接口 + SSE 解析 + 各家适配 + 工厂
 │   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt（八节，按需拼装）/ block-catalog（页面积木 + 组件两级清单）/ block-examples（示例生成 + 意图规则 + BM25 词法检索） / builtin-tools（emit_*）/ tool-gate（网关不认 tools 的进程内记忆）
-│   ├── agent/                   ★ Agent 任务（阶段六 A0+A1）：types(预算/租约/工具子集) / queue / runner / prompts / tools / model / worker / proposals(负载 schema + 建提案) / review(签收：抢占→落库→stale)——任务工具不入全局注册表，见 docs/Agent编排方案.md §十三
+│   ├── agent/                   ★ Agent 任务（阶段六 A0–A3）：types(预算/租约/工具子集) / queue / runner / prompts / tools / model / worker / scheduler(定时·默认关) / proposals(负载 schema + 建提案) / review(签收：抢占→落库→stale)——任务工具不入全局注册表，见 docs/Agent编排方案.md §十三
 │   ├── observability.ts         ★ 结构化事件日志门面层（logEvent / logEventOnce / installSink），排查静默失效的唯一抓手
 │   ├── observability-node.ts    服务端：把 AsyncLocalStorage 注册进门面层（turn 上下文）
 │   ├── observability-pino.ts    服务端输出层：pino + redact + 落盘（只在 instrumentation 里 import）
@@ -615,8 +618,8 @@ Prisma CLI 只读 `.env`，不读 `.env.local`（那是 Next 的约定）。放�
 六阶段路线见 README「项目方向」——一（富渲染对话）、二（文档载体）、
 四（上下文语义 P0–P2）已完成，三（自托管底座）登录/隔离/演示部署已落地，
 五（团队协作）**P0 共享 ACL + P1 评论/活动流已实施**（见 `docs/团队协作方案.md`，
-presence 与实时同编未做），六（Agent 编排）**A0–A2 已实施**（任务模型 / worker /
-收件箱整理 + 任务台 / 文档体检与编辑提案签收，2026-12-03；A3 起做每日简报与调度）
+presence 与实时同编未做），六（Agent 编排）**A0–A3 已实施**（任务模型 / worker /
+收件箱整理 + 任务台 / 文档体检与编辑提案签收 / 每日简报 + 调度，2026-12-03；A4 起做主题页编译）
 （`docs/Agent编排方案.md`：指令下发 / 提案签收 / 收件箱整理 / 体检 / 简报 / 主题页编译）。
 智库能力层 P0–P3 与感知层四阶段均已实施（`docs/智库实施方案.md`、`docs/智库可感知方案.md`）。
 新功能先过三条理念，再对号入座，别跳步。
@@ -687,7 +690,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/智库理念与LLM-Wiki融合.md` | **三条产品理念的权威出处 + LLM Wiki 方向**（前置编译/长效沉淀/动态迭代/零检索查询，与现有 RAG 互补：RAG 管长尾、Wiki 管高频，§五 五操作与 Loom 对位、§七 落地路径、§八 已拍板决策）。做 AI 整理归档/主题页/文档相关联功能前必读 |
 | `docs/智库实施方案.md` | **智库能力层 P0–P3（已实施）**：主题页/索引页 docKind、QUERY 三级注入、`wiki_upsert` 整理进 Inbox、SAVE 段落去重并入、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱。动 `src/lib/wiki/*`、source 块、docKind 前必读 |
 | `docs/智库可感知方案.md` | **感知层四阶段（已实施）**：模板卡/状态行/演示种子、知识图谱 2D/3D、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入。动 `/docs/graph`、整理状态帧、导入管线前必读 |
-| `docs/Agent编排方案.md` | **阶段六方案（A0–A2 已实施 2026-12-03）**：Agent 任务（指令）/ 提案 / 签收三层；`AgentTask`+`AgentProposal` 数据模型、worker 运行时、KB 工具面、四类任务（收件箱整理/体检/简报/主题页编译）、调度与预算、开源参考。**Agent 永不直接改定稿文档，只产提案**；§十三有 A0–A2 实施记录、验收数据与偏差清单 |
+| `docs/Agent编排方案.md` | **阶段六方案（A0–A3 已实施 2026-12-03）**：Agent 任务（指令）/ 提案 / 签收三层；`AgentTask`+`AgentProposal` 数据模型、worker 运行时、KB 工具面、四类任务（收件箱整理/体检/简报/主题页编译）、调度与预算、开源参考。**Agent 永不直接改定稿文档，只产提案**；§十三有 A0–A3 实施记录、验收数据与偏差清单 |
 | `docs/文档编辑器升级方案.md` | **动文档编辑面（DocEditor/源码模式/保存撤销）前必读**：P0 撤销与保存体感、P1 slash/拖拽、P2 BlockNote 换编辑面（markdown 单一事实来源不动，拍板记录与往返无损验收在内）；**方案未实施** |
 | `docs/块编辑方案.md` | **动块编辑/编辑表单前必读**：可编辑面（editSchema，"编辑面板给意图，追问给结构"）、保存 safeParse + diff + editValidate 兜底、面板锚定浮层与 panel-pop 动画、canvas 图元点选高亮与正交字段列表（P0–P2 已实施） |
 | `docs/块个性化定制方案.md` | 动块取色/默认值/偏好注入前先看（**方案未实施**）：BlockPrefs 模型、applyBlockDefaults 渲染合并、生成注入与快照冻结；含与用户个性化系统的合流点清单 |

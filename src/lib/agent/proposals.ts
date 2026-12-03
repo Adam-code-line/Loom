@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { prisma } from "@/lib/db";
+import { notifyActivity } from "@/lib/documents/activity";
 import { appendSection } from "@/lib/documents/compose";
 import { logEvent } from "@/lib/observability";
 
@@ -219,6 +220,9 @@ export interface CreateProposalInput {
  * 同一文档同一 kind 的旧 pending 提案先标 superseded（方案 §九-5：
  * "同一文档的 pending edit 提案只留最新"）——新提案基于更新的上下文，
  * 旧提案再签收大概率是错的，留着只会让人签两遍。
+ *
+ * 目标是**别人共享给我的文档**时，顺带写一条 type=agent 的活动流告知
+ * 文档所有者（方案 §11 活动流合流："看到的是他的 Agent 在替我干活"）。
  */
 export async function createAgentProposal(
   input: CreateProposalInput,
@@ -226,6 +230,14 @@ export async function createAgentProposal(
   if (input.kind !== "new_doc" && !input.targetDocId) {
     throw new Error(`${input.kind} 提案必须带 targetDocId`);
   }
+
+  // 目标文档所有者：与下面的 supersede 合并成两次查询必须分开（updateMany 拿不到 ownerId）。
+  const targetDoc = input.targetDocId
+    ? await prisma.document.findUnique({
+        where: { id: input.targetDocId },
+        select: { ownerId: true },
+      })
+    : null;
 
   if (input.targetDocId) {
     await prisma.agentProposal.updateMany({
@@ -252,6 +264,17 @@ export async function createAgentProposal(
     },
     select: { id: true },
   });
+
+  // 活动流合流：只对"别人的文档"通知所有者；自己的文档不吵自己。
+  if (input.targetDocId && targetDoc && targetDoc.ownerId !== input.ownerId) {
+    await notifyActivity({
+      type: "agent",
+      documentId: input.targetDocId,
+      actorId: input.ownerId,
+      targetId: targetDoc.ownerId,
+      payload: { kind: input.kind },
+    });
+  }
 
   logEvent("agent.proposal.created", {
     kind: input.kind,

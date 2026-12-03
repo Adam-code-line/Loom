@@ -15,7 +15,8 @@ import { maybeSendDigestEmail } from "@/lib/documents/email-digest";
  *   - 活动行随文档删除级联消失，无清理负担。
  */
 
-export type ActivityType = "shared" | "revoke" | "comment" | "edit" | "mention" | "resolve";
+export type ActivityType =
+  "shared" | "revoke" | "comment" | "edit" | "mention" | "resolve" | "agent";
 
 export interface NotifyInput {
   type: ActivityType;

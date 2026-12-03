@@ -57,6 +57,7 @@ model User {
   artifacts     Artifact[]
   folders       Folder[]
   modelConfigs  ModelConfig[]
+  agentTasks    AgentTask[]
 }
 
 model Session {
@@ -578,4 +579,74 @@ model Extension {
   updatedAt   DateTime @updatedAt
 
   @@unique([kind, name])
+}
+
+/// Agent 任务：一次"指令"的执行记录（docs/Agent编排方案.md §4.1，A0）。
+///
+/// 与对话的分工：对话是同步的一问一答（挂在 SSE 请求生命周期上）；
+/// 任务可异步、可批、有范围与预算，产出以 AgentProposal 待签收。
+/// 状态机：queued → running → awaiting_review（有提案）/ done（无提案）→ 终态；
+/// failed / canceled 为异常终态。`scope` / `budget` / `output` 都是 JSON 字符串，
+/// 遵守本文件开头的约束 #2。
+model AgentTask {
+  id          String   @id @default(cuid())
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// inbox_triage | lint_audit | daily_brief | wiki_compile | custom
+  kind        String
+  /// 用户原始指令（自然语言），给提示词与审计用
+  goal        String
+  /// 作用域：{ folderId?, tag?, docIds?, inboxOnly?, sinceDays? } 的 JSON
+  scope       String   @default("{}")
+  /// 预算：{ maxDocs, maxSteps, maxTokens, timeoutMs } 的 JSON
+  budget      String   @default("{}")
+  /// queued | running | awaiting_review | done | failed | canceled
+  status      String   @default("queued")
+  /// manual | schedule | signal
+  trigger     String   @default("manual")
+  providerId  String
+  modelId     String
+  /// 结果摘要与统计：{ summary, stats: { steps, tokens, ms } } 的 JSON
+  output      String   @default("{}")
+  error       String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  proposals   AgentProposal[]
+
+  @@index([ownerId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+/// Agent 提案：一条待签收的变更意图（docs/Agent编排方案.md §4.2）。
+///
+/// 与 DocumentRevision 的分工：revision 是"已经发生"的快照，pending 提案是
+/// "尚未发生"的意图——混表会让版本抽屉出现没生效的版本。接受动作才走既有
+/// 写路径（createDoc / PATCH 409 协议 / appendSection），提案本身不写正文。
+/// baseUpdatedAt 用 BigInt 存毫秒时间戳（与 PATCH 409 同口径），接受时先比对。
+model AgentProposal {
+  id           String    @id @default(cuid())
+  taskId       String
+  task         AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  ownerId      String
+  /// new_doc | edit_doc | tag_suggestions | link_suggestions | move
+  kind         String
+  /// 目标文档（new_doc 为空；accept 后回填 appliedDocId）
+  targetDocId  String?
+  /// edit_doc 的并发依据（提案生成时的文档 updatedAt 毫秒数）
+  baseUpdatedAt BigInt?
+  /// 提案负载 JSON：正文 / 标签集 / 链接列表 / folderId
+  payload      String    @default("{}")
+  /// 一句话说明"为什么提这个"
+  rationale    String    @default("")
+  /// pending | accepted | rejected | stale | superseded
+  status       String    @default("pending")
+  /// accept 后实际落库的文档
+  appliedDocId String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([taskId])
+  @@index([ownerId, status, createdAt])
 }

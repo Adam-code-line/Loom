@@ -496,6 +496,22 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 - 手工插一条任务能跑通：预计算 → 循环 → finish_task → 提案落库 → 事件可查。
 - **验收**：造一个 `custom` 任务（goal="列一下我的文档"）跑出 finish_task；杀进程后任务回到 queued（租约超时重置）。
 
+> **A0 实施记录（2026-12-03，验收两条均已实测）**：
+> - 冒烟：`custom` 任务（"列一下我最近的文档"）2 步完成，2,879 tokens / 6.8s，
+>   `finish_task` 收尾；事件链 queued → started → step ×2 → finished 全可查
+>   （`pnpm agent:worker` 独立进程 + `pnpm agent:smoke --wait`）；
+> - 租约：伪造成 startedAt=10 分钟前的 running 行，worker 启动即回收
+>   （`agent.task.queued reason=lease_expired`）并重跑至 done（5.2s）；
+> - 与方案字面的三处偏差（已实施，特此报备）：
+>   ① **任务工具不入全局 Registry**（§5.4 原设想照 wiki-tool 先例注册）——
+>   `/api/chat` 的 `listTools()` 会把 `list_docs` / `finish_task` 泄漏进每一轮
+>   聊天请求，污染对话工具面。改为每次任务运行现场构造、按 `TOOLS_BY_KIND`
+>   过滤（这个子集隔离也正是方案 §六 的关键），`runTool` 增加可选 `lookup`
+>   参数以复用校验 / 自愈与事件；
+>   ② A0 没有提案工具，任务完成即 `done`；`awaiting_review` 从 A1 有提案时启用；
+>   ③ `finish_task` 对 proposalIds 做库内归属校验（不属于本任务的一律打回并
+>   给自愈提示），防止编造 id 写进 output。
+
 ### A1 收件箱整理 + 任务台 v1
 
 - `inbox_triage` 提示词与工具子集；`/tasks` 列表/详情/接受拒绝；
@@ -524,6 +540,11 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 ---
 
 ## 十四、待确认事项（动工前）
+
+> **2026-12-03 已全部确认**（拍板记录，实施按此执行）：
+> ① 任务台 = 新页 `/tasks`；② new_doc 接受即转正（正式文档 + 版本「AI 提案转正」）；
+> ③ 自动调度默认关（`LOOM_AGENT_AUTO` 显式开）；④ `dispatch_task` 按原计划 A2 之后；
+> ⑤ worker = 生产独立进程 + dev 内嵌（`LOOM_AGENT_INLINE=1`）。
 
 1. **任务台落点**：新页 `/tasks`（推荐，入口语义独立）还是 `/projects` 加 tab？
 2. **new_doc 接受后**：直接建正式文档（本方案推荐，"审阅即转正"）还是再进一次 Inbox 双闸？

@@ -42,4 +42,19 @@ export async function register() {
     // eslint-disable-next-line no-console
     console.error("[loom] failed to install log sink:", err);
   }
+
+  // Agent worker：生产跑独立进程（scripts/agent-worker.ts），开发期内嵌在
+  // dev server 里省一个终端（docs/Agent编排方案.md §5.2 拍板 ⑤）。
+  // LOOM_AGENT_INLINE=0 可关掉；只认 NODE_ENV !== "production"，别用
+  // NEXT_RUNTIME 判断——两者语义不同。
+  if (process.env.NODE_ENV !== "production" && process.env.LOOM_AGENT_INLINE !== "0") {
+    try {
+      const { startAgentWorker } = await import("./src/lib/agent/worker");
+      startAgentWorker();
+    } catch (err) {
+      // worker 起不来不能拖垮 dev server：手动起 pnpm agent:worker 即可。
+      // eslint-disable-next-line no-console
+      console.error("[loom] failed to start inline agent worker:", err);
+    }
+  }
 }

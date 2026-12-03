@@ -4,7 +4,8 @@
 > 项目位置：`D:\code\loom`
 >
 > **状态**：阶段一~四已完成；阶段五 P0（共享 ACL）与 P1 的评论/活动流已完成；
-> 阶段六（Agent 编排）方案已定稿、**未动工**（方案见 `docs/Agent编排方案.md`）。
+> 阶段六（Agent 编排）**A0 已实施**（任务模型 + worker + 观测，2026-12-03），
+> 方案与验收记录见 `docs/Agent编排方案.md` §十三。
 > 本文件取代 v1「AI 对话 + 富渲染平台」的里程碑记录（v1 历史见 git 与各 `docs/`）。
 
 ---
@@ -47,7 +48,7 @@
 
 ---
 
-## 2 · 阶段六：Agent 编排（未实施）
+## 2 · 阶段六：Agent 编排（A0 已实施）
 
 方案与实施细节：`docs/Agent编排方案.md`。本节只记里程碑与验收口径。
 
@@ -62,13 +63,13 @@
 
 验收：三份文档互链、与既有拍板不冲突；`npx tsc --noEmit` / `pnpm verify` 不受影响。
 
-### M6.1 · Agent 运行时地基
+### M6.1 · Agent 运行时地基（2026-12-03 完成）
 
-- [ ] Prisma：`AgentTask` / `AgentProposal` 两张表 + 迁移；
-- [ ] `src/lib/agent/{types,queue,runner,prompts,tools}.ts`；
-- [ ] `scripts/agent-worker.ts` + `pnpm agent:worker`（dev 可内嵌 `LOOM_AGENT_INLINE=1`）；
-- [ ] `finish_task` 强制终态；预算（步数 / token / 超时 / 文档数）参数化；
-- [ ] `agent.*` 观测事件登记进 `LoomEvent`。
+- [x] Prisma：`AgentTask` / `AgentProposal` 两张表 + 迁移；
+- [x] `src/lib/agent/{types,queue,runner,prompts,tools}.ts`；
+- [x] `scripts/agent-worker.ts` + `pnpm agent:worker`（dev 内嵌 `LOOM_AGENT_INLINE=1`，默认开）；
+- [x] `finish_task` 强制终态；预算（步数 / token / 超时 / 文档数）参数化；
+- [x] `agent.*` 观测事件登记进 `LoomEvent`。
 
 验收：手工任务跑通"预计算 → 工具循环 → 提案落库 → 事件可查"；
 杀 worker 后 running 任务按租约回到 queued。

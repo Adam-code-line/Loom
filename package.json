@@ -13,6 +13,8 @@
     "verify:watch": "vitest",
     "postinstall": "prisma generate",
     "log:emit-stats": "tsx verify/emit-stats.ts",
+    "agent:worker": "tsx scripts/agent-worker.ts",
+    "agent:smoke": "tsx scripts/agent-smoke.ts",
     "db:status": "tsx scripts/db-status.ts",
     "ctx:check": "tsx scripts/context-status.ts",
     "db:studio": "prisma studio",

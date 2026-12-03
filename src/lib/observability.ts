@@ -96,7 +96,24 @@ export type LoomEvent =
    * 文档体检（智库实施方案 P2，verify/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
    */
-  | "wiki.lint";
+  | "wiki.lint"
+  /**
+   * Agent 编排（docs/Agent编排方案.md §10，A0）：任务与提案的全生命周期。
+   * 只记结构不记正文——goal / 整理内容一概不进事件，靠 taskId 关联库内记录。
+   * 签收率 = accepted / (accepted + rejected)，按 kind 分开统计。
+   */
+  | "agent.task.queued"
+  | "agent.task.started"
+  /** 任务工具循环的一步：本轮调了哪些工具、累计 token。卡在哪一步靠它。 */
+  | "agent.step"
+  | "agent.task.finished"
+  | "agent.task.failed"
+  | "agent.proposal.created"
+  | "agent.proposal.accepted"
+  | "agent.proposal.rejected"
+  | "agent.proposal.stale"
+  /** 定时任务真的触发了吗（A3）：自动调度是否在跑的唯一证据。 */
+  | "agent.schedule.fired";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -284,6 +301,23 @@ function defaultLevel(
     case "wiki.import":
     case "wiki.lint":
       // 智库事件都是低频正常路径：debug 够用（noop 也走这里——它是好消息）。
+      return "debug";
+    case "agent.step":
+      // 正常步骤量大，debug；工具执行异常值得看见。
+      return outcome === "error" ? "warn" : "debug";
+    case "agent.task.failed":
+      // 任务失败是"静默不了"的路径：不静默截断、必须留痕（方案 §9-4）。
+      return "warn";
+    case "agent.proposal.stale":
+      // 并发冲突频率：说明任务窗口太长或范围太大，值得看见。
+      return "warn";
+    case "agent.task.queued":
+    case "agent.task.started":
+    case "agent.task.finished":
+    case "agent.proposal.created":
+    case "agent.proposal.accepted":
+    case "agent.proposal.rejected":
+    case "agent.schedule.fired":
       return "debug";
     default:
       return "info";

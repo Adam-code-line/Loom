@@ -1,6 +1,11 @@
 import { logEvent } from "@/lib/observability";
 import { getTool } from "@/lib/extensions/registry";
-import type { ToolCallRequest, ToolExecContext, ToolResult } from "@/lib/extensions/types";
+import type {
+  AnyToolSpec,
+  ToolCallRequest,
+  ToolExecContext,
+  ToolResult,
+} from "@/lib/extensions/types";
 import type { ZodError } from "zod";
 
 /**
@@ -31,9 +36,17 @@ export const MAX_TOOL_STEPS = 4;
  * 返回的 ToolResult 由调用方决定怎么用：
  *   - `block` → 序列化成围栏写进回复流
  *   - `text`  → 作为 tool 消息回传给模型，让它继续
+ *
+ * `lookup` 参数给 Agent 任务用（docs/Agent编排方案.md §5.4）：任务工具有
+ * 自己的子集（TOOLS_BY_KIND），不进全局 Registry——但校验、自愈与事件
+ * 的语义与聊天工具完全一致，所以复用这一个执行器。
  */
-export async function runTool(call: ToolCallRequest, ctx?: ToolExecContext): Promise<ToolResult> {
-  const tool = getTool(call.name);
+export async function runTool(
+  call: ToolCallRequest,
+  ctx?: ToolExecContext,
+  lookup: (name: string) => AnyToolSpec | undefined = getTool,
+): Promise<ToolResult> {
+  const tool = lookup(call.name);
   if (!tool) {
     logEvent("tool.call", { tool: call.name, outcome: "unknown_tool" });
     return { text: `没有名为 ${call.name} 的工具。可用工具请参照系统提示词。` };

@@ -1,0 +1,78 @@
+import { ensureExtensions } from "@/lib/extensions/loader";
+
+import { claimNextTask, requeueStaleTasks } from "./queue";
+import { runAgentTask } from "./runner";
+
+/**
+ * Agent worker（docs/Agent编排方案.md §5.2，A0）。
+ *
+ * 两种跑法共用这一个循环：
+ *   - 生产：`pnpm agent:worker` 独立进程（scripts/agent-worker.ts）；
+ *   - 开发：instrumentation 内嵌（LOOM_AGENT_INLINE=1，`pnpm dev` 零额外终端）。
+ *
+ * 循环语义：抢一条 → 跑完 → 立刻抢下一条；抢不到就睡 POLL_MS。
+ * 任务串行跑（单循环天然串行 + claimNextTask 的同 owner 互斥），
+ * 避免两个任务同时给同一篇文档出提案。
+ *
+ * 健壮性：任何异常都不退出循环（worker 因一次库抖动挂掉，任务就永远没人跑）；
+ * 任务本身崩溃由 runAgentTask 自收场，进程被杀由租约回收（requeueStaleTasks）。
+ */
+
+const POLL_MS = 5_000;
+const LEASE_SWEEP_MS = 60_000;
+
+interface WorkerState {
+  stopped: boolean;
+}
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __loomAgentWorker: WorkerState | undefined;
+}
+
+/** 启动 worker（幂等：HMR / instrumentation 重复调用不会起第二个循环）。 */
+export function startAgentWorker(): void {
+  if (globalThis.__loomAgentWorker) return;
+  const state: WorkerState = { stopped: false };
+  globalThis.__loomAgentWorker = state;
+  ensureExtensions();
+  void loop(state);
+}
+
+/** 请求停止（当前任务跑完后退出；脚本的 SIGINT 处理用）。 */
+export function stopAgentWorker(): void {
+  const state = globalThis.__loomAgentWorker;
+  if (state) state.stopped = true;
+}
+
+async function loop(state: WorkerState): Promise<void> {
+  let lastSweep = 0;
+  while (!state.stopped) {
+    try {
+      const now = Date.now();
+      if (now - lastSweep >= LEASE_SWEEP_MS) {
+        lastSweep = now;
+        await requeueStaleTasks(now);
+      }
+      // 单循环没有并发，忙集恒空；参数保留给将来"单进程多协程"。
+      const task = await claimNextTask(new Set());
+      if (task) {
+        await runAgentTask(task.id);
+        continue; // 跑完立刻看下一条，不等轮询间隔
+      }
+      await sleep(POLL_MS);
+    } catch (e) {
+      // 库连不上等基础设施问题：退避后继续（这条路径不进任务事件——
+      // 它不属于任何任务；排查看进程日志）。
+      // eslint-disable-next-line no-console
+      console.warn(
+        "[loom][agent] worker 轮询失败：" + (e instanceof Error ? e.message : String(e)),
+      );
+      await sleep(POLL_MS * 3);
+    }
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

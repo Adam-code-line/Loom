@@ -34,6 +34,20 @@ function normalize(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
+/**
+ * 供给侧建议信号（A4 补，2026-12-03）：哪些簇**还没有主题页覆盖**。
+ * 覆盖判定按标签相等（归一后比较）——wiki_compile 产出的主题页固定带簇标签
+ * （prompt 要求 tags 用簇标签加「主题页」），这里与产出口径对齐；不看标题
+ * 包含，避免「ai」这类短标签把所有主题页都误判成"已覆盖"。
+ */
+export function uncoveredClusters(
+  docs: readonly ClusterDoc[],
+  synthesisTags: readonly string[],
+): TagCluster[] {
+  const covered = new Set(synthesisTags.map(normalize).filter(Boolean));
+  return clusterByTags(docs).filter((cluster) => !covered.has(cluster.tag));
+}
+
 /** 按标签聚簇：≥ minDocs 篇成簇，降序取前 maxClusters 个。 */
 export function clusterByTags(
   docs: readonly ClusterDoc[],

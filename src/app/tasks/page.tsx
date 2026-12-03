@@ -13,6 +13,7 @@ import { diffLines, diffStats } from "@/lib/documents/diff";
 import { folderPath } from "@/lib/documents/folders";
 import { sessionUser } from "@/lib/session";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
+import { uncoveredClusters } from "@/lib/agent/clusters";
 import {
   KIND_LABELS,
   LOW_RISK_PROPOSAL_KINDS,
@@ -80,8 +81,17 @@ export default async function TasksPage() {
     redirect(`/login?next=${encodeURIComponent("/tasks")}`);
   }
 
-  const [pendingRows, tasks, inboxCount, folderRows, reviewedWeek, pendingByTask, lastLint, shellTopics] =
-    await Promise.all([
+  const [
+    pendingRows,
+    tasks,
+    inboxCount,
+    folderRows,
+    reviewedWeek,
+    pendingByTask,
+    lastLint,
+    shellTopics,
+    compileDocs,
+  ] = await Promise.all([
       prisma.agentProposal.findMany({
         where: { ownerId: user.id, status: "pending" },
         orderBy: { createdAt: "asc" },
@@ -119,9 +129,17 @@ export default async function TasksPage() {
       }),
       // 建议条信号③：空壳主题页（synthesis 且来源 ≤1）——sourceDocIds 是 JSON
       // 字符串列，SQL 里没法数元素，取候选集后在 JS 里过滤（封顶 500）。
+      // tags 同时服务信号④（哪些簇已被主题页覆盖）。
       prisma.document.findMany({
         where: { ownerId: user.id, docKind: "synthesis", inbox: false },
-        select: { sourceDocIds: true },
+        select: { sourceDocIds: true, tags: true },
+        take: 500,
+      }),
+      // 建议条信号④（供给侧，A4 补）：可编译主题簇的素材——非草稿全量取候选，
+      // 聚簇在 JS 里做（clusterByTags 上限 8 簇 / 每簇 10 篇，500 篇足够覆盖）。
+      prisma.document.findMany({
+        where: { ownerId: user.id, inbox: false },
+        select: { id: true, title: true, tags: true, aiTags: true, updatedAt: true },
         take: 500,
       }),
     ]);
@@ -253,7 +271,7 @@ export default async function TasksPage() {
   const acceptedTotal = reviewedWeek.find((row) => row.status === "accepted")?._count._all ?? 0;
   const weekRate = reviewedTotal > 0 ? Math.round((acceptedTotal / reviewedTotal) * 100) : null;
 
-  // 建议条（方案 §11，A3）：三个信号现算，不在后台维护一张待办表。
+  // 建议条（方案 §11，A3 + A4 补的供给侧信号）：四个信号现算，不在后台维护待办表。
   const suggestions: TaskSuggestion[] = [];
   if (inboxCount >= INBOX_SUGGEST_MIN) {
     suggestions.push({
@@ -280,6 +298,28 @@ export default async function TasksPage() {
       kind: "lint_audit",
       label: `${shellTopicCount} 个主题页缺来源`,
       hint: "体检会把这些空壳主题列进报告，并给出补链建议",
+    });
+  }
+  // 信号④（供给侧，A4 补）：素材已成簇但还没有主题页。取代需求侧的"检索反复
+  // 命中"统计——后者依赖流量，库小的时候永远等不到数（方案 §八）。
+  const compilable = uncoveredClusters(
+    compileDocs.map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      tags: [...parseStringArray(doc.tags), ...parseStringArray(doc.aiTags)],
+      updatedAt: doc.updatedAt.getTime(),
+    })),
+    shellTopics.flatMap((doc) => parseStringArray(doc.tags)),
+  );
+  if (compilable.length > 0) {
+    const top = compilable[0];
+    suggestions.push({
+      kind: "wiki_compile",
+      label:
+        compilable.length === 1
+          ? `「${top.tag}」可编译主题页`
+          : `${compilable.length} 个主题可编译`,
+      hint: `「${top.tag}」等簇同标签 ≥3 篇且还没有主题页——编译后检索优先命中编译知识，不依赖流量`,
     });
   }
 

@@ -127,9 +127,8 @@ export function blockToText(block: ParsedBlock): string {
       return parts.join("\n");
     }
 
-    case "component":
-    case "artifact": {
-      // 组件 / 工件块：语义在 blockKind + props 的值里。props 的键序来自
+    case "component": {
+      // 组件块：语义在 blockKind + props 的值里。props 的键序来自
       // JSON.parse 的源序（同内容同序），确定性成立。
       const blockKind = asString(pick(block, "blockKind"));
       const props = pick(block, "payload") ?? pick(block, "props") ?? {};

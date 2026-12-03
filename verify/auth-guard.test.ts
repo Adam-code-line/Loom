@@ -41,7 +41,6 @@ const PUBLIC_API = new Set([
   "src/app/api/auth/[...all]/route.ts", // better-auth：自带 origin 校验与会话管理
   "src/app/api/models/route.ts", // 模型清单：纯 Registry 元数据，无 key 无用户数据
   "src/app/api/extensions/route.ts", // 扩展清单：无用户数据
-  "src/app/api/publish/[shareId]/route.ts", // 公开分享读接口：shareId 即凭据
 ]);
 
 const unguardedApis = API_ROUTES.filter((file) => {
@@ -96,8 +95,6 @@ const OWNERSHIP_SPOTS = [
   "src/app/api/conversations/[id]/messages/route.ts",
   "src/app/api/documents/[id]/route.ts",
   "src/app/api/documents/[id]/publish/route.ts",
-  "src/app/api/artifacts/[id]/route.ts",
-  "src/app/api/publish/route.ts",
 ];
 const missingOwner = OWNERSHIP_SPOTS.filter((file) => {
   const src = readFileSync(file, "utf8");

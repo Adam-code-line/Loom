@@ -5,9 +5,8 @@ import { getBlock } from "@/lib/extensions/registry";
 /**
  * 分享页里的文档正文（服务端组件）。
  *
- * 与 `SharedArtifact` 同一套做法：在服务器上把块直接渲染成 HTML，
- * 首屏与抓取器都能拿到完整内容。区别是数据源——这里是 markdown 原文，
- * 先 `parseBlocks` 再逐块渲染，而不是读现成的 JSON 块数组。
+ * 在服务器上把块直接渲染成 HTML，首屏与抓取器都能拿到完整内容。
+ * 数据源是 markdown 原文：先 `parseBlocks` 再逐块渲染。
  *
  * **不包 `BlockContextProvider`**：默认值是 `INERT`（`canAsk` / `canPatch` 全 false），
  * 图表点击、表格追问、表单提交自动降级成纯展示。分享页没有对话也没有编辑权限，

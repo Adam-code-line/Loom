@@ -20,12 +20,11 @@ import { FooterBlock, footerSchema, type FooterProps } from "./footer";
 /**
  * 内置落地页区块（category = "layout"）。
  *
- * 这些区块同时服务两个场景：
- *   1. 对话里 —— AI 用 ```artifact``` / ```component``` 围栏引用它们；
- *   2. 工作台里 —— 区块库把它们列成"可选积木"，检视器从它们各自的 Zod schema 派生表单。
+ * 这些区块由 AI 用 ```component``` 围栏引用（blockKind 指向这里的 kind），
+ * 也可由扩展作者组合进自己的页面级组件。
  *
- * 每个 spec 都带 example：区块库"添加"时用它做初始 payload，
- * 保证新加入的区块不会因为缺字段而渲染成空壳。
+ * 每个 spec 都带 example：它同时是提示词示例与编辑面板的初始骨架，
+ * 保证区块不会因为缺字段而渲染成空壳。
  *
  * render 统一用 createElement 转发（而非 JSX）：这样本文件可以保持 .ts，
  * 也避开 SWC 在 `return <Type ... />` 上的泛型歧义。

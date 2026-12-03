@@ -26,7 +26,7 @@ import { BlockActions } from "./BlockActions";
  * markdown 块直接贴 source；pending / degraded 没有追问价值，返回 null。
  */
 function askQuoteFor(block: ParsedBlock): { label: string; quote: string } | null {
-  if (block.kind === "pending" || block.kind === "degraded" || block.kind === "artifact") {
+  if (block.kind === "pending" || block.kind === "degraded") {
     return null;
   }
   const spec = getBlock(block.kind);

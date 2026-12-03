@@ -12,7 +12,7 @@ import { useCanvasSelection } from "./canvas-selection";
  *   - 指令类型：rect / circle / line / text / arrow
  *   - 坐标原点在左上，单位 px；width / height 决定 viewBox
  *   - 颜色：模型给了 fill / stroke 就用模型的（可以写 CSS 变量，见提示词那一节），
- *     但会先过 `normalizeColor`——模型最常写死黑白、或用只存在于工件 iframe 的
+ *     但会先过 `normalizeColor`——模型最常写死黑白、或用只属于页面区块的
  *     `--loom-*` 变量，这两类值必须归一化，否则画布会变成黑块（归一化规则与
  *     根因分析见 `lib/chat/canvas-color.ts`）。
  *   - 没给颜色时用下面的默认值，全部是**主文档真实存在的变量**，明暗模式自动翻转。

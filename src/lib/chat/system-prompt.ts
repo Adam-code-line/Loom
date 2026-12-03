@@ -2,13 +2,10 @@ import { logEvent } from "@/lib/observability";
 import { BRAND_HEX } from "@/lib/theme/tokens";
 import {
   describeComponentBlocks,
-  describeLayoutBlocks,
   listComponentBlockEntries,
 } from "./block-catalog";
 import {
-  PAGE_INTENT,
   blockExampleJson,
-  layoutBlockExampleJson,
   lexicalComponentPicks,
   selectLayoutBlockKinds,
 } from "./block-examples";
@@ -28,9 +25,9 @@ import {
  *      这里自动多一行，框架和提示词都不用改；
  *   4. 块是"活的"：用户能点、能改，改动会回到上下文里。
  *
- * **"生成一整页"不再是主线**（历史包袱：以前整个提示词围着 artifact 写，
- * 于是模型被问什么都想塞一张落地页）。现在只有第 8 节讲页面，并且只在用户输入
- * 命中 `PAGE_INTENT` 时才注入——普通提问时模型根本看不到"落地页"三个字。
+ * **"生成一整页"不是主线**（历史包袱：以前整个提示词围着 artifact 写，
+ * 于是模型被问什么都想塞一张落地页。工件整页线已退役，见
+ * docs/UI优化与旧功能淘汰方案.md §2——提示词里不再有任何"整页提案"一节）。
  */
 
 /** 示例生成失败时的兜底（正常走不到：validateBlockExamples 会断言住）。 */
@@ -45,8 +42,6 @@ const FALLBACK = {
     '{"kind":"form","id":"f1","title":"先确认几件事","fields":[{"key":"budget","label":"预算","type":"choice","options":["10 万以内","10-50 万","50 万以上"]}],"submitLabel":"确认"}',
   component:
     '{"kind":"component","id":"w1","blockKind":"<下面清单里的某个 kind>","props":{}}',
-  heroExample:
-    '{"kind":"hero","props":{"eyebrow":"新产品发布","title":"标题","primaryCta":"免费开始"}}',
 } as const;
 
 const IDENTITY = `你是 Loom —— 一个富渲染、富交互的 AI 对话工作台的内置助手。
@@ -339,7 +334,7 @@ function wikiIngestSection(): string {
  * 生成系统提示词。
  *
  * @param userText 本轮用户输入。决定两件事：给哪些组件附上完整 props 签名，
- *   以及要不要注入"整页提案"那一节（只在明确要页面时）。
+ *   以及给哪些围栏附完整示例。
  * @param toolsAvailable 本轮模型能不能调工具（ModelInfo.supportsTools）。
  *   决定组件那一节的兜底措辞：能调工具时允许"先取签名再用"，不能时一律禁用未给签名的 kind。
  * @param blockPrefs 用户的块偏好节（blockPrefsPromptSection 的产物，可为
@@ -384,18 +379,13 @@ ${describeComponentBlocks(componentDetail)}`;
     USAGE_RULES,
   ];
 
-  // 整页提案：只有用户明确要一张页面时才教，否则模型会把每个问题都答成落地页。
-  if (PAGE_INTENT.test(text)) {
-    parts.push(pageSection(picks));
-  }
-
   // 知识整理（智库 P1）：wiki_upsert 是服务端工具，没工具的轮次提了也调不了。
   if (toolsAvailable) {
     parts.push(wikiIngestSection());
   }
 
   // 用户的块偏好（§4.2）：总量由 blockPrefsPromptSection 封顶（~200 token），
-  // 关闭的 kind 不进。排在规则之后、整页提案之前——它是对 USAGE_RULES 的
+  // 关闭的 kind 不进。排在规则之后——它是对 USAGE_RULES 的
   // 用户级补充，不该压过围栏文档本身的格式规则。
   if (blockPrefs) {
     parts.push(blockPrefs);
@@ -415,22 +405,4 @@ ${describeComponentBlocks(componentDetail)}`;
   });
 
   return result;
-}
-
-/** 整页提案那一节（按需注入）。 */
-function pageSection(kinds: string[]): string {
-  const heroExample =
-    layoutBlockExampleJson(kinds[0] ?? "hero") ?? FALLBACK.heroExample;
-
-  return `
-【整页提案：只在用户明确要一整页时用】
-\`\`\`artifact
-{"kind":"artifact","id":"a1","blockKind":"page","payload":{"blocks":[${heroExample}]}}
-\`\`\`
-- payload.blocks 是有序数组，每项 { "kind": 区块类型, "props": {…} }，可选 "id"。
-- 页面积木（来自当前实际注册的区块）：
-${describeLayoutBlocks(kinds)}
-- 内容是给用户"直接发布"的，不要留占位符（不要出现"示例文本""待补充"）；一页 3–6 个区块，
-  按 hero → 内容块 → cta 组织，props 必须填完整。
-- 用户可以把这块收藏成**工件**并发布成只读分享链接；工件只是块的收藏夹，需要改动请让你重新产出一块。`;
 }

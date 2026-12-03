@@ -420,7 +420,7 @@ function askAboutRow(
 /**
  * 悬浮气泡。
  *
- * 用 SVG 原语画而不是 HTML 浮层：图表会被塞进各种容器（对话气泡、工件预览、
+ * 用 SVG 原语画而不是 HTML 浮层：图表会被塞进各种容器（对话气泡、文档页、
  * 分享页），HTML 浮层要处理定位与溢出，SVG 内部画则永远跟着 viewBox 缩放。
  * 代价是宽度只能按字数估——对"季度 / 营收 120"这种短标签够用了。
  */
@@ -453,7 +453,7 @@ function ChartTooltip({
         height={h}
         rx="4"
         style={{
-          // 以前用 --loom-surface（工件变量，深色模式下不翻转，气泡会是一块白），
+          // 以前用 --loom-surface（区块变量，深色模式下不翻转，气泡会是一块白），
           // 改用应用自己的 popover / border —— 它们在两套模式下都跟着走。
           fill: "hsl(var(--popover, 0 0% 100%))",
           stroke: "hsl(var(--border, 220 14% 86%))",

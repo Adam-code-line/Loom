@@ -2,15 +2,15 @@
 
 > 此目录当前没有真实示例可用 —— `registerTheme` 的内置消费者已经清理掉，
 > 应用界面的视觉走 `src/lib/theme/tokens.ts`（主题色唯一来源），
-> 工件预览区的视觉走 `src/lib/artifacts/themes.ts`，两者都与这个扩展点无关联。
+> 页面区块的 `--loom-*` 语义变量默认值也在那里，两者都与这个扩展点无关联。
 
 如未来需要"全局换肤"，建议两条路：
 
 1. **CSS 变量覆写**：在 `src/lib/theme/tokens.ts` 的变量表里加一套值
    （或在运行时给 `:root` 加 `data-theme="<id>"` 选择器并覆写同名变量）。
    注意变量本身定义在 `tokens.ts`，`globals.css` 已经不再持有任何色值。
-2. **独立组件主题**：只换工件预览区的 `--loom-*` 语义变量，
-   见 `src/lib/artifacts/themes.ts`，目前已有 4 套。
+2. **独立区块主题**：只换页面区块的 `--loom-*` 语义变量，
+   见 `src/lib/theme/tokens.ts` 的 `PREVIEW_TOKEN_DEFAULTS`。
 
 ---
 
@@ -31,7 +31,7 @@ registerTheme({
     //   因为消费方写的是 hsl(var(--brand)) —— 塞 hex 会直接失效。
     //   要换品牌色，最省事的做法是引用色阶：BRAND_HSL[600]
     "--brand": BRAND_HSL[600],
-    // 而工件主题的 --loom-* 是普通颜色值（hex），因为区块直接把它当 color 用。
+    // 而区块的 --loom-* 是普通颜色值（hex），因为区块直接把它当 color 用。
     "--loom-btn": "#0f172a",
   },
 });

@@ -19,7 +19,6 @@ const KIND_LABEL: Record<string, string> = {
   table: "表格",
   form: "表单",
   component: "组件",
-  artifact: "工件",
   scene3d: "三维场景",
   source: "引用来源",
 };

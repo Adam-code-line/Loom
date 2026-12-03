@@ -21,9 +21,10 @@ import { markRegisteredAsBuiltin, registerPack } from "./registry";
  *   把内置注册也变成一个模块副作用、并让 loader 按 `reset → builtins → @/extensions`
  *   的顺序 import，顺序就完全由 import 排列决定，符合直觉且可读。
  *
- * 主题不在这里注册：内置主题的 `--brand-from/-via/-to` token 没有任何渲染器消费，
- * 工件预览主题走 `lib/artifacts/themes.ts` 的 4 套独立变量表；用户要换主题就在
- * `src/extensions/themes/` 下 registerTheme（占位，里程碑 7 之前不会真用上）。
+ * 主题不在这里注册：内置主题的 `--brand-from/-via/-to` token 没有任何渲染器消费；
+ * 页面区块（hero / features …）的品牌主题在 `lib/theme/tokens.ts` 的 `--loom-*`
+ * 默认值里；用户要换主题就在 `src/extensions/themes/` 下 registerTheme
+ * （占位，里程碑 7 之前不会真用上）。
  */
 registerBuiltinProviders();
 registerBuiltinBlocks();
@@ -41,7 +42,7 @@ registerPack({
   id: "loom-core",
   name: "Loom 核心",
   version: "1.0.0",
-  description: "内置块（Markdown / 图表 / 画布 / 表格 / 表单 / 工件）、内置 Provider 与 emit_* 工具。",
+  description: "内置块（Markdown / 图表 / 画布 / 表格 / 表单 / 三维场景）、内置 Provider 与 emit_* 工具。",
   register() {
     // 内容由上面的 registerBuiltin* 注册，这里不需要再做一遍。
   },

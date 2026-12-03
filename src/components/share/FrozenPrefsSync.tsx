@@ -7,8 +7,8 @@ import { usePrefsStore } from "@/lib/preferences/store";
 /**
  * 分享页的冻结偏好注入（块个性化方案 §6，期⑤）。
  *
- * 发布快照时把作者的偏好冻进了 `prefs` 列（/api/publish 与文档发布路由，
- * 含 `block:*` 与 `appearance` 两个来源），这里在客户端挂载后注入偏好
+ * 发布快照时把作者的偏好冻进了 `prefs` 列（文档发布路由，含 `block:*` 与
+ * `appearance` 两个来源），这里在客户端挂载后注入偏好
  * store——访客看到的块配色与容器色板 = 作者发布那一刻的样子，而不是
  * 渲染器出厂默认，也不被访客自己的偏好覆盖（store 的 frozen 门会拦掉
  * 后续的 /api/prefs hydrate）。

@@ -6,32 +6,27 @@ import { formatRelativeTime } from "@/lib/format";
 import type { DocSummary } from "@/lib/documents/types";
 
 /**
- * 文档行列表：`/docs` 与 `/projects` 共用同一份行样式。
+ * 文档行列表（/docs 专用的一份行样式）。
  *
- * 为什么不各自写一遍：两页的行里都有"标题 / 摘要 / 块数 / 更新时间 / 来源对话"
- * 这五样信息与三个跳转链接（文档、来源对话），复制一次就会各自漂移
- * （改标题截断、加标签、改 hover 都要改两处）。这里只负责"行"，
- * 分组标题与空状态留给调用方——`/docs` 要分草稿与文档两组，`/projects` 只要一段。
+ * 行里固定五样信息：标题 / 摘要 / 块数 / 更新时间 / 来源对话，
+ * 文档页的草稿区、正式文档区、「与我共享」区共用；分组标题与空状态留给调用方。
  *
  * 服务端组件（没有交互），但也能被客户端组件引用。
  */
 export function DocList({
   docs,
   sourceTitles,
-  showDraftBadge = false,
   actions,
   chunks,
 }: {
   docs: DocSummary[];
   /** 来源会话标题（查不到就退化成"来源对话"）。 */
   sourceTitles: Map<string, string>;
-  /** 是否显示"草稿"标记（`/projects` 里混着草稿，需要标出来；`/docs` 已按组分开）。 */
-  showDraftBadge?: boolean;
   /**
    * 行尾动作（置顶 / 移动到…）。
    *
-   * 用 render prop 而不是在这里内联：`/projects` 的行不该出现"移动到目录"
-   * （那是整理动作，属于 /docs 的语境），而两个页面共用同一份行样式。
+   * 用 render prop 而不是在这里内联：「与我共享」的行不该出现目录整理动作
+   * （接收者不落库，见团队协作 §3.2），而各区块共用同一份行样式。
    */
   actions?: (doc: DocSummary) => ReactNode;
   /**
@@ -55,11 +50,6 @@ export function DocList({
                   {doc.title}
                   {doc.pinned ? (
                     <span className="ml-1.5 text-[10px] font-normal text-brand">置顶</span>
-                  ) : null}
-                  {showDraftBadge && doc.inbox ? (
-                    <span className="ml-1.5 rounded border border-foreground/12 bg-muted/60 px-1 py-0.5 text-[10px] font-normal text-muted-foreground">
-                      草稿
-                    </span>
                   ) : null}
                   {doc.tags.slice(0, 3).map((tag) => (
                     <span key={tag} className="ml-1.5 text-[10px] font-normal text-muted-foreground">

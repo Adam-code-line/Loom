@@ -27,7 +27,7 @@ export function AppHeader({
    * 返回键（左端 size-7 圆角方块）；不传不渲染。
    * - 默认固定档：`<Link href>`——适用于**有唯一父级**的页面（阅读页 → 列表）；
    * - `history: true` 历史回退档：退到真实来路（无唯一父级的页面，如设置页
-   *   可能从对话/文档/工件任意页经用户菜单进入），外链直落时回落到 href。
+   *   可能从对话/文档任意页经用户菜单进入），外链直落时回落到 href。
    */
   back?: { href: string; title: string; history?: boolean };
   /** 标题前放 LogoMark（列表页用，阅读页不放）。 */

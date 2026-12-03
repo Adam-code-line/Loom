@@ -11,7 +11,7 @@ import { sessionUser } from "@/lib/session";
 export const metadata: Metadata = {
   title: "Loom · Weave any conversation into any interface",
   description:
-    "Loom is an extensible, multi-LLM Chat platform with first-class rich block rendering and generative UI artifacts.",
+    "Loom is an extensible, multi-LLM Chat platform with first-class rich block rendering, where conversations are woven into documents.",
 };
 
 export default async function RootLayout({

@@ -112,16 +112,15 @@ export function BlockActions({
   editing?: boolean;
   /** 追问面板当前是否展开。 */
   asking?: boolean;
-  /** 该块支持就地编辑时才传（pending / artifact 没有可编辑的属性）。 */
+  /** 该块支持就地编辑时才传（pending / degraded 没有可编辑的属性）。 */
   onToggleEdit?: () => void;
   /** 当前环境支持追问面板时才传（预览 / 分享页没有对话可发，不渲染按钮）。 */
   onToggleAsk?: () => void;
 }) {
   const ctx = useBlockContext();
 
-  // artifact 块走自己的「存为文档」入口；pending 还没成型、degraded
-  // 是解析失败的提示卡，两者都无从转换（也不能编辑）。
-  if (block.kind === "artifact" || block.kind === "pending" || block.kind === "degraded") {
+  // pending 还没成型、degraded 是解析失败的提示卡，两者都无从转换（也不能编辑）。
+  if (block.kind === "pending" || block.kind === "degraded") {
     return null;
   }
 

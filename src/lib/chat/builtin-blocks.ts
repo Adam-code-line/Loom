@@ -6,7 +6,6 @@ import type { ZodTypeAny } from "zod";
 import { registerBlock } from "@/lib/extensions/registry";
 import type { BlockSpec } from "@/lib/extensions/types";
 import {
-  ArtifactBlockSchema,
   CanvasBlockSchema,
   CanvasPayloadSchema,
   ChartBlockSchema,
@@ -23,7 +22,6 @@ import {
   WhiteboardPayloadSchema,
 } from "@/lib/chat/blocks-schema";
 import type {
-  ArtifactBlockT,
   CanvasBlockT,
   CanvasPayloadT,
   ChartBlockT,
@@ -47,7 +45,6 @@ import { CanvasBlock } from "@/components/render/CanvasBlock";
 import { TableBlock } from "@/components/render/TableBlock";
 import { FormBlock } from "@/components/render/FormBlock";
 import { ComponentBlock } from "@/components/render/ComponentBlock";
-import { ArtifactBlock } from "@/components/render/ArtifactBlock";
 import { Scene3dBlock } from "@/components/render/Scene3dBlock";
 import { CanvasOpListEditor } from "@/components/render/CanvasOpListEditor";
 import {
@@ -78,7 +75,7 @@ import { WhiteboardBlock } from "@/components/render/WhiteboardBlock";
  * 图形块在页面里的外框：限制到"对话里的阅读宽度"并居中。
  *
  * 为什么需要它：同一个 ChartBlock / CanvasBlock 既在对话气泡里渲染，
- * 也作为工件的一个区块在页面里渲染。对话那一侧宽度天然被限制住
+ * 也在文档 / 分享页里渲染。对话那一侧宽度天然被限制住
  * （max-w-3xl 的对话列 × 85% 的气泡 − 内边距 ≈ 620px），
  * 而页面那一侧容器是整屏——不限制的话卡片会被拉到一两千像素宽，
  * 观感上"比对话里大一圈、也更扁"，还和旁边的文字块对不齐。
@@ -86,11 +83,11 @@ import { WhiteboardBlock } from "@/components/render/WhiteboardBlock";
  * 640px 是量出来的折中：比对话气泡略宽一点点，正好等于图表 SVG 的设计宽度
  * （viewBox 640×280），因此放进页面后既不会被拉伸，也不会被压小。
  *
- * 只加在 Registry 的 render 上（页面 / 预览 / 分享页），对话流走的是
+ * 只加在 Registry 的 render 上（文档 / 分享页），对话流走的是
  * BlockScheduler 直连渲染器，不受影响、保持原样。
  *
  * 纵向只留 py-2（8px）：图表卡片自己还有 my-3（12px），合起来 20px，
- * 跟它在对话里占的高度一致。给多了会把转出来的工件撑得很散。
+ * 跟它在对话里占的高度一致。
  */
 const FIGURE_FRAME = "mx-auto w-full max-w-[40rem] px-4 py-2";
 
@@ -125,8 +122,8 @@ export function registerBuiltinBlocks(): void {
 
   // 2. chart：自写 SVG 4 类图表。
   //
-  // category 刻意标成 layout：图表既是"对话里的渲染壳"，也是"可插入页面的积木"——
-  // 对话里生成的图表块要能原样变成工件的一个区块，进而在检视器里改、在区块库里加。
+  // category 刻意标成 layout：图表既是"对话里的渲染壳"，也是"可插入文档的积木"——
+  // 对话里生成的图表块要能原样进文档正文。
   // schema 用 ChartPayloadSchema（不含 kind / id），这样检视器派生出的表单
   // 只有真正的内容字段。
   const chartSpec: BlockSpec<ChartPayloadT> = {
@@ -183,8 +180,7 @@ export function registerBuiltinBlocks(): void {
 
   // 4. table：明细数据表。
   //
-  // category 同 chart 标成 layout：一张对比表放进页面是有意义的（参数表 / 价格表），
-  // 对话里的表格也要能原样变成工件的一个区块。
+  // category 同 chart 标成 layout：一张对比表进文档正文是有意义的（参数表 / 价格表）。
   const tableSpec: BlockSpec<TablePayloadT> = {
     kind: "table",
     label: "表格",
@@ -270,54 +266,13 @@ export function registerBuiltinBlocks(): void {
   };
   registerBlock(componentSpec);
 
-  // 5. artifact：与 component 同源，语义代表"完整落地页片段"。
-  const artifactSpec: BlockSpec<Omit<ArtifactBlockT, "kind" | "id">> = {
-    kind: "artifact",
-    label: "工件",
-    description: "落地页片段：hero / pricing / features 等可单独精修。",
-    category: "layout",
-    schema: ArtifactBlockSchema.omit({
-      kind: true,
-      id: true,
-    }) as unknown as ZodTypeAny,
-    example: {
-      blockKind: "page",
-      payload: {
-        description: "产品落地页：Hero + 特性 + 收尾",
-        blocks: [
-          {
-            kind: "hero",
-            props: {
-              eyebrow: "新产品发布",
-              title: "把对话编织成任意界面",
-              subtitle: "描述你想要的页面，Loom 把它拆成可编辑的区块。",
-              primaryCta: "免费开始",
-              secondaryCta: "看示例",
-              align: "center",
-            },
-          },
-          {
-            kind: "cta",
-            props: {
-              title: "现在就开始",
-              subtitle: "三步得到属于你的产品页：描述、精修、发布。",
-              buttonLabel: "进入对话",
-              buttonHref: "#",
-            },
-          },
-        ],
-      },
-    },
-    render: ({ payload }) => {
-      const p = payload as ArtifactBlockT;
-      return createElement(ArtifactBlock, { block: p });
-    },
-  };
-  registerBlock(artifactSpec);
+  // 5. artifact 已退役（docs/UI优化与旧功能淘汰方案.md §2）：
+  //    「整页提案 → 收进工件」整条线拆除，页面积木只剩 component 一种调用方式。
 
   // 8. scene3d：声明式三维场景（three 在 Scene3dBlock 内部走 dynamic 边界，
   //    本 spec 与调度壳只有几百字节，不进首包代价）。
-  //    category 同 chart 标 layout：可随块转工件、将来进文档插入菜单。
+  //    category 同 chart 标 layout：与图表 / 表格等"内容型块"同一档，
+  //    将来进文档插入菜单。
   //    description 写"什么时候用"并点明"不写代码"——它是提示词的一部分。
   const scene3dSpec: BlockSpec<Scene3dPayloadT> = {
     kind: "scene3d",
@@ -396,7 +351,7 @@ export function registerBuiltinBlocks(): void {
 
   // 9. source：引用来源（P2 §5.3）。
   //    category 刻意不是 layout：它是"回答可信度"的元信息，不是页面内容，
-  //    转成工件/插进页面都没有意义。example 会被提示词引用（教模型怎么写），
+  //    插进页面没有意义。example 会被提示词引用（教模型怎么写），
   //    所以标题与 docId 的形状必须与上下文包里的溯源标记一致。
   const sourceSpec: BlockSpec<Omit<SourceBlockT, "kind" | "id">> = {
     kind: "source",
@@ -435,7 +390,7 @@ export function registerBuiltinBlocks(): void {
   registerBlock(degradedSpec);
 
   // 11. whiteboard：自由绘图白板（docs/画板方案.md）。
-  //     category 标 layout（方案 §4.1）：画板块可被工件整页提案携带；
+  //     category 标 layout（方案 §4.1）：画板块可随回答存进文档；
   //     专用围栏清单（block-catalog 的 DEDICATED_FENCE_KINDS）已收录，
   //     不会错教成 component 写法。
   //     没有自定义 edit：绘画本身就是编辑，检视器表单对 elements JSON 无意义；

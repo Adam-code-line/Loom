@@ -611,10 +611,10 @@ export function ChatPanel(props: {
         </p>
         <p className="text-xs text-muted-foreground">{error.message}</p>
         <Link
-          href="/projects"
+          href="/docs"
           className="mt-2 text-xs text-primary underline-offset-2 hover:underline"
         >
-          回到项目列表
+          回到文档列表
         </Link>
       </div>
     );

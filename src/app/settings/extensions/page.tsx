@@ -29,7 +29,7 @@ const KIND_META: Record<
   block: {
     label: "内容块",
     icon: Blocks,
-    hint: "按 kind 注册，AI 回复里的围栏与工件的积木都由它渲染。",
+    hint: "按 kind 注册，AI 回复里的围栏与页面区块都由它渲染。",
   },
   provider: {
     label: "模型供应商",

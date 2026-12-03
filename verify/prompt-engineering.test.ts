@@ -79,8 +79,8 @@ check(
   `${plain.length}/${all}：${plain.join(",")}`,
 );
 check(
-  "明确要做页面时才铺骨架",
-  selectLayoutBlockKinds("给我一个官网 landing page").length > 0,
+  "没点名页面积木时一条都不注入（不再铺默认骨架）",
+  selectLayoutBlockKinds("给我一个官网 landing page").length === 0,
   selectLayoutBlockKinds("给我一个官网 landing page").join(","),
 );
 check(
@@ -99,12 +99,6 @@ check(
 check(
   "提示词里的区块清单是裁剪过的（不是全部）",
   !prompt.includes("- faq（常见问题）"),
-);
-check(
-  "artifact 示例用的区块就在清单里",
-  selectLayoutBlockKinds("帮我做一个产品落地页").some(
-    (k) => prompt.includes(`"kind":"${k}","props"`),
-  ),
 );
 
 // ── 4b. 第 4 节按需给示例（瘦身）──────────────────────────────
@@ -164,7 +158,9 @@ check(
 const componentExample = blockExampleJson("component")!;
 check(
   "命中组件时 component 围栏的完整示例仍在",
-  prompt.includes(componentExample),
+  // 工件整页线退役后组件签名只在正则/词法点名命中时注入，这里必须用
+  // 真命中组件意图的输入（"落地页"三个字本身不再触发任何注入）。
+  buildChatSystemPrompt("页面里再加一个常见问题 FAQ").includes(componentExample),
 );
 
 // ── 5. 新定位：页面不再是主线，富交互与扩展块要写进提示词 ────────
@@ -172,10 +168,6 @@ const plainPrompt = buildChatSystemPrompt("今天天气怎么样");
 check(
   "普通提问时提示词里没有整页提案那一节",
   !plainPrompt.includes("整页提案"),
-);
-check(
-  "明确要页面时才有整页提案那一节",
-  prompt.includes("整页提案"),
 );
 check(
   "提示词讲清了块是能点能改的（富交互）",

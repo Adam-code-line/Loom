@@ -13,7 +13,7 @@ import {
  *
  *   - 每类 schema 描述"一段 ```fence``` 围栏里的 JSON 负载"应该长什么样。
  *   - BlockScheduler 按 kind 路由到对应渲染器（components/render/*）。
- *   - 扩展块（component / artifact）通过 blockKind 二次查 Registry，调用 BlockSpec.render。
+ *   - 扩展块（component）通过 blockKind 二次查 Registry，调用 BlockSpec.render。
  *
  * 为什么用 discriminated union？
  *   - 解析阶段：safeParse 一把过，校验失败的 fence 自动降级为 markdown 文本。
@@ -65,8 +65,8 @@ export const ComponentBlockSchema = z.object({
 /**
  * chart 的"内容部分"（不含 kind / id）。
  *
- * 为什么要单独拆一份：工件里的区块节点是 `{ id, kind, props }`，
- * props 里不该再出现协议层的 kind / id，否则检视器会把它们当可编辑字段列出来。
+ * 为什么要单独拆一份：编辑面板与检视器面向的是内容字段，
+ * 协议层的 kind / id 不该出现在表单里。
  * 注册到 Registry 的 BlockSpec.schema 用这份，解析围栏时才用下面那份完整 schema。
  */
 const chartPayloadShape = {
@@ -132,7 +132,7 @@ export const CanvasOpSchema = z.discriminatedUnion("op", [
     stroke: z.string().optional(),
   }),
 ]);
-/** 同上：canvas 的内容部分，供工件区块 / 检视器使用。 */
+/** 同上：canvas 的内容部分，供编辑面板 / 检视器使用。 */
 const canvasPayloadShape = {
   width: z.number().default(640),
   height: z.number().default(360),
@@ -212,16 +212,6 @@ export const FormBlockSchema = z.object({
   kind: z.literal("form"),
   id: z.string(),
   ...formPayloadShape,
-});
-
-// === 7. artifact 块 ===
-// 与 component 同源，语义上代表"完整落地页片段"（hero / pricing / footer 等）。
-// 渲染时被 ArtifactBlock 包一层边框 + 标签，让用户在对话里一眼能看出"这一段可以单独精修"。
-export const ArtifactBlockSchema = z.object({
-  kind: z.literal("artifact"),
-  id: z.string(),
-  blockKind: z.string(),
-  payload: z.record(z.string(), z.any()).default({}),
 });
 
 // === 8. scene3d 块 ===
@@ -661,7 +651,6 @@ export const BlockSchema = z.discriminatedUnion("kind", [
   CanvasBlockSchema,
   TableBlockSchema,
   FormBlockSchema,
-  ArtifactBlockSchema,
   Scene3dBlockSchema,
   SourceBlockSchema,
   DegradedBlockSchema,
@@ -680,7 +669,6 @@ export type FormPayloadT = z.infer<typeof FormPayloadSchema>;
 export type FormFieldT = z.infer<typeof FormFieldSchema>;
 export type ChartPayloadT = z.infer<typeof ChartPayloadSchema>;
 export type CanvasPayloadT = z.infer<typeof CanvasPayloadSchema>;
-export type ArtifactBlockT = z.infer<typeof ArtifactBlockSchema>;
 export type CanvasOp = z.infer<typeof CanvasOpSchema>;
 export type Scene3dBlockT = z.infer<typeof Scene3dBlockSchema>;
 export type Scene3dPayloadT = z.infer<typeof Scene3dPayloadSchema>;

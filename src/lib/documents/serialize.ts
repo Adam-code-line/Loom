@@ -170,8 +170,8 @@ export interface InsertableBlock {
  * 必须与 `blocks-parser.ts` 的 `SUPPORTED_KINDS` 对齐（多一个 → 插进去被当源码；
  * 少一个 → 明明能渲染却不在菜单里）。markdown 不在那张表里，因为它是"没有围栏的默认形态"。
  *
- * 注意 `listBlocks()` 还会返回 hero / features 这类**页面积木**：它们是 artifact 内部
- * 的区块（工件白名单），不是围栏 kind，插进稿子只会变成一段裸露的 JSON 文本。
+ * 注意 `listBlocks()` 还会返回 hero / features 这类**页面积木**：它们是
+ * 白名单区块，不是围栏 kind，插进稿子只会变成一段裸露的 JSON 文本。
  */
 const DOC_KINDS = [
   "markdown",
@@ -188,8 +188,8 @@ const DOC_KINDS = [
 /**
  * 插入菜单能放哪些块：注册表里带可用 example 的围栏块。
  *
- * 为什么排除 artifact：它是"整页提案"（内部又是一叠 layout 块），
- * 插进一篇稿子里既读不通，也和"文档 = 稿子 / 工件 = 页面"的分工冲突。
+ * 页面积木（hero / features …）不在 DOC_KINDS 里：它们不是围栏 kind，
+ * 插进一篇稿子里既读不通，也和"文档 = 稿子"的分工冲突。
  * 其余（含 form）都留着：form 在文档里按决策 #5 只读降级，但作为"表单长什么样"
  * 的静态说明仍有价值，由用户自己决定要不要插。
  */

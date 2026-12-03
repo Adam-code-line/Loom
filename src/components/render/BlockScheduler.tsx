@@ -8,7 +8,6 @@ import { CanvasBlock } from "./CanvasBlock";
 import { TableBlock } from "./TableBlock";
 import { FormBlock } from "./FormBlock";
 import { ComponentBlock } from "./ComponentBlock";
-import { ArtifactBlock } from "./ArtifactBlock";
 import { Scene3dBlock } from "./Scene3dBlock";
 import { SourceBlock } from "./SourceBlock";
 import { DegradedBlock } from "./DegradedBlock";
@@ -25,7 +24,7 @@ import { WhiteboardBlock } from "./WhiteboardBlock";
  *
  * 为什么不让 BlockSpec.render 直接渲染？
  *   - 渲染器组件（components/render/*）也需要被 BlockScheduler 之外的地方复用：
- *     比如未来 "工件精修工作台" 可能单独引用 ChartBlock 来渲染检视器内的实时预览。
+ *     比如文档页单独引用 ChartBlock 来渲染块编辑器内的实时预览。
  *   - 分发壳 + 渲染器两层让单元测试和 Storybook 更友好。
  *
  * 为什么这些渲染器不用 next/dynamic 按需加载？
@@ -62,8 +61,6 @@ export const BlockScheduler = memo(function BlockScheduler({
       return <FormBlock block={block} />;
     case "component":
       return <ComponentBlock block={block} />;
-    case "artifact":
-      return <ArtifactBlock block={block} />;
     case "scene3d":
       // 上面那排渲染器打进首包（四件套才 22KB，见本文件头注释）；
       // scene3d 是第一个例外——three 是重型依赖，Scene3dBlock 内部走

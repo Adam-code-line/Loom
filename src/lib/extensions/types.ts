@@ -68,7 +68,7 @@ export interface BlockSpec<P = unknown> {
    * 历史上曾传 `theme` 参数（早期预留给"主题 token 切换"），但内置与示例扩展都直接
    * 走 `var(--loom-*)` CSS 变量，没有任何渲染器读它，于是参数始终为空跑。
    * 为避免误导与无意义的传参，从类型里删除。如未来需要"按主题切换"，应当：
-   *   1. 通过 CSS 变量覆写（与工件预览主题一致），或
+   *   1. 通过 CSS 变量覆写（与页面区块的 --loom-* 语义变量一致），或
    *   2. 把主题解析成 listSystems 单独作为 BlockSpec 字段提供。
    */
   render: (props: { payload: P }) => ReactNode;

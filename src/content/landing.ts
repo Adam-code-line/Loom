@@ -5,7 +5,6 @@ import {
   Boxes,
   ClipboardList,
   FileText,
-  LayoutTemplate,
   MousePointerClick,
   MessageSquare,
   Puzzle,
@@ -114,12 +113,11 @@ export interface LandingContent {
 
 export const landing = {
   header: {
-    // 顺序与侧边栏一致：对话（入口）→ 文档（成品）→ 任务台（Agent 整理）→ 项目（全部产物）
+    // 顺序与侧边栏一致：对话（入口）→ 文档（成品）→ 任务台（Agent 整理）
     nav: [
       { href: "/c/new", label: "新对话" },
       { href: "/docs", label: "文档" },
       { href: "/tasks", label: "任务台" },
-      { href: "/projects", label: "我的项目" },
     ],
     cta: { href: "/c/new", label: "开始" },
   },
@@ -128,14 +126,14 @@ export const landing = {
     eyebrow: "Loom 0.1 · 富渲染 · 富交互 · 扩展优先",
     titleLines: ["把对话", "编织成任意界面。"],
     subtitle:
-      "AI 的回复不再是一段文本，而是一串类型化块——图表、表格、表单、示意图、整页提案流式渲染出来，能点、能改、能收藏。",
+      "AI 的回复不再是一段文本，而是一串类型化块——图表、表格、表单、示意图流式渲染出来，能点、能改、能定稿成文档。",
     placeholder: "随便问点什么，看它当场织出来",
     cta: "开始",
     hint: "下面这段演示在浏览器里按真实节奏流式播放——文字逐字织出、块逐个成型，和对话页里真实模型走的是同一条渲染链路。",
     demoPrompts: [
       "现场织一张数据看板出来看看",
       "把你的能力画成一张架构图",
-      "演示一遍：从一句话到能收藏的块",
+      "演示一遍：从一句话到定稿的文档",
     ],
     demoTabs: { stream: "流式渲染", scene3d: "3D 场景", voxel: "MC 小屋" },
     scene3dPrompt: "把「编织」织成一幅三维场景看看",
@@ -151,7 +149,7 @@ export const landing = {
     {
       icon: Blocks,
       title: "富渲染",
-      desc: "7 类块流式调度：Markdown、白名单组件、图表、Canvas、表格、表单、整页提案。模型写围栏，服务端校验，渲染器各司其职。",
+      desc: "多类块流式调度：Markdown、白名单组件、图表、Canvas、表格、表单、三维场景。模型写围栏，服务端校验，渲染器各司其职。",
     },
     {
       icon: MousePointerClick,
@@ -218,7 +216,6 @@ export const landing = {
           '`canvas` 块由 **SVG 指令**组成，颜色走主题变量、随明暗换肤：\n\n```ts\nconst ops = [{ op: "rect", fill: "var(--canvas-node)" }]\n```',
       },
       { kind: "component", icon: Boxes, label: "白名单组件", desc: "受控 React 组件，渲染前先过 schema" },
-      { kind: "artifact", icon: LayoutTemplate, label: "整页提案", desc: "一次给出完整页面，可收进工件" },
     ],
   },
 
@@ -232,7 +229,7 @@ export const landing = {
       {
         icon: Share2,
         title: "定稿与分享",
-        desc: "整段回答存成文档（可搜索、可继续写），满意的块收进工件，发布成只读链接。",
+        desc: "整段回答存成文档（可搜索、可继续写、可导出），发布成只读链接。",
       },
     ],
   },
@@ -246,7 +243,7 @@ export const landing = {
 
   cta: {
     title: "从一个问题开始",
-    desc: "没配 Key 也能进演示模式，完整走一遍「块协议 → 流式渲染 → 收藏成工件」的链路。",
+    desc: "没配 Key 也能进演示模式，完整走一遍「块协议 → 流式渲染 → 定稿成文档」的链路。",
     primary: { href: "/c/new", label: "开始对话" },
     secondary: { href: "/settings/extensions", label: "看看扩展" },
   },
@@ -254,7 +251,6 @@ export const landing = {
   footer: {
     tagline: "Loom · 把任意对话编织成任意界面。",
     links: [
-      { href: "/projects", label: "我的项目" },
       { href: "/docs", label: "文档" },
       { href: "/c/new", label: "新对话" },
       { href: "/settings/extensions", label: "扩展管理" },

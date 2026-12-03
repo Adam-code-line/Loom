@@ -11,7 +11,7 @@ import {
  *
  * 规则：
  *   - 围栏 ```kind ... ``` 的 info string 第一个 token 是 kind
- *   - 支持的 kind：chart / canvas / artifact / component
+ *   - 支持的 kind：chart / canvas / component / table / form / scene3d / source / whiteboard
  *   - 围栏内的内容是 JSON（trim 后 parse）
  *   - 围栏之间的纯文本段落拼接为 markdown
  *   - 校验失败（kind 不支持 / JSON 不合法 / schema 不匹配）→ 把整段围栏当 markdown
@@ -26,7 +26,6 @@ import {
 const SUPPORTED_KINDS = new Set([
   "chart",
   "canvas",
-  "artifact",
   "component",
   "table",
   "form",
@@ -172,7 +171,7 @@ export function scanBlockSpans(content: string): BlockSpan[] {
 export interface PendingBlock {
   kind: "pending";
   id: string;
-  /** 围栏标注的块类型（chart / canvas / component / artifact）。 */
+  /** 围栏标注的块类型（chart / canvas / component / scene3d…）。 */
   fenceKind: string;
   /** 已收到的围栏正文字符数，给用户一点"还在长"的进度感。 */
   received: number;
@@ -425,7 +424,7 @@ function tryParseFence(body: string, kind: string, at: number): Block {
   }
 
   // 容错 1：AI 偶尔把 canvas 围栏写成裸数组 [{"op":"rect",...},...]，
-  // 缺的只是外壳。chart / artifact / component 的裸数组无法恢复元数据。
+  // 缺的只是外壳。chart / component 的裸数组无法恢复元数据。
   if (Array.isArray(json)) {
     if (kind === "canvas") {
       console.warn(

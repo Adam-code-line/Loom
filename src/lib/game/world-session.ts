@@ -5,7 +5,7 @@ import type { Scene3dBlockT, Scene3dDoorT } from "@/lib/chat/blocks-schema";
  *
  * scene3d 的房间块是各自独立挂载的 React 组件，"同一个世界"意味着玩家状态
  * （所在房间）必须活到块外面。这里用项目既有的
- * "模块级缓存 + 订阅" 模式（artifacts/store、tool-gate 同款），不引状态库。
+ * "模块级缓存 + 订阅" 模式（tool-gate 同款），不引状态库。
  *
  * 纪律（方案 §三）：
  *   - 玩家状态与房间定义分离：房间几何随便重生成，进度按 worldId 存活；

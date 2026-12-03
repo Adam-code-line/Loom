@@ -7,7 +7,7 @@ import type { Doc } from "@/lib/documents/types";
 /**
  * 文档的写状态（防抖保存 + 冲突）。
  *
- * 照 `artifacts/store.ts` 的模式：**先改内存、再异步落库**，输入框不等网络。
+ * 模式是**先改内存、再异步落库**，输入框不等网络。
  * 差别在载荷：这里提交的是**整份 content**（事实来源），服务端据此重算 blocks。
  *
  * 五个必须自己处理、不能交给"下次再说"的点：
@@ -25,7 +25,7 @@ import type { Doc } from "@/lib/documents/types";
  *     冲突三选逻辑不变。
  */
 
-/** 防抖窗口：与工件一致，停止输入约半秒后落库。 */
+/** 防抖窗口：停止输入约半秒后落库。 */
 const SAVE_DELAY_MS = 400;
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error" | "conflict";

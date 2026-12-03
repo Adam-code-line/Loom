@@ -15,10 +15,10 @@ import type { MessageImage } from "@/lib/extensions/types";
  * 后续（任务 2）会在这里加 `patch(payload)` —— 就地改块的属性并回写到消息原文。
  *
  * 为什么用 React Context 而不是给 `BlockSpec.render` 加第二个参数：
- *   - 不用改 4 处调用点（PreviewPane / SharedArtifact / ComponentBlock / ArtifactBlock），
+ *   - 不用给所有调用点（ComponentBlock / 各渲染器）再加参数，
  *     也不用给第三方扩展作者增加负担；
- *   - 更重要的：**它天然处理了"降级"**。工作台预览跑在 iframe Portal 里、
- *     分享页是独立渲染树，这些地方拿不到对话上下文，读到的是默认值，
+ *   - 更重要的：**它天然处理了"降级"**。分享页是独立渲染树、
+ *     文档页拿不到对话上下文，这些地方读到的是默认值，
  *     块自动退化成纯展示——正是我们想要的行为。显式传参反而要在每个
  *     调用点判断"这里该传什么"。
  */

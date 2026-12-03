@@ -14,7 +14,6 @@ const KIND_LABEL: Record<string, string> = {
   chart: "图表",
   canvas: "画布",
   component: "组件",
-  artifact: "工件",
 };
 
 export function BlockPending({

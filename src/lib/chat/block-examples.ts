@@ -29,13 +29,6 @@ export function blockExampleJson(kind: string, id = `${kind}1`): string | null {
   return JSON.stringify({ kind, id, ...(spec.example as Record<string, unknown>) });
 }
 
-/** 生成一个 artifact 里的区块示例：`{ "kind": "hero", "props": {…} }`。 */
-export function layoutBlockExampleJson(kind: string): string | null {
-  const spec = getBlock(kind);
-  if (!spec?.example) return null;
-  return JSON.stringify({ kind, props: spec.example as Record<string, unknown> });
-}
-
 /**
  * 自检：每个 spec 的 example 必须能通过它自己的 schema。
  *
@@ -74,8 +67,9 @@ export function validateBlockExamples(): Array<{
  * 意图 → 相关区块。
  *
  * 用关键词而不是 embedding：这里要的是"便宜且可预测"，不是"理解语义"。
- * 关键词命中不了时回落到最小集（见 DEFAULT_PAGE_KINDS），最坏结果是清单保守一点，
- * 不会出错。规则的写法刻意宽松：宁可多注入一个，也不要漏掉用户点名要的那个
+ * 命中不了就返回空——没有"没命中就铺默认骨架"的回落（工件整页线退役后，
+ * 页面积木只在用户点名时才注入，见 selectLayoutBlockKinds）。规则的写法刻意
+ * 宽松：宁可多注入一个，也不要漏掉用户点名要的那个
  * ——用户说"加个 FAQ"时如果清单里没有 faq，他只能看到一个空白区块。
  */
 const INTENT_RULES: Array<{ test: RegExp; kinds: string[] }> = [
@@ -121,12 +115,6 @@ const INTENT_RULES: Array<{ test: RegExp; kinds: string[] }> = [
   { test: /按钮|引导|注册|联系我们|试用|行动号召|cta/i, kinds: ["cta"] },
 ];
 
-/** 明确的"要做一整页"信号。命中才需要页面积木（LAYOUT 清单 / artifact 示例）。 */
-export const PAGE_INTENT = /落地页|登陆页|官网|主页|首页|产品页|一整页|整个页面|landing|page|做个页|生成页面|宣传页/i;
-
-/** 命中上面那个信号时铺的骨架。 */
-const DEFAULT_PAGE_KINDS = ["hero", "text", "features", "cta"];
-
 /**
  * 按用户输入挑选要注入提示词的区块。
  *
@@ -150,21 +138,16 @@ export function selectLayoutBlockKinds(userText: string, limit = 6): string[] {
     }
   }
 
-  // 只有明确要做整页时才铺骨架。
-  //
-  // 以前"什么都没命中也铺骨架"，那是页面时代的默认值：怕模型连 hero 都不敢用。
-  // 现在 Loom 的主线是回答这一段问题，用户问"天气怎么样"时给他
-  // hero / features / cta 的签名，只会把模型往"干脆生成一张页面"上带。
-  const wantsPage = PAGE_INTENT.test(text);
-  const base = wantsPage ? DEFAULT_PAGE_KINDS : [];
-
-  const all = [...base, ...matched].filter(
+  // 只有正则点名命中才注入页面积木的签名。工件整页线退役后（docs/UI优化与
+  // 旧功能淘汰方案.md §2），不再有"没命中就铺一套骨架"的默认值——那只会把
+  // 模型往"干脆生成一张页面"上带。
+  const all = matched.filter(
     (kind, i, arr) => registered.has(kind) && arr.indexOf(kind) === i,
   );
 
   // 按区块库的阅读顺序排（hero 在 footer 前），而不是按命中顺序。
-  // 不在顺序表里的（例如 artifact）排到最后：indexOf 为 -1 时若不做处理，
-  // 它会因为 -1 最小而排到第一位，把"页面示例"抢成 artifact。
+  // 不在顺序表里的 kind 排到最后：indexOf 为 -1 时若不做处理，
+  // 它会因为 -1 最小而排到第一位。
   const rank = (k: string) => {
     const i = LAYOUT_BLOCK_ORDER.indexOf(k);
     return i === -1 ? Number.MAX_SAFE_INTEGER : i;

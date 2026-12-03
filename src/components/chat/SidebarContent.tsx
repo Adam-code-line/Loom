@@ -6,8 +6,6 @@ import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FileText,
-  FolderOpen,
-  LayoutTemplate,
   ListTodo,
   Loader2,
   MessageSquare,
@@ -19,17 +17,15 @@ import {
 
 import { cn } from "@/lib/utils";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
-import { artifactsKey, fetchArtifacts } from "@/lib/queries/artifacts";
 import {
   conversationKey,
   conversationsKey,
   fetchConversations,
 } from "@/lib/queries/conversation";
 import type { ConversationSummary } from "@/lib/chat/types";
-import type { Artifact } from "@/lib/artifacts/types";
 
 /**
- * 侧边栏内容：导航入口 + 历史对话 + 最近工件。
+ * 侧边栏内容：导航入口 + 历史对话。
  *
  * 这一层不关心自己被放在桌面的固定栏里还是移动的抽屉里（由 ChatSidebar 决定），
  * 只负责"取数 + 渲染"，因此两种形态共用同一份实现。
@@ -40,16 +36,12 @@ import type { Artifact } from "@/lib/artifacts/types";
 
 /** 侧边栏里的固定导航：对话之外的几条主路径。 */
 const NAV_ITEMS = [
-  // 没有"新建工件"入口：工件只能从对话里收藏（对话中块上的「转工件」），
-  // 空手建一个空仓库没有意义。文档同理：只能由回答定稿而来。
+  // 没有"新建文档"入口：文档只能由回答定稿而来（工件整页线退役后，
+  // 沉淀的唯一主路径就是对话 → 文档）。
   { href: "/docs", label: "文档", icon: FileText },
   { href: "/tasks", label: "任务台", icon: ListTodo },
-  { href: "/projects", label: "我的项目", icon: FolderOpen },
   { href: "/settings/extensions", label: "扩展管理", icon: Puzzle },
 ] as const;
-
-/** 最近工件最多展示几条：够"回到刚才那页"，又不至于让侧边栏变成第二个项目页。 */
-const RECENT_ARTIFACT_LIMIT = 5;
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -102,14 +94,8 @@ export function SidebarContent({
     queryKey: conversationsKey(),
     queryFn: ({ signal }) => fetchConversations(signal),
   });
-  // 工件是侧边栏的次要信息，取不到就当没有：不参与 loading / error 判定。
-  const artifactsQuery = useQuery({
-    queryKey: artifactsKey(),
-    queryFn: ({ signal }) => fetchArtifacts(signal),
-  });
 
   const conversations = conversationsQuery.data ?? [];
-  const artifacts = (artifactsQuery.data ?? []).slice(0, RECENT_ARTIFACT_LIMIT);
   const loading = conversationsQuery.isPending;
   const error = conversationsQuery.error?.message ?? null;
 
@@ -277,37 +263,6 @@ export function SidebarContent({
             </ul>
           </section>
         ))}
-
-        {artifacts.length > 0 ? (
-          <section className="mt-4 border-t border-foreground/[0.07] pt-3">
-            <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground/70">
-              最近工件
-            </div>
-            <ul className="space-y-0.5">
-              {artifacts.map((artifact) => (
-                <li key={artifact.id}>
-                  <Link
-                    href={`/workspace/${artifact.id}`}
-                    onClick={onNavigate}
-                    className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-muted-foreground transition hover:bg-muted/50 hover:text-foreground"
-                  >
-                    <LayoutTemplate className="size-3.5 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">
-                      {artifact.name || "未命名工件"}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <Link
-              href="/projects"
-              onClick={onNavigate}
-              className="mt-1 block px-2.5 py-1 text-[11px] text-muted-foreground transition hover:text-foreground"
-            >
-              查看全部 →
-            </Link>
-          </section>
-        ) : null}
       </div>
     </div>
   );

@@ -159,7 +159,7 @@ function Capabilities() {
  *   - 带 `sample` 的 kind → 活卡（LiveBlockCard）：卡内直接渲染真渲染器，
  *     进入视口时"生长"出来。不放截图——截图会过期，真组件不会。
  *   - 其余 → 保持原来的小图标卡（markdown 的样例是长文本，塞进小卡会挤；
- *     component / artifact 的完整体验在 LiveDemo 里能看到）。
+ *     component 的完整体验在 LiveDemo 里能看到）。
  */
 function BlockWall() {
   const { title, desc, items } = landing.blocks;

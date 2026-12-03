@@ -86,7 +86,7 @@ export function patchBlockContent(
  * markdown 的正文、chart / canvas 的数据与坐标系、component 的 props、
  * scene3d 的场景参数——
  * 正好对应各 BlockSpec 的"内容层 schema"，于是检视器那套自动表单可以直接复用。
- * 拿不到（pending / artifact）返回 null，UI 据此不显示编辑入口。
+ * 拿不到（pending / degraded）返回 null，UI 据此不显示编辑入口。
  */
 export function editableProps(block: ParsedBlock): Record<string, unknown> | null {
   switch (block.kind) {
@@ -118,8 +118,8 @@ export function editableProps(block: ParsedBlock): Record<string, unknown> | nul
       };
     }
     default:
-      // pending（还没写完）、artifact（内部是另一叠块）与 degraded（解析失败的
-      // 只读提示，回写会把原文写坏）都不支持就地编辑
+      // pending（还没写完）与 degraded（解析失败的只读提示，回写会把原文写坏）
+      // 都不支持就地编辑
       return null;
   }
 }

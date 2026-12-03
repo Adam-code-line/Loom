@@ -50,7 +50,7 @@ registerBlock({
     title: "订阅方案",
     plans: [
       { name: "个人版", price: "¥0 / 月", features: ["5 个会话", "Markdown 渲染"] },
-      { name: "专业版", price: "¥39 / 月", features: ["无限会话", "工件精修"], highlight: true },
+      { name: "专业版", price: "¥39 / 月", features: ["无限会话", "文档定稿"], highlight: true },
     ],
   },
   render: ({ payload }) => {

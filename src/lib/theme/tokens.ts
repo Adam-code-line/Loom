@@ -3,17 +3,16 @@
  *
  * 为什么要有这个文件：
  *   主题色原本散落在五个地方：`app/globals.css` 的 `--primary` / `--brand`、
- *   `tailwind.config.ts` 的阴影墨水色、`lib/artifacts/themes.ts` 的"品牌紫蓝"、
- *   工件预览的 `--loom-*` 默认值、以及自绘图的示例色。
+ *   `tailwind.config.ts` 的阴影墨水色、页面区块的 `--loom-*` 默认值、
+ *   以及自绘图的示例色。
  *   改一次品牌色要同步改五处，漏改还不会报错——只会在界面上留下两个"看起来都像
  *   品牌色的蓝"。现在所有颜色都从这一份色阶派生：
  *
  *     1. `tailwind.config.ts` —— 通过 `addBase` 插件把下面的变量表原样写进 `:root` / `.dark`，
  *        并把 `brand` 加进配色表（于是有了 `bg-brand` / `text-brand` / `ring-brand`）。
  *     2. `app/globals.css` —— 只保留结构与效果（圆角、灰阶层级、blur、渐变），不再写颜色字面量。
- *     3. `lib/artifacts/themes.ts` —— 工件预览的"品牌蓝灰"主题直接用这里的色阶。
- *     4. 工件预览的 `--loom-*` 默认值同样来自这里（见 `PREVIEW_TOKEN_DEFAULTS`）。
- *     5. 图表 / 自绘图的灰阶也在这里（见 `NEUTRAL_HEX`），渲染器只引用不写字面量。
+ *     3. 页面区块的 `--loom-*` 默认值同样来自这里（见 `PREVIEW_TOKEN_DEFAULTS`）。
+ *     4. 图表 / 自绘图的灰阶也在这里（见 `NEUTRAL_HEX`），渲染器只引用不写字面量。
  *
  * 为什么是"蓝灰"：
  *   色相取 214°（落在中性灰的 220° 与商业蓝的 217° 之间），再把饱和度压到 30%~40%。
@@ -23,7 +22,7 @@
  * 为什么同时提供 HSL 与 hex 两份：
  *   - HSL 分量（`214 34% 44%`）用于 CSS 变量，这样才能写出半透明：
  *     `hsl(var(--primary) / 0.2)`。
- *   - hex 用于吃不下 CSS 变量的地方：SVG 属性（自绘图块）、工件主题的 `--loom-*`、
+ *   - hex 用于吃不下 CSS 变量的地方：SVG 属性（自绘图块）、页面区块的 `--loom-*`、
  *     主题色卡、提示词里的示例色。
  *   两份由同一份 HSL 推导（`hslTripletToHex`），所以永远不会失配。
  *
@@ -90,7 +89,7 @@ function hslTripletToHex(triplet: string): string {
 
 /**
  * 同一色阶的 hex 形式（由 `BRAND_HSL` 推导，不要单独维护）。
- * 用在 SVG 属性、工件主题变量、色卡等"喂不进 CSS 变量"的位置。
+ * 用在 SVG 属性、页面区块变量、色卡等"喂不进 CSS 变量"的位置。
  */
 export const BRAND_HEX: Record<BrandStep, string> = {
   50: hslTripletToHex(BRAND_HSL[50]),
@@ -315,19 +314,14 @@ export const APP_TOKENS: {
 };
 
 /**
- * 工件预览的语义 Token 默认值 —— 也就是"中性灰"主题本身。
+ * 页面区块（hero / features / cta …）的语义 Token 默认值 —— 也就是"中性灰"主题本身。
  *
- * 这些变量描述的是**工件内容**，不是 Loom 应用界面。白名单区块（hero / features / cta …）
- * 只引用它们，因此"换主题"= 换变量表，新增区块会自动跟随。
+ * 这些变量描述的是**区块内容**，不是 Loom 应用界面。白名单区块只引用它们，
+ * 因此新增区块会自动跟随。
  *
- * 为什么默认值要在这里（而不是只在 PreviewFrame 里）：
- *   - 工件在对话流里是直接渲染在父文档中的（`ArtifactBlock`），没有 iframe 的 BASE_CSS 兜底，
- *     所以父文档也必须有一份同名默认值 → 由 Tailwind 的 `addBase` 写进 `:root`；
- *   - iframe 首帧需要一份内联的副本（生产环境父文档是外链 CSS，克隆进 iframe 后是异步生效的）
- *     → 由 `PreviewFrame` 用 `previewTokenCss()` 生成。
- *   两边同源，不会再出现"改了 globals.css 忘了改 BASE_CSS"。
- *
- * 主题覆写值见 `src/lib/artifacts/themes.ts`。
+ * 为什么默认值要在这里：
+ *   区块可以渲染在对话流 / 文档页里（没有独立的 CSS 作用域兜底），
+ *   所以父文档必须有一份同名默认值 → 由 Tailwind 的 `addBase` 写进 `:root`。
  */
 export const PREVIEW_TOKEN_DEFAULTS: Record<string, string> = {
   "--loom-surface": NEUTRAL_HEX[0],
@@ -342,28 +336,19 @@ export const PREVIEW_TOKEN_DEFAULTS: Record<string, string> = {
   "--loom-strong-alt": NEUTRAL_HEX[700],
   "--loom-btn": NEUTRAL_HEX[900],
   "--loom-btn-fg": NEUTRAL_HEX[0],
-  /* 选区高亮：唯一一个"跟随品牌色"的工件变量 ——
-     工作台里的选中边框与应用的聚焦环是同一件事，颜色必须一致。 */
+  /* 选区高亮：唯一一个"跟随品牌色"的区块变量 ——
+     选中边框与应用的聚焦环是同一件事，颜色必须一致。 */
   "--loom-accent": BRAND_HEX[600],
 };
-
-/** 把变量表编译成一段 CSS 声明块，供 PreviewFrame 内联进 iframe。 */
-export function previewTokenCss(selector = ":root"): string {
-  const decls = Object.entries(PREVIEW_TOKEN_DEFAULTS)
-    .map(([name, value]) => `  ${name}: ${value};`)
-    .join("\n");
-  return `${selector} {\n${decls}\n}`;
-}
 
 /**
  * 交给 Tailwind `addBase` 的完整变量表 —— 也就是最终写进页面的那份。
  *
- * 应用变量与工件变量挂在同一处，是因为二者都必须存在于父文档：
- * 应用界面本身要用 `--primary` 等；而工件在对话流里是**直接渲染在父文档中**的
- * （`components/render/ArtifactBlock.tsx`），没有 iframe 的 BASE_CSS 兜底，
+ * 应用变量与区块变量挂在同一处，是因为二者都必须存在于父文档：
+ * 应用界面本身要用 `--primary` 等；而页面区块直接渲染在父文档中，
  * 所以父文档也必须持有同名同值的 `--loom-*` 默认值。
  *
- * `.dark` 刻意不覆盖 `--loom-*`：工件长什么样由工件自己的主题决定，
+ * `.dark` 刻意不覆盖 `--loom-*`：区块长什么样由它自己的语义变量决定，
  * 不应该被应用界面的明暗模式牵着走（两件事没有必然联系）。
  */
 export function baseCssVars(): Record<string, Record<string, string>> {
@@ -504,8 +489,8 @@ export function deriveAppearanceTokens(p: BrandPalette): {
   dark["--primary"] = brand[600];
   dark["--ring"] = brand[600];
   dark["--brand"] = brand[400];
-  // 工件预览的"选区跟随品牌色"那个变量（PREVIEW_TOKEN_DEFAULTS 里唯一
-  // 跟随品牌的），也跟着换装——否则工件内选中色与应用聚焦环脱钩。
+  // 区块的"选区跟随品牌色"那个变量（PREVIEW_TOKEN_DEFAULTS 里唯一
+  // 跟随品牌的），也跟着换装——否则区块内选中色与应用聚焦环脱钩。
   light["--loom-accent"] = hslTripletToHex(brand[600]);
   return { light, dark };
 }

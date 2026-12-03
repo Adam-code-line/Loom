@@ -13,7 +13,8 @@ import { BRAND_HEX, NEUTRAL_HEX } from "@/lib/theme/tokens";
  *
  * 两个消费者拿到的**是同一份文本**：对话页演示模式和首页演示看到的内容
  * 完全一致，改剧本只改这一个文件。围栏语法必须与 lib/chat/blocks-parser.ts
- * 的正则严格对齐。
+ * 的正则严格对齐。工件整页线退役后剧本里不再有 artifact 围栏
+ * （docs/UI优化与旧功能淘汰方案.md §2）。
  *
  * 这个文件必须是纯数据 + 纯函数：客户端 bundle 会直接 import 它，
  * 不允许牵进任何服务端依赖（registerProvider、db、node API）。
@@ -35,10 +36,10 @@ export const SHOWCASE_LINES: string[] = [
   "",
   "### ① 图表块",
   "",
-  "多组数值的趋势与对比交给 `chart`。下面是最近 6 个月的会话量与工件产出：",
+  "多组数值的趋势与对比交给 `chart`。下面是最近 6 个月的会话量与文档沉淀：",
   "",
   "```chart",
-  '{"kind":"chart","id":"demo-chart","chartType":"line","title":"Loom 近 6 个月使用趋势","data":[{"月份":"4月","会话":320,"工件":48},{"月份":"5月","会话":410,"工件":66},{"月份":"6月","会话":520,"工件":92},{"月份":"7月","会话":470,"工件":88},{"月份":"8月","会话":640,"工件":121},{"月份":"9月","会话":780,"工件":154}],"xKey":"月份","yKeys":["会话","工件"]}',
+  '{"kind":"chart","id":"demo-chart","chartType":"line","title":"Loom 近 6 个月使用趋势","data":[{"月份":"4月","会话":320,"文档":48},{"月份":"5月","会话":410,"文档":66},{"月份":"6月","会话":520,"文档":92},{"月份":"7月","会话":470,"文档":88},{"月份":"8月","会话":640,"文档":121},{"月份":"9月","会话":780,"文档":154}],"xKey":"月份","yKeys":["会话","文档"]}',
   "```",
   "",
   "### ② 自绘图块",
@@ -58,21 +59,15 @@ export const SHOWCASE_LINES: string[] = [
   "`src/extensions/blocks/pricing-card.tsx` —— 它是**用户扩展块**，框架代码里没有任何一处提到它：",
   "",
   "```component",
-  '{"kind":"component","id":"demo-component","blockKind":"pricing-card","props":{"title":"Loom 订阅方案","plans":[{"name":"个人版","price":"¥0 / 月","features":["5 个会话","Markdown 流式渲染","内置 5 类块"]},{"name":"专业版","price":"¥39 / 月","features":["无限会话","全部 Provider","工件精修 + 发布分享","自定义扩展包"],"highlight":true},{"name":"团队版","price":"联系我们","features":["SSO 单点登录","私有化部署","审计日志","SLA 保障"]}]}}',
+  '{"kind":"component","id":"demo-component","blockKind":"pricing-card","props":{"title":"Loom 订阅方案","plans":[{"name":"个人版","price":"¥0 / 月","features":["5 个会话","Markdown 流式渲染","内置 5 类块"]},{"name":"专业版","price":"¥39 / 月","features":["无限会话","全部 Provider","文档定稿 + 发布分享","自定义扩展包"],"highlight":true},{"name":"团队版","price":"联系我们","features":["SSO 单点登录","私有化部署","审计日志","SLA 保障"]}]}}',
   "```",
   "",
-  "### ④ 页面提案 → 提升为工件",
+  "### ④ 定稿成文档",
   "",
-  "最后是 `artifact`。它代表「一整页内容」，点右上角「提升为工件」即可把它送进三栏工作台，",
-  "在预览里看真实效果、用检视器逐块改文案与配色：",
+  "聊出来的结论不该散在对话里。每一条回答右上角都有「存为文档」——把这条回答的原文",
+  "（含块围栏）定格成一篇可搜索、可继续写、可导出的稿子，之后对话怎么变都不影响它。",
   "",
-  "```artifact",
-  '{"kind":"artifact","id":"demo-artifact","blockKind":"page","payload":{"description":"Loom 产品落地页：Hero + 特性网格","blocks":[{"kind":"hero","props":{"eyebrow":"生成式 AI 工作台","title":"把对话，直接变成可发布的页面","subtitle":"多模型对话 · 块级富渲染 · 一键提升为工件精修","primaryCta":"免费开始","secondaryCta":"查看示例","align":"center"}},{"kind":"features","props":{"title":"为什么选择 Loom","subtitle":"对话是入口，工件是产出","items":[{"icon":"Layers","title":"块协议渲染","desc":"Markdown / 组件 / 图表 / 画布 / 工件五类块按 kind 流式调度。"},{"icon":"Blocks","title":"运行时扩展","desc":"区块、Provider、主题都走注册表，新增能力不必改框架代码。"},{"icon":"SlidersHorizontal","title":"工件精修","desc":"页面提案可提升为工件，在预览与检视器里逐块打磨。"}]}}]}}',
-  "```",
-  "",
-  "---",
-  "",
-  "**接下来可以试试**：把上面那张卡片点开看看，或直接点「提升为工件」进工作台改一版。",
+  "**接下来可以试试**：把上面那张卡片点开看看，或者把这条回答存成文档翻一翻。",
   "想让模型真的回答你的问题，就在 `.env.local` 里配一个 `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY` 再刷新。",
 ];
 

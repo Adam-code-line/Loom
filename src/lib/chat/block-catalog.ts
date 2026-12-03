@@ -84,7 +84,6 @@ export function describeLayoutBlocks(only?: string[]): string {
 const DEDICATED_FENCE_KINDS = new Set<string>([
   "markdown",
   "component",
-  "artifact",
   "chart",
   "canvas",
   "table",

@@ -1,6 +1,5 @@
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import type { ChatMessage } from "@/lib/chat/types";
-import type { Artifact, ArtifactBlockNode } from "@/lib/artifacts/types";
 import type { Doc, DocSemantics, DocSummary } from "@/lib/documents/types";
 import { markdownToPlainText } from "@/lib/format";
 import { buildSearchText } from "@/lib/search/tokenize";
@@ -10,74 +9,13 @@ import { stripInlineImages } from "@/lib/documents/images";
  * 数据库行 ↔ 应用对象的翻译层。
  *
  * 集中放在一个文件里，是为了让"存储细节"只泄漏到这一处：
- *   - 应用层用的是毫秒时间戳、`blocks: ArtifactBlockNode[]`、`undefined` 表示缺省；
+ *   - 应用层用的是毫秒时间戳、`undefined` 表示缺省；
  *   - 数据库用的是 DateTime、JSON 字符串、NULL。
  * 两边各自保持自己最自然的形态，转换规则写在一处，就不容易在某个路由里漏掉一次 parse。
  *
  * 这里刻意用结构化接口（而不是导入 @prisma/client 的生成类型）描述"行"，
  * 好处是 mapper 可以被单测直接喂普通对象，也不必等 prisma generate。
  */
-
-/* ----------------------------- 工件 ----------------------------- */
-
-export interface ArtifactRow {
-  id: string;
-  name: string;
-  description: string;
-  themeId: string;
-  blocks: string;
-  createdAt: Date;
-  updatedAt: Date;
-  publishedAt: Date | null;
-  shareId: string | null;
-}
-
-/** 把 blocks 列解析成节点数组；任何损坏都退化为空数组而不是抛错。 */
-export function parseBlockNodes(raw: string): ArtifactBlockNode[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isBlockNode);
-  } catch {
-    return [];
-  }
-}
-
-function isBlockNode(value: unknown): value is ArtifactBlockNode {
-  if (typeof value !== "object" || value === null) return false;
-  const node = value as Record<string, unknown>;
-  return (
-    typeof node.id === "string" &&
-    typeof node.kind === "string" &&
-    typeof node.props === "object" &&
-    node.props !== null
-  );
-}
-
-export function toArtifact(row: ArtifactRow): Artifact {
-  return {
-    id: row.id,
-    name: row.name,
-    description: row.description,
-    themeId: row.themeId,
-    blocks: parseBlockNodes(row.blocks),
-    createdAt: row.createdAt.getTime(),
-    updatedAt: row.updatedAt.getTime(),
-    publishedAt: row.publishedAt ? row.publishedAt.getTime() : undefined,
-    shareId: row.shareId ?? undefined,
-  };
-}
-
-/** 写入用的字段集合（不含时间戳：交给数据库的 @default/@updatedAt 维护）。 */
-export function artifactWriteData(artifact: Artifact) {
-  return {
-    id: artifact.id,
-    name: artifact.name,
-    description: artifact.description,
-    themeId: artifact.themeId,
-    blocks: JSON.stringify(artifact.blocks),
-  };
-}
 
 /* ----------------------------- 消息 ----------------------------- */
 

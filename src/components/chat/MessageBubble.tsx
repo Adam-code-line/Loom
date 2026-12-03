@@ -23,7 +23,7 @@ import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
  *       - 解析 message.content 为 blocks。
  *       - 若只有 1 个 markdown 块（典型场景：常规对话文本），走 Markdown 渲染以保留
  *         react-markdown + remark-gfm 的完整语法覆盖。
- *       - 否则（出现 chart / canvas / component / artifact 任一）走 BlockScheduler。
+ *       - 否则（出现 chart / canvas / component 等围栏块任一）走 BlockScheduler。
  *   - 流式生成期间显示"打字光标"（一条细线）。
  *   - 中止时给一个淡"已停止"标记（依然用次要色，不上主题色）。
  *   - 主题克制：标题、徽标默认中性灰黑，仅"主品牌色"留给 Logo / 主 CTA。

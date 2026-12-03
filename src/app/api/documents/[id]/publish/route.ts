@@ -9,7 +9,7 @@ import { freezeBlockPrefsJson } from "@/lib/preferences/server";
 /**
  * POST /api/documents/[id]/publish
  *
- * 发布成只读分享页。与工件发布完全同一套语义（`api/publish/route.ts`）：
+ * 发布成只读分享页。
  *
  * 1. **快照冻结**：写的是 `DocSnapshot`，分享页读它，不 join `Document`。
  *    作者之后继续改稿，已发出的链接看到的仍是发布那一刻的版本。
@@ -39,7 +39,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const shareId = doc.shareId ?? newShareId();
   const publishedAt = new Date();
 
-  // 快照冻结偏好（§6，期⑤）：冻结发布者的块偏好（文档分享与工件同一语义）。
+  // 快照冻结偏好（§6，期⑤）：冻结发布者的块偏好。
   const frozenPrefs = await freezeBlockPrefsJson(user.id);
 
   await prisma.$transaction([

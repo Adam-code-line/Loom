@@ -94,7 +94,6 @@ describe("偏好 store 冻结门（2026-11-18 修复回归）", () => {
 
 /* ── 接线：schema 列 + 发布冻结 + 分享页注入 + store 冻结门 ────────── */
 const schema = readFileSync("prisma/schema.prisma", "utf8");
-const publishSrc = readFileSync("src/app/api/publish/route.ts", "utf8");
 const docPublishSrc = readFileSync("src/app/api/documents/[id]/publish/route.ts", "utf8");
 const sharePageSrc = readFileSync("src/app/p/[shareId]/page.tsx", "utf8");
 const syncSrc = readFileSync("src/components/share/FrozenPrefsSync.tsx", "utf8");
@@ -102,10 +101,9 @@ const storeSrc = readFileSync("src/lib/preferences/store.ts", "utf8");
 const serverPrefSrc = readFileSync("src/lib/preferences/server.ts", "utf8");
 
 check("Snapshot / DocSnapshot 各有可空 prefs 列", schema.includes("prefs       String?") && schema.includes("prefs      String?"));
-check("工件发布冻结发布者偏好", publishSrc.includes("freezeBlockPrefsJson(user.id)"));
-check("文档发布同一语义", docPublishSrc.includes("freezeBlockPrefsJson(user.id)"));
+check("文档发布冻结发布者偏好", docPublishSrc.includes("freezeBlockPrefsJson(user.id)"));
 check("冻结范围收编 appearance（发布端 OR appearance）", serverPrefSrc.includes('{ scope: "appearance" }'));
-check("分享页两条分支都挂 FrozenPrefsSync", sharePageSrc.split("<FrozenPrefsSync").length === 3);
+check("分享页挂 FrozenPrefsSync", sharePageSrc.split("<FrozenPrefsSync").length === 2);
 check("注入组件在客户端 effect 里做（SSR 模块级单例不串偏好）", syncSrc.includes("useEffect") && syncSrc.includes('"use client"'));
 check("注入组件不信任存储：范围外 scope / 非对象 / 坏 json 全滤", syncSrc.includes('startsWith("block:")') && syncSrc.includes('scope === "appearance"') && syncSrc.includes("Array.isArray"));
 check("卸载必须 unfreeze（模块级单例不解冻 = 自己的页面被永久冻结）", syncSrc.includes("return () => usePrefsStore.getState().unfreeze()"));

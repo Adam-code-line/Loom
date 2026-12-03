@@ -35,8 +35,8 @@ import { Scene3dReplayBar, Scene3dShowcase } from "@/components/landing/Scene3dS
  *      不往用户的对话列表里塞演示数据；
  *   2. **数据源是本地剧本**：渲染链路（parseBlocks → 块调度 → 渲染器）与
  *      真实对话完全一致，只有"token 从哪来"不同；
- *   3. **只读渲染**：不走 MessageBubble / ChatBlock（它们带"存成文档 /
- *      提升为工件"等会写库的出口），直接复用 render/ 下的真渲染器。
+ *   3. **只读渲染**：不走 MessageBubble / ChatBlock（它们带"存成文档"
+ *      等会写库的出口），直接复用 render/ 下的真渲染器。
  *      图表悬浮取值、表格排序仍然可玩，但任何按钮都碰不到用户数据。
  *
  * 贴底跟随与 MessageList 同一套判据：只在真正的 scroll 事件里更新"是否贴底"，
@@ -282,7 +282,7 @@ export function LiveDemo() {
           <Link href="/c/new" className="text-brand underline underline-offset-2">
             去对话页
           </Link>{" "}
-          可以追问、就地编辑、收藏成工件。
+          可以追问、就地编辑、定稿成文档。
         </p>
       )}
     </div>
@@ -361,8 +361,7 @@ function DemoAssistant({ message }: { message: ChatMessage }) {
 /**
  * 按 kind 分发到真渲染器。
  *
- * artifact 例外：真 ArtifactBlock 带"提升为工件"入口，点了会创建真实工件——
- * 演示页一律换成占位说明，把完整交互留给对话页。
+ * 只读渲染：未知 kind 一律不渲染（演示剧本里也只剩这些 kind）。
  */
 function DemoBlock({ block }: { block: ParsedBlock }) {
   switch (block.kind) {
@@ -378,16 +377,6 @@ function DemoBlock({ block }: { block: ParsedBlock }) {
       return <FormBlock block={block} />;
     case "component":
       return <ComponentBlock block={block} />;
-    case "artifact":
-      return (
-        <div className="rounded-xl border border-dashed border-brand/40 bg-brand/[0.05] px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-          整页提案已生成。在{" "}
-          <Link href="/c/new" className="text-brand underline underline-offset-2">
-            对话页
-          </Link>{" "}
-          可以把它提升为工件，逐块精修后发布。
-        </div>
-      );
     case "pending":
       return <BlockPending kind={block.fenceKind} received={block.received} />;
     default:

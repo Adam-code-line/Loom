@@ -38,8 +38,8 @@ export function UserMenu() {
   const router = useRouter();
   const { data: session, isPending } = authClient.useSession();
   const { mode, mounted: themeMounted, setTheme } = useTheme();
-  // 偏好 hydrate：UserMenu 挂在所有登录可见的页头（期②定案），登录后
-  // 拉一次全量偏好写进 zustand store，供块渲染合并消费。
+  // 偏好 hydrate：UserMenu 挂在所有登录可见页面的左轨底部（P4 织机壳），
+  // 登录后拉一次全量偏好写进 zustand store，供块渲染合并消费。
   useHydratePreferences(!isPending && Boolean(session?.user));
 
   if (isPending) return <span className="size-7 animate-pulse rounded-full bg-foreground/10" />;

@@ -44,12 +44,23 @@ check("消费入口是 selector 订阅（usePref 单 scope，其它偏好变化�
 check("hydrate 幂等（loaded 门 + frozen 门：分享页冻结偏好后不再拉 /api/prefs），失败置 loaded 防止消费点重试打爆接口", storeSrc.includes("if (get().frozen || get().loaded) return") && storeSrc.includes("loaded: true"));
 
 const menuSrc = readFileSync("src/components/auth/UserMenu.tsx", "utf8");
-check("hydrate 挂 UserMenu（唯一出现在所有登录页头的客户端组件）且判登录态", menuSrc.includes("useHydratePreferences(!isPending && Boolean(session?.user))"));
+check("hydrate 挂 UserMenu（P4 起位于左轨底部，所有登录页共用）且判登录态", menuSrc.includes("useHydratePreferences(!isPending && Boolean(session?.user))"));
 
-/* ── AppHeader 收编 ─────────────────────────────────────────────── */
+/* ── 应用壳（P4 织机壳）：用户区收进左轨、应用页统一包 AppShell ───── */
 const headerSrc = readFileSync("src/components/layout/AppHeader.tsx", "utf8");
-check("AppHeader 右槽固定 HeaderUserArea（统一入口 + 登录态感知）", headerSrc.includes("<HeaderUserArea />"));
-check("对话页/landing 不强制收编（不为抽而抽，注释在案）", headerSrc.includes("不为抽而抽"));
+const railSrc = readFileSync("src/components/layout/Rail.tsx", "utf8");
+check(
+  "用户区收进左轨底部（P4：AppHeader 不再挂 HeaderUserArea，Rail 挂且登录态感知）",
+  railSrc.includes("<HeaderUserArea />") && !headerSrc.includes("<HeaderUserArea"),
+);
+check(
+  "应用页统一包 AppShell；landing / 分享页不包（公开页不走织机壳）",
+  ["src/app/docs/page.tsx", "src/app/docs/[id]/page.tsx", "src/app/settings/page.tsx", "src/app/tasks/page.tsx", "src/app/c/new/page.tsx", "src/app/c/[conversationId]/page.tsx", "src/app/docs/graph/page.tsx"].every(
+    (p) => readFileSync(p, "utf8").includes("<AppShell"),
+  ) &&
+    !readFileSync("src/app/page.tsx", "utf8").includes("AppShell") &&
+    !readFileSync("src/app/p/[shareId]/page.tsx", "utf8").includes("AppShell"),
+);
 const docsPageSrc = readFileSync("src/app/docs/page.tsx", "utf8");
 const docPageSrc = readFileSync("src/app/docs/[id]/page.tsx", "utf8");
 const settingsSrc = readFileSync("src/app/settings/page.tsx", "utf8");

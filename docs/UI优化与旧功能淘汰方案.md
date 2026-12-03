@@ -323,4 +323,20 @@ docs 本文档 + AGENTS 硬规矩（新交互件禁止手写浮层；新颜色�
 
 ## 10. 实施记录（回填）
 
-（待填：各批次的偏差、测试数变化、迁移执行结果）
+- **P1**（618e781）：工件整页线拆除 + `/projects` 改链删除；退役脚本 dry-run 先行，
+  测试同步更新。
+- **P2**（d810028）：tokens v2（靛蓝 232 / 素麻 / 夜织 / 金线经线）+ 自托管 Inter +
+  品牌件 + globals 纹理工具类；`theme-tokens` / `appearance` 断言先行。
+- **P3**（fbd016b + 155a8bb）：Radix 菜单/浮层/对话框/确认/Select + sonner。偏差见 §6.2
+  三点收窄（内联锚定面板保留、抽屉留给 P4、灯箱滚动锁断言改 `data-scroll-locked`）。
+  测试从 1150 → 1154（select 相关无新增断言，灯箱断言改写）。
+- **P4**（本批）：`AppShell`（客户端壳：`h-dvh` + 内容列独立滚动 + <lg 左轨抽屉走
+  Radix Dialog）+ `Rail`（对话/文档/图谱/任务台/扩展 + 底部设置与用户区，激活态左缘
+  金线）+ `RailMenuButton`（页面头部入口）。各页接入：`/c/*`（ChatPanel `h-screen`→
+  `h-full`）、`/docs`、`/docs/[id]`、`/docs/graph`（WikiGraph 同改）、`/docs/seed/*`、
+  `/tasks`、`/settings*`；landing / `/p/*` / `/login` 不包壳。用户区从 AppHeader 右槽
+  与 ChatPanel 顶栏迁入左轨底部（P2 期定的"用户区固定右槽"契约随壳收敛，回归断言
+  同步改写）。聊天侧栏改造：`SidebarContent` 删跨页导航（由左轨承担）；
+  `ChatSidebar` / `ChatDocSidebar` 移动抽屉换 Radix Dialog（焦点陷阱 / Esc / 外点 /
+  滚动锁由原语提供，手写进退场与 Esc 监听删除）。`ChatStream` key 边界与取数逻辑
+  未动。测试计数不变（1154）。

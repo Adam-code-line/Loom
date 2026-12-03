@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, Puzzle, User } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
+import { AppShell } from "@/components/layout/AppShell";
 import { AppearancePanel } from "@/components/settings/AppearancePanel";
 import { BlockPrefsPanel } from "@/components/settings/BlockPrefsPanel";
 import { MascotPanel } from "@/components/settings/MascotPanel";
@@ -30,7 +31,7 @@ export default async function SettingsPage() {
   ] as const;
 
   return (
-    <div className="min-h-screen bg-transparent">
+    <AppShell>
       <AppHeader
         back={{ href: "/docs", title: "返回上一页", history: true }}
         title="设置"
@@ -117,6 +118,6 @@ export default async function SettingsPage() {
           })}
         </div>
       </main>
-    </div>
+    </AppShell>
   );
 }

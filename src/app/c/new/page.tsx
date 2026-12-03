@@ -1,4 +1,5 @@
 import { ChatPanel } from "@/components/chat/ChatPanel";
+import { AppShell } from "@/components/layout/AppShell";
 
 /**
  * 新对话页 `/c/new`。
@@ -14,5 +15,9 @@ export default async function NewConversationPage({
   const { q } = await searchParams;
   const initialPrompt = typeof q === "string" ? q.trim() : undefined;
 
-  return <ChatPanel title="新对话" initialPrompt={initialPrompt} />;
+  return (
+    <AppShell>
+      <ChatPanel title="新对话" initialPrompt={initialPrompt} />
+    </AppShell>
+  );
 }

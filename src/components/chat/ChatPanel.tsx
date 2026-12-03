@@ -6,7 +6,7 @@ import { PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-rea
 import { useQuery } from "@tanstack/react-query";
 
 import { LogoMark } from "@/components/brand/Logo";
-import { HeaderUserArea } from "@/components/auth/HeaderUserArea";
+import { RailMenuButton } from "@/components/layout/RailMenuButton";
 import { cn } from "@/lib/utils";
 import {
   conversationKey,
@@ -426,12 +426,14 @@ function ChatPanelInner({
   const headerTitle = meta.title ?? title;
 
   return (
-    <div className="flex h-screen flex-col bg-transparent">
+    <div className="flex h-full flex-col bg-transparent">
       {/* 顶部 navbar：Logo（品牌色）+ 会话名 + 模型切换器 + 用量徽标。
           底栏是透明的一体化输入框（InputBar），不再套浅灰横条，
-          让对话内容一直延伸到页面底部。 */}
+          让对话内容一直延伸到页面底部。账号/主题入口在左轨底部（织机壳）。 */}
       <header className="bar-surface sticky top-0 z-30 shrink-0 border-b border-foreground/[0.08]">
         <div className="flex h-14 w-full items-center gap-2 px-3">
+          {/* 移动端左轨入口（<lg 才显示）。 */}
+          <RailMenuButton />
           {/* 侧边栏开关：桌面折叠/展开，窄屏弹出抽屉。
               两个按钮互斥地出现，避免同一位置出现两种语义。 */}
           <button
@@ -485,8 +487,6 @@ function ChatPanelInner({
               onCatalog={setCatalog}
               usage={meta.totalUsage}
             />
-            {/* 会话角标 + 登出入口（上线前准备方案 §1.1）；明暗切换键只在未登录时外置。 */}
-            <HeaderUserArea />
           </div>
         </div>
       </header>
@@ -595,7 +595,7 @@ export function ChatPanel(props: {
 
   if (conversationId && isPending) {
     return (
-      <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">
+      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
         正在载入对话…
       </div>
     );
@@ -605,7 +605,7 @@ export function ChatPanel(props: {
   // 走不到这里）。这种情况给一个能看懂的出口，而不是空白对话。
   if (conversationId && error) {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-2 px-6 text-center">
+      <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
         <p className="text-sm font-medium text-foreground">
           这个对话没能载入
         </p>

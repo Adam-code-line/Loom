@@ -7,6 +7,7 @@ import { ArrowLeft, Boxes, Loader2 } from "lucide-react";
 
 import type { GraphLink, GraphNode, WikiGraph as GraphData } from "@/lib/wiki/graph";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
+import { RailMenuButton } from "@/components/layout/RailMenuButton";
 import { LABEL_ALL_MAX } from "./graph-constants";
 
 /**
@@ -197,10 +198,11 @@ export function WikiGraph() {
   const canRender = data !== null && !error && !empty && graphData && colors && size.w > 0;
 
   return (
-    <div className="flex h-screen flex-col">
+    <div className="flex h-full flex-col">
       {/* 顶栏：返回 + 标题 + 星系模式开关 */}
       <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
         <div className="mx-auto flex h-12 max-w-6xl items-center gap-3 px-4">
+          <RailMenuButton />
           <Link
             href="/docs"
             className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"

@@ -1,13 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { usePathname } from "next/navigation";
 
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { DocSidebarContent } from "./DocSidebarContent";
-
-/** 抽屉进出场时长，与下面的 duration-* 保持一致。 */
-const DRAWER_DURATION = 200;
 
 /**
  * 对话页的**文档侧栏**外壳：形态与 ChatSidebar（左侧历史栏）完全对称，
@@ -17,7 +15,7 @@ const DRAWER_DURATION = 200;
  *   - **桌面（lg+）**：常驻右栏，`open` 控制宽度（宽度过渡而非条件渲染，
  *     折叠时内容被裁掉而不是突然消失；内层固定 w-72 防文字重排）。
  *     展开状态记在 localStorage，进页面保持上一次的选择。
- *   - **窄屏（< lg）**：从右侧滑入的浮层抽屉 + 遮罩，`mobileOpen` 控制。
+ *   - **窄屏（< lg）**：Radix Dialog 抽屉（P4 统一浮层口径），`mobileOpen` 控制。
  *
  * 路由一变就自动关抽屉：跳转已经把用户带到新页面了，遮罩还留着会挡住第一眼。
  */
@@ -42,36 +40,6 @@ export function ChatDocSidebar({
     close();
   }, [pathname, close]);
 
-  // 抽屉的"退场"必须延迟卸载：条件渲染一撤掉节点就没有动画可言了，
-  // 所以先播 animate-out，播完（200ms）再真正把它从树里拿掉。
-  const [drawerMounted, setDrawerMounted] = useState(mobileOpen);
-  const [drawerClosing, setDrawerClosing] = useState(false);
-
-  useEffect(() => {
-    if (mobileOpen) {
-      setDrawerMounted(true);
-      setDrawerClosing(false);
-      return;
-    }
-    if (!drawerMounted) return;
-
-    setDrawerClosing(true);
-    const timer = window.setTimeout(() => {
-      setDrawerMounted(false);
-      setDrawerClosing(false);
-    }, DRAWER_DURATION);
-    return () => window.clearTimeout(timer);
-  }, [mobileOpen, drawerMounted]);
-
-  useEffect(() => {
-    if (!mobileOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseMobile();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileOpen, onCloseMobile]);
-
   return (
     <>
       <aside
@@ -94,35 +62,21 @@ export function ChatDocSidebar({
         </div>
       </aside>
 
-      {drawerMounted ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            type="button"
-            aria-label="关闭文档侧栏"
-            onClick={close}
-            className={cn(
-              "absolute inset-0 cursor-default bg-background/60 backdrop-blur-sm",
-              "motion-reduce:animate-none",
-              drawerClosing
-                ? "animate-out fade-out fill-mode-forwards"
-                : "animate-in fade-in",
-              "duration-200",
-            )}
-          />
-          <aside
-            className={cn(
-              "absolute inset-y-0 right-0 flex w-[19rem] max-w-[85vw] flex-col border-l border-foreground/[0.08] bg-card shadow-panel-lg",
-              "motion-reduce:animate-none",
-              drawerClosing
-                ? "animate-out slide-out-to-right-full fill-mode-forwards ease-in"
-                : "animate-in slide-in-from-right-full ease-out",
-              "duration-200",
-            )}
-          >
-            <DocSidebarContent onClose={close} />
-          </aside>
-        </div>
-      ) : null}
+      <Dialog
+        open={mobileOpen}
+        onOpenChange={(next) => {
+          if (!next) close();
+        }}
+      >
+        <DialogContent
+          hideClose
+          aria-label="文档侧栏"
+          className="left-auto right-0 top-0 flex h-full w-[19rem] max-w-[85vw] translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-r-0 p-0 data-[state=open]:slide-in-from-right-full data-[state=closed]:slide-out-to-right-full"
+        >
+          <DialogTitle className="sr-only">文档侧栏</DialogTitle>
+          <DocSidebarContent onClose={close} />
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

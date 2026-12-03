@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/layout/AppHeader";
+import { AppShell } from "@/components/layout/AppShell";
 import { ProposalReview, type PendingProposalView } from "@/components/tasks/ProposalReview";
 import { SuggestionBar, type TaskSuggestion } from "@/components/tasks/SuggestionBar";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
@@ -324,7 +325,7 @@ export default async function TasksPage() {
   }
 
   return (
-    <div className="min-h-screen bg-transparent">
+    <AppShell>
       <AppHeader
         back={{ href: "/", title: "回到首页" }}
         logo
@@ -412,7 +413,7 @@ export default async function TasksPage() {
           </aside>
         </div>
       </main>
-    </div>
+    </AppShell>
   );
 }
 

@@ -5,11 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  FileText,
-  ListTodo,
   Loader2,
   MessageSquare,
-  Puzzle,
   Search,
   Trash2,
   X,
@@ -27,23 +24,16 @@ import {
 import type { ConversationSummary } from "@/lib/chat/types";
 
 /**
- * 侧边栏内容：导航入口 + 历史对话。
+ * 侧边栏内容：新对话入口 + 历史对话。
  *
  * 这一层不关心自己被放在桌面的固定栏里还是移动的抽屉里（由 ChatSidebar 决定），
  * 只负责"取数 + 渲染"，因此两种形态共用同一份实现。
  *
  * 数据走客户端 fetch 而不是 RSC props：对话列表需要跟着"当前会话刚被保存"
  * 实时变化，而父组件 ChatPanel 是流式输出的主战场，不希望列表刷新牵动 RSC 重挂。
+ *
+ * 跨页导航（文档/任务台/扩展）已收进左轨（P4 织机壳），这里不再重复。
  */
-
-/** 侧边栏里的固定导航：对话之外的几条主路径。 */
-const NAV_ITEMS = [
-  // 没有"新建文档"入口：文档只能由回答定稿而来（工件整页线退役后，
-  // 沉淀的唯一主路径就是对话 → 文档）。
-  { href: "/docs", label: "文档", icon: FileText },
-  { href: "/tasks", label: "任务台", icon: ListTodo },
-  { href: "/settings/extensions", label: "扩展管理", icon: Puzzle },
-] as const;
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -193,19 +183,6 @@ export function SidebarContent({
         </a>
       </div>
 
-      {/* 固定导航：对话之外的去处 */}
-      <nav className="shrink-0 space-y-0.5 p-2">
-        {NAV_ITEMS.map((item) => (
-          <NavItem
-            key={item.href}
-            href={item.href}
-            label={item.label}
-            icon={item.icon}
-            onNavigate={onNavigate}
-          />
-        ))}
-      </nav>
-
       {/* 搜索：历史一多，靠滚不如靠筛 */}
       <div className="relative shrink-0 px-3 pb-2">
         <Search className="pointer-events-none absolute left-5 top-3.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -282,29 +259,6 @@ export function SidebarContent({
         }}
       />
     </div>
-  );
-}
-
-function NavItem({
-  href,
-  label,
-  icon: Icon,
-  onNavigate,
-}: {
-  href: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  onNavigate?: () => void;
-}) {
-  return (
-    <Link
-      href={href}
-      onClick={onNavigate}
-      className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-muted-foreground transition hover:bg-card hover:text-foreground"
-    >
-      <Icon className="size-3.5 shrink-0" />
-      <span className="truncate">{label}</span>
-    </Link>
   );
 }
 

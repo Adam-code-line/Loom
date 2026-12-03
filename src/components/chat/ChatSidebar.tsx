@@ -1,13 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { usePathname } from "next/navigation";
 
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { SidebarContent, type PendingConversation } from "./SidebarContent";
-
-/** 抽屉进出场时长，与下面的 duration-* 保持一致。 */
-const DRAWER_DURATION = 200;
 
 /**
  * 对话侧边栏的外壳：决定"以什么形态出现"，内容本身在 SidebarContent 里。
@@ -17,7 +15,8 @@ const DRAWER_DURATION = 200;
  *     下次进来保持原样——侧边栏是"工作台的一部分"，不该每次都重新展开一遍。
  *     这里用宽度过渡而不是条件渲染：折叠时内容被裁掉而不是突然消失，
  *     内层固定 w-72 是为了别让文字在收起过程中被挤着重排。
- *   - **窄屏（< lg）**：浮层抽屉 + 半透明遮罩，`mobileOpen` 控制。
+ *   - **窄屏（< lg）**：Radix Dialog 抽屉（P4 统一浮层口径：焦点陷阱 /
+ *     Esc / 外点 / 滚动锁由原语提供），`mobileOpen` 控制。
  *     窄屏上侧边栏会盖掉整块对话区，只能按需弹出，不能常驻。
  *
  * 路由一变就自动关抽屉：跳转已经把用户带到新页面了，遮罩还留着会挡住第一眼。
@@ -45,36 +44,6 @@ export function ChatSidebar({
     close();
   }, [pathname, close]);
 
-  // 抽屉的"退场"必须延迟卸载：条件渲染一撤掉节点就没有动画可言了，
-  // 所以先播 animate-out，播完（200ms）再真正把它从树里拿掉。
-  const [drawerMounted, setDrawerMounted] = useState(mobileOpen);
-  const [drawerClosing, setDrawerClosing] = useState(false);
-
-  useEffect(() => {
-    if (mobileOpen) {
-      setDrawerMounted(true);
-      setDrawerClosing(false);
-      return;
-    }
-    if (!drawerMounted) return;
-
-    setDrawerClosing(true);
-    const timer = window.setTimeout(() => {
-      setDrawerMounted(false);
-      setDrawerClosing(false);
-    }, DRAWER_DURATION);
-    return () => window.clearTimeout(timer);
-  }, [mobileOpen, drawerMounted]);
-
-  useEffect(() => {
-    if (!mobileOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseMobile();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileOpen, onCloseMobile]);
-
   return (
     <>
       <aside
@@ -93,40 +62,26 @@ export function ChatSidebar({
         </div>
       </aside>
 
-      {drawerMounted ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            type="button"
-            aria-label="关闭侧边栏"
-            onClick={close}
-            className={cn(
-              "absolute inset-0 cursor-default bg-background/60 backdrop-blur-sm",
-              "motion-reduce:animate-none",
-              drawerClosing
-                ? "animate-out fade-out fill-mode-forwards"
-                : "animate-in fade-in",
-              "duration-200",
-            )}
+      <Dialog
+        open={mobileOpen}
+        onOpenChange={(next) => {
+          if (!next) close();
+        }}
+      >
+        <DialogContent
+          hideClose
+          aria-label="历史对话"
+          className="left-0 top-0 flex h-full w-[19rem] max-w-[85vw] translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-l-0 p-0 data-[state=open]:slide-in-from-left-full data-[state=closed]:slide-out-to-left-full"
+        >
+          <DialogTitle className="sr-only">历史对话</DialogTitle>
+          <SidebarContent
+            activeId={activeId}
+            pending={pending}
+            onNavigate={close}
+            onClose={close}
           />
-          <aside
-            className={cn(
-              "absolute inset-y-0 left-0 flex w-[19rem] max-w-[85vw] flex-col border-r border-foreground/[0.08] bg-card shadow-panel-lg",
-              "motion-reduce:animate-none",
-              drawerClosing
-                ? "animate-out slide-out-to-left-full fill-mode-forwards ease-in"
-                : "animate-in slide-in-from-left-full ease-out",
-              "duration-200",
-            )}
-          >
-            <SidebarContent
-              activeId={activeId}
-              pending={pending}
-              onNavigate={close}
-              onClose={close}
-            />
-          </aside>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

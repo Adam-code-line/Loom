@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowLeft, Blocks, Cpu, Palette } from "lucide-react";
 
+import { AppShell } from "@/components/layout/AppShell";
+import { RailMenuButton } from "@/components/layout/RailMenuButton";
 import {
   listExtensionMetadata,
   registryCounts,
@@ -62,9 +64,10 @@ export default async function ExtensionsPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-transparent">
+    <AppShell>
       <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-4">
+          <RailMenuButton />
           <Link
             href="/"
             className="inline-flex size-7 items-center justify-center rounded-lg border border-foreground/12 bg-card text-muted-foreground transition hover:text-foreground"
@@ -151,7 +154,7 @@ export default async function ExtensionsPage() {
           })
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }
 

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { sessionUser } from "@/lib/session";
+import { AppShell } from "@/components/layout/AppShell";
 import { WikiGraph } from "@/components/wiki/WikiGraph";
 
 /**
@@ -21,5 +22,9 @@ export default async function WikiGraphPage() {
   if (!user) {
     redirect("/login?next=" + encodeURIComponent("/docs/graph"));
   }
-  return <WikiGraph />;
+  return (
+    <AppShell>
+      <WikiGraph />
+    </AppShell>
+  );
 }

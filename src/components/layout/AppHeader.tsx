@@ -4,16 +4,16 @@ import { ArrowLeft } from "lucide-react";
 
 import { BackButton } from "@/components/layout/BackButton";
 import { LogoMark } from "@/components/brand/Logo";
-import { HeaderUserArea } from "@/components/auth/HeaderUserArea";
+import { RailMenuButton } from "@/components/layout/RailMenuButton";
 
 /**
- * 应用页统一头部（块个性化定制方案 §12.2）：左槽（返回键 + 标题 + 附加
- * 信息）+ 右槽（页面动作 + **固定**的用户区）。偏好中心要在所有页面加入口
- * （下 pills、铃铛、主题都归右槽），所以壳子先收编，各页只写内容。
+ * 应用页统一头部：左槽（移动端左轨入口 + 返回键 + 标题 + 附加信息）
+ * + 右槽（页面动作）。用户区已收进左轨底部（P4 织机壳），头部不再
+ * 重复挂账号入口。
  *
- * 收编范围：/docs、/docs/[id]、/settings（期②）。对话页头部嵌在 ChatPanel
- * 里且左槽要显示保存状态、右槽有模型切换器，形态差异大——留到需要时再收，
- * 不为抽而抽；首页 landing 头部同理（nav + CTA）。
+ * 收编范围：/docs、/docs/[id]、/settings、/tasks。对话页头部嵌在
+ * ChatPanel 里且左槽要显示保存状态、右槽有模型切换器，形态差异大——
+ * 单独维护（同样挂了 RailMenuButton）；首页 landing 头部同理。
  */
 export function AppHeader({
   back,
@@ -36,7 +36,7 @@ export function AppHeader({
   title: ReactNode;
   /** 标题旁的附加信息（计数、草稿/置顶徽章等），不受 truncate 影响。 */
   titleExtra?: ReactNode;
-  /** 右槽动作区（搜索表单 / 按钮组 / 铃铛）；用户区固定在其右端。 */
+  /** 右槽动作区（搜索表单 / 按钮组 / 铃铛）。 */
   actions?: ReactNode;
   /** 容器宽度：列表页 max-w-6xl，设置页窄一档。 */
   maxWidth?: string;
@@ -45,6 +45,7 @@ export function AppHeader({
     <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08] print:hidden">
       <div className={`mx-auto flex h-14 ${maxWidth} items-center justify-between gap-3 px-4`}>
         <div className="flex min-w-0 items-center gap-3">
+          <RailMenuButton />
           {back ? (
             back.history ? (
               <BackButton fallbackHref={back.href} title={back.title} />
@@ -63,10 +64,7 @@ export function AppHeader({
           {titleExtra}
         </div>
 
-        <div className="flex items-center gap-2">
-          {actions}
-          <HeaderUserArea />
-        </div>
+        <div className="flex items-center gap-2">{actions}</div>
       </div>
     </header>
   );

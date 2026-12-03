@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 
 import { ChatPanel } from "@/components/chat/ChatPanel";
+import { AppShell } from "@/components/layout/AppShell";
 import { prisma } from "@/lib/db";
 import { sessionUser } from "@/lib/session";
 import { makeQueryClient } from "@/lib/query-client";
@@ -73,26 +74,28 @@ export default async function ConversationPage({
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <ChatPanel
-        // 这里**不加 key**：/c/<id1> → /c/<id2> 是同一个动态路由的参数变化，
-        // React 会复用组件实例——这正是我们要的（侧边栏的搜索词、展开状态、
-        // 滚动位置因此跨对话保留）。取数靠 useQuery 的 queryKey，它会自己换数据。
-        //
-        // 真正需要重挂的只有消息流：`useChatStream` 的消息状态是
-        // `useState(() => initialMessages)`，只在挂载那一刻读一次。那个 key 加在
-        // ChatPanel 内部的 ChatStream 上——范围收在那里，别再放大到这里。
-        title={conversation?.title ?? "新对话"}
-        conversationId={conversation?.id ?? null}
-        initialModel={
-          conversation
-            ? await resolveModelOption(
-                conversation.providerId,
-                conversation.modelId,
-              )
-            : null
-        }
-        initialPrompt={q}
-      />
+      <AppShell>
+        <ChatPanel
+          // 这里**不加 key**：/c/<id1> → /c/<id2> 是同一个动态路由的参数变化，
+          // React 会复用组件实例——这正是我们要的（侧边栏的搜索词、展开状态、
+          // 滚动位置因此跨对话保留）。取数靠 useQuery 的 queryKey，它会自己换数据。
+          //
+          // 真正需要重挂的只有消息流：`useChatStream` 的消息状态是
+          // `useState(() => initialMessages)`，只在挂载那一刻读一次。那个 key 加在
+          // ChatPanel 内部的 ChatStream 上——范围收在那里，别再放大到这里。
+          title={conversation?.title ?? "新对话"}
+          conversationId={conversation?.id ?? null}
+          initialModel={
+            conversation
+              ? await resolveModelOption(
+                  conversation.providerId,
+                  conversation.modelId,
+                )
+              : null
+          }
+          initialPrompt={q}
+        />
+      </AppShell>
     </HydrationBoundary>
   );
 }

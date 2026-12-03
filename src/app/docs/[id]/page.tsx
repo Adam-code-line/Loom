@@ -4,6 +4,7 @@ import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppHeader } from "@/components/layout/AppHeader";
+import { AppShell } from "@/components/layout/AppShell";
 import { DocEditor } from "@/components/docs/DocEditor";
 import { DocMoreMenu } from "@/components/docs/DocMoreMenu";
 import { DocProposalStrip } from "@/components/docs/DocProposalStrip";
@@ -114,7 +115,7 @@ export default async function DocPage({
   });
 
   return (
-    <div className="min-h-screen bg-transparent">
+    <AppShell>
       <AppHeader
         back={{ href: "/docs", title: "回到文档列表" }}
         title="文档"
@@ -232,6 +233,6 @@ export default async function DocPage({
           </div>
         ) : null}
       </main>
-    </div>
+    </AppShell>
   );
 }

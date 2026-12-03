@@ -12,6 +12,7 @@ import { DOC_KINDS } from "@/lib/context/semantics";
 import { sessionUser } from "@/lib/session";
 import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppHeader } from "@/components/layout/AppHeader";
+import { AppShell } from "@/components/layout/AppShell";
 import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { searchDocumentIds } from "@/lib/documents/search";
@@ -271,7 +272,7 @@ export default async function DocsPage({
   };
 
   return (
-    <div className="min-h-screen bg-transparent">
+    <AppShell>
       <AppHeader
         back={{ href: "/", title: "回到首页" }}
         logo
@@ -575,7 +576,7 @@ export default async function DocsPage({
           </div>
         </div>
       </main>
-    </div>
+    </AppShell>
   );
 }
 

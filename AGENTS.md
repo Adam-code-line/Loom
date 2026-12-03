@@ -56,7 +56,7 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 | --- | --- | --- |
 | 框架 | Next.js 15（App Router + Turbopack dev） | React 19 |
 | 语言 | TypeScript 6.0，`strict: true`（TS6 起默认） | 路径别名 `@/* → src/*`、`~/* → 项目根`；`noUncheckedSideEffectImports` 默认开，普通 `*.css` 的声明在 `src/global.d.ts`（Next 只声明了 `*.module.css`） |
-| 样式 | Tailwind 3.4 + CSS 变量 + `tailwindcss-animate` | shadcn 风格（`components.json`） |
+| 样式 | Tailwind 3.4 + CSS 变量 + `tailwindcss-animate` | shadcn 风格（`components.json`）；交互原语 = Radix（对话框/菜单/浮层/select）+ sonner 轻提示 + **cmdk 命令面板（⌘K）**，统一包装在 `components/ui/*`，样式只吃 tokens（方案 `docs/UI优化与旧功能淘汰方案.md`） |
 | 图标 | lucide-react | |
 | 校验 | Zod 4（4.6） | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生。JSON Schema 出口用原生 `z.toJSONSchema()`（128 行手写包装器已随 2026-11-08 升级删除，见 `docs/上线前准备方案.md` §7.1）。**写 schema 必须用 zod 4 语法**：`z.record` 双参必填、表单派生走 `def.type` / `def.entries` / `z.toJSONSchema` 等公共 API，禁止 `_def.typeName` 这类 zod 3 私有内部 |
 | LLM | 自研 Provider 层：OpenAI-compatible REST 适配，覆盖任意网关 | Vercel AI SDK 3 与 `@ai-sdk/*` 是脚手架遗留的 0-import 死依赖，已于 2026-11-08 移除（同 §7.1），不要在代码里重新引入 |
@@ -64,9 +64,9 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 | 数据 | Prisma 5 + PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，`docker-compose.yml`） | 24 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` 系、共享/评论/活动流、`DocumentChunk` / `DocumentLink` 派生表）。`DATABASE_URL` 在 `.env`（见 §8.5），指向 `localhost:5433`（避开 Windows 服务版 PG 的 5432）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
-| 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例（`artifacts/store.ts` 等）不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
+| 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1150 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1172 条断言，`pnpm verify` 约 15s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -106,7 +106,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，1150 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 15s，1172 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 
@@ -123,7 +123,7 @@ pnpm agent:a4                # A4 端到端验收：3 篇同标签 → 主题页
 
 数据库是**Docker 容器**（`loom-db`，`docker compose up -d` 启动，`restart: unless-stopped` 开机自启，
 镜像 `pgvector/pgvector:pg18` **预装 pgvector**），**不随 `pnpm dev` 启停**。
-Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/projects`（会查库）才算真验证过。
+Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/docs`（会查库）才算真验证过。
 连不上先跑 `pnpm db:status`，它会直接告诉你该执行哪条命令。
 
 回归脚本在 `verify/` 下，是 **Vitest 测试**（`*.test.ts(x)`，跑法见 §3；断言入口是
@@ -157,17 +157,18 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/proje
 
 | 脚本 | 验证什么 |
 | --- | --- |
-| `landing.test.ts` | 首页数据：展示的块 kind 都已注册、文案无空值、链接是站内路由、**数量没被写死** |
+| `landing.test.ts` | 首页（P5 重写）：织锦演示图自洽（id 唯一 / 边端点存在 / 无孤点）、文案非空、链接站内、**数量没被写死**、旧演示组件不得复活、演示剧本无 artifact 围栏 |
+| `command-palette.test.ts` | ⌘K 接线（P7）：cmdk 在依赖里、AppShell 挂面板并绑 ⌘K/Ctrl+K、两个 Rail 实例都有入口、面板取 `/api/documents` 且导航清单与左轨同源 |
 | `blocks-parser-incremental.test.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
 | `block-cache.test.ts` | 块解析缓存：按消息分桶、淘汰最旧而非全清（机制见 `docs/block-cache.md`） |
 | `block-patch.test.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
-| `block-to-artifact.test.ts` | 对话块 → 工件的折算 |
-| `table-form-blocks.test.ts` | 表格块 / 表单块：解析、编辑、转工件 |
+| `retire-artifacts.test.ts` | 退役迁移：旧工件快照 → 文档围栏（块回 ```kind JSON、markdown 回原文） |
+| `table-form-blocks.test.ts` | 表格块 / 表单块：解析、编辑、存为文档 |
 | `tool-blocks.test.ts` | 工具产块：注册、参数 → JSON Schema、服务端围栏一定能解析、自定义网关的工具开关与回落记忆 |
 | `prompt-engineering.test.ts` | 每个块的 example 必须通过自己的 schema；清单按需注入 |
 | `packs.test.ts` | 扩展包：能力降级、显式禁用、barrel 无循环依赖 |
 | `observability.test.ts` | 事件真的会打出来（级别映射 / schema / turn 上下文 / pino 那条路） |
-| `theme-tokens.test.ts` | 两套模式的 `--chart-*` 都有值且真的翻转、渲染器无硬编码色值 |
+| `theme-tokens.test.ts` | 两套模式的 `--chart-*` 都有值且真的翻转、渲染器无硬编码色值、织机三色与动效齐备、**字号阶梯与圆角守卫（禁用 `text-[Npx]` / `rounded-[…]`）** |
 | `mascot.test.ts` | 鲁姆：七态转移表与回落时长、六张透明素材规格、色板出处锁 tokens.ts、块感知脉冲映射、丝线换装 filter 派生 |
 | `documents.test.ts` | 定稿：标题推断、带不带提问、**提问里的围栏被转义**、块序列不丢、坏围栏原样保留、Inbox 去重、摘要/块数；**用户贴图/纯图消息进文档、派生路径剥离 base64、路由 attachments 接线** |
 | `document-edits.test.ts` | 写路径：删/移/插入、边界不吞块、未知字段与坏围栏不丢、插入骨架必须解析成真块、菜单不含页面积木 |
@@ -200,26 +201,30 @@ curl -s http://127.0.0.1:3111/api/extensions      # 应 200，且 stderr 无 ins
 ```
 src/
 ├── app/
+│   ├── page.tsx                 首页（P5：交互织机 LoomHero + 知识织锦 KnowledgeWeave；文案只在 content/landing.ts）
 │   ├── c/[conversationId]/      对话主页（/c/new 新建）——产品主入口
-│   ├── workspace/[id]/          工件 = 块的仓库 / 收藏夹（只读浏览 + 移除 + 发布）
-│   ├── docs/                    文档 = 会话定稿出来的稿子（目录树 + 标签筛选 + 分页 + 可写阅读页）
-│   ├── projects/                对话列表 + 文档区 + 工件列表
+│   ├── docs/                    文档 = 会话定稿出来的稿子（目录树 + 标签筛选 + 分页 + 可写阅读页；graph 图谱 / seed 演示种子）
 │   ├── tasks/                   任务台（阶段六 A1）：待签收提案 + 任务进度 + 模板卡，RSC 直读库
-│   ├── p/[shareId]/             公开分享（服务端组件，读快照；工件与文档共用一条路由）
+│   ├── p/[shareId]/             公开分享（服务端组件，读快照；历史工件快照仍兼容渲染）
 │   ├── login/                   邮箱魔法链接登录（better-auth；开发期未配发信时链接在服务端日志）
 │   ├── settings/                设置总页（账号/外观/块偏好/扩展四 section，外观与块偏好占位）
 │   │   └── extensions/         扩展管理
-│   └── api/                     chat / models / conversations(+messages) / documents(+revisions/publish/export) / folders / artifacts / publish / extensions / auth / agent(tasks+proposals)
+│   └── api/                     chat / models / conversations(+messages) / documents(+revisions/publish/export) / folders / shares / extensions / auth / agent(tasks+proposals)
 ├── content/
 │   └── landing.ts                  首页全部文案（改首页文字只改这里）
 ├── components/
-│   ├── chat/                                          ChatPanel / MessageList / ChatBlock（就地编辑入口）/ BlockActions（转工件）
+│   ├── layout/                  ★ 织机壳：AppShell（h-dvh 机架 + <lg 左轨抽屉）/ Rail（左轨导航）/ RailMenuButton / CommandPalette（⌘K 命令面板）
+│   ├── brand/                   LogoMark / ShuttleMark（梭标）/ ThreadDivider（织线分隔）/ WarpBackdrop
+│   ├── ui/                      ★ 交互原语包装（Radix 对话框/菜单/浮层/select + cmdk + sonner），样式只吃 tokens
+│   ├── landing/                 LoomHero（交互织机 Canvas）/ KnowledgeWeave（知识织锦 Canvas，数据在 content/landing.ts）
+│   ├── chat/                                          ChatPanel / MessageList / ChatBlock（就地编辑入口）/ BlockActions（存为文档）
 │   ├── render/                  BlockScheduler + 各类块渲染器 + CodeBlock（语言标签 / 复制 / 下载）+ BlockEditPanel（Zod 表单，对话与文档共用）
-│   ├── blocks/                  工件白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text）
-│   ├── workspace/               WorkspaceShell（块仓库）/ PublishControl / FieldControl
+│   ├── blocks/                  历史工件快照的白名单区块（hero / features / faq / cta / stats / gallery / testimonial / footer / text；分享页兼容渲染用）
+│   ├── workspace/               FieldControl（块编辑表单的枚举控件，历史目录名保留）
 │   ├── docs/                    DocEditor（写视图：插入块 / 源码模式 / 自动保存 / 删块撤销）/ DocBlock / useDocumentEditor（防抖 + 冲突 + reset）/ DocHistory（版本抽屉 + diff）/ DocShare（发布 + 复制链接）/ DocProposalStrip（本页待签收提案条）/ FolderTree / TagEditor / DocRowActions（置顶 + 移动）/ DocList / DocTitle / DocActions
 │   ├── tasks/                   TaskComposer（模板卡 + 自定义目标）/ SuggestionBar（建议条·现算）/ ProposalReview（逐条预览 + 低风险批量）/ TaskAutoRefresh（5s）/ TaskCancelButton
 │   ├── mascot/                  MascotDock（右下角鲁姆：状态换图 / 拖拽 / 专注 / 隐藏）
+│   ├── wiki/                    WikiGraph（知识图谱 2D/3D 画布 + 悬停邻接）
 │   ├── settings/                MascotPanel 等设置面板
 │   └── providers/               QueryProvider（Query + devtools + IndexedDB 持久化）
 ├── lib/
@@ -232,7 +237,7 @@ src/
 │   ├── observability.ts         ★ 结构化事件日志门面层（logEvent / logEventOnce / installSink），排查静默失效的唯一抓手
 │   ├── observability-node.ts    服务端：把 AsyncLocalStorage 注册进门面层（turn 上下文）
 │   ├── observability-pino.ts    服务端输出层：pino + redact + 落盘（只在 instrumentation 里 import）
-│   ├── artifacts/               types / store（模块级缓存 + 400ms 防抖落库）/ promote（对话→工件）/ themes / normalize
+│   ├── artifacts/serialize.ts   仅退役迁移用（旧工件快照 → 文档围栏），工件线已退役见 docs/UI优化与旧功能淘汰方案.md
 │   ├── documents/               types / compose（消息→文档：标题、带不带提问、Inbox 去重）/ serialize（删·移·插入·骨架）/ folders（树·层深·能否移动）/ search（ts_rank 原生 SQL）/ revisions（快照与保留策略）/ diff（行级 LCS）
 │   ├── search/tokenize.ts       ★ 全项目唯一分词：中文词 + bigram 双份（词典外的词靠 bigram 召回）
 │   ├── schema/inspector-fields  Zod → 编辑表单字段（同时服务对话就地编辑与提示词目录）
@@ -263,11 +268,12 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 ```
 ````
 
-11 种 kind（`src/lib/chat/builtin-blocks.ts`）：`markdown` / `chart` / `canvas` /
-`table`（可排序、点行追问）/ `form`（输入回传）/ `component` / `artifact`（整页提案）/
+10 种 kind（`src/lib/chat/builtin-blocks.ts`）：`markdown` / `chart` / `canvas` /
+`table`（可排序、点行追问）/ `form`（输入回传）/ `component` /
 `scene3d`（声明式 3D 场景，含体素扩展）/ `source`（引用来源）/ `whiteboard`
 （自由绘图白板：AI 递块与输入栏按钮打开的浮层共用 `WhiteboardCanvas` 内核，
 方案见 `docs/画板方案.md`）/ `degraded`（解析失败的内部降级卡，模型不产出）。
+`artifact`（整页提案）已于 2026-12-03 随工件线退役（`docs/UI优化与旧功能淘汰方案.md` §2）。
 
 要点：
 
@@ -297,25 +303,26 @@ AI 在回复里写**围栏**，客户端增量解析成块：
      → use-conversation-sync 按 id 幂等回写（POST /api/conversations/[id]/messages）
 ```
 
-块从对话到工件的唯一通路：对话里块上的「转工件」/「整条转工件」（`BlockActions`）→
-`promote.ts` 折算 → `store.createAndSave` → 跳转 `/workspace/<id>`。
+块从对话到文档的沉淀通路：回答上的「存为文档」/ 块级同款按钮（`BlockActions`）→
+`compose.ts` 拼装 → `POST /api/documents` → 跳 `/docs/<id>`。
+（「转工件」通路已随工件线退役，2026-12-03。）
 
 历史消息的加载**不在这条链上**：`page.tsx` 服务端预取 → `dehydrate` → `HydrationBoundary`
 → 客户端 `useQuery` 命中 → `ChatPanel` 内层才挂载（详见 §5.5）。
 
-### 5.4 工件（不是页面编辑器）
+### 5.4 工件（已退役，仅分享页兼容）
 
-工件 = **一批块的收藏**。`/workspace/[id]` 只做：展示每块（用它自己的渲染器）、移除块、改名、
-发布/删除。**没有** iframe 预览、检视器、区块库、台内对话（已按计划删除）。
-改内容请在对话里让它重新产出一块。
-
-分享：`POST /api/publish` 生成冻结快照，`/p/<shareId>` 服务端渲染；重复发布复用同一 shareId，链接不变。
+工件整页线于 2026-12-03 退役（`docs/UI优化与旧功能淘汰方案.md` §2）：`/workspace/[id]`、
+`/projects`、「转工件」入口均已删除，`artifact` 块不再注册。存量数据由
+`scripts/retire-artifacts.ts` 一键转成文档；`/p/<shareId>` 仍能渲染**历史工件快照**
+（`components/workspace` + `components/blocks` 白名单因此保留）。
+新内容一律走文档——**不要再往工作台加任何编辑或生成能力**。
 
 ### 5.4b 文档（P0 定稿 + 阅读，P1 可写）
 
 **文档 = 会话里的一条回答定稿出来的稿子。** 与工件是两个东西：
 
-| | 工件 | 文档 |
+| | 工件（已退役） | 文档 |
 | --- | --- | --- |
 | 内容 | `blocks`（拍平的 JSON 块，无原文） | `content`（markdown 原文，块是派生索引） |
 | 用途 | 页面（主题 / 发布 / 逐块精修） | 稿子（可搜索 / 可导出 / 可继续写） |
@@ -389,7 +396,7 @@ blocks 缓存之前先剥掉；渲染层 `InlineImage` 给小缩略 + 点击灯�
 1. **服务端 QueryClient 每次请求新建**（`makeQueryClient()`）：Node 里模块级单例会跨用户串数据。
 2. **失效方式按"数据被怎么读"分**：挂载那一刻初始化一次、之后不再读的（对话消息）
    **必须** `setQueryData` 写最新值（invalidate 只是标 stale，旧数据一进去就出不来）；
-   每次渲染都读的列表（侧边栏 / 工件）`invalidate` 即可。删除一律 `removeQueries`
+   每次渲染都读的列表（侧边栏 / 文档列表）`invalidate` 即可。删除一律 `removeQueries`
    ——浏览器后退是真实场景，留着缓存会显示一条已删的对话。
    **改了缓存里的数据结构就改 `CACHE_BUSTER`**（`src/lib/query-client.ts`）。
 3. **取数函数有两份**（`queries/conversation.ts` 客户端 fetch / `.server.ts` 服务端查库），
@@ -515,6 +522,9 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 4. **双表面语义**：素麻（浅，暖布面）不随色板旋转，夜织（深，靛黑）随色板换温但表面饱和度
    被阻尼；`.dark` 不覆盖 `--loom-*`（区块长相由语义变量决定）。色板换装归
    `verify/appearance.test.ts` 把守，鲁姆丝线的补偿滤镜归 `verify/mascot.test.ts`。
+5. **字号阶梯与圆角语义**：`text-3xs`(10) 角标 / `text-2xs`(11) 辅助 / `text-xs`(12) caption /
+   `text-sm`(14) 正文与控件；圆角 控件 `md`(10) / 面板 `lg`=`xl`(12，统一写 `xl`) / 浮层 `2xl`(16) /
+   胶囊 `full`。**新代码禁用 `text-[Npx]` 与 `rounded-[…]`**，`theme-tokens.test.ts` 全库扫描把守。
 
 派生关系、Tailwind 落地、首页背景层（`.cosmic-field`）、明暗模式机制的细节见
 `docs/主题色与明暗模式.md`。守着这些的是 `npx vitest run verify/theme-tokens.test.ts`。
@@ -529,7 +539,8 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
    两者都进提示词：`description` 写"什么时候用它"，不要写"它是什么"（§5.8）。
 3. **颜色只在 `tokens.ts` 改**（§6）；**块的 schema 是唯一事实来源**，表单字段用 `zodToFields` 派生。
 4. **流式渲染改动要验证增量解析**（`verify/blocks-parser-incremental.ts`）：块 id 跨帧稳定。
-5. **不要往工作台加回编辑能力**——它是仓库不是编辑器，"能编辑"的职责在对话里。
+5. **工件线已退役（2026-12-03），不要复活**：`/workspace`、`/projects`、`artifact` 块与
+   「转工件」入口都不要再加回来——内容的沉淀在文档，「能编辑」的职责在对话与文档写路径。
 6. **首页文案只在 `src/content/landing.ts` 改**；数量从 `registryStats()` 实时读，别写死。
 7. **服务端 QueryClient 必须每次请求新建**（`makeQueryClient()`），绝不用模块级单例（§5.5）。
 8. **改了缓存数据结构就改 `CACHE_BUSTER`**；失效时"挂载时初始化一次"的状态（对话消息）
@@ -630,7 +641,11 @@ presence 与实时同编未做），六（Agent 编排）**A0–A4 已实施**�
 新功能先过三条理念，再对号入座，别跳步。
 
 路线文档五个核心任务**全部完成**：块可交互 + 回流、就地编辑回写、工具产出块、表格/表单块、
-成功率工程 + 扩展包机制。工件工作台已降级为块的仓库。
+成功率工程 + 扩展包机制。工件工作台已随工件线退役（2026-12-03，见 §5.4）。
+
+**UI 重构（2026-12-03）**：素麻/夜织双主题、织机壳 + 左轨导航、首页交互织机与知识织锦、
+⌘K 命令面板、Radix + cmdk 原语收编、字号/圆角阶梯全部落地（P1–P7，方案与批次记录见
+`docs/UI优化与旧功能淘汰方案.md` §10）。
 
 **文档系统（P0–P2）已全部实施**：定稿 / 可写 / 目录 / 标签 / 检索 / 版本 / 导出 / 分享。
 动 `src/lib/documents/*` 前看 §10 的文档系统三篇。
@@ -699,7 +714,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/文档编辑器升级方案.md` | **动文档编辑面（DocEditor/源码模式/保存撤销）前必读**：P0 撤销与保存体感、P1 slash/拖拽、P2 BlockNote 换编辑面（markdown 单一事实来源不动，拍板记录与往返无损验收在内）；**方案未实施** |
 | `docs/块编辑方案.md` | **动块编辑/编辑表单前必读**：可编辑面（editSchema，"编辑面板给意图，追问给结构"）、保存 safeParse + diff + editValidate 兜底、面板锚定浮层与 panel-pop 动画、canvas 图元点选高亮与正交字段列表（P0–P2 已实施） |
 | `docs/块个性化定制方案.md` | 动块取色/默认值/偏好注入前先看（**方案未实施**）：BlockPrefs 模型、applyBlockDefaults 渲染合并、生成注入与快照冻结；含与用户个性化系统的合流点清单 |
-| `docs/UI优化与旧功能淘汰方案.md` | **UI 精修与旧功能淘汰（方案未实施，2026-12-03 拍板）**：工件整页线终局拆除、`/projects` 下线、Radix+sonner+cmdk 增量引入、字体与字号阶梯；动 UI/交互件/落地页或问「工件/项目页去哪了」时看 |
+| `docs/UI优化与旧功能淘汰方案.md` | **UI 重构与旧功能淘汰（P1–P7 已实施 2026-12-03）**：素麻/夜织双主题、织机壳 + 左轨、首页交互织机、Radix+cmdk 原语、字号/圆角阶梯、工件整页线拆除与 `/projects` 下线；§10 是七批实施记录。动 UI/交互件/落地页或问「工件/项目页去哪了」时看 |
 | `scripts/demo.ps1` | 临时演示部署：一键起隧道出公网链接（`pnpm demo`，前置与原理见方案 §八） |
 | `docs/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
 | `PLAN.md` | 里程碑进度 |

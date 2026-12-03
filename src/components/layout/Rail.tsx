@@ -7,6 +7,7 @@ import {
   ListTodo,
   Network,
   Puzzle,
+  Search,
   Settings,
   SquarePen,
 } from "lucide-react";
@@ -61,9 +62,12 @@ const RAIL_ITEMS = [
 export function Rail({
   expanded = false,
   onNavigate,
+  onOpenCommand,
 }: {
   expanded?: boolean;
   onNavigate?: () => void;
+  /** 打开命令面板（P7 收尾：⌘K 的鼠标入口）。 */
+  onOpenCommand?: () => void;
 }) {
   const pathname = usePathname() ?? "";
 
@@ -122,13 +126,26 @@ export function Rail({
         })}
       </nav>
 
-      {/* 机尾：设置 + 用户区（含明暗切换 / 账号菜单，登录态自适应）。 */}
+      {/* 机尾：命令面板 + 设置 + 用户区（含明暗切换 / 账号菜单，登录态自适应）。 */}
       <div
         className={cn(
           "mt-auto border-t border-foreground/[0.08] p-2",
           expanded ? "flex items-center justify-between gap-2 px-3" : "flex flex-col items-center gap-1",
         )}
       >
+        <button
+          type="button"
+          title="命令面板（⌘K）"
+          aria-label="打开命令面板"
+          onClick={onOpenCommand}
+          className={cn(
+            "inline-flex items-center rounded-lg text-muted-foreground transition hover:bg-card/70 hover:text-foreground",
+            expanded ? "gap-2.5 px-2.5 py-2 text-xs" : "justify-center p-2",
+          )}
+        >
+          <Search className="size-4 shrink-0" />
+          {expanded ? <span>搜索</span> : null}
+        </button>
         <Link
           href="/settings"
           title="设置"

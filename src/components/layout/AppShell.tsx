@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { CommandPalette } from "./CommandPalette";
 import { Rail } from "./Rail";
 import { RailContext } from "./rail-context";
 
@@ -19,12 +20,25 @@ import { RailContext } from "./rail-context";
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  // ⌘K / Ctrl+K 全局唤出命令面板（preventDefault 挡掉浏览器的地址栏搜索）。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <RailContext.Provider value={{ open, setOpen }}>
       <div className="flex h-dvh overflow-hidden bg-transparent">
         <aside className="hidden w-14 shrink-0 flex-col border-r border-foreground/[0.08] bg-card/50 lg:flex print:hidden">
-          <Rail />
+          <Rail onOpenCommand={() => setCmdOpen(true)} />
         </aside>
         <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
           {children}
@@ -38,9 +52,18 @@ export function AppShell({ children }: { children: ReactNode }) {
           className="left-0 top-0 flex h-full w-60 max-w-none translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-l-0 p-0 data-[state=open]:slide-in-from-left data-[state=closed]:slide-out-to-left"
         >
           <DialogTitle className="sr-only">导航</DialogTitle>
-          <Rail expanded onNavigate={() => setOpen(false)} />
+          <Rail
+            expanded
+            onNavigate={() => setOpen(false)}
+            onOpenCommand={() => {
+              setOpen(false);
+              setCmdOpen(true);
+            }}
+          />
         </DialogContent>
       </Dialog>
+
+      <CommandPalette open={cmdOpen} onOpenChange={setCmdOpen} />
     </RailContext.Provider>
   );
 }

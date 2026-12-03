@@ -360,3 +360,15 @@ docs 本文档 + AGENTS 硬规矩（新交互件禁止手写浮层；新颜色�
   （brand 只留标识性位置）。`theme-tokens.test.ts` 新增 4 条守卫：阶梯类定义、
   `--radius` 基准、src 全量扫描禁用 `text-[Npx]` 与 `rounded-[…]`。
   测试 1160 → 1164。
+- **P7**（本批）：⌘K 命令面板（cmdk 1.1.1）+ 收尾。`components/ui/command.tsx`
+  是 cmdk 的样式包装（只吃 tokens）；`layout/CommandPalette.tsx` 三组内容：
+  静态导航（与左轨同源 7 个目的地）、文档标题搜索（打开时拉一次 `/api/documents`
+  本地过滤，全文检索留在 `/docs`）、动作（明暗三态循环）。AppShell 绑
+  ⌘K / Ctrl+K（`preventDefault` 挡浏览器默认），桌面左轨与移动抽屉都加入口按钮
+  （折叠态是放大镜图标，展开态「搜索」）。新增 `verify/command-palette.test.ts`
+  8 条接线断言（依赖存在 / 面板挂载 / 快捷键 / 两处入口 / 取数 / 导航同源 / 跳转 /
+  三态循环）。AGENTS 回填：§2 技术栈补 Radix+cmdk、§4 目录树对齐退役后的真实结构
+  （删 workspace/[id]、projects/，加 layout/brand/ui/landing/wiki）、§5 工件线退役口径、
+  §6 补字号阶梯与圆角语义、§9 状态、§10 索引。全量回归 58 文件 / 1172 条绿，
+  `pnpm build` 通过，生产冒烟（landing 200 / login 200 / docs 307→登录 / 日志 0 错误）。
+  测试 1164 → 1172。

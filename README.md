@@ -28,7 +28,7 @@ Agent 编排（阶段六）已实施（A0–A4，2026-12-03）。
 | 代码块、表格只能"看" | 块**可交互**：点柱子追问、点表头排序、表单回传 |
 | 模型手写 JSON，常写坏 | 由**工具产出**：模型只填结构化参数，围栏服务端生成 |
 | 不满意只能重聊 | 块**可就地编辑**，改完直接回写这条消息 |
-| 内容看完就散了 | 回答可**定稿成文档**：可继续写、可检索、可整理；块可收藏成工件 |
+| 内容看完就散了 | 回答可**定稿成文档**：可继续写、可检索、可整理 |
 | 每次提问都从零检索推理 | **三级注入**：先查主题页/索引页（编译知识），不够再查原始片段 |
 | 知识越积越乱、收件箱永不空 | Agent **整理收件箱 / 体检文档 / 编译主题页**（阶段六，已上线） |
 | 早上不知道从哪开始 | **每日简报**任务：今天值得关注什么、哪些问题悬而未决（阶段六，已上线） |
@@ -43,7 +43,7 @@ Agent 编排（阶段六）已实施（A0–A4，2026-12-03）。
 
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
-| 一、富渲染对话 | 块协议、富交互、就地编辑、工具产块、扩展机制、工件 | ✅ 已完成 |
+| 一、富渲染对话 | 块协议、富交互、就地编辑、工具产块、扩展机制 | ✅ 已完成 |
 | 二、文档 = 上下文的载体 | 定稿、可写编辑、目录/标签/检索/版本/导出/分享，文档里的块同样可渲染可编辑 | ✅ 已完成（P0–P2） |
 | 三、自托管底座 | 本地部署、登录与多用户隔离（邮箱魔法链接）、模型配置、临时演示部署 | 🔶 登录/隔离/演示部署已实施；整站 Docker 化未做 |
 | 四、上下文语义 | 文档语义化、混合检索、检索注入对话、AI 整理归档成文档 | ✅ 已完成（P0–P2 + 智库能力 P0–P3；外部上下文源按设计暂缓） |
@@ -71,7 +71,7 @@ Agent 编排（阶段六）已实施（A0–A4，2026-12-03）。
 **对话与富渲染**
 
 - **多供应商对话**：OpenAI / Anthropic / Google Gemini / DeepSeek / 任意 OpenAI-兼容网关（Ollama / 火山 / 智谱 / 月暗…），SSE 流式、可中断、token 用量统计
-- **块协议富渲染**：11 类块流式调度 —— `markdown` / `chart` / `canvas` / `table`（可排序、点行追问）/ `form`（输入回传）/ `component`（白名单组件）/ `artifact`（整页提案）/ `scene3d`（声明式 3D，含 Minecraft 式体素）/ `source`（引用来源，区分编译知识与原始片段）/ `whiteboard`（自由绘图）/ `degraded`（解析失败降级卡）
+- **块协议富渲染**：10 类块流式调度 —— `markdown` / `chart` / `canvas` / `table`（可排序、点行追问）/ `form`（输入回传）/ `component`（白名单组件）/ `scene3d`（声明式 3D，含 Minecraft 式体素）/ `source`（引用来源，区分编译知识与原始片段）/ `whiteboard`（自由绘图）/ `degraded`（解析失败降级卡）
 - **块内富交互**：悬停高亮、点击追问（`ctx.ask`）、**就地编辑并回写 `message.content`**——编辑发生在对话里，不用跳走
 - **工具产出块**：`emit_chart` / `emit_table` / `emit_form`，模型只填参数；参数校验失败**回传错误让模型自愈**
 - **扩展包机制**：一组扩展 + 能力声明（`network` / `storage` / `tools` / `vision`），缺能力就在加载期降级并说明原因，不会"装了但静默失效"
@@ -79,7 +79,6 @@ Agent 编排（阶段六）已实施（A0–A4，2026-12-03）。
 **文档与知识沉淀**
 
 - **文档 = 会话定稿出来的稿子**：可继续写（就地编辑 / 源码模式 / 自动保存 / 乐观锁冲突处理）、目录树、标签、全文检索（中文分词 + 相关性排序）、版本历史与 diff、导出 Markdown、发布只读分享——文档里的块与对话里一样可渲染、可编辑
-- **工件 = 块的仓库**：对话里点块上的「转工件」收进来，可改名、可移除块、可发布为只读快照 `/p/<shareId>`（重复发布链接不变）
 
 **智库与上下文**
 
@@ -93,7 +92,7 @@ Agent 编排（阶段六）已实施（A0–A4，2026-12-03）。
 
 - **共享与权限**：文档级共享 ACL（user / team），统一可见性谓词管住全部读路径——"无权 = 不存在"
 - **评论与活动流**：块级旁注评论（锚点三元组 + blockHint，编辑漂移时优雅降级）、@ 提及、活动流给相关人"发生了什么"
-- **登录**：邮箱魔法链接（better-auth），对话/文档/工件按用户隔离；本地开发未配发信时链接打在服务端日志
+- **登录**：邮箱魔法链接（better-auth），对话/文档按用户隔离；本地开发未配发信时链接打在服务端日志
 
 **Agent 编排（阶段六，A0–A4 已实施）**
 
@@ -104,9 +103,9 @@ Agent 编排（阶段六）已实施（A0–A4，2026-12-03）。
 **工程底座**
 
 - **对话缓存**：消息走 TanStack Query —— 切换对话命中缓存不发请求，断网时从 IndexedDB 兜底；首屏由服务端预取，刷新不 loading
-- **持久化**：PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，24 张表）；消息按 id 幂等同步，块单独建索引行
+- **持久化**：PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，26 张表）；消息按 id 幂等同步，块单独建索引行
 - **可观测性**：pino 结构化事件落盘，静默降级路径全部留痕（围栏降级 / 注入没命中 / 工具失败 / 整理体检）
-- **回归**：Vitest **1150 条**断言（`pnpm verify`），含组件级 jsdom 回归
+- **回归**：Vitest **1172 条**断言（58 个文件，`pnpm verify`），含组件级 jsdom 回归
 - **演示模式**：一个 API Key 都没配也有离线 Provider 播放全部能力；配好 Key 后自动消失
 
 ## 快速开始
@@ -123,7 +122,7 @@ pnpm dev                              # http://localhost:3000
 > 可完整体验块协议 → 流式渲染 → 工具产块 → 定稿/整理 → 知识图谱的全链路。
 > 数据库是 **Docker 容器**（`restart: unless-stopped`，开机自启，**不随 `pnpm dev` 启停**）。
 > 连不上先跑 `pnpm db:status`；想确认语义检索链路（embedding 端点/模型/维度）跑 `pnpm ctx:check`。
-> 注意 `pnpm dev` 起成功不代表库通了：Prisma 是懒连接，打开 `/projects`（会查库）才算真验证过。
+> 注意 `pnpm dev` 起成功不代表库通了：Prisma 是懒连接，打开 `/docs`（会查库）才算真验证过。
 
 ### 环境变量
 
@@ -154,25 +153,29 @@ pnpm dev                              # http://localhost:3000
 .
 ├── src/
 │   ├── app/                        # App Router
-│   │   ├── page.tsx                # 首页
+│   │   ├── page.tsx                # 首页（交互织机 LoomHero + 知识织锦）
 │   │   ├── c/[conversationId]/     # 对话主页（c/new 新建）——上下文的出生地
-│   │   ├── docs/                   # 文档区：列表/阅读/编辑 + 图谱（docs/graph）
-│   │   ├── workspace/[id]/         # 工件 = 块的仓库 / 收藏夹
-│   │   ├── projects/               # 对话列表 + 文档区 + 工件列表
+│   │   ├── docs/                   # 文档区：列表/阅读/编辑 + 图谱（docs/graph）+ 演示种子
+│   │   ├── tasks/                  # 任务台（阶段六）：提案签收 / 任务进度 / 建议条
 │   │   ├── p/[shareId]/            # 公开分享（只读快照，SSR）
 │   │   ├── login/                  # 邮箱魔法链接登录
-│   │   ├── settings/extensions/    # 扩展管理
-│   │   ├── tasks/                  # 任务台（阶段六）
-│   │   └── api/                    # chat / models / conversations / documents / folders / artifacts
-│   │                               # / publish / extensions / auth / activities / wiki(stats,graph,import)
+│   │   ├── settings/               # 设置总页（账号/外观/块偏好/扩展）
+│   │   └── api/                    # chat / models / conversations / documents / folders / shares
+│   │                               # / extensions / auth / activities / prefs / agent / wiki
 │   ├── components/
+│   │   ├── layout/                 # 织机壳：AppShell / Rail（左轨导航）/ CommandPalette（⌘K）
+│   │   ├── brand/                  # 织机视觉件：LogoMark / ShuttleMark / ThreadDivider
+│   │   ├── ui/                     # 交互原语包装（Radix + cmdk + sonner），样式只吃 tokens
+│   │   ├── landing/                # LoomHero（交互织机）/ KnowledgeWeave（知识织锦）
 │   │   ├── chat/                   # ChatPanel / MessageList / ChatBlock / 整理卡 / 注入横幅
 │   │   ├── render/                 # BlockScheduler + 各类块渲染器 + 块编辑面板
-│   │   ├── blocks/                 # 工件白名单区块（hero / features / faq / cta / stats…）
-│   │   ├── workspace/              # WorkspaceShell（块仓库）/ PublishControl / FieldControl
+│   │   ├── blocks/                 # 历史工件快照白名单区块（仅分享页兼容渲染）
+│   │   ├── workspace/              # FieldControl（块编辑表单控件，历史目录名保留）
 │   │   ├── docs/                   # DocEditor / DocHistory / DocShare / FolderTree / 评论旁注 / 反链
 │   │   ├── wiki/                   # WikiStarter / WikiImport / 知识图谱
 │   │   ├── tasks/                  # 任务台组件（阶段六）
+│   │   ├── mascot/                 # 鲁姆（右下角电子宠物）
+│   │   ├── settings/               # 设置面板（外观 / 块偏好 / 鲁姆）
 │   │   └── providers/              # QueryProvider（Query + devtools + IndexedDB 持久化）
 │   ├── content/
 │   │   └── landing.ts              # 首页全部文案（改首页文字只改这里）
@@ -185,19 +188,20 @@ pnpm dev                              # http://localhost:3000
 │   │   ├── documents/              # 定稿拼装 / 写序列化 / 目录树 / 检索 / 版本 / diff / 可见性谓词
 │   │   ├── context/                # 语义生成（摘要/标签/类型）与向量检索
 │   │   ├── wiki/                   # 整理归档 / 体检 / 双链 / 图谱派生 / 种子与导入
-│   │   ├── agent/                  # Agent 任务与提案（阶段六）
+│   │   ├── agent/                  # Agent 任务 / worker / 提案与签收（阶段六）
 │   │   ├── observability*.ts       # 结构化事件日志门面（+ node/pino 输出层）
-│   │   ├── artifacts/              # 工件模型 / store / 主题 / 提升逻辑
+│   │   ├── artifacts/serialize.ts  # 仅退役迁移用（旧工件快照 → 文档围栏）
 │   │   ├── schema/                 # 表单字段派生（Zod → 字段定义）
 │   │   ├── theme/                  # 主题色唯一来源（见下方"设计风格"）
+│   │   ├── mascot/                 # 鲁姆状态机 / 素材映射 / store
 │   │   ├── hooks/                  # use-chat-stream / use-conversation-sync
 │   │   └── db.ts / db-mappers.ts   # Prisma 单例与行映射
 │   ├── extensions/                 # 用户扩展点（git tracked）
 │   │   ├── blocks/ providers/ themes/ tools/ packs/   # 内置示例与扩展位
 │   └── instrumentation.ts          # 启动时预加载扩展注册表
-├── prisma/schema.prisma            # 24 张表（登录态 + 文档系 + 协作 + 智库派生表）
-├── scripts/                        # db-status / context-status / demo / agent-worker（规划）
-├── verify/                         # 回归测试（Vitest：pnpm verify，1096 条）
+├── prisma/schema.prisma            # 26 张表（登录态 + 文档系 + 协作 + 智库派生 + Agent 任务/提案）
+├── scripts/                        # db-status / context-status / demo / agent-worker / agent-a1~a4 / retire-artifacts
+├── verify/                         # 回归测试（Vitest：pnpm verify，58 文件 / 1172 条）
 ├── docs/                           # 技术文档、方案、故障记录
 └── README.md / AGENTS.md / PLAN.md # 项目说明 / AI 速查 / 实施计划
 ```
@@ -213,7 +217,7 @@ registerBlock({
   kind: "my-org/poll",        // 唯一标识，同名可覆盖内置块
   label: "投票组件",
   description: "给 LLM 看的用途说明",   // 会注入系统提示词
-  category: "content",        // layout 才会进工件区块清单
+  category: "content",        // 分类（inspector / 块库用）
   schema: MyPollSchema,       // Zod，校验 + 派生编辑表单
   example: { question: "…", options: […] },   // 会被提示词当作 few-shot 用
   render: ({ payload, ctx }) => <Poll {...payload} />,
@@ -231,7 +235,7 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
 
 ## 设计风格
 
-- **主题色唯一来源**：`src/lib/theme/tokens.ts`。色阶、应用变量表、工件变量表都在这一处；
+- **主题色唯一来源**：`src/lib/theme/tokens.ts`。色阶、应用变量表、页面区块变量表都在这一处；
   `tailwind.config.ts` 用 `addBase` 插件把它编译成 CSS 变量（`--primary` / `--brand` / `--loom-*` …）
   并生成 `bg-brand` / `text-brand-foreground` 等工具类，**`globals.css` 与组件里不出现颜色字面量**。
   **改主题色只改这一个文件**
@@ -255,6 +259,7 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
 
 | 文档 | 内容 |
 | --- | --- |
+| [`docs/项目计划书.md`](./docs/项目计划书.md) | **项目计划书（入门先读）**：项目定位、目标形态、技术要点、红线与优化路线，面向刚接触项目的人 |
 | [`AGENTS.md`](./AGENTS.md) | **给 AI 的项目速查**：简介、技术栈、命令、目录约定、硬规矩、常见坑 |
 | [`PLAN.md`](./PLAN.md) | 实施计划 v2：已落地盘点、阶段六 Agent 编排里程碑、关键契约与风险 |
 | [`docs/Agent编排方案.md`](./docs/Agent编排方案.md) | **阶段六方案**：从"对话入口"到"指令下发 + 提案签收"的任务层，含数据模型、运行时、工具面、四类任务、调度、开源参考与分期验收 |
@@ -271,6 +276,7 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
 | [`docs/上线前准备方案.md`](./docs/上线前准备方案.md) | 多用户隔离、chat 防护、环境管理、运维与合规 |
 | [`docs/自托管与SaaS部署方案.md`](./docs/自托管与SaaS部署方案.md) | 部署形态：自托管实现与 Docker 化、SaaS 主路 |
 | [`docs/定位与差异化.md`](./docs/定位与差异化.md) | 与 Outline / 飞书的定位差异（AI 是第一作者、文档反哺 AI、权限对 AI 生效） |
+| [`docs/UI优化与旧功能淘汰方案.md`](./docs/UI优化与旧功能淘汰方案.md) | UI 重构与工件线退役（P1–P8 已实施）：织机设计语言、左轨、⌘K、赭金转正 |
 | [`docs/未来可能的扩展（暂不做）.md`](./docs/未来可能的扩展（暂不做）.md) | 刻意不做的增量 + 触发条件（接真实数据源 / 代码预览块 / 引用块 / 事件回传） |
 | [`docs/相关论文选编.md`](./docs/相关论文选编.md) | 与项目方向契合的论文清单（上下文工程、代理式 RAG、人机协作知识治理） |
 
@@ -278,7 +284,7 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
 
 ## 当前进度
 
-- **富渲染对话与文档载体已完成**：块协议 11 类、工具产块、就地编辑、定稿/编辑/目录/标签/检索/版本/导出/分享。
+- **富渲染对话与文档载体已完成**：块协议 10 类、工具产块、就地编辑、定稿/编辑/目录/标签/检索/版本/导出/分享。
 - **上下文语义已完成**：摘要/标签/类型（人改冻结）、pgvector 混合检索、意图闸门 → 注入 → source 引用——见
   [`docs/上下文系统实现记录.md`](./docs/上下文系统实现记录.md)。
 - **智库能力 P0–P3 已完成（2026-12-01）**：主题页/索引页、三级注入、`wiki_upsert` 整理进收件箱、
@@ -290,10 +296,15 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
   收件箱整理、文档体检与编辑提案、每日简报 + 定时调度、主题页编译——见
   [`docs/Agent编排方案.md`](./docs/Agent编排方案.md) §十三。
 - **自托管底座**：邮箱魔法链接 + 多用户隔离 + 临时演示部署（`pnpm demo`）；数据库为 Docker 容器 `loom-db`。
-- **可观测性与回归**：pino 结构化事件；`pnpm verify` 1150 条断言全过。
+- **UI 重构（2026-12-03）**：织机壳 + 左轨导航、⌘K 命令面板、素麻/夜织双主题、
+  交互织机首页与知识织锦、赭金转正——见 [`docs/UI优化与旧功能淘汰方案.md`](./docs/UI优化与旧功能淘汰方案.md)。
+- **工件整页线与 `/projects` 已退役（2026-12-03）**：存量由 `scripts/retire-artifacts.ts`
+  一键转成文档；`/p/<shareId>` 仍兼容渲染历史工件快照。
+- **可观测性与回归**：pino 结构化事件；`pnpm verify` 58 文件 / 1172 条断言全过。
 
-**接下来往哪走**：阶段六已全部落地。未排期的增量（团队任务分配、外部上下文源、
-检索信号驱动的选题、索引页自动维护）见 [`PLAN.md`](./PLAN.md) §2「阶段六之后」。
+**接下来往哪走**：阶段六已全部落地，供给侧「可编译主题簇」建议信号已上线（任务台一键下发）。
+未排期的增量（团队任务分配、外部上下文源、按真实检索频率选题、索引页自动维护）
+见 [`PLAN.md`](./PLAN.md) §2「阶段六之后」。
 
 刻意不做、等条件成熟再取的增量见
 [`docs/未来可能的扩展（暂不做）.md`](./docs/未来可能的扩展（暂不做）.md)。

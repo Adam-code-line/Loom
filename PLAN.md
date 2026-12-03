@@ -37,7 +37,7 @@
 
 | 能力 | 落地内容 | 关键文档 |
 | --- | --- | --- |
-| 块协议 + 富渲染对话 | 11 种块（markdown/chart/canvas/table/form/component/artifact/scene3d/source/whiteboard/degraded）、流式增量解析、块 id 跨帧稳定 | `docs/项目运作机制与块渲染管线.md` |
+| 块协议 + 富渲染对话 | 10 种块（markdown/chart/canvas/table/form/component/scene3d/source/whiteboard/degraded）、流式增量解析、块 id 跨帧稳定 | `docs/项目运作机制与块渲染管线.md` |
 | 工具产块 + 扩展机制 | `emit_*` / `describe_component` / `emit_component`、扩展包与能力门禁 | `docs/任务3-块由工具产出.md`、`docs/任务5-成功率与扩展包.md` |
 | 文档系统 P0–P2 | 定稿、可写编辑（乐观锁 409）、目录/标签/置顶/检索/版本 diff/导出/分享 | `docs/文档系统方案.md`、`docs/文档系统P2方案.md` |
 | 上下文语义 P0–P2 | 摘要/aiTags/docKind（人改冻结）、chunk + pgvector 混合检索、意图闸门 → 注入 → source 引用 | `docs/上下文系统设计.md`、`docs/上下文系统实现记录.md` |
@@ -45,7 +45,7 @@
 | 团队协作 P0/P1 | 文档级共享 ACL + 统一可见性谓词（六条读路径过闸）、块级旁注评论 + @提及、活动流 | `docs/团队协作方案.md` |
 | 智库能力 P0–P3 | 主题页/索引页（docKind）、QUERY 三级注入、source 层级徽标、`wiki_upsert` 整理进 Inbox、SAVE 并入去重、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱 | `docs/智库实施方案.md` |
 | 智库可感知四阶段 | 模板卡 + 状态行 + 演示种子、知识图谱（2D/3D）、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入 | `docs/智库可感知方案.md` |
-| 工程底座 | pino 结构化事件（静默路径留痕）、Vitest 回归（1150 条）、演示 Provider | `docs/可观测性方案.md`、`docs/测试体系方案.md` |
+| 工程底座 | pino 结构化事件（静默路径留痕）、Vitest 回归（1172 条）、演示 Provider | `docs/可观测性方案.md`、`docs/测试体系方案.md` |
 
 ---
 
@@ -189,9 +189,9 @@
 
 ## 7 · 工程状态（2026-12-03）
 
-- 回归：`pnpm verify` **1150 条**全过（`verify/**/*.test.ts(x)`，`check()` 一条一事）；
+- 回归：`pnpm verify` **1172 条**全过（58 文件，`verify/**/*.test.ts(x)`，`check()` 一条一事）；
 - 数据库：PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，端口 5433，`restart: unless-stopped`）；
-  Prisma 24 张表；迁移链为单一基线 `0_init` + 后续正式迁移；`db:push` 禁用
+  Prisma 26 张表；迁移链为单一基线 `0_init` + 后续正式迁移；`db:push` 禁用
   （会删运行期 `embeddingVec` 列）；
 - 分支：`main`；无 CI / git hooks —— 合入前手动 `npx tsc --noEmit` + `pnpm verify`；
 - 回归命令：`pnpm verify -- agent`（只跑名字含 agent 的文件）；涉及工具注册的改动要起服务验证

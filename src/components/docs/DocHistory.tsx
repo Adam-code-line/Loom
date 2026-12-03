@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Clock, History, Loader2, RotateCcw, Save, X } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { diffLines, diffStats } from "@/lib/documents/diff";
 import { formatRelativeTime } from "@/lib/format";
 
@@ -140,43 +141,42 @@ export function DocHistory({
         历史
       </button>
 
-      {open ? (
-        <div className="fixed inset-0 z-40 flex justify-end print:hidden">
-          <button
-            type="button"
-            aria-label="关闭历史"
-            onClick={() => setOpen(false)}
-            className="absolute inset-0 cursor-default bg-foreground/20 backdrop-blur-[1px]"
-          />
-          <div className="relative flex h-full w-full max-w-xl flex-col border-l border-foreground/10 bg-card shadow-panel-lg">
-            <div className="flex items-center justify-between border-b border-foreground/[0.07] px-4 py-3">
-              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
-                <Clock className="size-3.5 text-muted-foreground" />
-                版本历史
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void saveVersion()}
-                  disabled={busy !== null}
-                  className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-panel transition hover:border-foreground/25 disabled:opacity-50"
-                >
-                  {busy === "save" ? (
-                    <Loader2 className="size-3 animate-spin" />
-                  ) : (
-                    <Save className="size-3" />
-                  )}
-                  存一个版本
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOpen(false)}
-                  className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          hideClose
+          aria-label="版本历史"
+          // 右侧抽屉形态：Dialog 提供 Esc / 滚动锁 / 焦点陷阱，几何在这里覆盖。
+          className="left-auto right-0 top-0 flex h-full w-full max-w-xl translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-r-0 p-0 print:hidden data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right"
+        >
+          <div className="flex items-center justify-between border-b border-foreground/[0.07] px-4 py-3">
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+              <Clock className="size-3.5 text-muted-foreground" />
+              版本历史
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void saveVersion()}
+                disabled={busy !== null}
+                className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-panel transition hover:border-foreground/25 disabled:opacity-50"
+              >
+                {busy === "save" ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <Save className="size-3" />
+                )}
+                存一个版本
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+                aria-label="关闭"
+              >
+                <X className="size-3.5" />
+              </button>
             </div>
+          </div>
 
             {error ? (
               <p className="border-b border-destructive/20 bg-destructive/[0.06] px-4 py-2 text-[11px] text-destructive">
@@ -267,9 +267,8 @@ export function DocHistory({
                 )}
               </div>
             </div>
-          </div>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={confirmRestore}

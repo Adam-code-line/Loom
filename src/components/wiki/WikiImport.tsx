@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, FileUp, Loader2, Network, X } from "lucide-react";
 
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { mascotSend } from "@/lib/mascot/store";
 import {
   IMPORT_BATCH_SIZE,
@@ -160,22 +161,17 @@ function WikiImportDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    // 遮罩弹窗：Esc / 点遮罩关闭（上传中除外）。
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/20 p-4 backdrop-blur-sm"
-      onClick={close}
-      onKeyDown={(e) => e.key === "Escape" && close()}
-      role="presentation"
+    // 遮罩弹窗：Esc / 点遮罩关闭（上传中除外——close() 在上传阶段是空操作，
+    // 于是 Radix 的关闭请求被拒绝，面板保持打开）。
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) close();
+      }}
     >
-      <div
-        className="w-full max-w-lg rounded-2xl border border-foreground/10 bg-card p-5 shadow-panel-lg"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label="批量导入 Markdown"
-      >
+      <DialogContent hideClose className="max-w-lg" aria-label="批量导入 Markdown">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground">导入 Markdown 笔记</h2>
+          <DialogTitle className="text-sm font-semibold">导入 Markdown 笔记</DialogTitle>
           <button
             type="button"
             onClick={close}
@@ -356,8 +352,8 @@ function WikiImportDialog({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         ) : null}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

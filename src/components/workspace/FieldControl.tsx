@@ -3,6 +3,13 @@
 import { useState } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { FieldDef } from "@/lib/schema/inspector-fields";
 import { readFieldValue } from "@/lib/schema/inspector-fields";
 import { cn } from "@/lib/utils";
@@ -134,17 +141,21 @@ function FieldInput({
 
     case "enum":
       return (
-        <select
-          value={typeof value === "string" ? value : ""}
-          onChange={(e) => onChange(e.target.value)}
-          className={cn(CONTROL_CLASS, "cursor-pointer")}
+        <Select
+          value={typeof value === "string" && value !== "" ? value : undefined}
+          onValueChange={onChange}
         >
-          {(field.options ?? []).map((opt) => (
-            <option key={opt} value={opt}>
-              {opt}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger className={cn(CONTROL_CLASS, "justify-between text-left")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(field.options ?? []).map((opt) => (
+              <SelectItem key={opt} value={opt}>
+                {opt}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       );
 
     case "literal":

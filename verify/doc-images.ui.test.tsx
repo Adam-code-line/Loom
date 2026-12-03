@@ -71,13 +71,19 @@ test("点击缩略图打开灯箱看原图，Esc 关闭", async () => {
   const dialog = document.querySelector('[role="dialog"]');
   expect(dialog).toBeTruthy();
   expect(dialog?.querySelector("img")?.getAttribute("src")).toBe(PNG);
-  expect(document.body.style.overflow).toBe("hidden");
+  // 滚动锁由 Radix（react-remove-scroll）以 data-scroll-locked 标记 body，
+  // jsdom 不计算样式表，所以断言这个属性而不是 inline overflow。
+  expect(document.body.hasAttribute("data-scroll-locked")).toBe(true);
 
   await act(async () => {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    // Radix 在 document 上监听 Esc（事件从焦点元素冒泡上去）；
+    // 直接打 window 不会向下传到 document。
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
   });
   expect(document.querySelector('[role="dialog"]')).toBeNull();
-  expect(document.body.style.overflow).not.toBe("hidden");
+  expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
 });
 
 test("点遮罩也能关闭灯箱", async () => {

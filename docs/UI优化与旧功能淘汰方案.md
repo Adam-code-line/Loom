@@ -252,13 +252,25 @@ docs 本文档 + AGENTS 硬规矩（新交互件禁止手写浮层；新颜色�
 
 - 一批：`@radix-ui/react-dropdown-menu`、`react-popover`、`react-dialog`、
   `react-alert-dialog`、`sonner`；
-  二批：`react-select`、`react-tooltip`、`react-tabs`；收尾：`cmdk`。
+  二批：`@radix-ui/react-select`（React-select 未采用：Radix 同族、样式与菜单一致）、
+  `react-tooltip` / `react-tabs` **未采用**——盘点后没有自定义 tooltip 层与 tab 交互
+  （全是 `title=` 属性），按"不提前做"原则跳过；收尾：`cmdk`。
 - 替换清单（盘点已核）：菜单类 `UserMenu` / `ModelSwitcher` / `DocMoreMenu` / `DocShare` /
-  `InsertBlockMenu` / `SourceModeMenu` / 会话行操作；浮层类 `QuickCommentPopover` /
-  `ActivityBell` / `AskPanel` / `WikiInjectBanner` / `MascotDock` 气泡；对话框类
-  `DocHistory` / `ChatSidebar` / `ChatDocSidebar` / `WhiteboardOverlay` / `InlineImage` 灯箱 /
-  `WikiImport`；select 类 `DocTeamShare` / `DocRowActions` / `DocSemanticsPanel`；
+  `InsertBlockMenu` / 会话行操作；浮层类 `QuickCommentPopover` / `ActivityBell` / `AskPanel` /
+  `WikiInjectBanner` / `MascotDock` 气泡；对话框类 `DocHistory` / `ChatSidebar` /
+  `ChatDocSidebar` / `WhiteboardOverlay` / `InlineImage` 灯箱 / `WikiImport`；select 类
+  `DocTeamShare` / `DocRowActions` / `DocSemanticsPanel`（+ 块编辑面板 `FieldControl` 的 enum）；
   原生 `confirm()` 全清（AlertDialog）；`DocEditor` 撤销 toast → sonner action。
+- **实施时的三点收窄**（2026-12-03，两批都落完后回填）：
+  ① `AskPanel` / `QuickCommentPopover` / `WikiInjectBanner` / `MascotDock` 气泡
+  **不是 portal 浮层**——它们是随内容滚动的内联锚定面板/手风琴，换成 Radix 会破坏
+  锚定几何，且各自的 Esc / 外点逻辑已等价，故保留；`DocEditor` 的 5 秒撤销 toast
+  已在编辑器升级（P0）中退役为真撤销栈，无需转换。
+  ② `ChatSidebar` / `ChatDocSidebar` 移动抽屉与 `WhiteboardOverlay` 留给 P4
+  "聊天侧栏改造"一起做（抽屉要随左轨重画；画板壳的覆盖层按钮契约被
+  `whiteboard-overlay.ui.test.tsx` 锁定，且焦点陷阱会与 Excalidraw 抢焦点）。
+  ③ 灯箱滚动锁改由 react-remove-scroll 的 `data-scroll-locked` 表达，
+  `doc-images.ui.test` 相应改断言（Esc 同理改在 document 上派发）。
 - ⌘K（cmdk）：静态导航 + 文档标题搜索（拉 `/api/documents` 本地过滤）+ 常用动作；
   全文检索不做（复用 `/docs` 服务端检索）。
 

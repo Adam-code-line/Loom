@@ -4,6 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Pin, PinOff } from "lucide-react";
 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
 export interface FolderOption {
   id: string;
   name: string;
@@ -68,28 +76,35 @@ export function DocRowActions({
         )}
       </button>
 
-      {/* 原生 select：目录是低频操作，不值得为它写一个弹层。
-          "移动到…"的价值在于不用进文档页，而不是长得好看。 */}
-      <select
+      {/* 目录选择：低频操作，触发器做小号字段样式（不用为它写一个弹层；
+          Radix Select 只负责"弹层外观与键盘"，值映射见 __none/__root）。 */}
+      <Select
         value={folderId ?? "__none"}
         disabled={busy}
-        title="移动到目录"
-        onChange={(event) => void patch({ folderId: event.target.value || null })}
-        className="max-w-24 cursor-pointer rounded border border-foreground/12 bg-card px-1 py-0.5 text-[10px] text-muted-foreground outline-none transition hover:text-foreground"
+        onValueChange={(next) => void patch({ folderId: next === "__root" ? null : next })}
       >
         {/* 占位项不能和"根目录"共用空值：否则没进目录的文档显示成"移动到…"，
-            用户会以为它不在任何目录里。 */}
-        <option value="__none" disabled>
-          移动到…
-        </option>
-        <option value="">根目录</option>
-        {folders.map((folder) => (
-          <option key={folder.id} value={folder.id}>
-            {"　".repeat(folder.depth)}
-            {folder.name}
-          </option>
-        ))}
-      </select>
+            用户会以为它不在任何目录里。Radix 也不允许 Item 用空串 value。 */}
+        <SelectTrigger
+          title="移动到目录"
+          aria-label="移动到目录"
+          className="h-6 w-auto max-w-24 gap-0.5 border-0 bg-transparent px-1 py-0.5 text-[10px] text-muted-foreground hover:border-0 hover:text-foreground"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="__none" disabled>
+            移动到…
+          </SelectItem>
+          <SelectItem value="__root">根目录</SelectItem>
+          {folders.map((folder) => (
+            <SelectItem key={folder.id} value={folder.id}>
+              {"　".repeat(folder.depth)}
+              {folder.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }

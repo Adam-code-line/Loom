@@ -4,6 +4,13 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Check, Loader2, RefreshCw, Sparkles, X } from "lucide-react";
 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { DocSemantics } from "@/lib/documents/types";
 
 /**
@@ -159,18 +166,25 @@ export function DocSemanticsPanel({
           <Sparkles className="size-3 text-brand" />
           <span>AI 语义</span>
           {canEdit ? (
-            <select
-              value={semantics.docKind}
-              onChange={(e) => void changeKind(e.target.value)}
-              className="rounded-md border border-foreground/12 bg-background/60 px-1.5 py-0.5 text-[11px] text-foreground outline-none transition focus:border-primary/60"
-              aria-label="文档类型"
+            // "" = 未分类，Radix Select 不允许空串 value，映射成 __none。
+            <Select
+              value={semantics.docKind || "__none"}
+              onValueChange={(next) => void changeKind(next === "__none" ? "" : next)}
             >
-              {KIND_OPTIONS.map((kind) => (
-                <option key={kind || "none"} value={kind}>
-                  {KIND_LABELS[kind] ?? kind}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label="文档类型"
+                className="h-auto w-auto gap-0.5 border-foreground/12 px-1.5 py-0.5 text-[11px]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {KIND_OPTIONS.map((kind) => (
+                  <SelectItem key={kind || "__none"} value={kind || "__none"}>
+                    {KIND_LABELS[kind] ?? kind}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : (
             <span>{KIND_LABELS[semantics.docKind] ?? (semantics.docKind || "未分类")}</span>
           )}

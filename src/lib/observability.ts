@@ -93,6 +93,11 @@ export type LoomEvent =
    */
   | "wiki.import"
   /**
+   * 网页剪藏（docs/外部上下文源方案.md P0）：ok / duplicate / error(reason)。
+   * 只记结构与原因（URL 不进事件），失败路径全靠它留痕。
+   */
+  | "wiki.clip"
+  /**
    * 文档体检（智库实施方案 P2，verify/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
    */
@@ -315,6 +320,9 @@ function defaultLevel(
     case "wiki.lint":
       // 智库事件都是低频正常路径：debug 够用（noop 也走这里——它是好消息）。
       return "debug";
+    case "wiki.clip":
+      // 剪藏失败（抓取/提取/私网拒绝）必须看得见；成功与幂等命中是正常路径。
+      return outcome === "error" ? "warn" : "debug";
     case "agent.step":
       // 正常步骤量大，debug；工具执行异常值得看见。
       return outcome === "error" ? "warn" : "debug";

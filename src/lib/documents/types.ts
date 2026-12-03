@@ -58,6 +58,11 @@ export interface Doc {
    * 只有整理产物有这个字段——人工建的文档不设（undefined = 没有引用记录）。
    */
   sourceDocIds?: string[];
+  /** 外部来源 provenance（剪藏/RSS）：自有文档不设。externalId 是幂等去重键。 */
+  sourceType?: string;
+  sourceUrl?: string;
+  externalId?: string;
+  fetchedAt?: number;
   /** AI 语义建议（summary / aiTags / docKind）。 */
   semantics?: DocSemantics;
   createdAt: number;
@@ -80,6 +85,9 @@ export interface DocSummary {
   tags: string[];
   folderId?: string;
   sourceConversationId?: string;
+  /** 外部来源徽标用（剪藏/RSS）；自有文档为 undefined。 */
+  sourceType?: string;
+  sourceUrl?: string;
   createdAt: number;
   updatedAt: number;
   /** 正文摘要（`markdownToPlainText` 的结果）。 */
@@ -101,6 +109,10 @@ export function createDoc(partial?: Partial<Doc>): Doc {
     sourceConversationId: partial?.sourceConversationId,
     sourceMessageIds: partial?.sourceMessageIds ?? [],
     sourceDocIds: partial?.sourceDocIds ?? [],
+    sourceType: partial?.sourceType,
+    sourceUrl: partial?.sourceUrl,
+    externalId: partial?.externalId,
+    fetchedAt: partial?.fetchedAt,
     createdAt: partial?.createdAt ?? now,
     updatedAt: partial?.updatedAt ?? now,
   };

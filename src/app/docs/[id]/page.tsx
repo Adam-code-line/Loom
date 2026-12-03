@@ -199,6 +199,25 @@ export default async function DocPage({
               </span>
             </>
           ) : null}
+          {/* 外部来源（剪藏/RSS）：出处链接对全部可见者渲染——
+              原文链接不是私有上下文，接收者同样需要知道"这是外来的"。 */}
+          {doc.sourceType && doc.sourceUrl ? (
+            <>
+              <span aria-hidden>·</span>
+              <span>
+                {doc.sourceType === "rss" ? "RSS 订阅" : "外部剪藏"}：
+                <a
+                  href={doc.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-foreground/25 underline-offset-4 transition hover:text-foreground"
+                  title="打开原文（外部内容，结论以原文为准）"
+                >
+                  原文
+                </a>
+              </span>
+            </>
+          ) : null}
         </div>
 
         {/* 待签收提案（A2）：AI 想改这篇哪里，就地签收；diff 预览在任务台。 */}

@@ -116,6 +116,11 @@ export interface DocumentRow {
   sourceMessageIds: string;
   /** 整理引用的源文档（JSON 数组；wiki_upsert 写，P2 体检读）。 */
   sourceDocIds?: string;
+  /** 外部来源 provenance（剪藏/RSS；部分 select 子集查询不带，故可空）。 */
+  sourceType?: string | null;
+  sourceUrl?: string | null;
+  externalId?: string | null;
+  fetchedAt?: Date | null;
   shareId: string | null;
   publishedAt: Date | null;
   /** 语义派生字段（docs/上下文系统设计.md §3.2）。 */
@@ -156,6 +161,10 @@ export function toDoc(row: DocumentRow): Doc {
     sourceConversationId: row.sourceConversationId ?? undefined,
     sourceMessageIds: parseStringArray(row.sourceMessageIds),
     sourceDocIds: parseStringArray(row.sourceDocIds ?? "[]"),
+    sourceType: row.sourceType ?? undefined,
+    sourceUrl: row.sourceUrl ?? undefined,
+    externalId: row.externalId ?? undefined,
+    fetchedAt: row.fetchedAt ? row.fetchedAt.getTime() : undefined,
     semantics: {
       summary: row.summary,
       aiTags: parseStringArray(row.aiTags),
@@ -191,6 +200,8 @@ export function toDocSummary(row: DocumentRow): DocSummary {
     tags: parseStringArray(row.tags),
     folderId: row.folderId ?? undefined,
     sourceConversationId: row.sourceConversationId ?? undefined,
+    sourceType: row.sourceType ?? undefined,
+    sourceUrl: row.sourceUrl ?? undefined,
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
     excerpt: markdownToPlainText(row.content, 140),
@@ -219,6 +230,10 @@ export function docWriteData(doc: Doc) {
     sourceConversationId: doc.sourceConversationId ?? null,
     sourceMessageIds: JSON.stringify(doc.sourceMessageIds),
     sourceDocIds: JSON.stringify(doc.sourceDocIds ?? []),
+    sourceType: doc.sourceType ?? null,
+    sourceUrl: doc.sourceUrl ?? null,
+    externalId: doc.externalId ?? null,
+    fetchedAt: doc.fetchedAt ? new Date(doc.fetchedAt) : null,
   };
 }
 

@@ -311,6 +311,14 @@ model Document {
   /// P2 体检据此查"引用的源文档已删除"。刻意不是外键：源文档删了引用保留，
   /// 由体检报告指出（与上面两个溯源字段同一思路）。
   sourceDocIds String @default("[]")
+  /// === 外部来源 provenance（docs/外部上下文源方案.md §4.1，P0 剪藏）===
+  /// 外来内容的出处四件套：类型（clip/rss/import）、原始 URL、源侧稳定 id、抓取时间。
+  /// externalId 是幂等去重键（规范化 URL 哈希 / RSS guid），同用户内唯一；
+  /// 可空列 + PG 唯一索引允许多个 NULL——自有文档不受约束。
+  sourceType  String?
+  sourceUrl   String?
+  externalId  String?
+  fetchedAt   DateTime?
   /// 发布：与 Artifact 同一套（冻结快照 + shareId），P2 才接。
   shareId     String?   @unique
   publishedAt DateTime?
@@ -355,6 +363,7 @@ model Document {
   @@index([updatedAt])
   @@index([folderId])
   @@index([ownerId, updatedAt])
+  @@unique([ownerId, externalId])
   // (ownerId, docKind) 索引见 prisma/sql/doc-kind-index.sql（手写 SQL，幂等）。
 }
 

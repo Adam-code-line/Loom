@@ -51,6 +51,11 @@ export function DocList({
                   {doc.pinned ? (
                     <span className="ml-1.5 text-3xs font-normal text-brand">置顶</span>
                   ) : null}
+                  {doc.sourceType ? (
+                    <span className="ml-1.5 text-3xs font-normal text-muted-foreground">
+                      {doc.sourceType === "rss" ? "RSS" : "剪藏"}
+                    </span>
+                  ) : null}
                   {doc.tags.slice(0, 3).map((tag) => (
                     <span key={tag} className="ml-1.5 text-3xs font-normal text-muted-foreground">
                       #{tag}

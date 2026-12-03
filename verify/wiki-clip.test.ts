@@ -1,0 +1,134 @@
+/**
+ * 网页剪藏 P0 的守卫（docs/外部上下文源方案.md §5.4）。
+ *
+ *   npx vitest run verify/wiki-clip.test.ts
+ *
+ * 锁三件事：
+ *   1. 纯函数语义：URL 规范化（幂等键的输入）/ 私网判定（SSRF 防护）/
+ *      正文提取与 HTML→Markdown（结构保住才配进知识库）；
+ *   2. 落库管线静态扫描：Inbox 草稿（防退化的闸）、复用 import 同款管线、
+ *      无旁路写入、失败路径全部留痕（wiki.clip 事件）；
+ *   3. 接线：路由鉴权、/docs 入口、列表与阅读页的出处徽标。
+ */
+import { readFileSync } from "node:fs";
+
+import { check } from "./_harness";
+import {
+  CLIP_FETCH_TIMEOUT_MS,
+  CLIP_MAX_REDIRECTS,
+  clipExternalId,
+  extractArticle,
+  htmlToMarkdown,
+  isBlockedHost,
+  isPrivateIp,
+  normalizeClipUrl,
+} from "../src/lib/wiki/clip";
+
+/* ── 1. URL 规范化与幂等键 ─────────────────────────────────── */
+
+check("规范化：去 fragment", normalizeClipUrl("https://a.com/post#section") === "https://a.com/post");
+check("规范化：host 小写", normalizeClipUrl("https://EXAMPLE.com/Post") === "https://example.com/Post");
+check("规范化：去 https 默认端口", normalizeClipUrl("https://a.com:443/x") === "https://a.com/x");
+check("规范化：去 http 默认端口", normalizeClipUrl("http://a.com:80/x") === "http://a.com/x");
+check("规范化：非默认端口保留", normalizeClipUrl("https://a.com:8443/x") === "https://a.com:8443/x");
+check("规范化：去路径尾斜杠", normalizeClipUrl("https://a.com/post/") === "https://a.com/post");
+check("规范化：根路径不吞", normalizeClipUrl("https://a.com/") === "https://a.com/");
+check("规范化：query 原样保留（可能是内容的一部分）", normalizeClipUrl("https://a.com/s?q=loom&p=2") === "https://a.com/s?q=loom&p=2");
+check("规范化：拒绝 javascript:", normalizeClipUrl("javascript:alert(1)") === null);
+check("规范化：拒绝 file:", normalizeClipUrl("file:///etc/passwd") === null);
+check("规范化：拒绝 ftp", normalizeClipUrl("ftp://a.com/x") === null);
+check("规范化：拒绝垃圾串", normalizeClipUrl("not a url") === null);
+check("规范化：首尾空白容忍", normalizeClipUrl("  https://a.com/x  ") === "https://a.com/x");
+
+const idA = clipExternalId(normalizeClipUrl("https://a.com/post#x")!);
+const idB = clipExternalId(normalizeClipUrl("https://A.com/post/")!);
+check("幂等键：规范化后同 URL 同键", idA === idB && idA.length === 16);
+check("幂等键：不同 URL 不同键", clipExternalId("https://a.com/other") !== idA);
+
+/* ── 2. SSRF 防护 ──────────────────────────────────────────── */
+
+check("私网 IPv4：10 段", isPrivateIp("10.0.0.1"));
+check("私网 IPv4：127 环回", isPrivateIp("127.0.0.1"));
+check("私网 IPv4：192.168 段", isPrivateIp("192.168.1.1"));
+check("私网 IPv4：172.16–31 段", isPrivateIp("172.16.0.1") && isPrivateIp("172.31.255.255"));
+check("私网 IPv4：172.32 不算", !isPrivateIp("172.32.0.1"));
+check("私网 IPv4：169.254 链路本地", isPrivateIp("169.254.1.1"));
+check("私网 IPv4：0.0.0.0", isPrivateIp("0.0.0.0"));
+check("私网 IPv4：100.64–127 CGNAT", isPrivateIp("100.64.0.1") && !isPrivateIp("100.128.0.1"));
+check("公网 IPv4 放行", !isPrivateIp("8.8.8.8") && !isPrivateIp("93.184.216.34"));
+check("私网 IPv6：环回 / 未指定", isPrivateIp("::1") && isPrivateIp("::"));
+check("私网 IPv6：ULA / 链路本地", isPrivateIp("fc00::1") && isPrivateIp("fd12::1") && isPrivateIp("fe80::1"));
+check("IPv4-mapped IPv6 按 v4 判", isPrivateIp("::ffff:10.0.0.1") && !isPrivateIp("::ffff:8.8.8.8"));
+
+check("主机黑名单：localhost 及变体", isBlockedHost("localhost") && isBlockedHost("sub.localhost") && isBlockedHost("x.local") && isBlockedHost("db.internal"));
+check("主机黑名单：IP 字面量走私网判定", isBlockedHost("127.0.0.1") && isBlockedHost("[::1]"));
+check("主机黑名单：公网域名与 IP 放行", !isBlockedHost("example.com") && !isBlockedHost("8.8.8.8"));
+
+check("抓取有界：超时与重定向上限都是正常数", CLIP_FETCH_TIMEOUT_MS === 10_000 && CLIP_MAX_REDIRECTS === 3);
+
+/* ── 3. 正文提取与 Markdown 转换 ───────────────────────────── */
+
+const ARTICLE_HTML = `<!doctype html><html><head><title>测试文章</title></head><body>
+<nav>导航栏噪声</nav>
+<article>
+<h1>织机的三个结论</h1>
+<p>第一个结论：上下文编译一次之后越用越值钱，这是智库与传统检索库的分界线，值得单独写一段来说清楚它的含义与边界。</p>
+<p>第二个结论：入口漏斗比数量限制更能防止知识库退化，外来内容先沉淀后判断，签收之前对 AI 不存在。</p>
+<table><thead><tr><th>做法</th><th>成本</th></tr></thead><tbody><tr><td>剪藏</td><td>低</td></tr></tbody></table>
+<pre><code>const loom = 1;</code></pre>
+</article>
+<footer>页脚噪声</footer>
+</body></html>`;
+
+const extracted = extractArticle(ARTICLE_HTML, "https://example.com/post");
+check("提取：拿到标题", extracted?.title === "织机的三个结论" || extracted?.title === "测试文章");
+check("提取：正文含两个结论", Boolean(extracted?.markdown.includes("第一个结论") && extracted?.markdown.includes("第二个结论")));
+check("提取：gfm 表格结构保住", Boolean(extracted?.markdown.includes("| 做法 | 成本 |")));
+check("提取：代码转围栏", Boolean(extracted?.markdown.includes("```")));
+check("提取：标题转 atx", Boolean(extracted?.markdown.includes("# ")));
+
+check("提取：空壳页面（SPA）返回 null", extractArticle("<html><body><div id='root'></div></body></html>", "https://a.com/") === null);
+check("提取：正文过短返回 null", extractArticle("<html><body><p>太短</p></body></html>", "https://a.com/") === null);
+const badExtract = extractArticle("<<<not html>>>", "https://a.com/");
+check("提取：坏 HTML 不抛错（降级 null 或正常结果）", badExtract === null || typeof badExtract === "object");
+
+const md = htmlToMarkdown("<h2>标题</h2><ul><li>甲</li><li>乙</li></ul>");
+check("转换：atx 标题 + 短横列表", md.includes("## 标题") && md.includes("-   甲"));
+check("转换：压缩三连以上空行", !htmlToMarkdown("<p>a</p><p></p><p></p><p>b</p>").includes("\n\n\n"));
+
+/* ── 4. 落库管线静态扫描 ───────────────────────────────────── */
+
+const clipSrc = readFileSync("src/lib/wiki/clip.ts", "utf8");
+check("剪藏产物是 Inbox 草稿（防退化的闸）", clipSrc.includes("inbox: true"));
+check("provenance 四件套齐全", ["sourceType: \"clip\"", "sourceUrl:", "externalId,", "fetchedAt:"].every((s) => clipSrc.includes(s)));
+check("复用 import 同款落库管线（规则不抄两份）", ["docWriteData", "snapshotDocument", "scheduleSemantics", "syncDocumentLinks"].every((s) => clipSrc.includes(s)));
+check("幂等：先查既有再抓取 + P2002 兜底回查", clipSrc.includes("externalId") && clipSrc.includes("P2002") && clipSrc.indexOf("findFirst") < clipSrc.indexOf("await fetch"));
+check("无旁路写入：只有 create，没有 update/upsert", clipSrc.includes("prisma.document.create") && !clipSrc.includes(".update(") && !clipSrc.includes(".upsert("));
+check("重定向每跳过守卫（防 302 进内网）", clipSrc.includes("redirect: \"manual\"") && clipSrc.includes("assertPublicUrl(current)"));
+check("失败路径全部留痕（wiki.clip 事件）", clipSrc.includes("logEvent(\"wiki.clip\"") && clipSrc.includes("reason: error"));
+check("出处进正文首行（导出/分享自动带署名）", clipSrc.includes("> 外部剪藏 · [原文]"));
+check("大小上限复用 import 口径", clipSrc.includes("IMPORT_FILE_MAX"));
+
+const obsSrc = readFileSync("src/lib/observability.ts", "utf8");
+check("wiki.clip 已登记且失败为 warn", obsSrc.includes("| \"wiki.clip\"") && obsSrc.includes("case \"wiki.clip\":"));
+
+/* ── 5. 接线 ───────────────────────────────────────────────── */
+
+const routeSrc = readFileSync("src/app/api/wiki/clip/route.ts", "utf8");
+check("路由鉴权与 import 同口径", routeSrc.includes("requireUser"));
+check("六种失败都有可读报错", ["invalid_url", "private_address", "fetch_failed", "too_large", "not_html", "extract_failed"].every((k) => routeSrc.includes(k)));
+check("幂等命中返回 200，新建 201", routeSrc.includes("duplicated ? 200 : 201"));
+
+const docsPageSrc = readFileSync("src/app/docs/page.tsx", "utf8");
+check("/docs 工具条挂了剪藏入口", docsPageSrc.includes("WikiClipButton"));
+const clipUiSrc = readFileSync("src/components/wiki/WikiClip.tsx", "utf8");
+check("剪藏弹窗说清草稿语义 + 成功直达文档", clipUiSrc.includes("收件箱草稿") && clipUiSrc.includes("router.push(`/docs/"));
+check("列表行有出处徽标", readFileSync("src/components/docs/DocList.tsx", "utf8").includes("doc.sourceType"));
+check("阅读页有原文链接（外部内容对接收者同样标注）", readFileSync("src/app/docs/[id]/page.tsx", "utf8").includes("doc.sourceType && doc.sourceUrl"));
+
+/* ── 6. 数据模型 ───────────────────────────────────────────── */
+
+const schemaSrc = readFileSync("prisma/schema.prisma", "utf8");
+check("Document 有 provenance 四列与用户内唯一约束", ["sourceType  String?", "sourceUrl   String?", "externalId  String?", "fetchedAt   DateTime?", "@@unique([ownerId, externalId])"].every((s) => schemaSrc.includes(s)));
+const mapperSrc = readFileSync("src/lib/db-mappers.ts", "utf8");
+check("docWriteData 带 provenance（写入点一起落）", mapperSrc.includes("sourceType: doc.sourceType ?? null") && mapperSrc.includes("fetchedAt: doc.fetchedAt ? new Date(doc.fetchedAt) : null"));

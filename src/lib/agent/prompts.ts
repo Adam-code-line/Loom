@@ -93,6 +93,25 @@ const KIND_GUIDES: Partial<Record<TaskKind, string>> = {
     "「今天没有新的上下文」并说明原因，**绝对不要编造文档、问题或建议**。",
     "最后必须 finish_task，proposalIds 填本次创建的全部提案 id。",
   ].join("\n"),
+  wiki_compile: [
+    "任务：主题页编译。服务端已经把同主题的文档聚成候选簇，素材在【主题页编译素材】里——",
+    "**不要自己重新聚类**，也不要把不同簇混成一篇。一次任务优先编译文档数最多的一个簇；",
+    "预算还有富余再考虑下一个簇。",
+    "你的产出是**待签收提案**（用户签收后才落库），先 read_doc 读簇内文档再动手：",
+    "1. 逐篇 read_doc（先用 mode=summary 筛，值得引用的再 mode=full 拿细节）；",
+    "2. 素材的【已有主题页】里有覆盖本簇的主题页 → 用 propose_edit **并入**：",
+    "   newContent 是并入后的完整正文（保留原主题页里人工写下的结论，不要删）；",
+    "3. 没有覆盖的主题页 → 用 propose_new_doc 新建，docKind=synthesis，",
+    "   sourceDocIds 填簇内被引用文档的真实 docId（至少 2 个），tags 用簇标签加 \"主题页\"。",
+    "正文结构：一句话导语 → 分节结论（**每条结论后标注来源：[docId]**，",
+    "不许出现素材里没有的 docId）→ 分节之间的分歧/待确认 → 结尾「## 相关主题」用 [[双链]]。",
+    "硬规矩：",
+    "- 每条结论都必须能追溯到 sourceDocIds 里的文档，读不到的细节标「待确认」，绝对不要编造；",
+    "- 素材里一个候选簇都没有时，如实说明「同主题文档不足 3 篇，暂不可编译」，不要硬凑；",
+    "- 预算不够编译完整个簇时，用已读的文档先产出一篇**标注了覆盖范围**的主题页，",
+    "  并在 finish_task 的 summary 里写「部分完成：待续主题 X」——不要假装完整；",
+    "- 最后必须 finish_task，proposalIds 填本次创建的全部提案 id。",
+  ].join("\n"),
 };
 
 export function kindGuide(kind: TaskKind): string | null {

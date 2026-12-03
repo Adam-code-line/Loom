@@ -24,6 +24,7 @@ export function isTaskKind(value: unknown): value is TaskKind {
 
 /**
  * 已实现的 kind（分期验收，方案 §13）。
+ * A4 起五个 kind 全部实现；保留这个门是给未来的新 kind 用的——
  * 未实现的 kind 允许建任务但 runner 会诚实失败（kind_not_implemented），
  * 不做"假装跑一下"的假完成。
  */
@@ -32,6 +33,7 @@ export const IMPLEMENTED_KINDS: readonly TaskKind[] = [
   "inbox_triage",
   "lint_audit",
   "daily_brief",
+  "wiki_compile",
 ];
 
 export function isImplementedKind(kind: TaskKind): boolean {
@@ -55,6 +57,8 @@ export const DEFAULT_GOALS: Partial<Record<TaskKind, string>> = {
     "体检我的知识库：按服务端给出的问题清单写一份体检报告，并为高置信问题提出修复提案（标签/目录/正文/双链）。",
   daily_brief:
     "生成今天的《今日上下文》：按服务端给出的素材整理最近值得关注的变更、待决问题与建议动作，编不出内容就如实说明。",
+  wiki_compile:
+    "把我知识库里同主题的文档编译成主题页：素材已给出候选主题簇，优先做文档数最多的——已有主题页的并入，没有的新建；每条结论标注来源文档，预算内做不完就如实标部分完成。",
 };
 
 export const TASK_STATUSES = [
@@ -213,7 +217,7 @@ export const TOOLS_BY_KIND: Partial<Record<TaskKind, readonly string[]>> = {
     "propose_move",
     "finish_task",
   ],
-  // 体检是"开药"任务：唯一拿到 propose_edit / propose_links 的 kind（方案 §六）。
+  // 体检是"开药"任务：拿到 propose_links；propose_edit 的另一个持有者是 wiki_compile（方案 §六）。
   lint_audit: [
     "list_docs",
     "read_doc",
@@ -226,6 +230,9 @@ export const TOOLS_BY_KIND: Partial<Record<TaskKind, readonly string[]>> = {
   ],
   // 简报只写"今天的上下文"这一篇新文档，不改任何已有文档（方案 §6.3）。
   daily_brief: ["list_docs", "read_doc", "propose_new_doc", "finish_task"],
+  // 主题页编译（A4）：聚类/大纲在预计算里做完，模型读文档、写主题页——
+  // 已有主题页时用 propose_edit 并入（保留人工结论），否则 propose_new_doc 新建。
+  wiki_compile: ["list_docs", "read_doc", "propose_new_doc", "propose_edit", "finish_task"],
 };
 
 /** 提案 kind 的中文名（任务台 / 文档页提案条共用；纯常量，客户端可 import）。 */

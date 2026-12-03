@@ -115,7 +115,9 @@ export type LoomEvent =
   /** 人工取消（只能撤 queued；running 靠租约回收，方案 §5.2）。 */
   | "agent.task.canceled"
   /** 定时任务真的触发了吗（A3）：自动调度是否在跑的唯一证据。 */
-  | "agent.schedule.fired";
+  | "agent.schedule.fired"
+  /** 预算耗尽但已有提案的软着陆（A4）：wiki_compile 的「部分完成」，值得看见。 */
+  | "agent.task.partial";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -309,6 +311,9 @@ function defaultLevel(
       return outcome === "error" ? "warn" : "debug";
     case "agent.task.failed":
       // 任务失败是"静默不了"的路径：不静默截断、必须留痕（方案 §9-4）。
+      return "warn";
+    case "agent.task.partial":
+      // 「部分完成」是诚实的截断，但仍是预算不够的信号：warn。
       return "warn";
     case "agent.proposal.stale":
       // 并发冲突频率：说明任务窗口太长或范围太大，值得看见。

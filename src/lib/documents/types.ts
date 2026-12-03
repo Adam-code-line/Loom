@@ -100,6 +100,7 @@ export function createDoc(partial?: Partial<Doc>): Doc {
     folderId: partial?.folderId,
     sourceConversationId: partial?.sourceConversationId,
     sourceMessageIds: partial?.sourceMessageIds ?? [],
+    sourceDocIds: partial?.sourceDocIds ?? [],
     createdAt: partial?.createdAt ?? now,
     updatedAt: partial?.updatedAt ?? now,
   };

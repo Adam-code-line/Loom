@@ -384,7 +384,7 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 | 手动 | 任务台按钮 / 模板卡 / 聊天 `dispatch_task` | 直接建 AgentTask | A1 |
 | 信号 | inbox ≥ 5；距上次体检 > 7 天；主题页空壳 ≥ 3 | **打开任务台时现算**（不落表、不后台扫），显示建议条 | A3 |
 | 定时 | 每日简报 08:00；每周一体检 | worker 内置调度：每天 HH:mm / 每周 X HH:mm（自实现，够用） | A3 |
-| 检索信号（后置） | 同一主题 7 天内被注入检索 ≥ K 次且无主题页 → 建议编译 | 需轻量检索统计表；`context.inject` 事件目前只进 pino | A4 |
+| 检索信号（后置） | 同一主题 7 天内被注入检索 ≥ K 次且无主题页 → 建议编译 | 需轻量检索统计表；`context.inject` 事件目前只进 pino（A4 未做，见 §13-A4） | A4 之后 |
 
 - 定时任务默认**不自动签收**，只把提案放进任务台；
 - 全局开关 `LOOM_AGENT_AUTO=0` 关闭自动调度（自托管默认谨慎）；
@@ -618,6 +618,37 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 - （可选）检索信号统计表，接"反复命中 → 建议编译"。
 - **验收**：3 篇同主题文档编译出一篇主题页提案，每条结论带 sourceDocIds；
   超预算时任务诚实标"部分完成"。
+
+> **A4 实施记录（2026-12-03，验收全绿，`pnpm agent:a4` 可复跑）**：
+> - 聚类在预计算里做完（`lib/agent/clusters.ts` 的纯函数 `clusterByTags`，不花 token）：
+>   人工标签 ∪ AI 标签，归一（去空白 + 小写）后按标签成簇；**≥3 篇才成簇**、
+>   最多 8 簇、每簇最多列 10 篇（按最近更新）；一篇可进多簇；
+> - 工具子集 = 读 + 两条写路：`propose_new_doc`（新建，docKind=synthesis）/
+>   `propose_edit`（已有主题页时**并入**，保留人工结论）——与 lint_audit 并列为
+>   仅有的两个拿到 propose_edit 的 kind；
+> - 端到端冒烟（临时用户 + 3 篇同标签文档）：**4 步 / 14.7k tokens / 21s** 收尾
+>   `awaiting_review`，产出《定价策略》new_doc 提案（docKind=synthesis，
+>   sourceDocIds=3 篇真实文档，正文逐条标注来源 docId）；签收转正：inbox=false +
+>   docKind=synthesis + **sourceDocIds 落库** + 版本「AI 提案转正」；
+>   「部分完成」确定性覆盖：maxTokens=1 的任务 + 合成提案 → `agent.task.partial`
+>   （warn）+ awaiting_review + summary「部分完成（预算耗尽：budget_tokens）…」；
+>   6 项断言全过，探针数据全部回收；
+> - 三处实施取舍（与方案字面 / 前三批的差异，特此报备）：
+>   ① **聚类口径自决**（方案只说"聚类"）：按标签而非向量——向量聚类阈值难定、
+>   主题页多由人打过的主题词组织；归一 + 门槛 + 上限全在纯函数里，回归锁住；
+>   ② **并入由模型判断**（提案制不变）：预计算列出已有 synthesis 主题页（含来源数），
+>   覆盖本簇时模型走 propose_edit **整篇合并**（baseUpdatedAt 服务端填，并发复验与
+>   A2 同口径）；不做"章节级自动合并"——内容取舍是模型的事，落库仍靠人签收；
+>   ③ **「部分完成」双层语义**：提示词主路教模型在预算不够时先写标注了覆盖范围的
+>   主题页、summary 标「部分完成：待续主题 X」；runner 兜底软着陆——预算耗尽
+>   （timeout / budget_tokens / step_limit）时**仅 wiki_compile 且已有提案** →
+>   awaiting_review（提案不白烧），**零提案仍 failed**（不粉饰完成度），
+>   其他 kind 不受影响；事件 `agent.task.partial`（warn）；
+> - 顺带修复存量 bug：`createDoc` 丢 `sourceDocIds`（doc 类型有字段、写入值被吞），
+>   导致任何走 createDoc 的整理产物引用为空——本次转正冒烟暴露，已补并回灌。
+> - 未做：**检索信号统计表**（"反复命中 → 建议编译"）——`context.inject` 事件目前只进
+>   pino、没有可按主题聚合的命中统计；做它要先有统计表与保留策略，触发条件是检索侧
+>   埋点出现（方案 §5.5 表内已标注"后置"）。当前发现入口 = 任务台「编译主题页」模板卡。
 
 ---
 

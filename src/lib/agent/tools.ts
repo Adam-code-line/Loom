@@ -212,7 +212,9 @@ function proposeNewDocTool(task: TaskRef): ToolSpec<{
         .string()
         .max(20)
         .optional()
-        .describe("类型（可选）：note / plan / analysis / reference / session"),
+        .describe(
+          "类型（可选）：note / plan / analysis / reference / session / brief（简报）/ synthesis（主题页）",
+        ),
       sourceDocIds: z
         .array(z.string().max(64))
         .max(20)

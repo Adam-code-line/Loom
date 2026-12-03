@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarClock, Inbox, Loader2, Sparkles, Stethoscope } from "lucide-react";
+import { CalendarClock, Inbox, Library, Loader2, Sparkles, Stethoscope } from "lucide-react";
 
 /**
  * 任务下发面板（任务台顶部）。
  *
- * 三个入口：
- *   - **模板卡**（收件箱整理 / 文档体检 / 今日上下文）：一键建任务，不需要写目标——
+ * 四个入口：
+ *   - **模板卡**（收件箱整理 / 文档体检 / 今日上下文 / 编译主题页）：一键建任务，不需要写目标——
  *     kind 自带默认目标（lib/agent/types 的 DEFAULT_GOALS，偏好不写进前端）；
  *   - **自定义目标**：custom 只带只读工具（查文档），面板上如实说明，
  *     不让人期待"它能替你改库"。
@@ -17,13 +17,16 @@ import { CalendarClock, Inbox, Loader2, Sparkles, Stethoscope } from "lucide-rea
  */
 export function TaskComposer({ inboxCount }: { inboxCount: number }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<"inbox_triage" | "lint_audit" | "daily_brief" | "custom" | null>(
-    null,
-  );
+  const [busy, setBusy] = useState<
+    "inbox_triage" | "lint_audit" | "daily_brief" | "wiki_compile" | "custom" | null
+  >(null);
   const [goal, setGoal] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  async function submit(kind: "inbox_triage" | "lint_audit" | "daily_brief" | "custom", text?: string) {
+  async function submit(
+    kind: "inbox_triage" | "lint_audit" | "daily_brief" | "wiki_compile" | "custom",
+    text?: string,
+  ) {
     setBusy(kind);
     setError(null);
     try {
@@ -44,7 +47,7 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
   }
 
   return (
-    <div className="grid gap-3 md:grid-cols-3">
+    <div className="grid gap-3 md:grid-cols-2">
       <button
         type="button"
         disabled={busy !== null || inboxCount === 0}
@@ -101,13 +104,32 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
         </span>
       </button>
 
+      <button
+        type="button"
+        disabled={busy !== null}
+        onClick={() => void submit("wiki_compile")}
+        className="group flex items-start gap-3 rounded-2xl border border-foreground/10 bg-card px-4 py-4 text-left shadow-panel transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        <Library className="mt-0.5 size-4 shrink-0 text-brand" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+            编译主题页
+            {busy === "wiki_compile" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+          </span>
+          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+            把同标签的文档聚成主题簇编译成主题页：已有主题页的并入、没有的新建；每条结论带来源，
+            预算不够就标「部分完成」。
+          </span>
+        </span>
+      </button>
+
       <form
         onSubmit={(e) => {
           e.preventDefault();
           const text = goal.trim();
           if (text) void submit("custom", text);
         }}
-        className="flex flex-col rounded-2xl border border-foreground/10 bg-card px-4 py-4 shadow-panel md:col-span-3"
+        className="flex flex-col rounded-2xl border border-foreground/10 bg-card px-4 py-4 shadow-panel md:col-span-2"
       >
         <span className="flex items-center gap-2 text-sm font-medium text-foreground">
           <Sparkles className="size-4 text-muted-foreground" />
@@ -137,7 +159,7 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
       </form>
 
       {error ? (
-        <p className="rounded-lg border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-xs text-destructive md:col-span-3">
+        <p className="rounded-lg border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-xs text-destructive md:col-span-2">
           {error}
         </p>
       ) : null}

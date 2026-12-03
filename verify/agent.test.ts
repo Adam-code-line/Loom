@@ -1,11 +1,11 @@
 /**
- * Agent 编排回归（docs/Agent编排方案.md §13，A0 + A1 + A2 + A3）。
+ * Agent 编排回归（docs/Agent编排方案.md §13，A0–A4）。
  *
  * 只测纯函数与提示词契约（verify 不拉数据库、不调模型）：
  * 预算表、scope 解析、租约判定、工具子集隔离、提案负载 schema、标签合并、
- * 相关主题段合并、调度判定（时刻 / 去重 / 周一限定）、提示词注入防护、事件级别。
+ * 相关主题段合并、调度判定（时刻 / 去重 / 周一限定）、主题页聚类、提示词注入防护、事件级别。
  * 走真库的路径（queue / runner / worker / review / 调度扇出）用 `pnpm agent:smoke` /
- * `pnpm agent:a2` / `pnpm agent:a3` 实测。
+ * `pnpm agent:a2` / `pnpm agent:a3` / `pnpm agent:a4` 实测。
  */
 
 import {
@@ -42,6 +42,7 @@ import {
   kindGuide,
 } from "../src/lib/agent/prompts";
 import { outlineOf } from "../src/lib/agent/tools";
+import { clusterByTags } from "../src/lib/agent/clusters";
 import {
   DEFAULT_BRIEF_AT,
   DEFAULT_LINT_AT,
@@ -71,13 +72,13 @@ check(
 );
 
 check(
-  "A3 实现了 custom + inbox_triage + lint_audit + daily_brief（wiki_compile 仍诚实失败）",
-  IMPLEMENTED_KINDS.length === 4 &&
+  "A4 起五个 kind 全部实现（wiki_compile 也放行）",
+  IMPLEMENTED_KINDS.length === 5 &&
     IMPLEMENTED_KINDS.includes("custom") &&
     IMPLEMENTED_KINDS.includes("inbox_triage") &&
     IMPLEMENTED_KINDS.includes("lint_audit") &&
     IMPLEMENTED_KINDS.includes("daily_brief") &&
-    !IMPLEMENTED_KINDS.includes("wiki_compile"),
+    IMPLEMENTED_KINDS.includes("wiki_compile"),
   JSON.stringify(IMPLEMENTED_KINDS),
 );
 
@@ -120,7 +121,7 @@ check(
 );
 
 check(
-  "lint_audit 的工具子集含全部五种 propose_*（含 edit / links），是唯一拿到 propose_edit 的 kind",
+  "lint_audit / wiki_compile 拿 propose_edit（体检开药 + 主题页并入），其余 kind 都拿不到",
   (() => {
     const subset = TOOLS_BY_KIND.lint_audit ?? [];
     const editors = TASK_KINDS.filter((k) => TOOLS_BY_KIND[k]?.includes("propose_edit") ?? false);
@@ -131,8 +132,9 @@ check(
       subset.includes("propose_links") &&
       subset.includes("propose_edit") &&
       subset.includes(FINISH_TOOL) &&
-      editors.length === 1 &&
-      editors[0] === "lint_audit"
+      editors.length === 2 &&
+      editors.includes("lint_audit") &&
+      editors.includes("wiki_compile")
     );
   })(),
   JSON.stringify(TOOLS_BY_KIND.lint_audit),
@@ -157,6 +159,24 @@ check(
 );
 
 check(
+  "wiki_compile 的工具子集：读 + 新旧两条写路（new_doc / edit），不碰标签与目录",
+  (() => {
+    const subset = TOOLS_BY_KIND.wiki_compile ?? [];
+    return (
+      subset.includes("list_docs") &&
+      subset.includes("read_doc") &&
+      subset.includes("propose_new_doc") &&
+      subset.includes("propose_edit") &&
+      subset.includes(FINISH_TOOL) &&
+      !subset.includes("propose_tags") &&
+      !subset.includes("propose_move") &&
+      !subset.includes("propose_links")
+    );
+  })(),
+  JSON.stringify(TOOLS_BY_KIND.wiki_compile),
+);
+
+check(
   "批量签收只放开低风险两类（new_doc 必须逐条预览，拍板②）",
   LOW_RISK_PROPOSAL_KINDS.length === 2 &&
     LOW_RISK_PROPOSAL_KINDS.includes("tag_suggestions") &&
@@ -172,13 +192,15 @@ check(
 );
 
 check(
-  "DEFAULT_GOALS：模板 kind（inbox_triage / lint_audit / daily_brief）有默认目标，custom 必须自己写",
+  "DEFAULT_GOALS：四个模板 kind 都有默认目标，custom 必须自己写",
   typeof DEFAULT_GOALS.inbox_triage === "string" &&
     DEFAULT_GOALS.inbox_triage.length > 10 &&
     typeof DEFAULT_GOALS.lint_audit === "string" &&
     DEFAULT_GOALS.lint_audit.length > 10 &&
     typeof DEFAULT_GOALS.daily_brief === "string" &&
     DEFAULT_GOALS.daily_brief.includes("今日上下文") &&
+    typeof DEFAULT_GOALS.wiki_compile === "string" &&
+    DEFAULT_GOALS.wiki_compile.includes("主题页") &&
     DEFAULT_GOALS.custom === undefined,
 );
 
@@ -511,11 +533,12 @@ check(
 );
 
 check(
-  "kindGuide：已实现的四个 kind 都有玩法说明，未实现的没有",
+  "kindGuide：五个 kind 都有玩法说明；wiki_compile 教并入 / 部分完成 / 来源标注",
   (() => {
     const triage = kindGuide("inbox_triage");
     const lint = kindGuide("lint_audit");
     const brief = kindGuide("daily_brief");
+    const compile = kindGuide("wiki_compile");
     return (
       kindGuide("custom") !== null &&
       triage !== null &&
@@ -528,9 +551,95 @@ check(
       brief.includes("今日上下文") &&
       brief.includes("不要编造") &&
       brief.includes("不要重新全面扫描") &&
-      kindGuide("wiki_compile") === null
+      compile !== null &&
+      compile.includes("部分完成") &&
+      compile.includes("待续主题") &&
+      compile.includes("sourceDocIds") &&
+      compile.includes("docKind=synthesis") &&
+      compile.includes("propose_edit")
     );
   })(),
+);
+
+/* ── 6.4b 主题页聚类（A4：纯函数，标签归一 / 去重 / 门槛 / 上限） ── */
+
+check(
+  "clusterByTags：标签归一（去空白 + 小写）后成簇，文档数不足 3 的不成簇",
+  (() => {
+    const clusters = clusterByTags([
+      { id: "a", title: "A", tags: [" 定价策略 "] },
+      { id: "b", title: "B", tags: ["定价策略", "north-star"] },
+      { id: "c", title: "C", tags: ["定价策略"] },
+      { id: "d", title: "D", tags: ["孤例"] },
+    ]);
+    return (
+      clusters.length === 1 &&
+      clusters[0].tag === "定价策略" &&
+      clusters[0].docs.length === 3 &&
+      clusters[0].docs.every((d) => ["a", "b", "c"].includes(d.id))
+    );
+  })(),
+);
+
+check(
+  "clusterByTags：一篇文档可进多个簇；同文档同标签重复只算一次",
+  (() => {
+    const clusters = clusterByTags([
+      { id: "a", title: "A", tags: ["x", "x", "y"] },
+      { id: "b", title: "B", tags: ["x", "y"] },
+      { id: "c", title: "C", tags: ["x", "y"] },
+    ]);
+    const byTag = new Map(clusters.map((c) => [c.tag, c.docs.length]));
+    return byTag.get("x") === 3 && byTag.get("y") === 3;
+  })(),
+);
+
+check(
+  "clusterByTags：簇按文档数降序、同数按字典序；每簇文档按更新时间降序且裁剪到上限",
+  (() => {
+    const docs = [
+      ...Array.from({ length: 4 }, (_, i) => ({
+        id: `big-${i}`,
+        title: `B${i}`,
+        tags: ["big"],
+        updatedAt: i * 1000,
+      })),
+      ...Array.from({ length: 3 }, (_, i) => ({
+        id: `small-${i}`,
+        title: `S${i}`,
+        tags: ["small"],
+      })),
+    ];
+    const clusters = clusterByTags(docs, 3, 8, 2);
+    return (
+      clusters.length === 2 &&
+      clusters[0].tag === "big" &&
+      clusters[0].docs.length === 2 &&
+      clusters[0].docs[0].id === "big-3" && // 最新的在前
+      clusters[1].tag === "small"
+    );
+  })(),
+);
+
+check(
+  "clusterByTags：簇数量上限与空输入",
+  clusterByTags([]).length === 0 &&
+    clusterByTags(
+      Array.from({ length: 10 }, (_, i) => ({
+        id: `d${i}`,
+        title: `T${i}`,
+        tags: [`t${i}`],
+      })).concat(
+        Array.from({ length: 10 }, (_, i) => ({
+          id: `e${i}`,
+          title: `E${i}`,
+          tags: [`t${i}`],
+        })),
+      ),
+      2,
+      3,
+      10,
+    ).length === 3,
 );
 
 /* ── 6.5 定时调度（A3：时刻解析 / 去重 / 周一限定） ───────────── */
@@ -680,13 +789,14 @@ check(
     logEvent("agent.proposal.rejected", { kind: "new_doc" });
     logEvent("agent.task.canceled", { taskId: "abcd1234" });
     logEvent("agent.schedule.fired", { kind: "daily_brief" });
+    logEvent("agent.task.partial", { taskId: "abcd1234", reason: "budget_tokens" });
   } finally {
     resetSink();
   }
   const byLevel = (event: string, level: string) =>
     records.some((r) => r.event === event && r.level === level);
   check(
-    "agent.* 事件级别：正常路径 debug，失败 / stale 必须 warn",
+    "agent.* 事件级别：正常路径 debug，失败 / stale / 部分完成必须 warn",
     byLevel("agent.task.queued", "debug") &&
       byLevel("agent.task.started", "debug") &&
       byLevel("agent.step", "debug") &&
@@ -697,7 +807,8 @@ check(
       byLevel("agent.proposal.accepted", "debug") &&
       byLevel("agent.proposal.rejected", "debug") &&
       byLevel("agent.task.canceled", "debug") &&
-      byLevel("agent.schedule.fired", "debug"),
+      byLevel("agent.schedule.fired", "debug") &&
+      byLevel("agent.task.partial", "warn"),
     records.map((r) => `${r.event}:${r.level}`).join(" "),
   );
 }

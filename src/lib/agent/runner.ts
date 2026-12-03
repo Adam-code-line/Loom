@@ -12,6 +12,7 @@ import type { ChatMessage, ToolCallRequest, ToolDefinition } from "@/lib/extensi
 import { buildTaskMessages } from "./prompts";
 import { failAgentTask, finishAgentTask, updateTaskProgress } from "./queue";
 import { buildAgentTools, type AgentRunState } from "./tools";
+import { clusterByTags, type ClusterDoc } from "./clusters";
 import {
   FINISH_TOOL,
   isImplementedKind,
@@ -82,6 +83,36 @@ async function execute(
     await failAgentTask(task.id, reason, { stats });
   };
 
+  /**
+   * 预算耗尽时的收场（A4）：wiki_compile 是唯一允许多轮产出、可以「部分完成」的 kind——
+   * 已产出提案 → 软着陆到 awaiting_review（提案仍可签收，不白烧预算）；
+   * 零提案 → 照常 failed。其他 kind 一律失败，不粉饰完成度。
+   */
+  const settle = async (reason: "timeout" | "budget_tokens" | "step_limit"): Promise<void> => {
+    const proposals =
+      kind === "wiki_compile"
+        ? await prisma.agentProposal.count({ where: { taskId: task.id } })
+        : 0;
+    if (kind === "wiki_compile" && proposals > 0) {
+      const ms = Date.now() - startedAt;
+      await finishAgentTask(task.id, "awaiting_review", {
+        summary: `部分完成（预算耗尽：${reason}）：已产出 ${proposals} 条提案，其余待续。`,
+        proposals,
+        stats: { ...stats, ms },
+      });
+      logEvent("agent.task.partial", {
+        taskId: task.id.slice(0, 8),
+        kind,
+        reason,
+        proposals,
+        step: stats.steps,
+        tokens: stats.tokens,
+      });
+      return;
+    }
+    await fail(reason);
+  };
+
   if (!isImplementedKind(kind)) {
     await fail("kind_not_implemented");
     return;
@@ -126,7 +157,7 @@ async function execute(
   for (let step = 1; step <= budget.maxSteps; step += 1) {
     const remaining = budget.timeoutMs - (Date.now() - startedAt);
     if (remaining <= 0) {
-      await fail("timeout");
+      await settle("timeout");
       return;
     }
 
@@ -149,8 +180,12 @@ async function execute(
       }
     } catch (e) {
       const isTimeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      if (isTimeout) {
+        await settle("timeout");
+        return;
+      }
       const message = e instanceof Error ? e.message : String(e);
-      await fail(isTimeout ? "timeout" : `provider_error: ${message.slice(0, 120)}`);
+      await fail(`provider_error: ${message.slice(0, 120)}`);
       return;
     }
 
@@ -165,7 +200,7 @@ async function execute(
     await updateTaskProgress(task.id, { ...stats, ms: Date.now() - startedAt });
 
     if (stats.tokens > budget.maxTokens) {
-      await fail("budget_tokens");
+      await settle("budget_tokens");
       return;
     }
 
@@ -213,7 +248,7 @@ async function execute(
     messages = [...messages, { role: "assistant", content: text, toolCalls: calls }, ...toolMessages];
   }
 
-  await fail("step_limit");
+  await settle("step_limit");
 }
 
 /** 预计算（确定性，不花 token）：库内概况进提示词，规模决定任务可行性。 */
@@ -483,6 +518,88 @@ async function precompute(
       );
     }
     return { docs: changedDocs.length, text: lines.join("\n") };
+  }
+
+  if (kind === "wiki_compile") {
+    // 主题页编译（A4）：标签聚类是确定性的，全部在预计算里做完（不花 token）；
+    // 模型只负责选簇、精读、写主题页。范围只收正式文档——草稿尚未定型，不宜编译。
+    const docs = await prisma.document.findMany({
+      where: {
+        AND: [
+          visible,
+          { inbox: false },
+          ...(scope.folderId ? [{ folderId: scope.folderId }] : []),
+          ...(scope.docIds?.length ? [{ id: { in: scope.docIds } }] : []),
+        ],
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 200,
+      select: {
+        id: true,
+        title: true,
+        tags: true,
+        aiTags: true,
+        summary: true,
+        updatedAt: true,
+      },
+    });
+    const syntheses = await prisma.document.findMany({
+      where: { AND: [visible, { docKind: "synthesis" }] },
+      orderBy: { updatedAt: "desc" },
+      take: 10,
+      select: { id: true, title: true, sourceDocIds: true },
+    });
+    const clusterDocs: ClusterDoc[] = docs.map((d) => ({
+      id: d.id,
+      title: d.title,
+      // 人工标签优先在前；AI 标签补充召回（同义短词两边都算）。
+      tags: [...parseTags(d.tags), ...parseTags(d.aiTags)],
+      summary: d.summary ?? undefined,
+      updatedAt: d.updatedAt.getTime(),
+    }));
+    const clusters = clusterByTags(clusterDocs);
+
+    const lines: string[] = [];
+    if (clusters.length === 0) {
+      lines.push(
+        `【主题页编译素材】可见的正式文档 ${docs.length} 篇，但同主题文档不足 3 篇——没有可编译的候选簇。` +
+          "直接 finish_task 如实说明，不要硬凑主题页。",
+      );
+    } else {
+      lines.push(
+        `【主题页编译素材】候选主题簇 ${clusters.length} 个（按同主题文档数降序，每簇最多列 10 篇）：`,
+      );
+      for (const cluster of clusters) {
+        lines.push(
+          "",
+          `◆ 主题「${cluster.tag}」（${cluster.docs.length} 篇）`,
+          ...cluster.docs.map((d) => {
+            const summary = d.summary
+              ? d.summary.replace(/\s+/g, " ").slice(0, 100)
+              : "（暂无摘要）";
+            const date = new Date(d.updatedAt ?? 0).toISOString().slice(0, 10);
+            return `- ${d.id} | ${d.title} | ${date} | ${summary}`;
+          }),
+        );
+      }
+    }
+    lines.push("");
+    if (syntheses.length === 0) {
+      lines.push("【已有主题页】无——没有可并入的主题页，走 propose_new_doc（docKind=synthesis）。");
+    } else {
+      lines.push(
+        "【已有主题页】（若覆盖本簇，用 propose_edit 并入并保留人工结论；否则走 propose_new_doc）",
+        ...syntheses.map(
+          (s) => `- ${s.id} | ${s.title} | 来源 ${parseTags(s.sourceDocIds).length} 篇`,
+        ),
+      );
+    }
+    lines.push(
+      "",
+      `预算：最多 ${budget.maxSteps} 步 / ${budget.maxTokens} token；` +
+        "编译不完整个簇时，先把已读部分写成标注覆盖范围的主题页，summary 里标「部分完成：待续主题 X」。",
+    );
+    return { docs: docs.length, text: lines.join("\n") };
   }
 
   const [total, inbox] = await Promise.all([

@@ -18,6 +18,7 @@
     "agent:a1": "tsx scripts/agent-a1-smoke.ts",
     "agent:a2": "tsx scripts/agent-a2-smoke.ts",
     "agent:a3": "tsx scripts/agent-a3-smoke.ts",
+    "agent:a4": "tsx scripts/agent-a4-smoke.ts",
     "db:status": "tsx scripts/db-status.ts",
     "ctx:check": "tsx scripts/context-status.ts",
     "db:studio": "prisma studio",

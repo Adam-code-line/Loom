@@ -28,7 +28,11 @@ import {
   type TaskKind,
   type TaskStats,
 } from "@/lib/agent/types";
-import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
+import {
+  parseProposalPayload,
+  type MergePayload,
+  type NewDocPayload,
+} from "@/lib/agent/proposals";
 import { toPendingProposalView } from "@/lib/agent/views";
 
 /**
@@ -138,7 +142,7 @@ export default async function TasksPage() {
       // tags 同时服务信号④（哪些簇已被主题页覆盖）。
       prisma.document.findMany({
         where: { ownerId: user.id, docKind: "synthesis", inbox: false },
-        select: { sourceDocIds: true, tags: true },
+        select: { sourceDocIds: true, tags: true, updatedAt: true },
         take: 500,
       }),
       // 建议条信号④（供给侧，A4 补）：可编译主题簇的素材——非草稿全量取候选，
@@ -180,14 +184,39 @@ export default async function TasksPage() {
         .filter((id): id is string => Boolean(id)),
     ),
   ];
-  const targetDocs = targetIds.length
+  // 合并提案的来源不是 targetDocId，单独收集标题（审阅时要知道合并了哪几篇）。
+  const mergeSourceIds = pendingRows
+    .filter((row) => row.kind === "merge")
+    .flatMap((row) => {
+      const payload = parseProposalPayload(row.kind, row.payload) as MergePayload | null;
+      return payload?.sourceDocIds ?? [];
+    });
+  const docLookupIds = [...new Set([...targetIds, ...mergeSourceIds])];
+  const targetDocs = docLookupIds.length
     ? await prisma.document.findMany({
-        where: { AND: [{ id: { in: targetIds } }, docVisibleWhere(vis)] },
+        where: { AND: [{ id: { in: docLookupIds } }, docVisibleWhere(vis)] },
         select: { id: true, title: true, content: true },
       })
     : [];
   const docById = new Map(targetDocs.map((doc) => [doc.id, doc]));
   const docTitleById = new Map(targetDocs.map((doc) => [doc.id, doc.title]));
+
+  // 主题页增量维护（B3）：来源文档比主题页新 → 建议重新编译（复用 semantics 的时间戳思路）。
+  const synthSourceIds = [
+    ...new Set(shellTopics.flatMap((doc) => parseStringArray(doc.sourceDocIds))),
+  ];
+  const synthSources = synthSourceIds.length
+    ? await prisma.document.findMany({
+        where: { id: { in: synthSourceIds }, ownerId: user.id },
+        select: { id: true, updatedAt: true },
+      })
+    : [];
+  const sourceUpdatedAt = new Map(synthSources.map((doc) => [doc.id, doc.updatedAt.getTime()]));
+  const staleSynthesisCount = shellTopics.filter((doc) =>
+    parseStringArray(doc.sourceDocIds).some(
+      (sourceId) => (sourceUpdatedAt.get(sourceId) ?? 0) > doc.updatedAt.getTime(),
+    ),
+  ).length;
 
   // 提案行的任务语境（任务可能已不在最近 30 条里，单独查一次）。
   const proposalTaskIds = [...new Set(pendingRows.map((row) => row.taskId))];
@@ -213,6 +242,7 @@ export default async function TasksPage() {
       task: taskById.get(row.taskId),
       doc: row.targetDocId ? docById.get(row.targetDocId) : undefined,
       folderPathOf,
+      docTitleOf: (docId) => docById.get(docId)?.title,
       maxDiffLines: MAX_DIFF_LINES,
     }),
   );
@@ -328,6 +358,14 @@ export default async function TasksPage() {
           ? `「${top.tag}」可编译主题页`
           : `${compilable.length} 个主题可编译`,
       hint: `「${top.tag}」等簇同标签 ≥3 篇且还没有主题页——编译后检索优先命中编译知识，不依赖流量`,
+    });
+  }
+  // 主题页增量维护（B3）：来源有更新，主题页就"过期"了——建议增量重编译。
+  if (staleSynthesisCount > 0) {
+    suggestions.push({
+      kind: "wiki_compile",
+      label: `${staleSynthesisCount} 个主题页已过期`,
+      hint: "来源文档有更新——重新编译会把最新结论并入主题页，保留人工内容",
     });
   }
 

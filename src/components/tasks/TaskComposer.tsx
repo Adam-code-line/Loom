@@ -114,7 +114,7 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
           onChange={(e) => setGoal(e.target.value)}
           rows={2}
           maxLength={2000}
-          placeholder="描述你想让 Agent 做什么（当前版本只有只读工具：查文档、读文档、检索、相关文档）"
+          placeholder="描述你想让 Agent 做什么（可读文档、检索，也能产出待签收提案：新建 / 编辑 / 标签 / 移动 / 补链）"
           className="mt-2 w-full resize-none rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60"
         />
         <div className="mt-2 flex items-center justify-between gap-2">

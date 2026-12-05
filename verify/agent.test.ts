@@ -97,13 +97,16 @@ check(
 );
 
 check(
-  "custom 的工具子集是只读最小集（读 + 收尾，没有任何 propose_*）",
+  "custom 可读可检索，且允许产出提案（B3：文档页内联动作/自由整理复用）",
   (() => {
     const subset = TOOLS_BY_KIND.custom ?? [];
     return (
       subset.includes("list_docs") &&
       subset.includes("read_doc") &&
-      subset.every((n) => !n.startsWith("propose_"))
+      subset.includes("search_docs") &&
+      subset.includes("get_related") &&
+      subset.includes("propose_edit") &&
+      subset.includes(FINISH_TOOL)
     );
   })(),
   JSON.stringify(TOOLS_BY_KIND.custom),
@@ -128,7 +131,7 @@ check(
 );
 
 check(
-  "lint_audit / wiki_compile 拿 propose_edit（体检开药 + 主题页并入），其余 kind 都拿不到",
+  "propose_edit 只给体检 / 主题页 / custom；收件箱整理与简报拿不到（防跑偏）",
   (() => {
     const subset = TOOLS_BY_KIND.lint_audit ?? [];
     const editors = TASK_KINDS.filter((k) => TOOLS_BY_KIND[k]?.includes("propose_edit") ?? false);
@@ -139,9 +142,12 @@ check(
       subset.includes("propose_links") &&
       subset.includes("propose_edit") &&
       subset.includes(FINISH_TOOL) &&
-      editors.length === 2 &&
+      editors.length === 3 &&
       editors.includes("lint_audit") &&
-      editors.includes("wiki_compile")
+      editors.includes("wiki_compile") &&
+      editors.includes("custom") &&
+      !editors.includes("inbox_triage") &&
+      !editors.includes("daily_brief")
     );
   })(),
   JSON.stringify(TOOLS_BY_KIND.lint_audit),
@@ -343,6 +349,59 @@ check(
     });
     return Boolean(view.edit && view.edit.lines.length > 60 && !view.edit.truncated);
   })(),
+);
+
+/* ── 1.8 能力扩展（B3） ──────────────────────────────────────── */
+
+check(
+  "merge 提案：来源 <2 视为非法，≥2 能解析出 sourceDocIds",
+  (() => {
+    const ok = parseProposalPayload(
+      "merge",
+      JSON.stringify({ title: "m", content: "c", tags: [], sourceDocIds: ["a", "b"] }),
+    );
+    const bad = parseProposalPayload(
+      "merge",
+      JSON.stringify({ title: "m", content: "c", tags: [], sourceDocIds: ["a"] }),
+    );
+    return Boolean(ok && (ok as { sourceDocIds: string[] }).sourceDocIds.length === 2) && bad === null;
+  })(),
+);
+
+check(
+  "merge 审阅视图：带来源标题与数量",
+  (() => {
+    const view = toPendingProposalView({
+      row: {
+        id: "p3",
+        kind: "merge",
+        rationale: "r",
+        createdAt: new Date(0),
+        taskId: "t1",
+        targetDocId: null,
+        payload: JSON.stringify({
+          title: "合并稿",
+          content: "正文",
+          tags: ["x"],
+          sourceDocIds: ["d1", "d2"],
+        }),
+      },
+      task: { kind: "inbox_triage", goal: "g" },
+      doc: undefined,
+      folderPathOf: () => "",
+      docTitleOf: (id) => ({ d1: "甲", d2: "乙" })[id],
+    });
+    return (
+      view.merge?.sourceCount === 2 &&
+      view.merge.sourceTitles.join(",") === "甲,乙"
+    );
+  })(),
+);
+
+check(
+  "inbox_triage 可用 propose_merge；custom 允许产出提案（B3）",
+  taskDefinition("inbox_triage").tools.includes("propose_merge") &&
+    taskDefinition("custom").tools.includes("propose_edit"),
 );
 
 /* ── 2. 预算表（方案 §9-4 的口径，改这里 = 改全局） ───────────── */

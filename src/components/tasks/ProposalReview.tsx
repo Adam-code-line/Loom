@@ -6,6 +6,7 @@ import {
   FilePenLine,
   FilePlus2,
   FolderInput,
+  Layers,
   Link2,
   Loader2,
   PencilLine,
@@ -32,6 +33,14 @@ export type PendingProposalView = {
   broken?: boolean;
   /** new_doc：全文（审阅要看清，不再只给 200 字预览）。 */
   newDoc?: { title: string; docKind?: string; tags: string[]; content: string };
+  /** merge：把多篇来源合并成一篇新文档。 */
+  merge?: {
+    title: string;
+    content: string;
+    tags: string[];
+    sourceCount: number;
+    sourceTitles: string[];
+  };
   tags?: { add: string[]; remove: string[] };
   move?: { folderId: string | null; folderPath: string };
   /** edit_doc：标题变更 + 行级 diff（完整，超出上限才标记 truncated）+ 提案正文（可编辑）。 */
@@ -62,6 +71,7 @@ export type PendingProposalView = {
 const KIND_META: Record<string, { label: string; icon: typeof Tags }> = {
   new_doc: { label: "新建文档", icon: FilePlus2 },
   edit_doc: { label: "编辑建议", icon: FilePenLine },
+  merge: { label: "合并文档", icon: Layers },
   tag_suggestions: { label: "标签建议", icon: Tags },
   link_suggestions: { label: "相关主题", icon: Link2 },
   move: { label: "移动目录", icon: FolderInput },
@@ -276,16 +286,21 @@ function ProposalCard({
 }) {
   const meta = KIND_META[proposal.kind] ?? { label: proposal.kind, icon: Tags };
   const Icon = meta.icon;
-  const editable = Boolean(proposal.newDoc || proposal.edit);
+  const editable = Boolean(proposal.newDoc || proposal.merge || proposal.edit);
+  const initialTitle =
+    proposal.newDoc?.title ??
+    proposal.merge?.title ??
+    proposal.edit?.title ??
+    proposal.docTitle ??
+    "";
+  const initialContent =
+    proposal.newDoc?.content ?? proposal.merge?.content ?? proposal.edit?.proposedContent ?? "";
+  const draft = proposal.newDoc ?? proposal.merge;
 
   // 就地编辑草稿：初始值就是提案值；改没改在提交时判定。
   const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(
-    proposal.newDoc?.title ?? proposal.edit?.title ?? proposal.docTitle ?? "",
-  );
-  const [content, setContent] = useState(
-    proposal.newDoc?.content ?? proposal.edit?.proposedContent ?? "",
-  );
+  const [title, setTitle] = useState(initialTitle);
+  const [content, setContent] = useState(initialContent);
   const [showReject, setShowReject] = useState(false);
 
   const accept = () => {
@@ -294,12 +309,8 @@ function ProposalCard({
       return;
     }
     onAccept({
-      ...(title !== (proposal.newDoc?.title ?? proposal.edit?.title ?? proposal.docTitle)
-        ? { title }
-        : {}),
-      ...(content !== (proposal.newDoc?.content ?? proposal.edit?.proposedContent)
-        ? { content }
-        : {}),
+      ...(title !== initialTitle ? { title } : {}),
+      ...(content !== initialContent ? { content } : {}),
     });
   };
 
@@ -322,7 +333,7 @@ function ProposalCard({
 
         {proposal.broken ? (
           <p className="mt-1 text-xs text-destructive">提案内容损坏，无法应用——请拒绝它。</p>
-        ) : proposal.newDoc ? (
+        ) : draft ? (
           <div className="mt-1">
             {editing ? (
               <>
@@ -341,20 +352,26 @@ function ProposalCard({
               </>
             ) : (
               <>
-                <p className="text-sm font-medium text-foreground">{proposal.newDoc.title}</p>
+                <p className="text-sm font-medium text-foreground">{draft.title}</p>
                 <p className="mt-0.5 text-2xs text-muted-foreground">
-                  {proposal.newDoc.docKind ? `${proposal.newDoc.docKind} · ` : ""}
-                  {proposal.newDoc.tags.length > 0
-                    ? `#${proposal.newDoc.tags.join(" #")} · `
-                    : ""}
-                  正式文档
+                  {proposal.newDoc?.docKind ? `${proposal.newDoc.docKind} · ` : ""}
+                  {draft.tags.length > 0 ? `#${draft.tags.join(" #")} · ` : ""}
+                  {proposal.merge
+                    ? `合并 ${proposal.merge.sourceCount} 篇草稿`
+                    : "正式文档"}
                 </p>
+                {proposal.merge ? (
+                  <p className="mt-1 text-3xs leading-relaxed text-muted-foreground">
+                    来源：
+                    {proposal.merge.sourceTitles.join("、")}（合并后来源文档保留，不会自动删除）
+                  </p>
+                ) : null}
                 <details className="group mt-1">
                   <summary className="cursor-pointer text-2xs text-brand hover:underline">
-                    展开全文（{proposal.newDoc.content.length} 字）
+                    展开全文（{draft.content.length} 字）
                   </summary>
                   <div className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-foreground/10 bg-muted/30 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
-                    {proposal.newDoc.content}
+                    {draft.content}
                   </div>
                 </details>
               </>
@@ -494,12 +511,8 @@ function ProposalCard({
               disabled={busy}
               onClick={() => {
                 setEditing(false);
-                setTitle(
-                  proposal.newDoc?.title ?? proposal.edit?.title ?? proposal.docTitle ?? "",
-                );
-                setContent(
-                  proposal.newDoc?.content ?? proposal.edit?.proposedContent ?? "",
-                );
+                setTitle(initialTitle);
+                setContent(initialContent);
               }}
               className="rounded-lg border border-foreground/12 px-2.5 py-1 text-2xs text-muted-foreground transition hover:text-foreground"
             >
@@ -515,7 +528,7 @@ function ProposalCard({
               className="inline-flex items-center justify-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
             >
               {busy ? <Loader2 className="size-3 animate-spin" /> : null}
-              {proposal.newDoc ? "接受并转正" : "接受"}
+              {draft ? "接受并转正" : "接受"}
             </button>
             <button
               type="button"

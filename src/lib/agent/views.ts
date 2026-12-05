@@ -6,6 +6,7 @@ import {
   parseProposalPayload,
   type EditPayload,
   type LinkSuggestionsPayload,
+  type MergePayload,
   type MovePayload,
   type NewDocPayload,
   type TagsPayload,
@@ -48,9 +49,11 @@ export function toPendingProposalView(input: {
   task: ProposalTask | undefined;
   doc: ProposalTargetDoc | undefined;
   folderPathOf: (id: string | null) => string;
+  /** 合并提案的来源标题解析（来源不是 targetDocId，需要单独查）。 */
+  docTitleOf?: (id: string) => string | undefined;
   maxDiffLines?: number;
 }): PendingProposalView {
-  const { row, task, doc, folderPathOf, maxDiffLines = DEFAULT_MAX_DIFF_LINES } = input;
+  const { row, task, doc, folderPathOf, docTitleOf, maxDiffLines = DEFAULT_MAX_DIFF_LINES } = input;
   const taskKind = (task?.kind ?? "custom") as TaskKind;
   const base: PendingProposalView = {
     id: row.id,
@@ -72,6 +75,21 @@ export function toPendingProposalView(input: {
     return {
       ...base,
       newDoc: { title: p.title, docKind: p.docKind, tags: p.tags, content: p.content },
+    };
+  }
+  if (row.kind === "merge") {
+    const p = payload as MergePayload;
+    return {
+      ...base,
+      merge: {
+        title: p.title,
+        content: p.content,
+        tags: p.tags,
+        sourceCount: p.sourceDocIds.length,
+        sourceTitles: p.sourceDocIds.map(
+          (id) => docTitleOf?.(id) ?? `文档 ${id.slice(0, 8)}`,
+        ),
+      },
     };
   }
   if (row.kind === "tag_suggestions") {

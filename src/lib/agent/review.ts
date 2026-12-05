@@ -97,7 +97,7 @@ export async function acceptProposal(
   }
   const ageMs = Date.now() - proposal.createdAt.getTime();
 
-  if (proposal.kind === "new_doc") {
+  if (proposal.kind === "new_doc" || proposal.kind === "merge") {
     const p = payload as NewDocPayload;
     // 就地编辑后接受：标题 / 正文可改，其余（标签、来源、类型）沿提案。
     const title = (edits?.title ?? p.title).trim();

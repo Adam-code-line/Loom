@@ -56,6 +56,7 @@ export function buildAgentTools(task: TaskRef, state: AgentRunState): Map<string
     searchDocsTool(task),
     getRelatedTool(task),
     proposeNewDocTool(task),
+    proposeMergeTool(task),
     proposeTagsTool(task),
     proposeMoveTool(task),
     proposeEditTool(task),
@@ -382,6 +383,85 @@ function proposeNewDocTool(task: TaskRef): ToolSpec<{
           `已创建提案 ${proposal.id}（新建文档《${args.title}》）。` +
           "用户签收后才会落库；finish_task 的 proposalIds 里要包含这个 id。",
         meta: { proposalId: proposal.id, kind: "new_doc" },
+      };
+    },
+  };
+}
+
+/**
+ * propose_merge：把多篇重复 / 相似的草稿合并成一篇新文档（B3）。
+ *
+ * 与 propose_new_doc 的差别：sourceDocIds 必填且 ≥2，语义是"这一篇是归并来的"。
+ * 只允许合并**有写权限**的真实文档——编造的 id 一律拒绝，避免产出脏提案。
+ * 归并不删除来源（红线：Agent 不直接动定稿），来源的归档由人决定。
+ */
+function proposeMergeTool(task: TaskRef): ToolSpec<{
+  title: string;
+  content: string;
+  tags: string[];
+  docKind?: string;
+  sourceDocIds: string[];
+  rationale: string;
+}> {
+  return {
+    name: "propose_merge",
+    description:
+      "把多篇重复 / 高度相似的文档合并成一篇新文档（用户签收后才创建）。" +
+      "只在内容确实高度重叠时使用；sourceDocIds 至少 2 篇，必须是真实存在且你有写权限的文档。" +
+      "归并不删除来源，只新建一个更好的合并版本。",
+    parameters: z.object({
+      title: z.string().trim().min(1).max(60).describe("合并后的文档标题"),
+      content: z.string().min(1).max(MAX_NEW_DOC_CONTENT).describe("合并后的完整 markdown 正文"),
+      tags: z
+        .array(z.string().trim().min(1).max(MAX_TAG_LENGTH))
+        .max(10)
+        .default([])
+        .describe("建议标签（小写短词）"),
+      docKind: z.string().max(20).optional().describe("类型（可选）"),
+      sourceDocIds: z
+        .array(z.string().max(64))
+        .min(2)
+        .max(20)
+        .describe("被合并的来源文档 id（真实、可写）"),
+      rationale: z.string().trim().min(1).max(300).describe("为什么归并（一句话）"),
+    }),
+    execute: async (args) => {
+      const sourceIds = [...new Set(args.sourceDocIds)];
+      if (sourceIds.length < 2) {
+        return { text: "合并至少需要 2 篇不同的来源文档。请先确认重复内容，再调用本工具。" };
+      }
+      const visibility = await loadVisibility(task.ownerId);
+      const writable = await prisma.document.findMany({
+        where: { AND: [{ id: { in: sourceIds } }, docVisibleWhere(visibility, "edit")] },
+        select: { id: true, title: true },
+      });
+      const writableSet = new Set(writable.map((d) => d.id));
+      const available = sourceIds.filter((id) => writableSet.has(id));
+      if (available.length < 2) {
+        return {
+          text:
+            "来源文档不足 2 篇可写（有些不存在或你没有写权限）。不要合并它们，" +
+            "把情况写进总结即可。",
+        };
+      }
+      const proposal = await createAgentProposal({
+        taskId: task.id,
+        ownerId: task.ownerId,
+        kind: "merge",
+        payload: {
+          title: args.title,
+          content: args.content,
+          tags: args.tags,
+          docKind: args.docKind,
+          sourceDocIds: available,
+        },
+        rationale: args.rationale,
+      });
+      return {
+        text:
+          `已创建合并提案 ${proposal.id}（合并 ${available.length} 篇 → 《${args.title}》）。` +
+          "用户签收后才会创建新文档；来源文档不会被删除。finish_task 的 proposalIds 要包含它。",
+        meta: { proposalId: proposal.id, kind: "merge" },
       };
     },
   };

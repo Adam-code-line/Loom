@@ -23,7 +23,11 @@ import {
   type TaskKind,
   type TaskStats,
 } from "@/lib/agent/types";
-import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
+import {
+  parseProposalPayload,
+  type MergePayload,
+  type NewDocPayload,
+} from "@/lib/agent/proposals";
 import { toPendingProposalView } from "@/lib/agent/views";
 
 /**
@@ -78,9 +82,16 @@ export default async function TaskDetailPage({
   const targetIds = [
     ...new Set(proposals.map((row) => row.targetDocId).filter((x): x is string => Boolean(x))),
   ];
-  const targetDocs = targetIds.length
+  const mergeSourceIds = proposals
+    .filter((row) => row.kind === "merge")
+    .flatMap((row) => {
+      const payload = parseProposalPayload(row.kind, row.payload) as MergePayload | null;
+      return payload?.sourceDocIds ?? [];
+    });
+  const docLookupIds = [...new Set([...targetIds, ...mergeSourceIds])];
+  const targetDocs = docLookupIds.length
     ? await prisma.document.findMany({
-        where: { AND: [{ id: { in: targetIds } }, docVisibleWhere(vis)] },
+        where: { AND: [{ id: { in: docLookupIds } }, docVisibleWhere(vis)] },
         select: { id: true, title: true, content: true },
       })
     : [];
@@ -99,12 +110,15 @@ export default async function TaskDetailPage({
       task,
       doc: row.targetDocId ? docById.get(row.targetDocId) : undefined,
       folderPathOf,
+      docTitleOf: (docId) => docById.get(docId)?.title,
     }),
   );
 
   const titleOf = (row: (typeof proposals)[number]): string => {
     const payload = parseProposalPayload(row.kind, row.payload);
-    if (payload && row.kind === "new_doc") return (payload as NewDocPayload).title;
+    if (payload && (row.kind === "new_doc" || row.kind === "merge")) {
+      return (payload as NewDocPayload | MergePayload).title;
+    }
     if (row.targetDocId) return docById.get(row.targetDocId)?.title ?? "（目标文档已不可见）";
     return "（无标题）";
   };

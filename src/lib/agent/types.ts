@@ -63,6 +63,7 @@ export type TaskTrigger = "manual" | "schedule" | "signal";
 export const PROPOSAL_KINDS = [
   "new_doc",
   "edit_doc",
+  "merge",
   "tag_suggestions",
   "link_suggestions",
   "move",
@@ -208,6 +209,7 @@ export interface TaskOutput {
 export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
   new_doc: "新建文档",
   edit_doc: "编辑建议",
+  merge: "合并文档",
   tag_suggestions: "标签建议",
   link_suggestions: "相关主题",
   move: "移动目录",

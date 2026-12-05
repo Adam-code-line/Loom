@@ -38,6 +38,22 @@ export const newDocPayloadSchema = z.object({
 });
 export type NewDocPayload = z.infer<typeof newDocPayloadSchema>;
 
+/**
+ * merge：把多篇重复 / 相似的草稿合并成一篇新文档（B3）。
+ *
+ * 与 new_doc 的区别只有 `sourceDocIds` 必填且 ≥2——它表达"这一篇是归并来的"。
+ * 接受时与 new_doc 走同一写路径（createDoc + sourceDocIds），源文档不删不改：
+ * 归并是"新建一个更好的版本"，删除来源仍由人决定（红线：Agent 不直接动定稿）。
+ */
+export const mergePayloadSchema = z.object({
+  title: z.string().trim().min(1).max(60),
+  content: z.string().min(1).max(MAX_NEW_DOC_CONTENT),
+  tags: z.array(tagSchema).max(10).default([]),
+  docKind: z.string().max(20).optional(),
+  sourceDocIds: z.array(z.string().max(64)).min(2).max(20),
+});
+export type MergePayload = z.infer<typeof mergePayloadSchema>;
+
 /** tag_suggestions：给目标文档并入 / 移除人工标签。 */
 export const tagsPayloadSchema = z.object({
   add: z.array(tagSchema).max(10).default([]),
@@ -80,6 +96,7 @@ export type LinkSuggestionsPayload = z.infer<typeof linkSuggestionsPayloadSchema
 
 export type ProposalPayload =
   | NewDocPayload
+  | MergePayload
   | TagsPayload
   | MovePayload
   | EditPayload
@@ -101,6 +118,10 @@ export function parseProposalPayload(
   switch (kind) {
     case "new_doc": {
       const parsed = newDocPayloadSchema.safeParse(json);
+      return parsed.success ? parsed.data : null;
+    }
+    case "merge": {
+      const parsed = mergePayloadSchema.safeParse(json);
       return parsed.success ? parsed.data : null;
     }
     case "tag_suggestions": {
@@ -227,7 +248,8 @@ export interface CreateProposalInput {
 export async function createAgentProposal(
   input: CreateProposalInput,
 ): Promise<{ id: string }> {
-  if (input.kind !== "new_doc" && !input.targetDocId) {
+  // new_doc / merge 是"新建"提案，没有目标文档；其余 kind 必须指向一篇文档。
+  if (input.kind !== "new_doc" && input.kind !== "merge" && !input.targetDocId) {
     throw new Error(`${input.kind} 提案必须带 targetDocId`);
   }
 

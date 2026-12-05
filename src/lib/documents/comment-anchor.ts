@@ -44,6 +44,14 @@ export interface CommentAnchor {
   quote?: string;
   prefix?: string;
   suffix?: string;
+  /**
+   * 选区锚点 v3（可空）：选区在该块**归一化文本**中的起止偏移。
+   *
+   * 只在同一段引文在块里出现多次时用于挑出"是这一处"；不参与失配判定
+   * ——块被大改时仍沿用 v2 的「原文已改」降级，不靠偏移硬猜位置。
+   */
+  start?: number;
+  end?: number;
 }
 
 /** 锚点解析结果：located=原位 / moved=全文对位成功 / lost=失配降级。 */
@@ -191,4 +199,165 @@ export function matchSpanSeqForBlock(
     if (partial === null && hay.includes(needle)) partial = seq;
   }
   return partial;
+}
+
+/* ── 选区锚点 v3：偏移计算与“引文在文本里是哪一处” ───────────────── */
+
+/**
+ * 归一化文本 + 每个归一化字符在原文里的下标。
+ *
+ * 归一化规则必须与 `normalizeAnchorText` 一致（还原 markdown 转义、去空白、
+ * 小写），差别只在多带一张回映射表——高亮/定位需要把归一化后的命中位置
+ * 换回原文（DOM 文本或 markdown 原文）的下标。
+ */
+export function normalizeWithMap(text: string): { text: string; map: number[] } {
+  const chars: string[] = [];
+  const map: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (/\s/.test(ch)) continue;
+    // 与 normalizeAnchorText 的 `.replace(/\\([…])/g, "$1")` 同义：
+    // 反斜杠只转义 markdown 符号，转义后那个符号仍参与归一化匹配。
+    if (ch === "\\" && i + 1 < text.length && /[\\`*_{}[\]()#+\-.!>|~]/.test(text[i + 1]!)) {
+      i += 1;
+      chars.push(text[i]!.toLowerCase());
+      map.push(i);
+      continue;
+    }
+    chars.push(ch.toLowerCase());
+    map.push(i);
+  }
+  return { text: chars.join(""), map };
+}
+
+/** 把原文区间 [start, end) 换算成归一化文本里的偏移。 */
+export function normalizedOffsets(
+  text: string,
+  start: number,
+  end: number,
+): { start: number; end: number } {
+  const { map } = normalizeWithMap(text);
+  let startNorm = 0;
+  let endNorm = 0;
+  for (const index of map) {
+    if (index < start) startNorm += 1;
+    if (index < end) endNorm += 1;
+  }
+  return { start: startNorm, end: Math.max(startNorm, endNorm) };
+}
+
+/** 纯文本引文：折叠空白、去首尾、截断（选区评论的 quote 来源）。 */
+export function excerptFromText(text: string, max = 120): string | undefined {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat ? flat.slice(0, max) : undefined;
+}
+
+export interface SelectionAnchorFields {
+  quote: string;
+  prefix?: string;
+  suffix?: string;
+  /** 选区（裁掉首尾空白后）在块归一化文本中的起止偏移。 */
+  start: number;
+  end: number;
+}
+
+/**
+ * 由「块文本 + 选区在块文本里的原始下标」生成锚点 v3 字段。
+ *
+ * quote/prefix/suffix 是**可读文本**（折叠空白），start/end 是归一化偏移：
+ * 前者负责全文对位与展示，后者只负责“同一句话出现多次时挑哪一处”。
+ */
+export function anchorFieldsForSelection(
+  blockText: string,
+  start: number,
+  end: number,
+): SelectionAnchorFields | null {
+  const from = Math.max(0, Math.min(start, blockText.length));
+  const to = Math.max(from, Math.min(end, blockText.length));
+
+  let left = from;
+  let right = to;
+  while (left < right && /\s/.test(blockText[left]!)) left += 1;
+  while (right > left && /\s/.test(blockText[right - 1]!)) right -= 1;
+  if (left >= right) return null;
+
+  const quote = excerptFromText(blockText.slice(left, right));
+  if (!quote) return null;
+
+  const before = blockText.slice(Math.max(0, left - 40), left);
+  const after = blockText.slice(right, right + 40);
+  const prefix = excerptFromText(before, 80);
+  const suffix = excerptFromText(after, 80);
+  const offsets = normalizedOffsets(blockText, left, right);
+
+  return {
+    quote,
+    ...(prefix ? { prefix } : {}),
+    ...(suffix ? { suffix } : {}),
+    start: offsets.start,
+    end: offsets.end,
+  };
+}
+
+export interface TextRange {
+  /** 原文（传入的 text）下标，左闭右开。 */
+  start: number;
+  end: number;
+}
+
+/**
+ * 在一段文本里找出锚点引文对应的那一段。
+ *
+ * 这是 v2 `resolveAnchor` 的块内版本：那边只回答“挂哪一块”，这里回答
+ * “块里的哪一句”，供评论高亮与选区跳转。选择顺序：
+ *   1. 全部命中里，前/后文都能对上的优先（同一句话出现多次时的主判据）；
+ *   2. 仍有多处时，离创建时的归一化偏移（anchor.start）最近的一处；
+ *   3. 没有偏移线索就取第一处——宁可高亮第一处，也不猜不存在的位置。
+ */
+export function locateQuoteRange(
+  text: string,
+  anchor: Pick<CommentAnchor, "quote" | "prefix" | "suffix" | "start">,
+): TextRange | null {
+  const quote = anchor.quote ? normalizeForMatch(anchor.quote) : "";
+  if (!quote) return null;
+
+  const norm = normalizeWithMap(text);
+  const hits: number[] = [];
+  let from = 0;
+  while (from <= norm.text.length - quote.length) {
+    const at = norm.text.indexOf(quote, from);
+    if (at < 0) break;
+    hits.push(at);
+    from = at + Math.max(1, quote.length);
+  }
+  if (hits.length === 0) return null;
+
+  const prefix = anchor.prefix ? normalizeForMatch(anchor.prefix) : "";
+  const suffix = anchor.suffix ? normalizeForMatch(anchor.suffix) : "";
+  let pool = hits;
+  if (prefix || suffix) {
+    const scored = hits.map((index) => {
+      let score = 0;
+      if (prefix && norm.text.slice(Math.max(0, index - prefix.length), index) === prefix) {
+        score += 1;
+      }
+      if (suffix && norm.text.slice(index + quote.length, index + quote.length + suffix.length) === suffix) {
+        score += 1;
+      }
+      return { index, score };
+    });
+    const best = Math.max(...scored.map((item) => item.score));
+    if (best > 0) pool = scored.filter((item) => item.score === best).map((item) => item.index);
+  }
+
+  let chosen = pool[0]!;
+  if (pool.length > 1 && typeof anchor.start === "number") {
+    chosen = pool.reduce((best, index) =>
+      Math.abs(index - anchor.start!) < Math.abs(best - anchor.start!) ? index : best,
+    );
+  }
+
+  const start = norm.map[chosen]!;
+  const end = norm.map[chosen + quote.length - 1]! + 1;
+  return { start, end };
 }

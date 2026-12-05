@@ -40,7 +40,7 @@ export interface CommentItem {
   body: string;
   authorId: string;
   author: string;
-  /** 锚点三元组 + hint + 引文锚点 v2（旧评论没有新字段）。 */
+  /** 锚点三元组 + hint + 引文锚点 v2 + 选区偏移 v3（旧评论没有新字段）。 */
   anchor: {
     seq: number;
     kind: string;
@@ -49,6 +49,8 @@ export interface CommentItem {
     quote?: string;
     prefix?: string;
     suffix?: string;
+    start?: number;
+    end?: number;
   } | null;
   /** 回复线程：父评论 id（null = 顶层）。 */
   parentId: string | null;

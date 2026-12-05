@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 
 import { parseBlocks } from "@/lib/chat/blocks-parser";
-import { excerptForAnchor, resolveAnchor } from "@/lib/documents/comment-anchor";
+import {
+  anchorFieldsForSelection,
+  excerptForAnchor,
+  locateQuoteRange,
+  normalizedOffsets,
+  resolveAnchor,
+} from "@/lib/documents/comment-anchor";
 
 import { check } from "./_harness";
 
@@ -303,3 +309,78 @@ check(
 );
 check("快照写入 chars（chars = content.length）", revSrc.includes("chars: doc.content.length"));
 check("PATCH 保存成功后按阈值自动快照", docPatchSrc.includes("snapshotIfDue"));
+
+/* ── 6. 选区锚点 v3（C1） ─────────────────────────────────────── */
+
+check("schema 有选区偏移列（可空，旧评论不受影响）", (() => {
+  const schema = readFileSync("prisma/schema.prisma", "utf8");
+  return schema.includes("anchorStart Int?") && schema.includes("anchorEnd   Int?");
+})());
+
+check("C1 迁移已登记（只加两列，不动旧数据）", (() => {
+  const migration = readFileSync(
+    "prisma/migrations/20261205180000_doc_comments_range_anchor/migration.sql",
+    "utf8",
+  );
+  return (
+    migration.includes('ADD COLUMN "anchorStart" INTEGER') &&
+    migration.includes('ADD COLUMN "anchorEnd" INTEGER') &&
+    !migration.includes("DROP")
+  );
+})());
+
+check("选区锚点：引文取选中文本、偏移是块归一化文本下标", (() => {
+  const text = "开头一句话。被评论的这句在中间。结尾。";
+  const start = text.indexOf("被评论的这句");
+  const fields = anchorFieldsForSelection(text, start, start + "被评论的这句".length);
+  return Boolean(fields) && fields!.quote === "被评论的这句" && fields!.start === start;
+})());
+
+check("选区前后空白的偏移按裁掉空白后的选区计算", (() => {
+  const text = "alpha   beta gamma";
+  const fields = anchorFieldsForSelection(text, 5, 12);
+  // 裁掉前导空白后是 "beta"，在归一化文本（去空白）里从 5 开始。
+  return Boolean(fields) && fields!.quote === "beta" && fields!.start === 5 && fields!.end === 9;
+})());
+
+check("纯空白选区不生成锚点（不猜位置）", (() => {
+  return anchorFieldsForSelection("alpha   beta", 5, 8) === null;
+})());
+
+check("normalizedOffsets 把原文区间换算成去空白下标", (() => {
+  const offsets = normalizedOffsets("a b\n c", 0, 6);
+  return offsets.start === 0 && offsets.end === 3;
+})());
+
+check("块内引文定位：同一句话出现两次时用前后文挑对那处", (() => {
+  const text = "第一处：要评论的话。中间。第二处：要评论的话。";
+  const range = locateQuoteRange(text, {
+    quote: "要评论的话",
+    prefix: "第二处：",
+  });
+  return Boolean(range) && text.slice(range!.start, range!.end) === "要评论的话" && range!.start > text.indexOf("中间");
+})());
+
+check("块内引文定位：前后文缺失时用创建时偏移挑最近的一处", (() => {
+  const text = "重复的话。中间很长的一段。重复的话。";
+  const second = text.lastIndexOf("重复的话");
+  const range = locateQuoteRange(text, { quote: "重复的话", start: second });
+  return Boolean(range) && range!.start === second;
+})());
+
+check("块内引文定位：引文已删 → null（降级为块级，不硬猜）", (() => {
+  return locateQuoteRange("完全不同的内容", { quote: "已经删掉的话" }) === null;
+})());
+
+check(
+  "选区锚点 API 双写：POST 收 start/end、GET 原样返回",
+  (() => {
+    const src = readFileSync("src/app/api/documents/[id]/comments/route.ts", "utf8");
+    return (
+      src.includes("anchorStart:") &&
+      src.includes("anchorEnd:") &&
+      src.includes("a.start! >= 0") &&
+      src.includes("r.anchorStart !== null")
+    );
+  })(),
+);

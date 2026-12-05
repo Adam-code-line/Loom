@@ -79,6 +79,8 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
         quote?: string;
         prefix?: string;
         suffix?: string;
+        start?: number;
+        end?: number;
       } | null = null;
       if (r.blockSeq !== null && r.blockKind !== null && r.blockHash !== null) {
         anchor = {
@@ -90,6 +92,9 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
           ...(r.anchorQuote ? { quote: r.anchorQuote } : {}),
           ...(r.anchorPrefix ? { prefix: r.anchorPrefix } : {}),
           ...(r.anchorSuffix ? { suffix: r.anchorSuffix } : {}),
+          // 选区锚点 v3（旧评论没有）。
+          ...(r.anchorStart !== null ? { start: r.anchorStart } : {}),
+          ...(r.anchorEnd !== null ? { end: r.anchorEnd } : {}),
         };
       }
       return {
@@ -121,6 +126,8 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       quote?: string;
       prefix?: string;
       suffix?: string;
+      start?: number;
+      end?: number;
     } | null;
     mentions: string[];
     /** 回复：父评论 id（必须属于同一篇文档）。 */
@@ -153,6 +160,15 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
           anchorQuote: typeof a.quote === "string" && a.quote ? a.quote.slice(0, 120) : null,
           anchorPrefix: typeof a.prefix === "string" && a.prefix ? a.prefix.slice(0, 80) : null,
           anchorSuffix: typeof a.suffix === "string" && a.suffix ? a.suffix.slice(0, 80) : null,
+          // 选区锚点 v3：两个偏移必须成对并且 start ≤ end，半截偏移没有意义。
+          anchorStart:
+            Number.isInteger(a.start) && Number.isInteger(a.end) && a.start! >= 0 && a.end! >= a.start!
+              ? a.start!
+              : null,
+          anchorEnd:
+            Number.isInteger(a.start) && Number.isInteger(a.end) && a.start! >= 0 && a.end! >= a.start!
+              ? a.end!
+              : null,
         }
       : null;
 
@@ -189,6 +205,8 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       anchorQuote: anchor?.anchorQuote ?? null,
       anchorPrefix: anchor?.anchorPrefix ?? null,
       anchorSuffix: anchor?.anchorSuffix ?? null,
+      anchorStart: anchor?.anchorStart ?? null,
+      anchorEnd: anchor?.anchorEnd ?? null,
       parentId,
       authorId: user.id,
       body: text,

@@ -489,6 +489,11 @@ model DocumentComment {
   anchorQuote  String?
   anchorPrefix String?
   anchorSuffix String?
+  /// 选区锚点 v3（可空，向后兼容）：选区在该块**归一化文本**中的起止偏移。
+  /// 引文 quote 已能跨块对位；偏移只在同一引文出现多次时用来消歧（不参与
+  /// 失配判定，也不猜位置——块被大改时仍走 v2 的「原文已改」降级）。
+  anchorStart Int?
+  anchorEnd   Int?
   /// 回复：指向同文档的另一条评论（父评论）。null = 顶层。
   parentId   String?
   parent     DocumentComment?  @relation("CommentThread", fields: [parentId], references: [id], onDelete: Cascade)

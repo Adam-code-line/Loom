@@ -331,8 +331,10 @@ export function DocEditor({
     return () => clearTimeout(timer);
   }, [peerSavedAt]);
 
-  const canUndo = !sourceMode && history.canUndo;
-  const canRedo = !sourceMode && history.canRedo;
+  // 撤销/重做按钮只在源码模式渲染，可用态也必须跟源码模式走。此前写成
+  // `!sourceMode`，导致按钮出现时永远 disabled（记反了）。
+  const canUndo = sourceMode && history.canUndo;
+  const canRedo = sourceMode && history.canRedo;
 
   return (
     <div>

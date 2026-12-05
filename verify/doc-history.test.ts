@@ -6,6 +6,8 @@
  * 撤销是"用户最后一道心理防线"，错一条就丢内容。这里锁纯函数语义：
  * 快照时机（操作前）、批量合并（同源 1s 窗口）、重做链作废时机。
  */
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DocHistory } from "../src/lib/documents/doc-history";
@@ -143,5 +145,14 @@ describe("DocHistory", () => {
       steps++;
     }
     expect(steps).toBe(50);
+  });
+});
+
+describe("DocEditor 撤销入口", () => {
+  it("按钮只在源码模式出现，可用态也跟源码模式走（不得反向写成 !sourceMode）", () => {
+    const src = readFileSync("src/components/docs/DocEditor.tsx", "utf8");
+    expect(src).toContain("sourceMode && history.canUndo");
+    expect(src).toContain("sourceMode && history.canRedo");
+    expect(src).not.toContain("!sourceMode && history.canUndo");
   });
 });

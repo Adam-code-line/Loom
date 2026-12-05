@@ -7,11 +7,18 @@ import { AlertTriangle, Check, ChevronDown, Code2, Loader2, MessageSquare, Redo2
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
-import { blockHash, resolveAnchor } from "@/lib/documents/comment-anchor";
+import {
+  blockHash,
+  contextForAnchor,
+  excerptForAnchor,
+  resolveAnchor,
+} from "@/lib/documents/comment-anchor";
 import { DocHistory } from "@/lib/documents/doc-history";
 import { mascotSend } from "@/lib/mascot/store";
 
-import { DocComments, useDocComments, type CommentItem } from "./DocComments";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+
+import { DocComments, useDocComments } from "./DocComments";
 import {
   deleteBlock,
   insertBlockAfter,
@@ -106,6 +113,7 @@ export function DocEditor({
     flush,
     savedAt,
     peerSavedAt,
+    dirty,
   } = useDocumentEditor({ docId, initialContent, initialUpdatedAt });
 
   // 409 冲突 / 保存失败时让鲁姆"断丝"（方案 §3.1）。自动保存成功不发事件：
@@ -146,32 +154,40 @@ export function DocEditor({
 
   // 撤销/重做/Ctrl+S 的键盘层。焦点在输入框（表单/源码）里时不拦 Cmd+Z：
   // 文本 undo 是编辑器内核的领地；Cmd+S 全局生效（保存永远受欢迎）。
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey)) return;
-      const key = event.key.toLowerCase();
-      if (key === "s") {
-        // 冲突态不代发保存（重发必然再 409），由冲突三选接管。
-        event.preventDefault();
-        if (!conflictDocRef.current) flush();
-        return;
-      }
-      if (key !== "z") return;
-      const el = document.activeElement as HTMLElement | null;
-      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) {
-        return;
-      }
-      event.preventDefault();
-      if (event.shiftKey) runRedo();
-      else runUndo();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  //
+  // handler 存 ref、effect 只挂一次：此前 effect 没有依赖数组，每次渲染
+  // （输入一个字就一次）都解绑再绑 window keydown，长文输入时是可见的
+  // 主线程抖动源。
+  const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {});
 
   const [sourceMode, setSourceMode] = useState(false);
   const conflictDocRef = useRef(conflictDoc);
   conflictDocRef.current = conflictDoc;
+
+  keyHandlerRef.current = (event: KeyboardEvent) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const key = event.key.toLowerCase();
+    if (key === "s") {
+      // 冲突态不代发保存（重发必然再 409），由冲突三选接管。
+      event.preventDefault();
+      if (!conflictDocRef.current) flush();
+      return;
+    }
+    if (key !== "z") return;
+    const el = document.activeElement as HTMLElement | null;
+    if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) {
+      return;
+    }
+    event.preventDefault();
+    if (event.shiftKey) runRedo();
+    else runUndo();
+  };
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => keyHandlerRef.current(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   /** 进入源码模式算一次结构操作（整篇提交的起点），操作前快照。 */
   function toggleSourceMode() {
@@ -235,9 +251,19 @@ export function DocEditor({
    */
   const postQuickComment = useCallback(
     async (body: string, mentionIds: string[], seq: number | null, hint?: string) => {
+      const raw = seq !== null ? spanRaws[seq] : undefined;
+      const quote = raw ? excerptForAnchor(raw) : undefined;
+      const context = raw && quote ? contextForAnchor(raw, quote) : {};
       const anchor =
         seq !== null && spanKinds[seq] && spanHashes[seq]
-          ? { seq, kind: spanKinds[seq], hash: spanHashes[seq], hint }
+          ? {
+              seq,
+              kind: spanKinds[seq],
+              hash: spanHashes[seq],
+              hint,
+              ...(quote ? { quote } : {}),
+              ...context,
+            }
           : null;
       const res = await fetch(`/api/documents/${docId}/comments`, {
         method: "POST",
@@ -250,7 +276,7 @@ export function DocEditor({
       }
       await commentsData.reload();
     },
-    [docId, spanKinds, spanHashes, commentsData.reload],
+    [docId, spanKinds, spanHashes, spanRaws, commentsData.reload],
   );
 
   /**
@@ -266,7 +292,7 @@ export function DocEditor({
     if (!canViewComments) return map;
     for (const item of commentsData.items) {
       if (item.resolved || !item.anchor) continue;
-      const ra = resolveAnchor(item.anchor, spanHashes);
+      const ra = resolveAnchor(item.anchor, spanHashes, spanRaws);
       if (ra.status === "lost") continue;
       const list = map.get(ra.seq) ?? [];
       list.push({
@@ -281,7 +307,7 @@ export function DocEditor({
       map.set(ra.seq, list);
     }
     return map;
-  }, [canViewComments, commentsData.items, spanHashes]);
+  }, [canViewComments, commentsData.items, spanHashes, spanRaws]);
 
   function insertBelow(blockId: string, entry: InsertableBlock) {
     pendingInsertRef.current = {
@@ -390,8 +416,16 @@ export function DocEditor({
         </div>
       ) : null}
 
-      {/* 工具条：左边是"加东西"，右边是"存到哪了" */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-2 print:hidden">
+      {/* 编辑区 + 评论旁注栏：xl 起两栏（评论常驻右侧），更窄的屏评论走抽屉。
+          网格常驻（即使侧栏收起），避免开合时正文宽度跳变。 */}
+      <div
+        className={`xl:items-start ${
+          commentsOpen ? "xl:grid xl:grid-cols-[minmax(0,1fr)_17.5rem] xl:gap-6" : ""
+        }`}
+      >
+        <div className="min-w-0">
+      {/* 工具条：左边是"加东西"，右边是"存到哪了"；滚动长文时吸顶。 */}
+      <div className="bar-surface sticky top-14 z-30 -mx-1 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-foreground/[0.07] px-2 py-1.5 print:hidden">
         {/* 只读视角没有写入口：插入菜单与源码模式都不出现（历史/保存态保留，
             版本抽屉 view 档可读）。 */}
         {!readOnly ? (
@@ -466,6 +500,7 @@ export function DocEditor({
             docId={docId}
             content={content}
             updatedAt={updatedAt}
+            dirty={dirty}
             onRestored={(doc) => {
               // 恢复也进撤销栈：手滑恢复错版本能一键退回。
               history.push(content, "restore");
@@ -473,7 +508,15 @@ export function DocEditor({
               reset(doc.content, doc.updatedAt);
             }}
           />
-          <SaveIndicator status={status} error={error} conflict={Boolean(conflictDoc)} savedAt={savedAt} />
+          {/* 保存态固定槽位：状态在 idle 时也占位，避免按钮行随文案增减跳动。 */}
+          <span className="inline-flex min-w-16 justify-end">
+            <SaveIndicator
+              status={status}
+              error={error}
+              conflict={Boolean(conflictDoc)}
+              savedAt={savedAt}
+            />
+          </span>
         </div>
       </div>
 
@@ -482,20 +525,6 @@ export function DocEditor({
         <div className="mt-3 rounded-lg border border-brand/30 bg-brand/[0.06] px-3 py-2 text-xs text-foreground">
           另一个标签页刚保存过这篇文档。继续编辑的话，保存时会先让你选择「以服务端为准」或「用我的覆盖」。
         </div>
-      ) : null}
-
-      {/* 块级评论流（团队协作 §5.1）：canComment 档可写，view 只读。 */}
-      {commentsOpen && canViewComments ? (
-        <DocComments
-          docId={docId}
-          canEdit={!readOnly}
-          canComment
-          spanKinds={spanKinds}
-          currentHashes={spanHashes}
-          draftAnchorSeq={draftAnchorSeq}
-          onDraftAnchorConsumed={consumeDraftAnchor}
-          data={commentsData}
-        />
       ) : null}
 
       {conflictDoc ? (
@@ -598,6 +627,57 @@ export function DocEditor({
           </div>
         </BlockContextProvider>
       )}
+        </div>
+
+        {/* xl 常驻右侧旁注栏：宽屏不挤压正文（网格留了固定 17.5rem 栏位）。 */}
+        {canViewComments ? (
+          <aside
+            aria-label="文档评论旁注栏"
+            className="hidden xl:sticky xl:top-20 xl:block xl:max-h-[calc(100vh-6.5rem)] xl:overflow-y-auto print:hidden"
+          >
+            {commentsOpen ? (
+              <DocComments
+                docId={docId}
+                canEdit={!readOnly}
+                canComment
+                spanKinds={spanKinds}
+                currentHashes={spanHashes}
+                spanRaws={spanRaws}
+                draftAnchorSeq={draftAnchorSeq}
+                onDraftAnchorConsumed={consumeDraftAnchor}
+                data={commentsData}
+                variant="rail"
+                onClose={() => setCommentsOpen(false)}
+              />
+            ) : null}
+          </aside>
+        ) : null}
+      </div>
+
+      {/* <xl：评论走右侧抽屉（与历史同款几何），不把正文往下推。 */}
+      {commentsOpen && canViewComments ? (
+        <Dialog open onOpenChange={(open) => setCommentsOpen(open)}>
+          <DialogContent
+            hideClose
+            aria-label="文档评论"
+            className="left-auto right-0 top-0 flex h-full w-full max-w-md translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-r-0 p-0 print:hidden xl:hidden data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right"
+          >
+            <DocComments
+              docId={docId}
+              canEdit={!readOnly}
+              canComment
+              spanKinds={spanKinds}
+              currentHashes={spanHashes}
+              spanRaws={spanRaws}
+              draftAnchorSeq={draftAnchorSeq}
+              onDraftAnchorConsumed={consumeDraftAnchor}
+              data={commentsData}
+              variant="drawer"
+              onClose={() => setCommentsOpen(false)}
+            />
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
   );
 

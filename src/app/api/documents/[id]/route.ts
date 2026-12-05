@@ -10,6 +10,7 @@ import {
   SEMANTICS_DEBOUNCE_MS,
   scheduleSemantics,
 } from "@/lib/context/semantics";
+import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 
 /**
@@ -164,6 +165,9 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     // 活动流（§5.2 写入点）：接收者改了正文 → 通知 owner。owner 自己编辑
     // 不发（target === actor 跳过）；标题等元信息变更不进活动流（太碎）。
     if (typeof body?.content === "string" && body.content !== current.content) {
+      // 自动快照（§6.1）：10 分钟 / 200 字阈值，未到期只做一次轻查询。
+      // 不阻塞保存结果的正确性——失败只影响历史，不影响正文落库。
+      await snapshotIfDue(id, user.id).catch(() => null);
       await notifyActivity({
         type: "edit",
         documentId: id,

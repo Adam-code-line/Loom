@@ -150,9 +150,9 @@ export function CodeBlock({
     : "CODE";
 
   return (
-    <figure className="group my-4 overflow-hidden rounded-xl border border-border bg-foreground/[0.03]">
-      <figcaption className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
-        <span className="font-mono text-2xs uppercase tracking-wider text-muted-foreground">
+    <figure className="group my-4 overflow-hidden rounded-xl border border-[hsl(var(--code-surface-border))] bg-[hsl(var(--code-surface))]">
+      <figcaption className="flex items-center justify-between gap-2 border-b border-[hsl(var(--code-surface-border))] px-3 py-1.5">
+        <span className="font-mono text-2xs uppercase tracking-wider text-[hsl(var(--code-muted))]">
           {label}
         </span>
         <div className="flex items-center gap-0.5">
@@ -168,7 +168,7 @@ export function CodeBlock({
           </CodeAction>
         </div>
       </figcaption>
-      <pre className="overflow-x-auto p-4 text-sm leading-relaxed">
+      <pre className="overflow-x-auto px-5 py-4 text-[0.8125rem] leading-[1.65] text-[hsl(var(--code-text))]">
         <code className="font-mono">{children}</code>
       </pre>
     </figure>
@@ -198,8 +198,8 @@ function CodeAction({
       onClick={onClick}
       title={label}
       aria-label={label}
-      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-2xs transition-colors hover:bg-foreground/[0.06] ${
-        done ? "text-primary" : "text-muted-foreground hover:text-foreground"
+      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-2xs transition-colors hover:bg-[hsl(var(--code-surface-border)/0.45)] ${
+        done ? "text-brand" : "text-[hsl(var(--code-muted))] hover:text-[hsl(var(--code-text))]"
       }`}
     >
       {children}

@@ -34,6 +34,16 @@ export interface CommentAnchor {
    * 降级挂 span 首块；块编辑后对不上同样降级，不影响锚点定位本身。
    */
   hint?: string;
+  /**
+   * 引文锚点 v2（可空，旧评论没有）：可读引文 + 前后文。
+   *
+   * 为什么加：旧的 (seq, kind, hash) 依赖整块原文指纹，块内任何一处改动
+   * 都会失配。引文只要"被评论的那句话"还在，就能全文重新对位；前后文
+   * 用来消歧（同一句话出现多次时挑上下文更接近的那块）。
+   */
+  quote?: string;
+  prefix?: string;
+  suffix?: string;
 }
 
 /** 锚点解析结果：located=原位 / moved=全文对位成功 / lost=失配降级。 */
@@ -49,13 +59,77 @@ export type AnchorResolution =
 export function resolveAnchor(
   anchor: CommentAnchor,
   currentHashes: string[],
+  currentRaws?: string[],
 ): AnchorResolution {
   if (currentHashes[anchor.seq] === anchor.hash) {
     return { status: "located", seq: anchor.seq };
   }
+
+  // 引文锚点优先：段落被前置插入/轻微改写时，整块 hash 会变，但引文还在。
+  if (anchor.quote && currentRaws && currentRaws.length > 0) {
+    const needle = normalizeAnchorText(anchor.quote);
+    if (needle) {
+      let hits: number[] = [];
+      for (let i = 0; i < currentRaws.length; i++) {
+        if (normalizeAnchorText(currentRaws[i]).includes(needle)) hits.push(i);
+      }
+      // 多处命中时用前后文再筛一刀（阈值放宽到包含即可，容忍少量编辑）。
+      if (hits.length > 1 && anchor.prefix) {
+        const prefix = normalizeAnchorText(anchor.prefix);
+        if (prefix) {
+          const narrowed = hits.filter((i) =>
+            normalizeAnchorText(currentRaws[i]).includes(prefix),
+          );
+          if (narrowed.length > 0) hits = narrowed;
+        }
+      }
+      if (hits.length > 0) {
+        // 仍有多处：取离原 seq 最近的一处，不硬猜「唯一」。
+        const best = hits.reduce((a, b) =>
+          Math.abs(b - anchor.seq) < Math.abs(a - anchor.seq) ? b : a,
+        );
+        return { status: best === anchor.seq ? "located" : "moved", seq: best };
+      }
+    }
+  }
+
   const moved = currentHashes.indexOf(anchor.hash);
   if (moved >= 0) return { status: "moved", seq: moved };
   return { status: "lost" };
+}
+
+/**
+ * 从块原文里提取一段**可读引文**（引文锚点 v2 的 quote）。
+ * 围栏符号 / 标题井号 / 多余空白都抹掉——它是给人看的位置线索，
+ * 也是全文匹配的 needle；保留 markdown 符号只会让匹配与展示都变差。
+ */
+export function excerptForAnchor(raw: string, max = 120): string | undefined {
+  const text = raw
+    // 围栏行（```ts / ```）整行去掉；引文不该带代码块定界符。
+    .split("\n")
+    .filter((line) => !/^\s*```/.test(line))
+    .join("\n")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text ? text.slice(0, max) : undefined;
+}
+
+/** 引文的前后文（截 40 字）：同一句话出现多次时用来消歧。 */
+export function contextForAnchor(
+  raw: string,
+  quote: string,
+): { prefix?: string; suffix?: string } {
+  const flat = raw.replace(/\s+/g, " ");
+  const idx = flat.indexOf(quote);
+  if (idx < 0) return {};
+  const prefix = flat.slice(Math.max(0, idx - 40), idx).trim();
+  const suffix = flat.slice(idx + quote.length, idx + quote.length + 40).trim();
+  return {
+    ...(prefix ? { prefix } : {}),
+    ...(suffix ? { suffix } : {}),
+  };
 }
 
 /**

@@ -1,22 +1,37 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Loader2, MessageSquare, ScrollText, X } from "lucide-react";
+import {
+  Check,
+  CornerDownRight,
+  Loader2,
+  MessageSquare,
+  Pencil,
+  ScrollText,
+  Trash2,
+  X,
+} from "lucide-react";
 
-import { resolveAnchor } from "@/lib/documents/comment-anchor";
+import { contextForAnchor, excerptForAnchor, resolveAnchor } from "@/lib/documents/comment-anchor";
+import { formatRelativeTime } from "@/lib/format";
 
 import { MentionTextarea } from "./MentionTextarea";
 
 /**
- * 块级评论流（团队协作方案 §5.1 / §十一-3，P1 批次②）。
+ * 块级评论流（团队协作方案 §5.1 / §十一-3 + 文档编辑器优化方案 §五）。
  *
- * 取数在 `useDocComments` hook 里，由 `DocEditor` 持有——**面板与块旁侧的
- * 淡显行共用同一份数据**（一次 GET，两个消费面），发表/标解决后 reload 一起刷新。
+ * 取数在 `useDocComments` hook 里，由 `DocEditor` 持有——**面板 / 右侧旁注栏 /
+ * 块旁淡显行共用同一份数据**（一次 GET，多个消费面），发表/标解决后 reload
+ * 一起刷新。
  *
- * 锚点显示三态（§十一-1 定案的降级路径）：
+ * 锚点显示四态（§5.4 的降级路径）：
  *   - 原位（seq 处 hash 相同）→ 可点击滚到那块；
- *   - 已移动（全文 hash 对位成功）→ 显示新位置，同样可滚；
- *   - 失配 → "原文已改"，降级成整篇评论的样式，**不再猜位置**。
+ *   - 引文命中（引文在别的块里唯一/近似唯一）→ 显示新位置，同样可滚；
+ *   - 旧 hash 命中（全文找同 hash）→ 已移动；
+ *   - 失配 → "原文已改"，降级成整篇评论，**不再猜位置**。
+ *
+ * 形态：桌面 xl 由 DocEditor 放进右侧常驻栏（variant="rail"），更窄的屏
+ * 走右侧抽屉（variant="drawer"）；variant="panel" 保留为内联面板。
  */
 
 export interface CommentItem {
@@ -24,8 +39,18 @@ export interface CommentItem {
   body: string;
   authorId: string;
   author: string;
-  /** 锚点三元组 + hint（旁注行展示位置线索，可空——旧评论没有）。 */
-  anchor: { seq: number; kind: string; hash: string; hint?: string } | null;
+  /** 锚点三元组 + hint + 引文锚点 v2（旧评论没有新字段）。 */
+  anchor: {
+    seq: number;
+    kind: string;
+    hash: string;
+    hint?: string;
+    quote?: string;
+    prefix?: string;
+    suffix?: string;
+  } | null;
+  /** 回复线程：父评论 id（null = 顶层）。 */
+  parentId: string | null;
   mentions: string[];
   resolved: boolean;
   createdAt: number;
@@ -43,6 +68,9 @@ export interface DocCommentsData {
 
 /**
  * 评论数据源。`enabled=false`（无评论权，如分享页）时不发请求、恒为空。
+ *
+ * 页面可见时 30s 轮询一次（§5.3）：评论是协作内容，别人回复后不刷新页面
+ * 也应当看得到。`document.visibilityState` 隐藏时暂停，不浪费请求。
  */
 export function useDocComments(docId: string, enabled = true): DocCommentsData {
   const [items, setItems] = useState<CommentItem[]>([]);
@@ -73,6 +101,14 @@ export function useDocComments(docId: string, enabled = true): DocCommentsData {
     void reload();
   }, [reload]);
 
+  useEffect(() => {
+    if (!enabled) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void reload();
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [enabled, reload]);
+
   return { items, mentionOptions, loading, error, setError, reload };
 }
 
@@ -90,15 +126,54 @@ function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind;
 }
 
+/**
+ * 评论跳转（§4.3 缺陷修复）：只读态找 `[data-doc-block]`，编辑态 BlockNote
+ * 的块是 `.bn-block-outer[data-id]`——此前只查前者，编辑态点「第 N 块」
+ * 毫无反应。对不上时至少滚到编辑器顶部，不让按钮看起来"坏了"。
+ */
+function findBlockElement(seq: number): HTMLElement | null {
+  const readonly = document.querySelectorAll<HTMLElement>("[data-doc-block]");
+  if (readonly.length > 0) return readonly[seq] ?? null;
+
+  const topLevel = document.querySelectorAll<HTMLElement>(
+    ".blocknote-doc .bn-editor > .bn-block-group > .bn-block-outer",
+  );
+  if (topLevel.length > 0) return topLevel[seq] ?? null;
+
+  const all = [
+    ...document.querySelectorAll<HTMLElement>(".blocknote-doc .bn-block-outer[data-id]"),
+  ].filter((el) => !el.parentElement?.closest(".bn-block-outer"));
+  return all[seq] ?? null;
+}
+
+function scrollToSeq(seq: number) {
+  const el = findBlockElement(seq);
+  if (!el) {
+    document
+      .querySelector(".blocknote-doc, [data-doc-block]")
+      ?.scrollIntoView({ block: "start", behavior: "smooth" });
+    return;
+  }
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.remove("comment-flash");
+  // 强制回流，让连续点击同一块也能重播动画。
+  void el.offsetWidth;
+  el.classList.add("comment-flash");
+  window.setTimeout(() => el.classList.remove("comment-flash"), 1400);
+}
+
 export function DocComments({
   docId,
   canEdit,
   canComment,
   spanKinds,
   currentHashes,
+  spanRaws,
   draftAnchorSeq,
   onDraftAnchorConsumed,
   data,
+  variant = "panel",
+  onClose,
 }: {
   docId: string;
   /** resolved 标记是 owner/edit 的权力（§5.1）。 */
@@ -109,11 +184,17 @@ export function DocComments({
   spanKinds: string[];
   /** 当前内容逐块 hash（与锚点创建同一来源），供失配判定。 */
   currentHashes: string[];
+  /** 当前内容逐块原文：引文锚点 v2 的全文对位依据。 */
+  spanRaws: string[];
   /** 从某块的「评论」按钮进来时预填的锚点 seq。 */
   draftAnchorSeq: number | null;
   onDraftAnchorConsumed: () => void;
   /** DocEditor 持有的数据源（与块旁淡显行共用）。 */
   data: DocCommentsData;
+  /** rail = xl 右侧常驻；drawer = 窄屏右侧抽屉；panel = 内联面板。 */
+  variant?: "panel" | "rail" | "drawer";
+  /** 关闭（抽屉 / 收起右栏）。 */
+  onClose?: () => void;
 }) {
   const { items, mentionOptions, loading, error, setError, reload } = data;
 
@@ -121,6 +202,16 @@ export function DocComments({
   const [mentions, setMentions] = useState<Set<string>>(new Set());
   const [anchorSeq, setAnchorSeq] = useState<number | null>(null);
   const [posting, setPosting] = useState(false);
+
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [replyMentions, setReplyMentions] = useState<Set<string>>(new Set());
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showResolved, setShowResolved] = useState(false);
 
   // 从块上的「评论」按钮进来：面板预填"锚定到第 N 块"。
   useEffect(() => {
@@ -130,23 +221,36 @@ export function DocComments({
     }
   }, [draftAnchorSeq, onDraftAnchorConsumed]);
 
+  /**
+   * 锚点 v2 双写：新评论同时带旧三元组与引文/前后文。
+   * 引文从**当前块的原文**提取（可读、可全文匹配），前后文用于消歧。
+   */
+  function buildAnchor(seq: number | null) {
+    if (seq === null || !spanKinds[seq] || !currentHashes[seq]) return null;
+    const raw = spanRaws[seq];
+    const quote = raw ? excerptForAnchor(raw) : undefined;
+    const context = raw && quote ? contextForAnchor(raw, quote) : {};
+    return {
+      seq,
+      kind: spanKinds[seq],
+      hash: currentHashes[seq],
+      ...(quote ? { quote } : {}),
+      ...context,
+    };
+  }
+
   async function post() {
     const text = draft.trim();
     if (!text || posting) return;
     setPosting(true);
     setError(null);
     try {
-      // 锚点三元组齐全才挂（当前 seq 位置的 kind+hash）；整篇评论 anchor=null。
-      const anchor =
-        anchorSeq !== null && spanKinds[anchorSeq] && currentHashes[anchorSeq]
-          ? { seq: anchorSeq, kind: spanKinds[anchorSeq], hash: currentHashes[anchorSeq] }
-          : null;
       const res = await fetch(`/api/documents/${docId}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           body: text,
-          anchor,
+          anchor: buildAnchor(anchorSeq),
           mentions: [...mentions],
         }),
       });
@@ -165,6 +269,37 @@ export function DocComments({
     }
   }
 
+  async function postReply(parent: CommentItem) {
+    const text = replyDraft.trim();
+    if (!text || posting) return;
+    setPosting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/documents/${docId}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          body: text,
+          anchor: null,
+          parentId: parent.id,
+          mentions: [...replyMentions],
+        }),
+      });
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(payload.error ?? `HTTP ${res.status}`);
+      }
+      setReplyTo(null);
+      setReplyDraft("");
+      setReplyMentions(new Set());
+      await reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "回复发送失败");
+    } finally {
+      setPosting(false);
+    }
+  }
+
   async function toggleResolved(item: CommentItem) {
     // 乐观更新；失败 reload 回 truth（数据源是共享的，块旁淡显也会跟着回）。
     const res = await fetch(`/api/documents/${docId}/comments/${item.id}`, {
@@ -176,185 +311,437 @@ export function DocComments({
     if (!res.ok) setError("状态更新失败");
   }
 
-  function scrollToSeq(seq: number) {
-    const nodes = document.querySelectorAll("[data-doc-block]");
-    nodes[seq]?.scrollIntoView({ block: "center", behavior: "smooth" });
+  async function saveEdit(item: CommentItem) {
+    const text = editDraft.trim();
+    if (!text) return;
+    const res = await fetch(`/api/documents/${docId}/comments/${item.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body: text }),
+    });
+    if (!res.ok) {
+      setError("编辑失败");
+      return;
+    }
+    setEditingId(null);
+    setEditDraft("");
+    await reload();
   }
 
-  // 锚点对位（逐条算，memo 防内容每敲一个字重算全部）。
+  async function remove(item: CommentItem) {
+    const res = await fetch(`/api/documents/${docId}/comments/${item.id}`, {
+      method: "DELETE",
+    });
+    setConfirmDeleteId(null);
+    if (!res.ok) {
+      setError("删除失败");
+      return;
+    }
+    await reload();
+  }
+
+  // 锚点对位（逐条算，memo 防内容每敲一个字重算全部）；带引文锚点 v2。
   const resolvedAnchors = useMemo(
     () =>
-      items.map((item) => (item.anchor ? resolveAnchor(item.anchor, currentHashes) : null)),
-    [items, currentHashes],
+      items.map((item) =>
+        item.anchor ? resolveAnchor(item.anchor, currentHashes, spanRaws) : null,
+      ),
+    [items, currentHashes, spanRaws],
   );
 
+  /**
+   * 线程分组：顶层按位置排序，回复挂在父评论下。
+   * 父评论被删（级联应删）或数据异常时，孤儿回复按顶层显示，不吞内容。
+   */
+  const threads = useMemo(() => {
+    const ids = new Set(items.map((item) => item.id));
+    const tops = items.filter((item) => !item.parentId || !ids.has(item.parentId));
+    const children = new Map<string, CommentItem[]>();
+    for (const item of items) {
+      if (!item.parentId || !ids.has(item.parentId)) continue;
+      const bucket = children.get(item.parentId) ?? [];
+      bucket.push(item);
+      children.set(item.parentId, bucket);
+    }
+    const unresolved = tops.filter((item) => !item.resolved);
+    const resolved = tops.filter((item) => item.resolved);
+    return { tops, children, unresolved, resolved };
+  }, [items]);
+
+  function renderComment(item: CommentItem, index: number, isReply = false) {
+    const ra = resolvedAnchors[index];
+    const editing = editingId === item.id;
+    return (
+      <li
+        key={item.id}
+        className={`rounded-lg border px-2.5 py-2 text-xs leading-relaxed ${
+          item.resolved
+            ? "border-foreground/[0.06] bg-muted/30 text-muted-foreground"
+            : "border-foreground/[0.08] bg-card text-foreground"
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-medium text-foreground/90">{item.author}</span>
+          <span className="text-3xs text-muted-foreground">
+            {formatRelativeTime(item.createdAt)}
+          </span>
+          {!isReply && item.anchor && ra && ra.status !== "lost" ? (
+            <button
+              type="button"
+              onClick={() => scrollToSeq(ra.seq)}
+              title={
+                item.anchor.quote
+                  ? `引用：${item.anchor.quote}`
+                  : ra.status === "moved"
+                    ? "原文移动过，按内容对位到新位置"
+                    : "滚到这一块"
+              }
+              className={`rounded border px-1.5 py-0.5 text-3xs transition ${
+                ra.status === "moved"
+                  ? "border-foreground/12 bg-muted/60 text-muted-foreground hover:text-foreground"
+                  : "border-brand/30 bg-brand/10 text-foreground hover:border-brand/60"
+              }`}
+            >
+              第 {ra.seq + 1} 块
+              {ra.status === "moved" ? "（已移动）" : ` · ${kindLabel(item.anchor.kind)}`}
+            </button>
+          ) : !isReply && item.anchor ? (
+            <span
+              className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground"
+              title="锚定的块已改得对不上号，评论按整篇显示"
+            >
+              原文已改
+            </span>
+          ) : null}
+          {item.resolved ? (
+            <span className="rounded-full border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs">
+              已解决
+            </span>
+          ) : null}
+
+          <span className="ml-auto flex items-center gap-1.5">
+            {canComment && !isReply ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setReplyTo(replyTo === item.id ? null : item.id);
+                  setReplyDraft("");
+                }}
+                className="text-3xs text-muted-foreground transition hover:text-foreground"
+              >
+                回复
+              </button>
+            ) : null}
+            {item.mine ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingId(editing ? null : item.id);
+                    setEditDraft(item.body);
+                  }}
+                  title="编辑自己的评论"
+                  aria-label="编辑评论"
+                  className="text-muted-foreground transition hover:text-foreground"
+                >
+                  <Pencil className="size-3" />
+                </button>
+                {confirmDeleteId === item.id ? (
+                  <button
+                    type="button"
+                    onClick={() => void remove(item)}
+                    className="text-3xs text-destructive transition hover:opacity-80"
+                  >
+                    确认删除
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(item.id)}
+                    title="删除自己的评论"
+                    aria-label="删除评论"
+                    className="text-muted-foreground transition hover:text-destructive"
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                )}
+              </>
+            ) : null}
+            {canEdit && !isReply ? (
+              <button
+                type="button"
+                onClick={() => void toggleResolved(item)}
+                className="text-3xs text-muted-foreground transition hover:text-foreground"
+              >
+                {item.resolved ? "重新打开" : "标记解决"}
+              </button>
+            ) : null}
+          </span>
+        </div>
+
+        {/* 引用片段：引文锚点 v2 的可读位置线索（旧评论没有）。 */}
+        {!isReply && item.anchor?.quote ? (
+          <p className="mt-1 truncate rounded border-l-2 border-foreground/[0.12] bg-muted/30 px-1.5 py-0.5 text-3xs text-muted-foreground">
+            {item.anchor.quote}
+          </p>
+        ) : null}
+
+        {editing ? (
+          <div className="mt-1.5">
+            <textarea
+              value={editDraft}
+              onChange={(e) => setEditDraft(e.target.value)}
+              rows={2}
+              className="w-full rounded-lg border border-foreground/12 bg-background/60 px-2 py-1.5 text-sm text-foreground outline-none transition focus:border-primary/60"
+            />
+            <div className="mt-1 flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => setEditingId(null)}
+                className="text-3xs text-muted-foreground transition hover:text-foreground"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveEdit(item)}
+                disabled={!editDraft.trim()}
+                className="rounded border border-foreground/12 px-1.5 py-0.5 text-3xs text-foreground transition hover:border-foreground/25 disabled:opacity-50"
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-1 whitespace-pre-wrap">{item.body}</p>
+        )}
+
+        {/* @ 提及 chip：mentions 是结构化 userId（表单选人），这里只做展示。 */}
+        {item.mentions.length > 0 ? (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {item.mentions.map((id) => {
+              const label = mentionOptions.find((o) => o.id === id)?.label;
+              return label ? (
+                <span
+                  key={id}
+                  className="rounded-full border border-brand/25 bg-brand/[0.08] px-1.5 py-0.5 text-3xs text-foreground"
+                >
+                  @{label}
+                </span>
+              ) : null;
+            })}
+          </div>
+        ) : null}
+
+        {/* 回复线程 */}
+        {(threads.children.get(item.id) ?? []).length > 0 ? (
+          <ul className="mt-2 space-y-1.5 border-l border-foreground/[0.08] pl-2.5">
+            {(threads.children.get(item.id) ?? []).map((reply) => {
+              const replyIndex = items.findIndex((candidate) => candidate.id === reply.id);
+              return renderComment(reply, replyIndex, true);
+            })}
+          </ul>
+        ) : null}
+
+        {replyTo === item.id ? (
+          <div className="mt-2 rounded-lg border border-foreground/12 bg-background/40 p-2">
+            <div className="flex items-center gap-1 text-3xs text-muted-foreground">
+              <CornerDownRight className="size-3" />
+              回复 {item.author}
+            </div>
+            <MentionTextarea
+              value={replyDraft}
+              onChange={setReplyDraft}
+              mentionOptions={mentionOptions}
+              onMentionAdd={(id) => setReplyMentions((set) => new Set(set).add(id))}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") void postReply(item);
+                if (e.key === "Escape") setReplyTo(null);
+              }}
+              autoFocus
+              rows={2}
+              placeholder="回复…（Ctrl+⏎ 发送）"
+              className="mt-1 w-full rounded-md border border-foreground/12 bg-background/60 px-2 py-1.5 text-sm text-foreground outline-none transition focus:border-primary/60"
+            />
+            <div className="mt-1 flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => setReplyTo(null)}
+                className="text-3xs text-muted-foreground transition hover:text-foreground"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void postReply(item)}
+                disabled={posting || !replyDraft.trim()}
+                className="inline-flex items-center gap-1 rounded border border-foreground/12 px-1.5 py-0.5 text-3xs font-medium text-foreground transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-50"
+              >
+                {posting ? <Loader2 className="size-2.5 animate-spin" /> : null}
+                回复
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </li>
+    );
+  }
+
+  const indexOf = (item: CommentItem) => items.findIndex((candidate) => candidate.id === item.id);
+
+  const containerClass =
+    variant === "panel"
+      ? "mt-4 rounded-xl border border-foreground/[0.08] bg-card/60 p-4 print:hidden"
+      : variant === "rail"
+        ? "rounded-xl border border-foreground/[0.08] bg-card/60 p-3 print:hidden"
+        : "flex h-full min-h-0 flex-col bg-card p-3";
+
   return (
-    <section
-      className="mt-4 rounded-xl border border-foreground/[0.08] bg-card/60 p-4 print:hidden"
-      aria-label="文档评论"
-    >
+    <section className={containerClass} aria-label="文档评论">
       <div className="flex items-center gap-2 text-2xs text-muted-foreground">
         <MessageSquare className="size-3 text-brand" />
         <span>评论</span>
         <span className="text-muted-foreground/70">
           {items.filter((c) => !c.resolved).length} 条未解决
         </span>
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭评论"
+            className="ml-auto rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        ) : null}
       </div>
 
-      {/* 发表区：comment 档以上才有输入；view 是纯阅读。 */}
-      {canComment ? (
-        <div className="mt-2.5">
-          <MentionTextarea
-            value={draft}
-            onChange={setDraft}
-            mentionOptions={mentionOptions}
-            onMentionAdd={(id) => setMentions((set) => new Set(set).add(id))}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") void post();
-            }}
-            rows={2}
-            placeholder={
-              anchorSeq !== null
-                ? `评论第 ${anchorSeq + 1} 块…（@ 提及协作者，Ctrl+⏎ 发送）`
-                : "评论这篇文档…（@ 提及协作者，Ctrl+⏎ 发送）"
-            }
-            className="w-full rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-1.5 text-sm text-foreground outline-none transition focus:border-primary/60"
-          />
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {anchorSeq !== null ? (
+      <div
+        className={
+          variant === "drawer" ? "mt-2 flex-1 min-h-0 overflow-y-auto pr-1" : "mt-2"
+        }
+      >
+        {/* 发表区：comment 档以上才有输入；view 是纯阅读。 */}
+        {canComment ? (
+          <div>
+            <MentionTextarea
+              value={draft}
+              onChange={setDraft}
+              mentionOptions={mentionOptions}
+              onMentionAdd={(id) => setMentions((set) => new Set(set).add(id))}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") void post();
+              }}
+              rows={2}
+              placeholder={
+                anchorSeq !== null
+                  ? `评论第 ${anchorSeq + 1} 块…（@ 提及协作者，Ctrl+⏎ 发送）`
+                  : "评论这篇文档…（@ 提及协作者，Ctrl+⏎ 发送）"
+              }
+              className="w-full rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-1.5 text-sm text-foreground outline-none transition focus:border-primary/60"
+            />
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {anchorSeq !== null ? (
+                <button
+                  type="button"
+                  onClick={() => setAnchorSeq(null)}
+                  title="取消锚定，发为整篇评论"
+                  className="inline-flex items-center gap-1 rounded-md border border-brand/40 bg-brand/10 px-2 py-0.5 text-2xs text-foreground transition hover:border-brand/70"
+                >
+                  <ScrollText className="size-3" />
+                  锚定到第 {anchorSeq + 1} 块
+                  <X className="size-3" />
+                </button>
+              ) : (
+                <span className="text-2xs text-muted-foreground">
+                  整篇评论（悬停正文可快捷锚定某段）
+                </span>
+              )}
+
+              {/* @ 提及的已选通知对象（可见化）：正文里打 @ 也能加进来，
+                  pill 供快速增删与确认将通知谁——候选 = owner + 授权对象。 */}
+              {mentionOptions.length > 0 ? (
+                <span className="flex flex-wrap items-center gap-1">
+                  {mentionOptions.map((u) => {
+                    const picked = mentions.has(u.id);
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() =>
+                          setMentions((set) => {
+                            const next = new Set(set);
+                            if (next.has(u.id)) next.delete(u.id);
+                            else next.add(u.id);
+                            return next;
+                          })
+                        }
+                        title={picked ? "取消提及" : `提及 ${u.label}`}
+                        className={`rounded-full border px-2 py-0.5 text-2xs transition ${
+                          picked
+                            ? "border-brand/60 bg-brand/15 text-foreground"
+                            : "border-foreground/12 bg-card text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                        }`}
+                      >
+                        {picked ? <Check className="mr-0.5 inline size-3" /> : null}
+                        {u.label}
+                      </button>
+                    );
+                  })}
+                </span>
+              ) : null}
+
               <button
                 type="button"
-                onClick={() => setAnchorSeq(null)}
-                title="取消锚定，发为整篇评论"
-                className="inline-flex items-center gap-1 rounded-md border border-brand/40 bg-brand/10 px-2 py-0.5 text-2xs text-foreground transition hover:border-brand/70"
+                onClick={() => void post()}
+                disabled={posting || !draft.trim()}
+                className="ml-auto inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-foreground shadow-panel transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-50"
               >
-                <ScrollText className="size-3" />
-                锚定到第 {anchorSeq + 1} 块
-                <X className="size-3" />
+                {posting ? <Loader2 className="size-3 animate-spin" /> : null}
+                发送
               </button>
-            ) : (
-              <span className="text-2xs text-muted-foreground">
-                整篇评论（悬停正文可快捷锚定某段）
-              </span>
-            )}
+            </div>
+          </div>
+        ) : null}
 
-            {/* @ 提及的已选通知对象（可见化）：正文里打 @ 也能加进来，
-                pill 供快速增删与确认将通知谁——候选 = owner + 授权对象。 */}
-            {mentionOptions.length > 0 ? (
-              <span className="flex flex-wrap items-center gap-1">
-                {mentionOptions.map((u) => {
-                  const picked = mentions.has(u.id);
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() =>
-                        setMentions((set) => {
-                          const next = new Set(set);
-                          if (next.has(u.id)) next.delete(u.id);
-                          else next.add(u.id);
-                          return next;
-                        })
-                      }
-                      title={picked ? "取消提及" : `提及 ${u.label}`}
-                      className={`rounded-full border px-2 py-0.5 text-2xs transition ${
-                        picked
-                          ? "border-brand/60 bg-brand/15 text-foreground"
-                          : "border-foreground/12 bg-card text-muted-foreground hover:border-foreground/30 hover:text-foreground"
-                      }`}
-                    >
-                      {picked ? <Check className="mr-0.5 inline size-3" /> : null}
-                      {u.label}
-                    </button>
-                  );
-                })}
-              </span>
+        {error ? <p className="mt-2 text-2xs text-destructive">{error}</p> : null}
+
+        {/* 列表 */}
+        {loading ? (
+          <p className="mt-3 flex items-center gap-1.5 text-2xs text-muted-foreground">
+            <Loader2 className="size-3 animate-spin" /> 加载中…
+          </p>
+        ) : items.length === 0 ? (
+          <p className="mt-3 text-2xs text-muted-foreground">还没有评论。</p>
+        ) : (
+          <>
+            <ul className="mt-3 space-y-2">
+              {threads.unresolved.map((item) => renderComment(item, indexOf(item)))}
+            </ul>
+            {threads.unresolved.length === 0 ? (
+              <p className="mt-3 text-2xs text-muted-foreground">没有未解决的评论。</p>
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => void post()}
-              disabled={posting || !draft.trim()}
-              className="ml-auto inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-foreground shadow-panel transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-50"
-            >
-              {posting ? <Loader2 className="size-3 animate-spin" /> : null}
-              发送
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {error ? <p className="mt-2 text-2xs text-destructive">{error}</p> : null}
-
-      {/* 列表 */}
-      {loading ? (
-        <p className="mt-3 flex items-center gap-1.5 text-2xs text-muted-foreground">
-          <Loader2 className="size-3 animate-spin" /> 加载中…
-        </p>
-      ) : items.length === 0 ? (
-        <p className="mt-3 text-2xs text-muted-foreground">还没有评论。</p>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {items.map((item, index) => {
-            const ra = resolvedAnchors[index];
-            return (
-              <li
-                key={item.id}
-                className={`rounded-lg border px-2.5 py-2 text-xs leading-relaxed ${
-                  item.resolved
-                    ? "border-foreground/[0.06] bg-muted/30 text-muted-foreground"
-                    : "border-foreground/[0.08] bg-card text-foreground"
-                }`}
-              >
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="font-medium text-foreground/90">{item.author}</span>
-                  <span className="text-3xs text-muted-foreground">
-                    {new Date(item.createdAt).toLocaleString()}
-                  </span>
-                  {item.anchor && ra && ra.status !== "lost" ? (
-                    <button
-                      type="button"
-                      onClick={() => scrollToSeq(ra.seq)}
-                      title={ra.status === "moved" ? "原文移动过，按内容对位到新位置" : "滚到这一块"}
-                      className={`rounded border px-1.5 py-0.5 text-3xs transition ${
-                        ra.status === "moved"
-                          ? "border-foreground/12 bg-muted/60 text-muted-foreground hover:text-foreground"
-                          : "border-brand/30 bg-brand/10 text-foreground hover:border-brand/60"
-                      }`}
-                    >
-                      第 {ra.seq + 1} 块
-                      {ra.status === "moved" ? "（已移动）" : ` · ${kindLabel(item.anchor.kind)}`}
-                    </button>
-                  ) : item.anchor ? (
-                    <span
-                      className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground"
-                      title="锚定的块已改得对不上号，评论按整篇显示"
-                    >
-                      原文已改
-                    </span>
-                  ) : null}
-                  {item.resolved ? (
-                    <span className="rounded-full border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs">
-                      已解决
-                    </span>
-                  ) : null}
-
-                  {canEdit ? (
-                    <button
-                      type="button"
-                      onClick={() => void toggleResolved(item)}
-                      className="ml-auto text-3xs text-muted-foreground transition hover:text-foreground"
-                    >
-                      {item.resolved ? "重新打开" : "标记解决"}
-                    </button>
-                  ) : null}
-                </div>
-                <p className="mt-1 whitespace-pre-wrap">{item.body}</p>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+            {threads.resolved.length > 0 ? (
+              <div className="mt-3 border-t border-foreground/[0.06] pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowResolved((v) => !v)}
+                  aria-expanded={showResolved}
+                  className="text-2xs text-muted-foreground transition hover:text-foreground"
+                >
+                  已解决 {threads.resolved.length} 条 · {showResolved ? "收起" : "展开"}
+                </button>
+                {showResolved ? (
+                  <ul className="mt-2 space-y-2 opacity-80">
+                    {threads.resolved.map((item) => renderComment(item, indexOf(item)))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
     </section>
   );
 }

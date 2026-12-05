@@ -447,10 +447,12 @@ model DocumentRevision {
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
   content    String
   blocks     String   @default("[]")
-  /// "定稿" / "手动快照" / "发布" / "导入"
+  /// "定稿" / "手动快照" / "发布" / "导入" / "自动版本" / "回滚前"
   note       String   @default("")
   /// 谁存的这版（团队协作 §4.3，P1）：多人编辑时版本抽屉要能看出归属。
   authorId   String?
+  /// 内容字数（快照时写入）：历史列表只读元数据，不再为算字数 select 正文。
+  chars      Int      @default(0)
   createdAt  DateTime @default(now())
 
   @@index([documentId, createdAt])
@@ -479,6 +481,15 @@ model DocumentComment {
   blockHash  String?
   /// 锚点：旁注行展示位置线索（归一化块文本，可空 = 挂 span 首块）
   blockHint  String?
+  /// 引文锚点 v2（可空，向后兼容）：可读引文 + 前后文。
+  /// 旧三元组保留并双写；解析顺序 = 引文精确/包含匹配 → 旧 hash 对位 → 整篇。
+  anchorQuote  String?
+  anchorPrefix String?
+  anchorSuffix String?
+  /// 回复：指向同文档的另一条评论（父评论）。null = 顶层。
+  parentId   String?
+  parent     DocumentComment?  @relation("CommentThread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies    DocumentComment[] @relation("CommentThread")
   authorId   String
   body       String
   /// 结构化提及（§十一-3：表单选人，不解析正文）：JSON 数组，元素是 User.id
@@ -487,6 +498,7 @@ model DocumentComment {
   createdAt  DateTime @default(now())
 
   @@index([documentId, createdAt])
+  @@index([parentId])
 }
 
 /// 协作活动流（团队协作方案 §5.2，P1）：给相关人的"发生了什么"。

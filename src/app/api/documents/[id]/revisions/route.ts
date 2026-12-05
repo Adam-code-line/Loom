@@ -30,10 +30,12 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   });
   if (!doc) return jsonError(`文档不存在：${id}`, 404);
 
+  // 列表只读元数据：chars 在快照时写入，不再为了算字数把每条正文拉出来
+  // （版本多 / 文档大时这是线性的内存与 DB 读放大，§6.4）。
   const rows = await prisma.documentRevision.findMany({
     where: { documentId: id },
     orderBy: { createdAt: "desc" },
-    select: { id: true, note: true, createdAt: true, content: true, authorId: true },
+    select: { id: true, note: true, createdAt: true, chars: true, authorId: true },
   });
 
   // 署名批量解析（revision 与 user 不建外键关系，与评论/活动同一待遇）。
@@ -51,7 +53,7 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       id: row.id,
       note: row.note,
       createdAt: row.createdAt.getTime(),
-      chars: row.content.length,
+      chars: row.chars,
       author: row.authorId ? (nameById.get(row.authorId) ?? "（用户已注销）") : null,
     })),
   });

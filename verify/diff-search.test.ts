@@ -8,7 +8,14 @@
  *   2. 切词与 searchText：中文按词切、英文短词丢弃、标题加权、标签进索引
  */
 import { check } from "./_harness";
-import { MAX_LINES, diffLines, diffStats } from "../src/lib/documents/diff";
+import {
+  MAX_LINES,
+  collapseDiff,
+  diffChangeCount,
+  diffLines,
+  diffStats,
+  diffWords,
+} from "../src/lib/documents/diff";
 import { buildSearchText, tokenize, uniqueTokens } from "../src/lib/search/tokenize";
 
 /* ------------------------------ diff ------------------------------ */
@@ -73,6 +80,40 @@ check(
   "超过上限降级为整段替换（2 行）",
   degraded.length === 2 && degraded[0].kind === "del" && degraded[1].kind === "add",
   `${degraded.length} 行`,
+);
+
+/* ------------------- 折叠 / 词级（文档编辑器优化 §6.3） ------------------- */
+
+const base = Array.from({ length: 30 }, (_, i) => `line ${i}`);
+const edited = base.map((text, i) => (i === 15 ? "line fifteen" : text));
+const longDiff = diffLines(base.join("\n"), edited.join("\n"));
+const chunks = collapseDiff(longDiff, 2);
+check(
+  "未改动段折叠成 gap（改动附近保留 2 行上下文）",
+  chunks.some((chunk) => chunk.type === "gap") &&
+    chunks.filter((chunk) => chunk.type === "line").length <= 6,
+  JSON.stringify(chunks.map((chunk) => (chunk.type === "gap" ? `gap:${chunk.to - chunk.from}` : chunk.kind))),
+);
+check(
+  "改动计数只算非 same 行",
+  diffChangeCount(longDiff) === 2,
+  String(diffChangeCount(longDiff)),
+);
+check(
+  "无改动时不产生 gap（不能把「没有差异」画成折叠）",
+  collapseDiff(diffLines("同一行", "同一行"), 2).every((chunk) => chunk.type === "line"),
+);
+
+const words = diffWords("const total = a + b;", "const total = a - b;");
+check(
+  "词级 diff 两侧都能重建原文（不丢空格/字符）",
+  words.before.map((segment) => segment.text).join("") === "const total = a + b;" &&
+    words.after.map((segment) => segment.text).join("") === "const total = a - b;",
+);
+check(
+  "词级 diff 标出增删词（+ / - 不是整行）",
+  words.before.some((segment) => segment.kind === "del") &&
+    words.after.some((segment) => segment.kind === "add"),
 );
 
 /* ------------------------------ 切词 ------------------------------ */

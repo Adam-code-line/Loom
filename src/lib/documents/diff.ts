@@ -90,3 +90,137 @@ export function diffStats(lines: DiffLine[]): DiffStats {
   }
   return { added, removed };
 }
+
+/** 与当前不同的行数（不含 same）。 */
+export function diffChangeCount(lines: DiffLine[]): number {
+  return lines.reduce((n, line) => (line.kind === "same" ? n : n + 1), 0);
+}
+
+/** 折叠视图的一段：可见行，或被折叠的连续未改动行区间 [from, to)。 */
+export type CollapsedDiffLine =
+  | { type: "line"; kind: DiffKind; text: string; index: number }
+  | { type: "gap"; from: number; to: number };
+
+/**
+ * 未改动段折叠（§6.3）：改动行上下各留 `context` 行，长距离的相同行
+ * 收成一段 gap（UI 需要一个「展开」按钮 + 原始 lines 的切片）。
+ *
+ * 全部相同（无改动）时返回一整段——调用方必须单独处理"这一版与当前一致"，
+ * 不要把它渲染成"折叠了 N 行"的假象。
+ */
+export function collapseDiff(lines: DiffLine[], context = 3): CollapsedDiffLine[] {
+  const keep = new Array<boolean>(lines.length).fill(false);
+  let hasChange = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].kind === "same") continue;
+    hasChange = true;
+    const from = Math.max(0, i - context);
+    const to = Math.min(lines.length, i + context + 1);
+    for (let j = from; j < to; j++) keep[j] = true;
+  }
+  if (!hasChange) {
+    return lines.map((line, index) => ({
+      type: "line" as const,
+      kind: line.kind,
+      text: line.text,
+      index,
+    }));
+  }
+
+  const out: CollapsedDiffLine[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (keep[i]) {
+      out.push({ type: "line", kind: lines[i].kind, text: lines[i].text, index: i });
+      i += 1;
+      continue;
+    }
+    const from = i;
+    while (i < lines.length && !keep[i]) i += 1;
+    out.push({ type: "gap", from, to: i });
+  }
+  return out;
+}
+
+export interface WordSegment {
+  kind: DiffKind;
+  text: string;
+}
+
+export interface WordDiff {
+  before: WordSegment[];
+  after: WordSegment[];
+}
+
+/** 词元：中文按字、拉丁按连续词、空白保留（重建原文不丢空格）。 */
+function wordTokens(text: string): string[] {
+  return text.match(/[\u3400-\u9fff]|[A-Za-z0-9_]+|\s+|[^\s]/g) ?? [];
+}
+
+const MAX_WORD_TOKENS = 600;
+
+function pushSegment(list: WordSegment[], kind: DiffKind, text: string) {
+  const last = list[list.length - 1];
+  if (last && last.kind === kind) {
+    last.text += text;
+  } else {
+    list.push({ kind, text });
+  }
+}
+
+/**
+ * 行内词级 diff（§6.3）：在行级 diff 的 add/del 行上再比一次词元，
+ * 只给"改了几个词"提供更细的红绿，不改变行级结论。
+ *
+ * 任一侧词元超过上限就退回整行（与行级 MAX_LINES 同一思路：不能为了
+ * 高亮把浏览器卡住）。
+ */
+export function diffWords(before: string, after: string): WordDiff {
+  const a = wordTokens(before);
+  const b = wordTokens(after);
+  if (a.length > MAX_WORD_TOKENS || b.length > MAX_WORD_TOKENS) {
+    return {
+      before: before ? [{ kind: "del", text: before }] : [],
+      after: after ? [{ kind: "add", text: after }] : [],
+    };
+  }
+
+  const n = a.length;
+  const m = b.length;
+  const lcs: Uint16Array[] = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i][j] =
+        a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+
+  const beforeSegments: WordSegment[] = [];
+  const afterSegments: WordSegment[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      pushSegment(beforeSegments, "same", a[i]);
+      pushSegment(afterSegments, "same", b[j]);
+      i += 1;
+      j += 1;
+    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+      pushSegment(beforeSegments, "del", a[i]);
+      i += 1;
+    } else {
+      pushSegment(afterSegments, "add", b[j]);
+      j += 1;
+    }
+  }
+  while (i < n) {
+    pushSegment(beforeSegments, "del", a[i]);
+    i += 1;
+  }
+  while (j < m) {
+    pushSegment(afterSegments, "add", b[j]);
+    j += 1;
+  }
+
+  return { before: beforeSegments, after: afterSegments };
+}

@@ -8,7 +8,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { MessageSquare } from "lucide-react";
+import { Check, Copy, MessageSquare } from "lucide-react";
 import {
   BlockNoteEditor,
   BlockNoteSchema,
@@ -366,7 +366,19 @@ export function BlockNoteDocEditor({
   const [quickComment, setQuickComment] = useState<{
     blockId: string;
     top: number;
+    /** 悬停的是代码块：额外给一个复制按钮（内容取 pre 的 textContent）。 */
+    isCode?: boolean;
+    code?: string;
   } | null>(null);
+  /** 复制成功的块（按钮换成对勾 2 秒）。 */
+  const [copiedBlockId, setCopiedBlockId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
   /** 已点开的浮层：锚定 seq + 展示位置线索 + 位置。悬停按钮在浮层开着时让位。 */
   const [quickComposer, setQuickComposer] = useState<{
     seq: number | null;
@@ -396,14 +408,45 @@ export function BlockNoteDocEditor({
         if (!blockId) return;
         const elRect = el.getBoundingClientRect();
         const wrapRect = wrap.getBoundingClientRect();
-        setQuickComment({
-          blockId,
-          top: Math.max(0, elRect.top - wrapRect.top),
-        });
+        // 代码块额外给复制按钮：从块内 pre 取原始文本（保真，不取 markdown）。
+        const codeHost = el.matches('[data-content-type="codeBlock"]')
+          ? el
+          : el.querySelector<HTMLElement>('[data-content-type="codeBlock"]');
+        const isCode = Boolean(codeHost);
+        const code = isCode ? (codeHost?.querySelector("pre code")?.textContent ?? "") : undefined;
+        // 代码块用代码面（而不是外层块）的顶对齐，复制按钮才与语言 pill 同一行。
+        const anchorRect = codeHost?.getBoundingClientRect() ?? elRect;
+        const top = Math.max(0, anchorRect.top - wrapRect.top);
+        // 同一块、同一位置、同一类型、同一内容时保持原对象：mousemove 每帧
+        // 都 setState 会让整棵编辑器重渲染（React DevTools 可见的掉帧源）。
+        setQuickComment((prev) =>
+          prev &&
+          prev.blockId === blockId &&
+          Math.abs(prev.top - top) < 1 &&
+          Boolean(prev.isCode) === isCode &&
+          (prev.code ?? "") === (code ?? "")
+            ? prev
+            : { blockId, top, isCode, code },
+        );
       });
     },
     [canComment, postComment],
   );
+
+  /** 编辑态代码块的一键复制（与只读 CodeBlock 的交互一致：对勾 2 秒）。 */
+  const copyBlockCode = useCallback(async () => {
+    const code = quickComment?.code;
+    const blockId = quickComment?.blockId;
+    if (!code || !blockId) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedBlockId(blockId);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedBlockId(null), 2000);
+    } catch {
+      // 非安全上下文 / 用户拒权：保持原状，用户仍可手动选中复制。
+    }
+  }, [quickComment]);
 
   function openQuickComposer() {
     if (!quickComment || !postComment) return;
@@ -434,6 +477,28 @@ export function BlockNoteDocEditor({
   const [inlineRows, setInlineRows] = useState<
     Array<{ top: number; seq: number; items: InlineItems }>
   >([]);
+  /**
+   * 布局版本：wrapper 尺寸变化（窗口缩放 / 图片加载 / 侧栏开合）时 +1，
+   * 触发批注行重测。此前只在 content 变化时测一次，页面布局一变批注就漂移。
+   */
+  const [layoutTick, setLayoutTick] = useState(0);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    // jsdom 没有 ResizeObserver（UI 回归测试会直接渲染本组件）：有则监听，
+    // 没有就只靠 window.resize，不能让测试环境整页崩掉。
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => setLayoutTick((t) => t + 1))
+        : null;
+    ro?.observe(wrap);
+    const onResize = () => setLayoutTick((t) => t + 1);
+    window.addEventListener("resize", onResize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
 
   useEffect(() => {
     const map = inlineComments;
@@ -491,7 +556,7 @@ export function BlockNoteDocEditor({
     }
     rows.sort((a, b) => a.top - b.top);
     setInlineRows(rows);
-  }, [content, inlineComments, spanRaws, editor]);
+  }, [content, inlineComments, spanRaws, editor, layoutTick]);
 
   return (
     // 沉浸式编辑面（视觉对齐 B 档）：不做"大白纸片"——无卡片边框/背景，
@@ -518,6 +583,23 @@ export function BlockNoteDocEditor({
           mouseleave（那是按钮"移过去就消失"的根因）。窄屏没有页边，
           贴块右上角。getBoundingClientRect 的差值是滚动不变的，页面
           滚动时按钮跟着块走。 */}
+      {/* 代码块复制：贴在代码面右上角（语言 pill 在左上，互不遮挡）。 */}
+      {quickComment?.isCode && !quickComposer ? (
+        <button
+          type="button"
+          onClick={() => void copyBlockCode()}
+          title={copiedBlockId === quickComment.blockId ? "已复制" : "复制代码"}
+          aria-label={copiedBlockId === quickComment.blockId ? "已复制" : "复制代码"}
+          style={{ top: quickComment.top + 10 }}
+          className="absolute right-6 z-20 flex size-7 items-center justify-center rounded-md border border-[hsl(var(--code-surface-border))] bg-[hsl(var(--code-surface))] text-[hsl(var(--code-muted))] shadow-panel transition hover:text-[hsl(var(--code-text))] print:hidden"
+        >
+          {copiedBlockId === quickComment.blockId ? (
+            <Check className="size-3.5 text-brand" />
+          ) : (
+            <Copy className="size-3.5" />
+          )}
+        </button>
+      ) : null}
       {quickComment && canComment && !quickComposer ? (
         <button
           ref={btnRef}

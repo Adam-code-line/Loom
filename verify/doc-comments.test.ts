@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { parseBlocks } from "@/lib/chat/blocks-parser";
+import { excerptForAnchor, resolveAnchor } from "@/lib/documents/comment-anchor";
 
 import { check } from "./_harness";
 
@@ -213,3 +214,68 @@ check("迁移登记：评论/活动两表在基线迁移里（迁移链已压扁
     migration.includes('"authorId"')
   );
 })());
+
+/* ── 5. 引文锚点 v2 + 回复线程（文档编辑器优化 §5.4 / §5.3） ─────── */
+
+check("schema 有引文锚点 / 回复自关联 / 版本 chars 列", (() => {
+  const schema = readFileSync("prisma/schema.prisma", "utf8");
+  return (
+    schema.includes("anchorQuote") &&
+    schema.includes("anchorPrefix") &&
+    schema.includes("anchorSuffix") &&
+    schema.includes("parentId") &&
+    /model DocumentRevision[\s\S]*?chars\s+Int/.test(schema)
+  );
+})());
+
+check("resolveAnchor 引文优先：整块 hash 变了但引文还在 → 对位到新块", (() => {
+  const ra = resolveAnchor(
+    { seq: 0, kind: "markdown", hash: "deadbeef", quote: "被评论的那句话" },
+    ["11111111", "22222222"],
+    ["开头改写过的段落", "这里还留着被评论的那句话。"],
+  );
+  return ra.status === "moved" && ra.seq === 1;
+})());
+
+check("resolveAnchor 保留旧数据路径：无引文时仍按 hash 对位", (() => {
+  const ra = resolveAnchor({ seq: 0, kind: "markdown", hash: "22222222" }, ["11111111", "22222222"]);
+  return ra.status === "moved" && ra.seq === 1;
+})());
+
+check("resolveAnchor 引文也对不上 → 失配降级（不硬猜）", (() => {
+  const ra = resolveAnchor(
+    { seq: 0, kind: "markdown", hash: "deadbeef", quote: "已经删掉的话" },
+    ["11111111"],
+    ["完全不同的内容"],
+  );
+  return ra.status === "lost";
+})());
+
+check("excerptForAnchor 去掉围栏/标题符号，给出可读引文", (() => {
+  const quote = excerptForAnchor("## 标题\n\n```ts\nconst a = 1;\n```");
+  return Boolean(quote) && !quote!.includes("```") && !quote!.includes("##");
+})());
+
+const commentPatchSrc = readFileSync(
+  "src/app/api/documents/[id]/comments/[commentId]/route.ts",
+  "utf8",
+);
+check(
+  "编辑/删除自己的评论：作者校验 + PATCH 正文 + DELETE",
+  commentPatchSrc.includes("只能编辑自己的评论") &&
+    commentPatchSrc.includes("只能删除自己的评论") &&
+    commentPatchSrc.includes("export const DELETE"),
+);
+check(
+  "回复：parentId 必须属于同一篇文档（防跨文档串线程）",
+  commentsSrc.includes("parentId") && commentsSrc.includes("父评论不存在"),
+);
+
+/* ── 5.1 历史数据（§6.1 / §6.4） ─────────────────────────────── */
+const revRouteSrc2 = readFileSync("src/app/api/documents/[id]/revisions/route.ts", "utf8");
+check(
+  "版本列表不再 select 正文（只读 chars 列）",
+  revRouteSrc2.includes("chars: true") && !revRouteSrc2.includes("content: true"),
+);
+check("快照写入 chars（chars = content.length）", revSrc.includes("chars: doc.content.length"));
+check("PATCH 保存成功后按阈值自动快照", docPatchSrc.includes("snapshotIfDue"));

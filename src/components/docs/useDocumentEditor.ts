@@ -52,6 +52,8 @@ export interface DocumentEditorState {
   savedAt: number | null;
   /** 另一标签页保存这篇文档的时间戳（多标签页预警用）；近期没有为 null。 */
   peerSavedAt: number | null;
+  /** 内存里有尚未落库的改动（回滚前要明确提示"会丢失"）。 */
+  dirty: boolean;
 }
 
 export function useDocumentEditor({
@@ -70,6 +72,7 @@ export function useDocumentEditor({
   const [updatedAt, setUpdatedAt] = useState(initialUpdatedAt);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [peerSavedAt, setPeerSavedAt] = useState<number | null>(null);
+  const [dirty, setDirty] = useState(false);
 
   const contentRef = useRef(initialContent);
   /** 最后成功落库的内容：与它相同就不必发请求（重复保存 = 白写一次库）。 */
@@ -84,7 +87,10 @@ export function useDocumentEditor({
 
   const save = useCallback(async (): Promise<void> => {
     const next = contentRef.current;
-    if (next === savedRef.current) return;
+    if (next === savedRef.current) {
+      setDirty(false);
+      return;
+    }
 
     setStatus("saving");
     try {
@@ -121,6 +127,8 @@ export function useDocumentEditor({
       savedRef.current = next;
       retryRef.current = 0;
       setSavedAt(Date.now());
+      // 请求飞在路上时用户又改了：保存完成不等于"干净"。
+      setDirty(contentRef.current !== next);
       const channel = channelRef.current;
       if (channel) channel.ch.postMessage({ docId, tabId: channel.tabId });
       if (unmountedRef.current) return;
@@ -164,6 +172,7 @@ export function useDocumentEditor({
     (next: string) => {
       contentRef.current = next;
       setContent(next);
+      setDirty(next !== savedRef.current);
       // 改动一旦发生，旧错误/旧冲突提示就不再准确：清掉，避免"改了却还显示冲突"。
       setStatus("idle");
       setError(null);
@@ -196,6 +205,7 @@ export function useDocumentEditor({
     setConflictDoc(null);
     setStatus("saved");
     setError(null);
+    setDirty(false);
   }, [conflictDoc]);
 
   const reset = useCallback((next: string, nextUpdatedAt: number) => {
@@ -212,6 +222,7 @@ export function useDocumentEditor({
     setStatus("saved");
     setError(null);
     setConflictDoc(null);
+    setDirty(false);
   }, []);
 
   const overwrite = useCallback(() => {
@@ -281,5 +292,6 @@ export function useDocumentEditor({
     overwrite,
     savedAt,
     peerSavedAt,
+    dirty,
   };
 }

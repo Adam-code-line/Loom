@@ -510,6 +510,91 @@
     vertical-align: top;
   }
 
+  /* ---- 代码块皮肤（编辑面 / 只读面共用 tokens）----
+     BN 原生代码块硬编码 #161616 / #fff / padding:24px，语言 select 常态
+     opacity:0 浮在代码左上角。这里把它收成与只读 CodeBlock 一致的语言：
+     深色代码面 + 顶部语言 pill + 统一内边距。颜色只吃 --code-*（tokens.ts），
+     不写色值；⛔ 选择器依赖 BN 0.57 内部结构（>div>select / >pre），升级需回归。 */
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] {
+    margin: 0.75rem 0;
+    border: 1px solid hsl(var(--code-surface-border));
+    border-radius: 0.75rem;
+    background: hsl(var(--code-surface));
+    color: hsl(var(--code-text));
+    overflow: hidden;
+  }
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > pre {
+    margin: 0;
+    /* 顶部留出语言 pill 的高度，代码不压在 pill 下面。 */
+    padding: 2.625rem 1.25rem 1rem;
+    background: transparent;
+    color: hsl(var(--code-text));
+    font-size: 0.8125rem;
+    line-height: 1.65;
+    tab-size: 2;
+    overflow-x: auto;
+  }
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > pre code {
+    background: transparent;
+    color: inherit;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: inherit;
+  }
+  /* 语言选择器：从"悬停才出现的透明浮层"改成常态可见的语言 pill。 */
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > div > select {
+    opacity: 1;
+    top: 0.625rem;
+    left: 0.75rem;
+    right: auto;
+    appearance: none;
+    color: hsl(var(--code-muted));
+    background-color: hsl(var(--code-surface-border) / 0.35);
+    border: 1px solid hsl(var(--code-surface-border));
+    border-radius: 0.375rem;
+    padding: 0.125rem 1.25rem 0.125rem 0.5rem;
+    font-size: 0.6875rem;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  }
+  /* 用两段斜线拼一个小三角，替代被 appearance:none 去掉的原生箭头。 */
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > div > select {
+    background-image:
+      linear-gradient(45deg, transparent 50%, hsl(var(--code-muted)) 50%),
+      linear-gradient(135deg, hsl(var(--code-muted)) 50%, transparent 50%);
+    background-position:
+      calc(100% - 0.62rem) 55%,
+      calc(100% - 0.42rem) 55%;
+    background-size:
+      0.25rem 0.25rem,
+      0.25rem 0.25rem;
+    background-repeat: no-repeat;
+  }
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"]:hover > div > select,
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > div > select:focus {
+    opacity: 1;
+    color: hsl(var(--code-text));
+    border-color: hsl(var(--code-muted) / 0.6);
+  }
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > div > select > option {
+    color: hsl(var(--foreground));
+    background: hsl(var(--card));
+  }
+
+  /* 评论跳转的目标块轻闪：不改变布局，只叠一圈短促的 brand 描边。 */
+  @keyframes comment-flash {
+    from {
+      box-shadow: 0 0 0 2px hsl(var(--brand) / 0.55);
+    }
+    to {
+      box-shadow: 0 0 0 2px hsl(var(--brand) / 0);
+    }
+  }
+  .comment-flash {
+    border-radius: 0.375rem;
+    animation: comment-flash 1.2s ease-out;
+  }
+
   /* ---- 拖拽 / 选中反馈的硬编码色 ----
      BN 用 #64a0ff14（选中节点、拖放目标）、#e1e1e1/#5a5a5a（hover）、
      #f2f1ee（code block 预览占位），均不随 tokens 且暗色是手写分支 →
@@ -577,7 +662,8 @@
     .weft-in,
     .shuttle-sweep,
     .thread-draw,
-    .stitch-pop {
+    .stitch-pop,
+    .comment-flash {
       animation: none;
     }
   }

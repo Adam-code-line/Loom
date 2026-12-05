@@ -71,13 +71,25 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       label: u.name || u.email || "（用户已注销）",
     })),
     comments: rows.map((r) => {
-      let anchor: { seq: number; kind: string; hash: string; hint?: string } | null = null;
+      let anchor: {
+        seq: number;
+        kind: string;
+        hash: string;
+        hint?: string;
+        quote?: string;
+        prefix?: string;
+        suffix?: string;
+      } | null = null;
       if (r.blockSeq !== null && r.blockKind !== null && r.blockHash !== null) {
         anchor = {
           seq: r.blockSeq,
           kind: r.blockKind,
           hash: r.blockHash,
           ...(r.blockHint ? { hint: r.blockHint } : {}),
+          // 引文锚点 v2（旧评论没有，字段自然缺席）。
+          ...(r.anchorQuote ? { quote: r.anchorQuote } : {}),
+          ...(r.anchorPrefix ? { prefix: r.anchorPrefix } : {}),
+          ...(r.anchorSuffix ? { suffix: r.anchorSuffix } : {}),
         };
       }
       return {
@@ -86,6 +98,7 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
         authorId: r.authorId,
         author: nameById.get(r.authorId) ?? "（用户已注销）",
         anchor,
+        parentId: r.parentId,
         mentions: JSON.parse(r.mentions) as string[],
         resolved: r.resolved,
         createdAt: r.createdAt.getTime(),
@@ -100,8 +113,18 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const { id } = await ctx.params;
   const body = (await readJson(req)) as Partial<{
     body: string;
-    anchor: { seq: number; kind: string; hash: string; hint?: string } | null;
+    anchor: {
+      seq: number;
+      kind: string;
+      hash: string;
+      hint?: string;
+      quote?: string;
+      prefix?: string;
+      suffix?: string;
+    } | null;
     mentions: string[];
+    /** 回复：父评论 id（必须属于同一篇文档）。 */
+    parentId?: string | null;
   }> | null;
 
   // 写评论 = comment 档及以上（§4.3）；owner 顶格天然通过。
@@ -126,8 +149,25 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
           hash: a.hash.slice(0, 64),
           // 旁注行展示位置线索（可空）：只在真有内容时存，空串不占列。
           blockHint: typeof a.hint === "string" && a.hint ? a.hint.slice(0, 200) : null,
+          // 引文锚点 v2（双写；旧列保留，解析时降级）。
+          anchorQuote: typeof a.quote === "string" && a.quote ? a.quote.slice(0, 120) : null,
+          anchorPrefix: typeof a.prefix === "string" && a.prefix ? a.prefix.slice(0, 80) : null,
+          anchorSuffix: typeof a.suffix === "string" && a.suffix ? a.suffix.slice(0, 80) : null,
         }
       : null;
+
+  // 回复：父评论必须属于同一篇文档（防跨文档串线程）；不存在按 400 处理。
+  let parentId: string | null = null;
+  let parentAuthorId: string | null = null;
+  if (typeof body?.parentId === "string" && body.parentId) {
+    const parent = await prisma.documentComment.findFirst({
+      where: { id: body.parentId, documentId: id },
+      select: { id: true, authorId: true },
+    });
+    if (!parent) return jsonError("父评论不存在");
+    parentId = parent.id;
+    parentAuthorId = parent.authorId;
+  }
 
   const mentioned = Array.isArray(body?.mentions)
     ? [
@@ -146,6 +186,10 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       blockKind: anchor?.kind ?? null,
       blockHash: anchor?.hash ?? null,
       blockHint: anchor?.blockHint ?? null,
+      anchorQuote: anchor?.anchorQuote ?? null,
+      anchorPrefix: anchor?.anchorPrefix ?? null,
+      anchorSuffix: anchor?.anchorSuffix ?? null,
+      parentId,
       authorId: user.id,
       body: text,
       mentions: JSON.stringify(mentioned),
@@ -157,6 +201,8 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const excerpt = text.slice(0, 80);
   const targets = new Set<string>(mentioned);
   if (doc.ownerId !== user.id) targets.add(doc.ownerId);
+  // 回复也是"有人接话了"：父评论作者收一条（actor 自己不重复发）。
+  if (parentAuthorId && parentAuthorId !== user.id) targets.add(parentAuthorId);
   await notifyActivities(
     [...targets].map((targetId) => ({
       type: targetId === doc.ownerId && !mentioned.includes(targetId) ? ("comment" as const) : ("mention" as const),

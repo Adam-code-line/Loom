@@ -9,6 +9,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DocHistory } from "../src/lib/documents/doc-history";
+import {
+  AUTO_SNAPSHOT_INTERVAL_MS,
+  AUTO_SNAPSHOT_MIN_CHARS,
+  shouldAutoSnapshot,
+} from "../src/lib/documents/revisions";
 
 afterEach(() => vi.useRealTimers());
 
@@ -69,6 +74,59 @@ describe("DocHistory", () => {
     expect(h.undo("v1")).toBe("v0");
     h.push("v1", "insert"); // 新操作
     expect(h.redo("v0")).toBeNull();
+  });
+
+  it("自动快照：首次非空必存，空文档不存", () => {
+    expect(
+      shouldAutoSnapshot({ now: 0, lastAt: null, lastContent: null, content: "第一版内容" }),
+    ).toBe(true);
+    expect(shouldAutoSnapshot({ now: 0, lastAt: null, lastContent: null, content: "" })).toBe(
+      false,
+    );
+  });
+
+  it("自动快照：未满 10 分钟且改动不足 200 字不写库", () => {
+    expect(
+      shouldAutoSnapshot({
+        now: AUTO_SNAPSHOT_INTERVAL_MS - 1,
+        lastAt: 0,
+        lastContent: "上一版",
+        content: "上一版加一点",
+      }),
+    ).toBe(false);
+  });
+
+  it("自动快照：满 10 分钟且内容变了 → 存", () => {
+    expect(
+      shouldAutoSnapshot({
+        now: AUTO_SNAPSHOT_INTERVAL_MS,
+        lastAt: 0,
+        lastContent: "上一版",
+        content: "这一版不同了",
+      }),
+    ).toBe(true);
+  });
+
+  it("自动快照：长度差 ≥200 字立即存（大段粘贴不用等 10 分钟）", () => {
+    expect(
+      shouldAutoSnapshot({
+        now: 1,
+        lastAt: 0,
+        lastContent: "短",
+        content: "长".repeat(AUTO_SNAPSHOT_MIN_CHARS + 1),
+      }),
+    ).toBe(true);
+  });
+
+  it("自动快照：内容没变不重复写", () => {
+    expect(
+      shouldAutoSnapshot({
+        now: AUTO_SNAPSHOT_INTERVAL_MS * 2,
+        lastAt: 0,
+        lastContent: "同一份",
+        content: "同一份",
+      }),
+    ).toBe(false);
   });
 
   it("深度上限 50：超出丢最旧", () => {

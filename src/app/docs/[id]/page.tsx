@@ -165,7 +165,9 @@ export default async function DocPage({
         }
       />
 
-      <main className="mx-auto max-w-3xl px-4 py-10">
+      {/* xl 起加宽版心：编辑区改成「正文 + 17.5rem 评论旁注栏」两栏后，
+          3xl 的正文宽度才留得住（窄屏仍是 3xl）。 */}
+      <main className="mx-auto max-w-3xl px-4 py-10 xl:max-w-5xl">
         <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />
 
         {/* AI 语义面板（P0）：摘要 / 类型 / 建议标签。草稿不生成，不渲染；

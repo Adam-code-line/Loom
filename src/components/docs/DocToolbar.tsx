@@ -37,6 +37,8 @@ export interface DocToolbarProps {
   onOpenShortcuts: () => void;
   /** 历史版本抽屉（DocHistoryPanel），由 DocEditor 注入以避免拖动它依赖的数据。 */
   historySlot: ReactNode;
+  /** 在线协作者头像（C3），由 DocEditor 注入；无人在线时为 null。 */
+  presenceSlot?: ReactNode;
   save: SaveState;
 }
 
@@ -59,6 +61,7 @@ export function DocToolbar({
   onToggleOutline,
   onOpenShortcuts,
   historySlot,
+  presenceSlot,
   save,
 }: DocToolbarProps) {
   return (
@@ -128,6 +131,7 @@ export function DocToolbar({
             </span>
           ) : null}
         </button>
+        {presenceSlot}
         {/* 评论开关：能看文档就能看评论流（view 只读）；「与我共享」接收者
             虽然 readOnly，面板是旁注不是写动作，不撞权限。未解决计数做
             徽标——不点开面板也知道有讨论在进行。 */}

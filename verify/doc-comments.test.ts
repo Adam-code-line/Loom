@@ -8,6 +8,12 @@ import {
   normalizedOffsets,
   resolveAnchor,
 } from "@/lib/documents/comment-anchor";
+import {
+  joinPresence,
+  leavePresence,
+  presenceSnapshot,
+  setPresenceEditing,
+} from "@/lib/documents/presence";
 
 import { check } from "./_harness";
 
@@ -476,5 +482,80 @@ check("未读入口：工具栏与右缘拉手在关闭态优先显示未读数"
     toolbar.includes("条未读") &&
     editor.includes("unreadCount > 0") &&
     editor.includes("条未读评论")
+  );
+})());
+
+/* ── 8. 在线 presence（C3） ─────────────────────────────────── */
+
+check("presence：多标签按 userId 去重、编辑中优先、离开只移除自己那条连接", (() => {
+  const doc = "verify-presence-dedupe";
+  joinPresence(doc, { connectionId: "c1", userId: "u1", name: "甲" });
+  joinPresence(doc, { connectionId: "c2", userId: "u1", name: "甲" });
+  joinPresence(doc, { connectionId: "c3", userId: "u2", name: "乙" });
+  setPresenceEditing(doc, "u2", true);
+  const before = presenceSnapshot(doc);
+  const ok =
+    before.length === 2 &&
+    before[0]!.userId === "u2" &&
+    before[0]!.editing &&
+    before[1]!.editing === false;
+  leavePresence(doc, "c1");
+  const after = presenceSnapshot(doc);
+  const stillThere = after.length === 2; // 同一用户还有 c2 打开着
+  leavePresence(doc, "c2");
+  leavePresence(doc, "c3");
+  return ok && stillThere && presenceSnapshot(doc).length === 0;
+})());
+
+check("presence：撤销编辑后回到在线，不残留编辑标记", (() => {
+  const doc = "verify-presence-editing";
+  joinPresence(doc, { connectionId: "c1", userId: "u1", name: "甲" });
+  setPresenceEditing(doc, "u1", true);
+  const editing = presenceSnapshot(doc)[0]?.editing === true;
+  setPresenceEditing(doc, "u1", false);
+  const idle = presenceSnapshot(doc)[0]?.editing === false;
+  leavePresence(doc, "c1");
+  return editing && idle;
+})());
+
+check("presence：30s 无心跳离线、编辑态 15s 过期", (() => {
+  const src = readFileSync("src/lib/documents/presence.ts", "utf8");
+  return src.includes("STALE_MS = 30_000") && src.includes("EDITING_TTL_MS = 15_000");
+})());
+
+check("SSE 通道：view 档鉴权、10s 心跳、事件流头不缓冲", (() => {
+  const src = readFileSync("src/app/api/documents/[id]/presence/route.ts", "utf8");
+  return (
+    src.includes("docVisibleWhere") &&
+    src.includes("text/event-stream") &&
+    src.includes("X-Accel-Buffering") &&
+    src.includes("10_000") &&
+    src.includes("joinPresence") &&
+    src.includes("leavePresence") &&
+    src.includes('typeof body.editing !== "boolean"')
+  );
+})());
+
+check("前端在线订阅：断线退避、隐藏暂停、卸载尽力离开", (() => {
+  const src = readFileSync("src/components/docs/useDocPresence.ts", "utf8");
+  return (
+    src.includes("new EventSource") &&
+    src.includes("5_000") &&
+    src.includes("visibilitychange") &&
+    src.includes("sendBeacon") &&
+    src.includes("keepalive")
+  );
+})());
+
+check("在线头像进入工具条，无人时不占位", (() => {
+  const editor = readFileSync("src/components/docs/DocEditor.tsx", "utf8");
+  const toolbar = readFileSync("src/components/docs/DocToolbar.tsx", "utf8");
+  const presence = readFileSync("src/components/docs/DocPresence.tsx", "utf8");
+  return (
+    editor.includes("useDocPresence") &&
+    editor.includes("presenceSlot") &&
+    toolbar.includes("presenceSlot") &&
+    presence.includes("正在编辑") &&
+    presence.includes("members.length === 0")
   );
 })());

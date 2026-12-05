@@ -23,6 +23,14 @@ export function formatRelativeTime(timestamp: number): string {
   });
 }
 
+/** 头像位文案：中文取前两字，邮箱取首字母——评论卡片与在线头像共用。 */
+export function formatInitials(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "?";
+  if (trimmed.includes("@")) return trimmed.slice(0, 1).toUpperCase();
+  return trimmed.slice(0, 2).toUpperCase();
+}
+
 /**
  * 去掉 Markdown 标记，得到一段适合放进卡片摘要的纯文本。
  * 不做完整解析——列表摘要只需要"看起来是干净的文字"。

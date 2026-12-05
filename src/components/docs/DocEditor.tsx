@@ -43,9 +43,11 @@ import {
 
 import { DocBlock } from "./DocBlock";
 import { DocHistory as DocHistoryPanel } from "./DocHistory";
+import { DocPresence } from "./DocPresence";
 import { MarkdownSourceEditor } from "./MarkdownSourceEditor";
 import { SelectionCommentButton } from "./SelectionCommentButton";
 import { useDocCommentHighlights } from "./useDocCommentHighlights";
+import { useDocPresence } from "./useDocPresence";
 import { useDomSelectionComment, type DomSelectionTarget } from "./useDomSelectionComment";
 import { useDocumentEditor } from "./useDocumentEditor";
 
@@ -295,6 +297,13 @@ export function DocEditor({
    */
   const hideMarginComments = isXl && commentsOpen;
 
+  // 在线/编辑中（C3）：能看文档就订阅；只有真的有别人时才在工具条出现头像。
+  const { others: presenceMembers, connected: presenceConnected } = useDocPresence({
+    docId,
+    enabled: canViewComments,
+    editing: !readOnly && dirty,
+  });
+
   /**
    * 抽屉关闭后把焦点还给右缘拉手（§13.4）。键盘 / 读屏用户关闭浮层后
    * 不应丢失位置；Radix 的默认 focus restore 依赖"打开时元素已获焦"，
@@ -518,6 +527,11 @@ export function DocEditor({
             railTab={railTab}
             unresolvedCount={unresolvedCount}
             unreadCount={unreadCount}
+            presenceSlot={
+              presenceMembers.length > 0 ? (
+                <DocPresence members={presenceMembers} connected={presenceConnected} />
+              ) : null
+            }
             onToggleComments={() => {
               if (commentsOpen && railTab === "comments") setCommentsOpenPersist(false);
               else openComments(null);

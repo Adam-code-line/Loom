@@ -20,18 +20,10 @@ import {
   resolveAnchor,
   type CommentAnchorDraft,
 } from "@/lib/documents/comment-anchor";
-import { formatRelativeTime } from "@/lib/format";
+import { formatInitials, formatRelativeTime } from "@/lib/format";
 
 import { scrollToBlock } from "./block-scroll";
 import { MentionTextarea } from "./MentionTextarea";
-
-/** 头像位：中文取前两字，邮箱取首字母——不引入额外组件，窄栏里也稳定。 */
-function initials(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return "?";
-  if (trimmed.includes("@")) return trimmed.slice(0, 1).toUpperCase();
-  return trimmed.slice(0, 2).toUpperCase();
-}
 
 /** 评论卡片右侧的图标动作：标题/aria 都写全，窄栏不占横向文字。 */
 function IconAction({
@@ -457,7 +449,7 @@ export function DocComments({
             aria-hidden
             className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-brand/10 text-3xs font-semibold uppercase text-foreground/75"
           >
-            {initials(item.author)}
+            {formatInitials(item.author)}
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex items-start gap-1">

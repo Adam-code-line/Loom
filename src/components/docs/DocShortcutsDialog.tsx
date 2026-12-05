@@ -80,8 +80,9 @@ export function DocShortcutsDialog({
                   <div key={item.label} className="flex items-start justify-between gap-3">
                     <dt className="text-xs leading-relaxed text-foreground">{item.label}</dt>
                     <dd className="flex shrink-0 items-center gap-0.5">
-                      {item.keys.map((key) => (
-                        <Kbd key={key}>{key}</Kbd>
+                      {item.keys.map((key, index) => (
+                        // 双链是两次 `[`，按键值做 key 会重复；用位置保证唯一。
+                        <Kbd key={`${key}-${index}`}>{key}</Kbd>
                       ))}
                     </dd>
                   </div>

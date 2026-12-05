@@ -13,6 +13,7 @@ import {
   DEFAULT_GOALS,
   FINISH_TOOL,
   IMPLEMENTED_KINDS,
+  KIND_LABELS,
   LEASE_MARGIN_MS,
   LOW_RISK_PROPOSAL_KINDS,
   PROPOSAL_KINDS,
@@ -35,6 +36,8 @@ import {
   parseProposalPayload,
   type NewDocPayload,
 } from "../src/lib/agent/proposals";
+import { TASK_DEFINITIONS, taskDefinition } from "../src/lib/agent/definitions";
+import { scopeFilters } from "../src/lib/agent/scope";
 import {
   agentPreamble,
   buildTaskMessages,
@@ -202,6 +205,85 @@ check(
     typeof DEFAULT_GOALS.wiki_compile === "string" &&
     DEFAULT_GOALS.wiki_compile.includes("主题页") &&
     DEFAULT_GOALS.custom === undefined,
+);
+
+/* ── 1.5 任务定义注册表（B0：新增 kind 只改一处） ─────────────── */
+
+check(
+  "注册表：每个 kind 都有定义、中文名、玩法说明、预算，且工具子集含 finish_task",
+  TASK_KINDS.every((kind) => {
+    const def = TASK_DEFINITIONS[kind];
+    return (
+      Boolean(def) &&
+      def.kind === kind &&
+      def.label.length > 0 &&
+      def.guide.length > 10 &&
+      def.tools.includes(FINISH_TOOL) &&
+      def.budget.maxSteps > 0 &&
+      def.budget.maxTokens > 0
+    );
+  }),
+  JSON.stringify(Object.keys(TASK_DEFINITIONS)),
+);
+
+check(
+  "注册表：模板 kind 都有默认目标与卡片，custom 两者都为空（必须自己写目标）",
+  (Object.keys(TASK_DEFINITIONS) as (keyof typeof TASK_DEFINITIONS)[]).every((kind) => {
+    const def = TASK_DEFINITIONS[kind];
+    return kind === "custom"
+      ? def.defaultGoal === undefined && def.card === null
+      : typeof def.defaultGoal === "string" && def.card !== null;
+  }),
+);
+
+check(
+  "注册表：检索工具（search_docs / get_related）对所有 kind 可用（B0 公共能力）",
+  TASK_KINDS.every(
+    (kind) =>
+      taskDefinition(kind).tools.includes("search_docs") &&
+      taskDefinition(kind).tools.includes("get_related"),
+  ),
+);
+
+check(
+  "注册表派生的 KIND_LABELS / DEFAULT_GOALS / TOOLS_BY_KIND 与定义一致",
+  TASK_KINDS.every(
+    (kind) =>
+      KIND_LABELS[kind] === TASK_DEFINITIONS[kind].label &&
+      (TASK_DEFINITIONS[kind].defaultGoal === undefined
+        ? DEFAULT_GOALS[kind] === undefined
+        : DEFAULT_GOALS[kind] === TASK_DEFINITIONS[kind].defaultGoal) &&
+      TOOLS_BY_KIND[kind] === TASK_DEFINITIONS[kind].tools,
+  ),
+);
+
+/* ── 1.6 作用域翻译（B0：tag / folderId / docIds / sinceDays 全分支生效） ── */
+
+check(
+  "scopeFilters：空作用域返回空数组（不改变默认范围）",
+  scopeFilters({}).length === 0,
+);
+
+check(
+  "scopeFilters：tag 归一为小写、folderId / docIds / sinceDays 各出一条",
+  (() => {
+    const filters = scopeFilters(
+      { tag: "  ABC ", folderId: "f1", docIds: ["d1", "d2"], sinceDays: 3 },
+      0,
+    );
+    const text = JSON.stringify(filters);
+    return (
+      filters.length === 4 &&
+      text.includes("abc") &&
+      !text.includes("ABC") &&
+      filters.some((f) => f.folderId === "f1") &&
+      filters.some((f) => Array.isArray((f.id as { in?: string[] } | undefined)?.in)) &&
+      filters.some((f) => {
+        const gte = (f.updatedAt as { gte?: Date } | undefined)?.gte;
+        return gte instanceof Date;
+      })
+    );
+  })(),
 );
 
 /* ── 2. 预算表（方案 §9-4 的口径，改这里 = 改全局） ───────────── */

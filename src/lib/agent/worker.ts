@@ -1,5 +1,6 @@
 import { ensureExtensions } from "@/lib/extensions/loader";
 
+import { cleanupAgentProposals } from "./cleanup";
 import { claimNextTask, requeueStaleTasks } from "./queue";
 import { runAgentTask } from "./runner";
 import { startScheduler, stopScheduler } from "./scheduler";
@@ -21,6 +22,8 @@ import { startScheduler, stopScheduler } from "./scheduler";
 
 const POLL_MS = 5_000;
 const LEASE_SWEEP_MS = 60_000;
+/** 提案清理是低频旁路（6 小时一次），不跟着 60s 巡检刷库。 */
+const CLEANUP_SWEEP_MS = 6 * 60 * 60_000;
 
 interface WorkerState {
   stopped: boolean;
@@ -51,12 +54,21 @@ export function stopAgentWorker(): void {
 
 async function loop(state: WorkerState): Promise<void> {
   let lastSweep = 0;
+  let lastCleanup = 0;
   while (!state.stopped) {
     try {
       const now = Date.now();
       if (now - lastSweep >= LEASE_SWEEP_MS) {
         lastSweep = now;
         await requeueStaleTasks(now);
+      }
+      if (now - lastCleanup >= CLEANUP_SWEEP_MS) {
+        lastCleanup = now;
+        try {
+          await cleanupAgentProposals(now);
+        } catch {
+          // 清理是旁路：失败不阻塞抢占（下个周期再试）。
+        }
       }
       // 单循环没有并发，忙集恒空；参数保留给将来"单进程多协程"。
       const task = await claimNextTask(new Set());

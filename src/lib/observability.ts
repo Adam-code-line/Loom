@@ -117,6 +117,8 @@ export type LoomEvent =
   | "agent.proposal.accepted"
   | "agent.proposal.rejected"
   | "agent.proposal.stale"
+  /** 提案留存清理（B0）：超期 pending 转 stale / 历史删除的条数，低频巡检。 */
+  | "agent.proposal.cleaned"
   /** 人工取消（只能撤 queued；running 靠租约回收，方案 §5.2）。 */
   | "agent.task.canceled"
   /** 定时任务真的触发了吗（A3）：自动调度是否在跑的唯一证据。 */
@@ -342,6 +344,7 @@ function defaultLevel(
     case "agent.proposal.created":
     case "agent.proposal.accepted":
     case "agent.proposal.rejected":
+    case "agent.proposal.cleaned":
     case "agent.task.canceled":
     case "agent.schedule.fired":
       return "debug";

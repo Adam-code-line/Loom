@@ -268,7 +268,8 @@ check(
     "../src/lib/context/semantics.ts",
     "../src/lib/context/vector-store.ts",
     "../src/app/api/documents/[id]/semantics/route.ts",
-    "../src/app/api/documents/[id]/related/route.ts",
+    // 相关文档的自愈补嵌已抽到共享模块（B0），守卫跟着搬过去。
+    "../src/lib/documents/related.ts",
   ];
   for (const f of guardFiles) {
     const src = readFileSync(join(import.meta.dirname, f), "utf8");

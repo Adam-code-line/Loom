@@ -2,31 +2,48 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarClock, Inbox, Library, Loader2, Sparkles, Stethoscope } from "lucide-react";
+import {
+  CalendarClock,
+  Inbox,
+  Library,
+  Loader2,
+  Sparkles,
+  Stethoscope,
+  type LucideIcon,
+} from "lucide-react";
+
+import { TASK_DEFINITIONS, type TaskDefinition } from "@/lib/agent/definitions";
+import type { TaskKind } from "@/lib/agent/types";
 
 /**
  * 任务下发面板（任务台顶部）。
  *
- * 四个入口：
- *   - **模板卡**（收件箱整理 / 文档体检 / 今日上下文 / 编译主题页）：一键建任务，不需要写目标——
- *     kind 自带默认目标（lib/agent/types 的 DEFAULT_GOALS，偏好不写进前端）；
- *   - **自定义目标**：custom 只带只读工具（查文档），面板上如实说明，
- *     不让人期待"它能替你改库"。
+ * 模板卡由**任务定义注册表**驱动（B0）：新增一个 kind 只要在 definitions.ts
+ * 注册，卡片就自动出现——不再需要在这里手写一遍标题与说明。
+ * custom 仍走自由输入（它没有默认目标、只带只读工具）。
  *
  * 建完任务 router.refresh()：任务行会出现在"进行中"，worker（dev 内嵌）随后接活。
  */
+
+const ICONS: Record<TaskKind, LucideIcon> = {
+  inbox_triage: Inbox,
+  lint_audit: Stethoscope,
+  daily_brief: CalendarClock,
+  wiki_compile: Library,
+  custom: Sparkles,
+};
+
+const TEMPLATES: TaskDefinition[] = (Object.keys(TASK_DEFINITIONS) as TaskKind[])
+  .map((kind) => TASK_DEFINITIONS[kind])
+  .filter((definition) => definition.card !== null);
+
 export function TaskComposer({ inboxCount }: { inboxCount: number }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<
-    "inbox_triage" | "lint_audit" | "daily_brief" | "wiki_compile" | "custom" | null
-  >(null);
+  const [busy, setBusy] = useState<TaskKind | null>(null);
   const [goal, setGoal] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  async function submit(
-    kind: "inbox_triage" | "lint_audit" | "daily_brief" | "wiki_compile" | "custom",
-    text?: string,
-  ) {
+  async function submit(kind: TaskKind, text?: string) {
     setBusy(kind);
     setError(null);
     try {
@@ -48,80 +65,37 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
 
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <button
-        type="button"
-        disabled={busy !== null || inboxCount === 0}
-        onClick={() => void submit("inbox_triage")}
-        className="group flex items-start gap-3 rounded-2xl border border-foreground/10 bg-card px-4 py-4 text-left shadow-panel transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        <Inbox className="mt-0.5 size-4 shrink-0 text-brand" />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-            整理收件箱
-            {busy === "inbox_triage" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-          </span>
-          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-            {inboxCount > 0
+      {TEMPLATES.map((definition) => {
+        const Icon = ICONS[definition.kind];
+        const disabled =
+          busy !== null || (definition.kind === "inbox_triage" && inboxCount === 0);
+        const description =
+          definition.kind === "inbox_triage"
+            ? inboxCount > 0
               ? `为 ${inboxCount} 份草稿建议标签与目录，必要时提出归并；全部以提案形式等你签收。`
-              : "收件箱里还没有草稿——先去对话里把一条回答「存为文档」。"}
-          </span>
-        </span>
-      </button>
-
-      <button
-        type="button"
-        disabled={busy !== null}
-        onClick={() => void submit("lint_audit")}
-        className="group flex items-start gap-3 rounded-2xl border border-foreground/10 bg-card px-4 py-4 text-left shadow-panel transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        <Stethoscope className="mt-0.5 size-4 shrink-0 text-brand" />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-            跑一次文档体检
-            {busy === "lint_audit" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-          </span>
-          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-            六类规则全库扫描（孤儿 / 语义 / 引用 / 幽灵双链 / 空壳与重复主题），产出体检报告与修复提案。
-          </span>
-        </span>
-      </button>
-
-      <button
-        type="button"
-        disabled={busy !== null}
-        onClick={() => void submit("daily_brief")}
-        className="group flex items-start gap-3 rounded-2xl border border-foreground/10 bg-card px-4 py-4 text-left shadow-panel transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        <CalendarClock className="mt-0.5 size-4 shrink-0 text-brand" />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-            生成今日上下文
-            {busy === "daily_brief" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-          </span>
-          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-            汇总近两天的文档变更、待签收提案与草稿，产出一篇《今日上下文》；没有新内容就如实说没有。
-          </span>
-        </span>
-      </button>
-
-      <button
-        type="button"
-        disabled={busy !== null}
-        onClick={() => void submit("wiki_compile")}
-        className="group flex items-start gap-3 rounded-2xl border border-foreground/10 bg-card px-4 py-4 text-left shadow-panel transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        <Library className="mt-0.5 size-4 shrink-0 text-brand" />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-            编译主题页
-            {busy === "wiki_compile" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-          </span>
-          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-            把同标签的文档聚成主题簇编译成主题页：已有主题页的并入、没有的新建；每条结论带来源，
-            预算不够就标「部分完成」。
-          </span>
-        </span>
-      </button>
+              : "收件箱里还没有草稿——先去对话里把一条回答「存为文档」。"
+            : definition.card!.description;
+        return (
+          <button
+            key={definition.kind}
+            type="button"
+            disabled={disabled}
+            onClick={() => void submit(definition.kind)}
+            className="group flex items-start gap-3 rounded-2xl border border-foreground/10 bg-card px-4 py-4 text-left shadow-panel transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Icon className="mt-0.5 size-4 shrink-0 text-brand" />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+                {definition.card!.title}
+                {busy === definition.kind ? <Loader2 className="size-3.5 animate-spin" /> : null}
+              </span>
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                {description}
+              </span>
+            </span>
+          </button>
+        );
+      })}
 
       <form
         onSubmit={(e) => {
@@ -140,7 +114,7 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
           onChange={(e) => setGoal(e.target.value)}
           rows={2}
           maxLength={2000}
-          placeholder="描述你想让 Agent 做什么（当前版本只有只读工具：查文档、读文档）"
+          placeholder="描述你想让 Agent 做什么（当前版本只有只读工具：查文档、读文档、检索、相关文档）"
           className="mt-2 w-full resize-none rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60"
         />
         <div className="mt-2 flex items-center justify-between gap-2">

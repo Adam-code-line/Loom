@@ -1,5 +1,13 @@
 import type { ToolExecContext } from "@/lib/extensions/types";
 
+import { DEFAULT_BUDGETS, DEFAULT_GOALS, KIND_LABELS, TOOLS_BY_KIND } from "./definitions";
+
+/**
+ * 任务元数据（中文名 / 默认目标 / 默认预算 / 工具子集）统一由 definitions.ts
+ * 持有——这里是 re-export，兼容既有调用点，也让"新增 kind 只改一处"成立。
+ */
+export { DEFAULT_BUDGETS, DEFAULT_GOALS, KIND_LABELS, TOOLS_BY_KIND };
+
 /**
  * Agent 任务的共享类型与纯函数（docs/Agent编排方案.md §4/§5，A0）。
  *
@@ -39,27 +47,6 @@ export const IMPLEMENTED_KINDS: readonly TaskKind[] = [
 export function isImplementedKind(kind: TaskKind): boolean {
   return IMPLEMENTED_KINDS.includes(kind);
 }
-
-/** kind 的中文名（任务台 / 提示词共用；纯常量，客户端可 import）。 */
-export const KIND_LABELS: Record<TaskKind, string> = {
-  inbox_triage: "收件箱整理",
-  lint_audit: "文档体检",
-  daily_brief: "每日简报",
-  wiki_compile: "主题页编译",
-  custom: "自定义任务",
-};
-
-/** 模板卡的默认目标（任务台只传 kind 时用它；custom 必须自定义目标）。 */
-export const DEFAULT_GOALS: Partial<Record<TaskKind, string>> = {
-  inbox_triage:
-    "整理我的收件箱草稿：为每篇建议标签与目录，必要时提出归并；跨篇重复只在总结里提示，不要自动合并。",
-  lint_audit:
-    "体检我的知识库：按服务端给出的问题清单写一份体检报告，并为高置信问题提出修复提案（标签/目录/正文/双链）。",
-  daily_brief:
-    "生成今天的《今日上下文》：按服务端给出的素材整理最近值得关注的变更、待决问题与建议动作，编不出内容就如实说明。",
-  wiki_compile:
-    "把我知识库里同主题的文档编译成主题页：素材已给出候选主题簇，优先做文档数最多的——已有主题页的并入，没有的新建；每条结论标注来源文档，预算内做不完就如实标部分完成。",
-};
 
 export const TASK_STATUSES = [
   "queued",
@@ -138,15 +125,6 @@ export interface TaskBudget {
   timeoutMs: number;
 }
 
-/** 每 kind 的默认预算（方案 §9-4 的表，改这里就是改全局口径）。 */
-export const DEFAULT_BUDGETS: Record<TaskKind, TaskBudget> = {
-  inbox_triage: { maxDocs: 20, maxSteps: 10, maxTokens: 80_000, timeoutMs: 5 * 60_000 },
-  lint_audit: { maxDocs: 200, maxSteps: 12, maxTokens: 60_000, timeoutMs: 5 * 60_000 },
-  daily_brief: { maxDocs: 30, maxSteps: 12, maxTokens: 80_000, timeoutMs: 8 * 60_000 },
-  wiki_compile: { maxDocs: 20, maxSteps: 24, maxTokens: 150_000, timeoutMs: 15 * 60_000 },
-  custom: { maxDocs: 20, maxSteps: 10, maxTokens: 60_000, timeoutMs: 5 * 60_000 },
-};
-
 /**
  * 解析并合并预算：任务行里的 JSON 覆盖默认值，非法值回退默认。
  * 上限不在这里钳——预算是服务端建任务时定的（A1 的 API 负责校验），
@@ -204,38 +182,7 @@ export interface TaskOutput {
 /* ------------------------------ 工具 ------------------------------ */
 
 /**
- * 每 kind 允许的工具名（工具子集隔离，方案 §六：简报任务拿不到 propose_edit）。
- * 未实现的 kind 没有条目——runner 在入口就拒绝。
- */
-export const TOOLS_BY_KIND: Partial<Record<TaskKind, readonly string[]>> = {
-  custom: ["list_docs", "read_doc", "finish_task"],
-  inbox_triage: [
-    "list_docs",
-    "read_doc",
-    "propose_new_doc",
-    "propose_tags",
-    "propose_move",
-    "finish_task",
-  ],
-  // 体检是"开药"任务：拿到 propose_links；propose_edit 的另一个持有者是 wiki_compile（方案 §六）。
-  lint_audit: [
-    "list_docs",
-    "read_doc",
-    "propose_new_doc",
-    "propose_tags",
-    "propose_move",
-    "propose_links",
-    "propose_edit",
-    "finish_task",
-  ],
-  // 简报只写"今天的上下文"这一篇新文档，不改任何已有文档（方案 §6.3）。
-  daily_brief: ["list_docs", "read_doc", "propose_new_doc", "finish_task"],
-  // 主题页编译（A4）：聚类/大纲在预计算里做完，模型读文档、写主题页——
-  // 已有主题页时用 propose_edit 并入（保留人工结论），否则 propose_new_doc 新建。
-  wiki_compile: ["list_docs", "read_doc", "propose_new_doc", "propose_edit", "finish_task"],
-};
-
-/** 提案 kind 的中文名（任务台 / 文档页提案条共用；纯常量，客户端可 import）。 */
+ * 提案 kind 的中文名（任务台 / 文档页提案条共用；纯常量，客户端可 import）。 */
 export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
   new_doc: "新建文档",
   edit_doc: "编辑建议",

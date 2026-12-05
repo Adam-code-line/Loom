@@ -309,12 +309,14 @@ test("守卫：编辑面里 Loom 块只读——不得挂 BlockEditPanel（双�
   // 实测反复丢数据（diff 误当全量、data/raw 漂移、updateBlock DOM 竞态）。
   // B 档拍板：编辑面只读，配置修改走源码模式 / AI 重新生成。
   // 只查 import 与 JSX 标签（注释里提到这个名字不算）。
-  const src = readFileSync(
-    join(import.meta.dirname, "../src/components/docs/BlockNoteDocEditor.tsx"),
-    "utf8",
+  // B2 解耦后 Loom 块渲染在 blocknote-schema.tsx，两个文件都要守。
+  const sources = ["BlockNoteDocEditor.tsx", "blocknote-schema.tsx"].map((file) =>
+    readFileSync(join(import.meta.dirname, `../src/components/docs/${file}`), "utf8"),
   );
-  expect(src).not.toContain('from "@/components/render/BlockEditPanel"');
-  expect(src).not.toContain("<BlockEditPanel");
+  for (const src of sources) {
+    expect(src).not.toContain('from "@/components/render/BlockEditPanel"');
+    expect(src).not.toContain("<BlockEditPanel");
+  }
 });
 
 test("外部 patch 段落（结构不变）→ 逐块 updateBlock，不整体重建 Loom 块", async () => {

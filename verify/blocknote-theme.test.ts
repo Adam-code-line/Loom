@@ -66,8 +66,9 @@ const wideTable = /\.blocknote-doc[^{]*\.ProseMirror\s+table\s*\{/.test(withoutC
 check("BN 表格规则不以宽选择器 .ProseMirror table 书写", !wideTable);
 check(
   "Loom 块根容器带 min-w-0（flex 收缩）",
+  // B2 解耦后 Loom 块渲染迁到 blocknote-schema.tsx。
   readFileSync(
-    join(import.meta.dirname, "../src/components/docs/BlockNoteDocEditor.tsx"),
+    join(import.meta.dirname, "../src/components/docs/blocknote-schema.tsx"),
     "utf8",
   ).includes("group/loomblock relative w-full min-w-0"),
 );

@@ -68,6 +68,8 @@ export interface BlockNoteDocEditorProps {
   onOpenComments?: () => void;
   /** 选中一段正文后的评论入口（C1）：把锚点草稿交给 DocEditor 开面板。 */
   onSelectionComment?: (draft: CommentAnchorDraft) => void;
+  /** 右栏展开时隐藏页边悬停钮，避免与右栏叠在一起（见 DocEditor 注释）。 */
+  showMarginActions?: boolean;
 }
 
 export function BlockNoteDocEditor({
@@ -83,6 +85,7 @@ export function BlockNoteDocEditor({
   inlineComments,
   onOpenComments,
   onSelectionComment,
+  showMarginActions = true,
 }: BlockNoteDocEditorProps) {
   const { resolvedTheme } = useTheme();
 
@@ -203,7 +206,7 @@ export function BlockNoteDocEditor({
           )}
         </button>
       ) : null}
-      {quickComment && canComment && !quickComposer ? (
+      {quickComment && canComment && !quickComposer && showMarginActions ? (
         <button
           ref={btnRef}
           type="button"

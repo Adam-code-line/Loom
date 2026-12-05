@@ -59,12 +59,12 @@ export function DocRail({
 
   const shell =
     variant === "drawer"
-      ? "flex h-full min-h-0 flex-col bg-card p-3"
-      : "rounded-xl border border-foreground/[0.08] bg-card/60 p-3 print:hidden";
+      ? "flex h-full min-h-0 flex-col bg-card"
+      : "flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-foreground/[0.08] bg-card/60 print:hidden";
 
   return (
     <section className={shell} aria-label="文档侧栏">
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 border-b border-foreground/[0.06] px-3 py-2">
         <div
           role="tablist"
           aria-label="文档侧栏视图"
@@ -113,7 +113,7 @@ export function DocRail({
           id={panelId("comments")}
           role="tabpanel"
           aria-labelledby={tabId("comments")}
-          className={variant === "drawer" ? "mt-2 flex min-h-0 flex-1 flex-col" : "mt-2"}
+          className="flex min-h-0 flex-1 flex-col"
         >
           <DocComments {...commentProps} variant={variant} embedded />
         </div>
@@ -122,7 +122,7 @@ export function DocRail({
           id={panelId("outline")}
           role="tabpanel"
           aria-labelledby={tabId("outline")}
-          className="mt-2 min-h-0 flex-1 overflow-y-auto pr-1"
+          className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-2"
         >
           <DocOutline items={outline} signature={outlineSignature} />
         </div>

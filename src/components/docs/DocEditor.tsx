@@ -286,6 +286,15 @@ export function DocEditor({
   });
 
   /**
+   * 右栏展开时收起"页边旁注"（块右侧的淡显评论行 / 悬停评论钮）。
+   *
+   * 页边旁注是 `left-full` 定位在正文列右侧的，而右栏就在正文列右边——
+   * 两者会叠在一起，旁注还会盖住右栏里的评论卡片（用户看到的"侧栏遮挡
+   * 评论"）。打开右栏 = 已经在看全量评论，页边旁注本来也冗余。
+   */
+  const hideMarginComments = isXl && commentsOpen;
+
+  /**
    * 抽屉关闭后把焦点还给右缘拉手（§13.4）。键盘 / 读屏用户关闭浮层后
    * 不应丢失位置；Radix 的默认 focus restore 依赖"打开时元素已获焦"，
    * Safari 点击按钮不聚焦，所以这里显式接管。等一帧让遮罩卸载完，
@@ -573,7 +582,8 @@ export function DocEditor({
           spanRaws={spanRaws}
           mentionOptions={commentsData.mentionOptions}
           postComment={postQuickComment}
-          inlineComments={inlineBySeq}
+          inlineComments={hideMarginComments ? undefined : inlineBySeq}
+          showMarginActions={!hideMarginComments}
           onOpenComments={() => openComments(null)}
           onSelectionComment={openCommentsWithDraft}
         />
@@ -591,7 +601,7 @@ export function DocEditor({
                 readOnly={readOnly}
                 canComment={canComment}
                 onComment={canComment ? () => openComments(index) : undefined}
-                inlineComments={inlineBySeq.get(index)}
+                inlineComments={hideMarginComments ? undefined : inlineBySeq.get(index)}
                 onOpenComments={canComment ? () => openComments(index) : undefined}
                 onDelete={() => removeBlock(block.id)}
                 onPatch={(blockId, props) => {
@@ -651,7 +661,10 @@ export function DocEditor({
                 </span>
               ) : null}
             </button>
-            <div className="xl:sticky xl:top-20 xl:max-h-[calc(100vh-6.5rem)] xl:overflow-y-auto">
+            {/* 右栏是定高 flex：头（tab）固定、列表自己滚、发表区吸底。
+                不给外层 overflow-y-auto——那会把"列表滚动 + 输入吸底"退化成
+                整栏一起滚，用户回看长列表时输入框会跟着跑掉。 */}
+            <div className="xl:sticky xl:top-20 xl:flex xl:h-[calc(100vh-6.5rem)] xl:min-h-0 xl:flex-col">
               <DocRail
                 variant="rail"
                 tab={railTab}

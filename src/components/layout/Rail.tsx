@@ -10,6 +10,7 @@ import {
   Search,
   Settings,
   SquarePen,
+  Sun,
 } from "lucide-react";
 
 import { HeaderUserArea } from "@/components/auth/HeaderUserArea";
@@ -26,6 +27,12 @@ import { cn } from "@/lib/utils";
  */
 
 const RAIL_ITEMS = [
+  {
+    href: "/today",
+    label: "今天",
+    icon: Sun,
+    active: (p: string) => p === "/today",
+  },
   {
     href: "/c/new",
     label: "对话",

@@ -6,6 +6,7 @@ import {
   registryStats,
 } from "@/lib/extensions/registry";
 import { registerWikiTool } from "@/lib/wiki/wiki-tool";
+import { registerAgentTool } from "@/lib/agent/chat-tool";
 
 /**
  * GET /api/extensions
@@ -26,6 +27,8 @@ export async function GET(): Promise<Response> {
   ensureExtensions();
   // wiki_upsert（智库 P1）：服务端写库工具，注册点与 /api/chat 同一守卫，幂等。
   registerWikiTool();
+  // dispatch_task（B1）：对话 → 任务层，注册点与 /api/chat 同一守卫，幂等。
+  registerAgentTool();
 
   return Response.json({
     capabilities: listCapabilities(),

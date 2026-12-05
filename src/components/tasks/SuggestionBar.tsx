@@ -13,7 +13,7 @@ import { ArrowRight, Lightbulb, Loader2 } from "lucide-react";
  */
 
 export interface TaskSuggestion {
-  kind: "inbox_triage" | "lint_audit" | "wiki_compile";
+  kind: "inbox_triage" | "lint_audit" | "daily_brief" | "wiki_compile";
   label: string;
   hint: string;
 }

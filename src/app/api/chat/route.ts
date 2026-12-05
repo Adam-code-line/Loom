@@ -17,6 +17,7 @@ import {
 import { ensureTurnStore } from "@/lib/observability-node";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
 import { registerWikiTool } from "@/lib/wiki/wiki-tool";
+import { registerAgentTool } from "@/lib/agent/chat-tool";
 import {
   applyImageContext,
   estimateImageBytes,
@@ -159,6 +160,8 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
   // wiki_upsert（智库 P1）是服务端写库工具，独立注册避免 prisma 进客户端 bundle；
   // 模块级守卫保证幂等（本路由模块实例可能被 HMR 重建，重复调用无害）。
   registerWikiTool();
+  // dispatch_task（B1）：对话 → 任务层的桥。同为服务端写库工具，注册口径一致。
+  registerAgentTool();
   const provider = getProvider(params.providerId);
   if (!provider) {
     return Response.json(

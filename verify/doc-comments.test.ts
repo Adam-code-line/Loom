@@ -206,6 +206,21 @@ check(
   actSrc.includes("void maybeSendDigestEmail(input.targetId)") && actSrc.includes('"mention" || input.type === "comment"'),
 );
 
+/* ── 3.8 移动端抽屉细节（§13.4） ─────────────────────────────── */
+const commentsUiSrc = readFileSync("src/components/docs/DocComments.tsx", "utf8");
+check(
+  "抽屉列表独立滚动、发表区吸底（列表滚、输入框不动）",
+  commentsUiSrc.includes('variant === "drawer"') &&
+    commentsUiSrc.includes("flex-1 min-h-0 overflow-y-auto") &&
+    commentsUiSrc.indexOf("const composer") < commentsUiSrc.indexOf('variant === "drawer"'),
+);
+check(
+  "关闭抽屉后焦点回到右缘拉手",
+  editorSrc2.includes("commentTabRef") &&
+    editorSrc2.includes("closeCommentDrawer") &&
+    editorSrc2.includes("commentTabRef.current?.focus()"),
+);
+
 /* ── 4. 表与迁移 ─────────────────────────────────────────────── */
 check("schema 有 DocumentComment / DocumentActivity / Revision.authorId", (() => {
   const schema = readFileSync("prisma/schema.prisma", "utf8");

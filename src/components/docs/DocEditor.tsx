@@ -240,6 +240,18 @@ export function DocEditor({
     inlineBySeq,
   } = useDocCommentsController({ docId, canViewComments, spanKinds, spanHashes, spanRaws });
 
+  /**
+   * 抽屉关闭后把焦点还给右缘拉手（§13.4）。键盘 / 读屏用户关闭浮层后
+   * 不应丢失位置；Radix 的默认 focus restore 依赖"打开时元素已获焦"，
+   * Safari 点击按钮不聚焦，所以这里显式接管。等一帧让遮罩卸载完，
+   * 避免被 Radix 的焦点管理覆盖。
+   */
+  const commentTabRef = useRef<HTMLButtonElement>(null);
+  const closeCommentDrawer = useCallback(() => {
+    setCommentsOpenPersist(false);
+    window.setTimeout(() => commentTabRef.current?.focus(), 0);
+  }, [setCommentsOpenPersist]);
+
   function insertBelow(blockId: string, entry: InsertableBlock) {
     pendingInsertRef.current = {
       afterId: blockId,
@@ -519,6 +531,7 @@ export function DocEditor({
           吸附拉手接管。 */}
       {canViewComments && !commentsOpen ? (
         <button
+          ref={commentTabRef}
           type="button"
           onClick={() => setCommentsOpenPersist(true)}
           aria-expanded={false}
@@ -541,7 +554,13 @@ export function DocEditor({
       {/* <xl：评论走右侧抽屉（与历史同款几何），不把正文往下推。
           只在窄屏挂载——宽屏只有右栏一套，杜绝"遮罩在、内容不在"的空浮层。 */}
       {!isXl && commentsOpen && canViewComments ? (
-        <Dialog open onOpenChange={(open) => setCommentsOpenPersist(open)}>
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (open) setCommentsOpenPersist(true);
+            else closeCommentDrawer();
+          }}
+        >
           <DialogContent
             hideClose
             aria-label="文档评论"
@@ -559,7 +578,7 @@ export function DocEditor({
               onDraftAnchorConsumed={consumeDraftAnchor}
               data={commentsData}
               variant="drawer"
-              onClose={() => setCommentsOpenPersist(false)}
+              onClose={closeCommentDrawer}
             />
           </DialogContent>
         </Dialog>

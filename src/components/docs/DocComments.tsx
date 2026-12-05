@@ -596,34 +596,9 @@ export function DocComments({
         ? "rounded-xl border border-foreground/[0.08] bg-card/60 p-3 print:hidden"
         : "flex h-full min-h-0 flex-col bg-card p-3";
 
-  return (
-    <section className={containerClass} aria-label="文档评论">
-      <div className="flex items-center gap-2 text-2xs text-muted-foreground">
-        <MessageSquare className="size-3 text-brand" />
-        <span>评论</span>
-        <span className="text-muted-foreground/70">
-          {items.filter((c) => !c.resolved).length} 条未解决
-        </span>
-        {onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭评论"
-            className="ml-auto rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
-          >
-            <X className="size-3.5" />
-          </button>
-        ) : null}
-      </div>
-
-      <div
-        className={
-          variant === "drawer" ? "mt-2 flex-1 min-h-0 overflow-y-auto pr-1" : "mt-2"
-        }
-      >
-        {/* 发表区：comment 档以上才有输入；view 是纯阅读。 */}
-        {canComment ? (
-          <div>
+  /** 发表区：comment 档以上才有输入；view 是纯阅读。 */
+  const composer = canComment ? (
+    <div>
             <MentionTextarea
               value={draft}
               onChange={setDraft}
@@ -701,47 +676,88 @@ export function DocComments({
                 发送
               </button>
             </div>
-          </div>
+    </div>
+  ) : null;
+
+  const list = (
+    <>
+      {error ? <p className="mt-2 text-2xs text-destructive">{error}</p> : null}
+
+      {/* 列表 */}
+      {loading ? (
+        <p className="mt-3 flex items-center gap-1.5 text-2xs text-muted-foreground">
+          <Loader2 className="size-3 animate-spin" /> 加载中…
+        </p>
+      ) : items.length === 0 ? (
+        <p className="mt-3 text-2xs text-muted-foreground">还没有评论。</p>
+      ) : (
+        <>
+          <ul className="mt-3 space-y-2">
+            {threads.unresolved.map((item) => renderComment(item, indexOf(item)))}
+          </ul>
+          {threads.unresolved.length === 0 ? (
+            <p className="mt-3 text-2xs text-muted-foreground">没有未解决的评论。</p>
+          ) : null}
+
+          {threads.resolved.length > 0 ? (
+            <div className="mt-3 border-t border-foreground/[0.06] pt-2">
+              <button
+                type="button"
+                onClick={() => setShowResolved((v) => !v)}
+                aria-expanded={showResolved}
+                className="text-2xs text-muted-foreground transition hover:text-foreground"
+              >
+                已解决 {threads.resolved.length} 条 · {showResolved ? "收起" : "展开"}
+              </button>
+              {showResolved ? (
+                <ul className="mt-2 space-y-2 opacity-80">
+                  {threads.resolved.map((item) => renderComment(item, indexOf(item)))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      )}
+    </>
+  );
+
+  return (
+    <section className={containerClass} aria-label="文档评论">
+      <div className="flex items-center gap-2 text-2xs text-muted-foreground">
+        <MessageSquare className="size-3 text-brand" />
+        <span>评论</span>
+        <span className="text-muted-foreground/70">
+          {items.filter((c) => !c.resolved).length} 条未解决
+        </span>
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭评论"
+            className="ml-auto rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
         ) : null}
-
-        {error ? <p className="mt-2 text-2xs text-destructive">{error}</p> : null}
-
-        {/* 列表 */}
-        {loading ? (
-          <p className="mt-3 flex items-center gap-1.5 text-2xs text-muted-foreground">
-            <Loader2 className="size-3 animate-spin" /> 加载中…
-          </p>
-        ) : items.length === 0 ? (
-          <p className="mt-3 text-2xs text-muted-foreground">还没有评论。</p>
-        ) : (
-          <>
-            <ul className="mt-3 space-y-2">
-              {threads.unresolved.map((item) => renderComment(item, indexOf(item)))}
-            </ul>
-            {threads.unresolved.length === 0 ? (
-              <p className="mt-3 text-2xs text-muted-foreground">没有未解决的评论。</p>
-            ) : null}
-
-            {threads.resolved.length > 0 ? (
-              <div className="mt-3 border-t border-foreground/[0.06] pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowResolved((v) => !v)}
-                  aria-expanded={showResolved}
-                  className="text-2xs text-muted-foreground transition hover:text-foreground"
-                >
-                  已解决 {threads.resolved.length} 条 · {showResolved ? "收起" : "展开"}
-                </button>
-                {showResolved ? (
-                  <ul className="mt-2 space-y-2 opacity-80">
-                    {threads.resolved.map((item) => renderComment(item, indexOf(item)))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-          </>
-        )}
       </div>
+
+      {/* 窄屏抽屉：列表自己滚，发表区吸在抽屉底部（§13.4）。
+          长列表里找发送按钮是移动端最常见的挫败点。 */}
+      {variant === "drawer" ? (
+        <>
+          <div className="mt-2 flex-1 min-h-0 overflow-y-auto pr-1">{list}</div>
+          {composer ? (
+            <div className="mt-2 shrink-0 border-t border-foreground/[0.08] pt-2">
+              {composer}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <div className="mt-2">
+          {composer}
+          {list}
+        </div>
+      )}
     </section>
   );
 }

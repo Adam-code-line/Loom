@@ -242,3 +242,39 @@
 5. **custom 任务的定位**：继续只读，还是允许它产出提案 / 简报（为了自定义定时任务）？
 6. **任务注册表**：是否同意把 kind 元数据收敛成注册表结构（改动面较大，但一次到位）？
 7. **清理策略**：提案默认保留期 30 天是否符合预期？过期是删除还是归档？
+
+---
+
+## 十、实施进度（截至 2026-12-06）
+
+> 按「分批提交、最后统一审查」执行。每批均通过 `npx tsc --noEmit` 与相关 vitest；
+> `pnpm verify` 全量 1379+ 通过，仅 `verify/observability.test.ts` 的 pino-pretty 用例
+> 偶发受 worker 资源竞争影响（单跑通过），非本次改动引入。
+
+### 已完成
+
+| 批次 | 提交 | 内容 |
+| --- | --- | --- |
+| **B0 地基** | `refactor(agent): B0 ...` | 任务定义注册表 `definitions.ts`（label/目标/玩法/工具/预算/卡片收敛一处）；`search_docs` / `get_related` 工具（抽出 `documents/related.ts` 复用）；`scope.ts` 让 tag/folderId/docIds/sinceDays 在所有 precompute 生效；`cleanup.ts` 提案留存清理挂 worker 低频巡检；precompute 从 runner 抽出；注册表/作用域回归测试 |
+| **B1 入口** | `feat(agent): B1 ...` | `dispatch_task` 聊天工具（服务端注册，不进任务工具面）；`/today` 登录首页（今日上下文 + 待签收 + 建议动作 + 库状态）；左轨「今天」入口；`QuickDispatch` |
+| **B2 审阅与质量** | `feat(agent): B2 ...` | 就地编辑后接受（new_doc/edit_doc，记录 `editedAtReview`）；new_doc 全文 / edit 完整 diff；`/tasks/[id]` 任务详情；`/tasks` 任务优先工作台 + 按任务分组；结构化拒绝原因 `rejectReason`；近 30 天质量指标；stale 一键重跑 + 失效提案清理；`AgentProposal` 增量字段（已用 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` 落地，未执行会丢 pgvector 列的 `db push`） |
+| **B3 能力扩展** | `feat(agent): B3 ...` | merge 提案端到端（`propose_merge` / 签收 / 审阅展示，保留来源不删原文）；custom 允许产出提案；文档页内联 Agent（体检这篇/补双链/生成摘要）；`/tasks` 主题页过期信号（来源比主题页新 → 建议重编译） |
+
+### 待完成（下次继续）
+
+**B4 架构收尾**
+1. 确定性步骤 + LLM 步骤流水线：体检报告骨架、简报空态可先由代码生成，LLM 只写总评/建议（可支持无工具模型）。
+2. 轻量 signal 层：写路径产 signal（inbox 达阈值 / 共享文档新评论 / 主题页过期 / 提案积压），`/today` 与任务台消费；零新依赖。
+3. 多实例 `FOR UPDATE SKIP LOCKED` 开关（`claimNextTask` 预留，默认关）。
+4. `AgentTask` 小补字段：`attempts`（自动重试一次）/ `priority` / `leaseOwner`（多 worker 诊断）——增量列，风险低。
+
+**B3 中暂缓的两项**
+5. **custom 定时任务**：当前 `scheduler.ts` 只支持 `daily_brief` / `lint_audit` 两种固定周期；要做"每周一给我 X 主题周报"需要新增 `AgentSchedule` 模型（ownerId + kind + goal + scope + cron/周期 + enabled）+ 任务台配置 UI + 调度 tick 读取。工作量与 B2 相当，未在本次硬塞。
+6. **用户偏好注入**：简报长度、标签语言、语气、是否建议移动等偏好需要持久化（表或现有 settings）并注入任务提示词；需要一个最小设置入口。
+
+### 实现口径备忘（续做时遵守）
+
+- 新增任务类型：只在 `definitions.ts` 注册一个对象 + 在 `precompute.ts` 补一条分支。
+- 新增提案类型：`types.ts` 的 `PROPOSAL_KINDS` + `proposals.ts` 的 schema/parse + `review.ts` 签收分支 + `views.ts` 审阅视图 + `ProposalReview` 渲染。
+- DB 增量字段：**不要** `pnpm db:push`（会尝试删除 pgvector 列 `embeddingVec`），用 `prisma db execute` 执行 `ADD COLUMN IF NOT EXISTS`，再 `db:generate`。
+- 提交时显式 `git add` 本批文件；仓库有 4 个「幽灵 M」（schema 以外：`globals.css`、`blocknote-serialize.ts`、`doc-comments.test.ts`）不要提交。

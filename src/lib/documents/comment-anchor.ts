@@ -54,6 +54,22 @@ export interface CommentAnchor {
   end?: number;
 }
 
+/**
+ * 发表前的锚点草稿：seq 为空 = 整篇评论；带 quote/start/end = 选区评论。
+ *
+ * 与 `CommentAnchor` 的区别：这里没有 kind/hash（发表时才从当前块序列取，
+ * 避免 UI 层各自拼三元组拼出自相矛盾的锚点）。
+ */
+export interface CommentAnchorDraft {
+  seq: number | null;
+  hint?: string;
+  quote?: string;
+  prefix?: string;
+  suffix?: string;
+  start?: number;
+  end?: number;
+}
+
 /** 锚点解析结果：located=原位 / moved=全文对位成功 / lost=失配降级。 */
 export type AnchorResolution =
   | { status: "located"; seq: number }

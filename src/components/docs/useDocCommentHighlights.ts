@@ -1,0 +1,126 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { locateQuoteRange, resolveAnchor } from "@/lib/documents/comment-anchor";
+import { buildTextIndex, rangeFromOffsets } from "@/lib/documents/text-range";
+
+import { blockElements, scrollToBlock } from "./block-scroll";
+import type { CommentItem } from "./DocComments";
+
+/**
+ * 评论引文高亮（C1）：把未解决评论的 quote 在正文里标出来。
+ *
+ * 用 **CSS Custom Highlight API** 而不是插入 `<mark>`：正文是 React /
+ * ProseMirror 管理的 DOM，手动包节点会被下一次渲染抹掉（甚至拆坏编辑器）。
+ * Highlight 只登记 Range，不改变 DOM 结构，天然与两套渲染面共存。
+ *
+ * 浏览器不支持时静默降级：不画高亮，但"点评论 → 滚到块"仍然可用——
+ * 高亮是增强，不是定位的前提。
+ */
+
+const COMMENT_HIGHLIGHT = "doc-comment";
+const FOCUS_HIGHLIGHT = "doc-comment-focus";
+
+interface HighlightRegistryLike {
+  set(name: string, highlight: unknown): void;
+  delete(name: string): boolean;
+}
+
+function registry(): HighlightRegistryLike | null {
+  if (typeof CSS === "undefined") return null;
+  return (CSS as unknown as { highlights?: HighlightRegistryLike }).highlights ?? null;
+}
+
+function supportsHighlight(): boolean {
+  return typeof Highlight !== "undefined" && registry() !== null;
+}
+
+function paint(name: string, ranges: Range[]): void {
+  const reg = registry();
+  if (!reg || typeof Highlight === "undefined") return;
+  if (ranges.length === 0) {
+    reg.delete(name);
+    return;
+  }
+  reg.set(name, new Highlight(...ranges));
+}
+
+export function useDocCommentHighlights({
+  items,
+  spanHashes,
+  spanRaws,
+  layoutKey,
+}: {
+  items: CommentItem[];
+  spanHashes: string[];
+  spanRaws: string[];
+  /** 布局版本（右栏开合等）：变化时重测 Range。 */
+  layoutKey?: string;
+}) {
+  const rangesRef = useRef(new Map<string, Range>());
+  const seqsRef = useRef(new Map<string, number>());
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const ranges = new Map<string, Range>();
+    const seqs = new Map<string, number>();
+    const list: Range[] = [];
+
+    const elements = blockElements();
+    for (const item of items) {
+      if (item.resolved || !item.anchor?.quote) continue;
+      const resolved = resolveAnchor(item.anchor, spanHashes, spanRaws);
+      if (resolved.status === "lost") continue;
+      seqs.set(item.id, resolved.seq);
+      const element = elements[resolved.seq];
+      if (!element) continue;
+      const index = buildTextIndex(element);
+      const hit = locateQuoteRange(index.text, item.anchor);
+      if (!hit) continue;
+      const range = rangeFromOffsets(index, hit.start, hit.end);
+      if (!range) continue;
+      ranges.set(item.id, range);
+      list.push(range);
+    }
+
+    rangesRef.current = ranges;
+    seqsRef.current = seqs;
+    paint(COMMENT_HIGHLIGHT, list);
+  }, [items, spanHashes, spanRaws, layoutKey, tick]);
+
+  // 视口尺寸变化（窗口缩放 / 侧栏开合改变正文宽度）后 Range 的矩形会变，
+  // 重新测量一次；不重算也没有错误，只是高亮框可能暂时盖偏。
+  useEffect(() => {
+    const onResize = () => setTick((value) => value + 1);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      const reg = registry();
+      reg?.delete(COMMENT_HIGHLIGHT);
+      reg?.delete(FOCUS_HIGHLIGHT);
+    };
+  }, []);
+
+  /** 点评论卡片/引文：滚到那句话并短暂加强高亮；对不上就退回滚块。 */
+  const locate = useCallback((commentId: string) => {
+    const range = rangesRef.current.get(commentId);
+    if (!range) {
+      const seq = seqsRef.current.get(commentId);
+      if (seq !== undefined) scrollToBlock(seq);
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    window.scrollTo({
+      top: Math.max(0, rect.top + window.scrollY - window.innerHeight / 2 + rect.height / 2),
+      behavior: "smooth",
+    });
+    if (!supportsHighlight()) return;
+    paint(FOCUS_HIGHLIGHT, [range.cloneRange()]);
+    window.setTimeout(() => {
+      registry()?.delete(FOCUS_HIGHLIGHT);
+    }, 1400);
+  }, []);
+
+  return { locate, supportsHighlight: supportsHighlight() };
+}

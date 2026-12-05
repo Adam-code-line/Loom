@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { ListTree, MessageSquare, X } from "lucide-react";
 
+import type { CommentAnchorDraft } from "@/lib/documents/comment-anchor";
 import type { OutlineItem } from "@/lib/documents/outline";
 
 import { DocComments, type DocCommentsData } from "./DocComments";
@@ -44,9 +45,10 @@ export function DocRail({
     spanKinds: string[];
     currentHashes: string[];
     spanRaws: string[];
-    draftAnchorSeq: number | null;
+    draftAnchor: CommentAnchorDraft | null;
     onDraftAnchorConsumed: () => void;
     data: DocCommentsData;
+    onLocate?: (commentId: string) => void;
   };
 }) {
   const id = useId();

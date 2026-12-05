@@ -6,6 +6,7 @@ import {
   contextForAnchor,
   excerptForAnchor,
   resolveAnchor,
+  type CommentAnchorDraft,
 } from "@/lib/documents/comment-anchor";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 
@@ -43,9 +44,9 @@ export function useDocCommentsController({
   spanHashes: string[];
   spanRaws: string[];
 }) {
-  /** 评论面板开关 + "从第 N 块进面板"的预填锚点（null = 整篇评论）。 */
+  /** 评论面板开关 + 发表时的锚点草稿（null = 整篇评论）。 */
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [draftAnchorSeq, setDraftAnchorSeq] = useState<number | null>(null);
+  const [draftAnchor, setDraftAnchor] = useState<CommentAnchorDraft | null>(null);
 
   /**
    * 是否为 xl（≥1280）。评论面板**按断点只挂载一套**：宽屏右栏、窄屏抽屉。
@@ -80,16 +81,21 @@ export function useDocCommentsController({
     [isXl],
   );
 
-  const commentBlock = useCallback(
-    (seq: number | null) => {
+  const commentAnchor = useCallback(
+    (draft: CommentAnchorDraft) => {
       setCommentsOpenPersist(true);
-      setDraftAnchorSeq(seq);
+      setDraftAnchor(draft);
     },
     [setCommentsOpenPersist],
   );
 
+  const commentBlock = useCallback(
+    (seq: number | null) => commentAnchor({ seq }),
+    [commentAnchor],
+  );
+
   /** 面板消费掉预填锚点后回调置空（hooks 规矩：稳定引用）。 */
-  const consumeDraftAnchor = useCallback(() => setDraftAnchorSeq(null), []);
+  const consumeDraftAnchor = useCallback(() => setDraftAnchor(null), []);
 
   // 评论数据源：面板与块旁淡显行共用（能看文档就能看评论，恒拉取）。
   const commentsData = useDocComments(docId, canViewComments);
@@ -176,8 +182,9 @@ export function useDocCommentsController({
 
   return {
     commentsOpen,
-    draftAnchorSeq,
+    draftAnchor,
     isXl,
+    commentAnchor,
     commentBlock,
     consumeDraftAnchor,
     setCommentsOpenPersist,

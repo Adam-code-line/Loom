@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { Check, Copy, MessageSquare } from "lucide-react";
 import { SuggestionMenuController } from "@blocknote/react";
 // BlockNoteView（带 Mantine ComponentsContext 的成品壳）在 mantine 包里。
@@ -9,6 +9,14 @@ import "@blocknote/core/fonts/inter.css";
 import "@blocknote/mantine/style.css";
 import { useTheme } from "next-themes";
 
+import {
+  anchorFieldsForSelection,
+  blockHintFor,
+  matchSpanSeqForBlock,
+  type CommentAnchorDraft,
+} from "@/lib/documents/comment-anchor";
+import { bnBlocksToDoc, getDocEditor, type DocBlockNode } from "@/lib/documents/blocknote-serialize";
+
 import { buildSlashItems, buildWikiLinkItems } from "./blocknote-menu";
 import { useBnAnnotations, type BnInlineItems } from "./useBnAnnotations";
 import { useBnCodeLines } from "./useBnCodeLines";
@@ -16,6 +24,8 @@ import { useBnFind } from "./useBnFind";
 import { useBnSync } from "./useBnSync";
 import { DocFindBar } from "./DocFindBar";
 import { QuickCommentPopover } from "./QuickCommentPopover";
+import { SelectionCommentButton } from "./SelectionCommentButton";
+import { useDomSelectionComment, type DomSelectionTarget } from "./useDomSelectionComment";
 
 /**
  * BlockNote 编辑面（编辑器升级方案 P2，主编辑路径）。
@@ -56,6 +66,8 @@ export interface BlockNoteDocEditorProps {
   inlineComments?: Map<number, BnInlineItems>;
   /** 点击块旁评论行 → 打开底部评论面板看全量。 */
   onOpenComments?: () => void;
+  /** 选中一段正文后的评论入口（C1）：把锚点草稿交给 DocEditor 开面板。 */
+  onSelectionComment?: (draft: CommentAnchorDraft) => void;
 }
 
 export function BlockNoteDocEditor({
@@ -70,6 +82,7 @@ export function BlockNoteDocEditor({
   postComment,
   inlineComments,
   onOpenComments,
+  onSelectionComment,
 }: BlockNoteDocEditorProps) {
   const { resolvedTheme } = useTheme();
 
@@ -107,6 +120,36 @@ export function BlockNoteDocEditor({
     spanRaws,
     inlineComments,
   });
+
+  /**
+   * 选区评论（C1）：选中一段文字 → 浮出「评论」→ 把引文 + 偏移交给
+   * DocEditor 打开面板。seq 由块还原出的 markdown 对位回 span 序列得到，
+   * 对不上就传 null（整篇评论），不硬猜。
+   */
+  const { target: selectionTarget, clear: clearSelection } = useDomSelectionComment({
+    rootRef: wrapRef,
+    enabled: Boolean(canComment && onSelectionComment),
+  });
+  const pickSelection = useCallback(
+    (target: DomSelectionTarget) => {
+      const block = editor.getBlock(target.blockId) as unknown as DocBlockNode | undefined;
+      let seq: number | null = null;
+      let hint: string | undefined;
+      if (block) {
+        const markdown = bnBlocksToDoc(getDocEditor(), [block]);
+        seq = spanRaws ? matchSpanSeqForBlock(markdown, spanRaws) : null;
+        if (seq !== null) hint = blockHintFor(markdown);
+      }
+      const fields = anchorFieldsForSelection(target.blockText, target.start, target.end);
+      onSelectionComment?.({
+        seq,
+        ...(hint ? { hint } : {}),
+        ...(fields ?? { quote: target.text }),
+      });
+      clearSelection();
+    },
+    [clearSelection, editor, onSelectionComment, spanRaws],
+  );
 
   return (
     // 沉浸式编辑面（视觉对齐 B 档）：不做"大白纸片"——无卡片边框/背景，
@@ -185,6 +228,13 @@ export function BlockNoteDocEditor({
           onClose={() => setQuickComposer(null)}
         />
       ) : null}
+      {/* 选区评论浮钮（C1）：选中正文里的某一句后出现，与"悬停整块评论"
+          互不干扰——前者是选区级，后者是块级。 */}
+      <SelectionCommentButton
+        target={selectionTarget}
+        onPick={pickSelection}
+        onDismiss={clearSelection}
+      />
       {/* 有未解决评论的块：页边常显一个小 brand 点（§13.3），不再"只有
           悬停才知道有讨论"。悬停同一块时让位给展开的 💬——按 blockId 精确
           互斥，不按坐标猜（代码块的按钮顶与块顶相差 10px）。 */}

@@ -13,7 +13,7 @@
  */
 
 /** 只读态优先，其次 BlockNote 编辑态；返回文档顺序的顶层块元素。 */
-function blockElements(): HTMLElement[] {
+export function blockElements(): HTMLElement[] {
   const readonly = Array.from(document.querySelectorAll<HTMLElement>("[data-doc-block]"));
   if (readonly.length > 0) return readonly;
 

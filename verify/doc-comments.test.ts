@@ -384,3 +384,31 @@ check(
     );
   })(),
 );
+
+check("两套渲染面都接入选区评论（编辑面 + 只读面同一入口）", (() => {
+  const editorSrc = readFileSync("src/components/docs/DocEditor.tsx", "utf8");
+  const bnSrc = readFileSync("src/components/docs/BlockNoteDocEditor.tsx", "utf8");
+  return (
+    editorSrc.includes("useDomSelectionComment") &&
+    editorSrc.includes("SelectionCommentButton") &&
+    bnSrc.includes("onSelectionComment") &&
+    bnSrc.includes("SelectionCommentButton")
+  );
+})());
+
+check("发表时把选区偏移一起写进锚点（buildAnchor 带 start/end）", (() => {
+  const src = readFileSync("src/components/docs/DocComments.tsx", "utf8");
+  return src.includes("CommentAnchorDraft") && src.includes("start !== undefined") && src.includes("end !== undefined");
+})());
+
+check("评论引文高亮走 CSS Custom Highlight（不插 DOM，兼容两套渲染面）", (() => {
+  const src = readFileSync("src/components/docs/useDocCommentHighlights.ts", "utf8");
+  const css = readFileSync("src/app/globals.css", "utf8");
+  return (
+    src.includes("CSS") &&
+    src.includes("highlights") &&
+    src.includes("new Highlight") &&
+    src.includes("locateQuoteRange") &&
+    css.includes("::highlight(doc-comment)")
+  );
+})());

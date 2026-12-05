@@ -12,7 +12,12 @@ import {
   X,
 } from "lucide-react";
 
-import { contextForAnchor, excerptForAnchor, resolveAnchor } from "@/lib/documents/comment-anchor";
+import {
+  contextForAnchor,
+  excerptForAnchor,
+  resolveAnchor,
+  type CommentAnchorDraft,
+} from "@/lib/documents/comment-anchor";
 import { formatRelativeTime } from "@/lib/format";
 
 import { scrollToBlock } from "./block-scroll";
@@ -136,11 +141,12 @@ export function DocComments({
   spanKinds,
   currentHashes,
   spanRaws,
-  draftAnchorSeq,
+  draftAnchor,
   onDraftAnchorConsumed,
   data,
   variant = "panel",
   onClose,
+  onLocate,
   embedded = false,
 }: {
   docId: string;
@@ -154,8 +160,8 @@ export function DocComments({
   currentHashes: string[];
   /** 当前内容逐块原文：引文锚点 v2 的全文对位依据。 */
   spanRaws: string[];
-  /** 从某块的「评论」按钮进来时预填的锚点 seq。 */
-  draftAnchorSeq: number | null;
+  /** 从块按钮 / 选区评论进来时预填的锚点草稿（null = 整篇评论）。 */
+  draftAnchor: CommentAnchorDraft | null;
   onDraftAnchorConsumed: () => void;
   /** DocEditor 持有的数据源（与块旁淡显行共用）。 */
   data: DocCommentsData;
@@ -163,6 +169,8 @@ export function DocComments({
   variant?: "panel" | "rail" | "drawer";
   /** 关闭（抽屉 / 收起右栏）。 */
   onClose?: () => void;
+  /** 点击评论/引文 → 滚到正文里的对应位置并高亮。 */
+  onLocate?: (commentId: string) => void;
   /**
    * 嵌在 DocRail 的 tab 里：外层的卡片、标题行、关闭按钮都由 rail 提供，
    * 这里不再重复（否则右栏会出现"评论"两个标题）。
@@ -173,7 +181,7 @@ export function DocComments({
 
   const [draft, setDraft] = useState("");
   const [mentions, setMentions] = useState<Set<string>>(new Set());
-  const [anchorSeq, setAnchorSeq] = useState<number | null>(null);
+  const [anchor, setAnchor] = useState<CommentAnchorDraft | null>(null);
   const [posting, setPosting] = useState(false);
 
   const [replyTo, setReplyTo] = useState<string | null>(null);
@@ -186,29 +194,47 @@ export function DocComments({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
 
-  // 从块上的「评论」按钮进来：面板预填"锚定到第 N 块"。
+  // 从块上的「评论」按钮 / 正文选区进来：面板预填锚点草稿。
   useEffect(() => {
-    if (draftAnchorSeq !== null) {
-      setAnchorSeq(draftAnchorSeq);
+    if (draftAnchor !== null) {
+      setAnchor(draftAnchor);
       onDraftAnchorConsumed();
     }
-  }, [draftAnchorSeq, onDraftAnchorConsumed]);
+  }, [draftAnchor, onDraftAnchorConsumed]);
 
   /**
-   * 锚点 v2 双写：新评论同时带旧三元组与引文/前后文。
-   * 引文从**当前块的原文**提取（可读、可全文匹配），前后文用于消歧。
+   * 锚点双写：新评论同时带旧三元组与引文/前后文/选区偏移。
+   *
+   * 草稿带了选区（quote）就直接用——那是用户真正选中的那句话；只有块级
+   * 入口（草稿只有 seq）时才退化成整块引文，行为与 v2 完全一致。
    */
-  function buildAnchor(seq: number | null) {
-    if (seq === null || !spanKinds[seq] || !currentHashes[seq]) return null;
+  function buildAnchor(current: CommentAnchorDraft | null) {
+    if (!current || current.seq === null || !spanKinds[current.seq] || !currentHashes[current.seq]) {
+      return null;
+    }
+    const seq = current.seq;
     const raw = spanRaws[seq];
-    const quote = raw ? excerptForAnchor(raw) : undefined;
-    const context = raw && quote ? contextForAnchor(raw, quote) : {};
+    let quote = current.quote;
+    let prefix = current.prefix;
+    let suffix = current.suffix;
+    let start = current.start;
+    let end = current.end;
+    if (!quote && raw) {
+      quote = excerptForAnchor(raw);
+      const context = raw && quote ? contextForAnchor(raw, quote) : {};
+      prefix = context.prefix;
+      suffix = context.suffix;
+    }
     return {
       seq,
       kind: spanKinds[seq],
       hash: currentHashes[seq],
+      ...(current.hint ? { hint: current.hint } : {}),
       ...(quote ? { quote } : {}),
-      ...context,
+      ...(prefix ? { prefix } : {}),
+      ...(suffix ? { suffix } : {}),
+      ...(start !== undefined ? { start } : {}),
+      ...(end !== undefined ? { end } : {}),
     };
   }
 
@@ -223,7 +249,7 @@ export function DocComments({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           body: text,
-          anchor: buildAnchor(anchorSeq),
+          anchor: buildAnchor(anchor),
           mentions: [...mentions],
         }),
       });
@@ -233,7 +259,7 @@ export function DocComments({
       }
       setDraft("");
       setMentions(new Set());
-      setAnchorSeq(null);
+      setAnchor(null);
       await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "评论发送失败");
@@ -361,7 +387,7 @@ export function DocComments({
           {!isReply && item.anchor && ra && ra.status !== "lost" ? (
             <button
               type="button"
-              onClick={() => scrollToBlock(ra.seq)}
+              onClick={() => (onLocate ? onLocate(item.id) : scrollToBlock(ra.seq))}
               title={
                 item.anchor.quote
                   ? `引用：${item.anchor.quote}`
@@ -452,11 +478,16 @@ export function DocComments({
           </span>
         </div>
 
-        {/* 引用片段：引文锚点 v2 的可读位置线索（旧评论没有）。 */}
+        {/* 引用片段：引文锚点 v2/v3 的可读位置线索（旧评论没有）。点击回正文。 */}
         {!isReply && item.anchor?.quote ? (
-          <p className="mt-1 truncate rounded border-l-2 border-foreground/[0.12] bg-muted/30 px-1.5 py-0.5 text-3xs text-muted-foreground">
+          <button
+            type="button"
+            onClick={() => (onLocate ? onLocate(item.id) : scrollToBlock(ra?.status === "lost" ? 0 : ra?.seq ?? 0))}
+            title="定位到被评论的原文"
+            className="mt-1 block w-full truncate rounded border-l-2 border-foreground/[0.12] bg-muted/30 px-1.5 py-0.5 text-left text-3xs text-muted-foreground transition hover:border-brand/50 hover:text-foreground"
+          >
             {item.anchor.quote}
-          </p>
+          </button>
         ) : null}
 
         {editing ? (
@@ -586,27 +617,38 @@ export function DocComments({
               }}
               rows={2}
               placeholder={
-                anchorSeq !== null
-                  ? `评论第 ${anchorSeq + 1} 块…（@ 提及协作者，Ctrl+⏎ 发送）`
+                anchor && anchor.seq !== null
+                  ? anchor.quote
+                    ? "评论选中的这句话…（@ 提及协作者，Ctrl+⏎ 发送）"
+                    : `评论第 ${anchor.seq + 1} 块…（@ 提及协作者，Ctrl+⏎ 发送）`
                   : "评论这篇文档…（@ 提及协作者，Ctrl+⏎ 发送）"
               }
               className="w-full rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-1.5 text-sm text-foreground outline-none transition focus:border-primary/60"
             />
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {anchorSeq !== null ? (
+              {anchor && anchor.seq !== null ? (
                 <button
                   type="button"
-                  onClick={() => setAnchorSeq(null)}
+                  onClick={() => setAnchor(null)}
                   title="取消锚定，发为整篇评论"
-                  className="inline-flex items-center gap-1 rounded-md border border-brand/40 bg-brand/10 px-2 py-0.5 text-2xs text-foreground transition hover:border-brand/70"
+                  className="inline-flex max-w-full items-center gap-1 rounded-md border border-brand/40 bg-brand/10 px-2 py-0.5 text-2xs text-foreground transition hover:border-brand/70"
                 >
-                  <ScrollText className="size-3" />
-                  锚定到第 {anchorSeq + 1} 块
-                  <X className="size-3" />
+                  <ScrollText className="size-3 shrink-0" />
+                  {anchor.quote ? (
+                    <>
+                      <span className="shrink-0">第 {anchor.seq + 1} 块</span>
+                      <span className="min-w-0 truncate text-muted-foreground">
+                        「{anchor.quote}」
+                      </span>
+                    </>
+                  ) : (
+                    <span>锚定到第 {anchor.seq + 1} 块</span>
+                  )}
+                  <X className="size-3 shrink-0" />
                 </button>
               ) : (
                 <span className="text-2xs text-muted-foreground">
-                  整篇评论（悬停正文可快捷锚定某段）
+                  整篇评论（选中正文可直接评论该句）
                 </span>
               )}
 

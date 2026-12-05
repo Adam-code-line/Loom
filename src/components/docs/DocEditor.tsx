@@ -15,7 +15,13 @@ import { ListTree, Loader2, MessageSquare } from "lucide-react";
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
-import { blockHash } from "@/lib/documents/comment-anchor";
+import {
+  anchorFieldsForSelection,
+  blockHash,
+  blockHintFor,
+  matchSpanSeqForBlock,
+  type CommentAnchorDraft,
+} from "@/lib/documents/comment-anchor";
 import { DocHistory } from "@/lib/documents/doc-history";
 import { buildOutline } from "@/lib/documents/outline";
 import { mascotSend } from "@/lib/mascot/store";
@@ -38,6 +44,9 @@ import {
 import { DocBlock } from "./DocBlock";
 import { DocHistory as DocHistoryPanel } from "./DocHistory";
 import { MarkdownSourceEditor } from "./MarkdownSourceEditor";
+import { SelectionCommentButton } from "./SelectionCommentButton";
+import { useDocCommentHighlights } from "./useDocCommentHighlights";
+import { useDomSelectionComment, type DomSelectionTarget } from "./useDomSelectionComment";
 import { useDocumentEditor } from "./useDocumentEditor";
 
 /**
@@ -257,9 +266,9 @@ export function DocEditor({
   // 评论副作用（开合 / 断点 / 偏好 / 数据源 / 锚点映射 / 快捷发表）收在 hook 里。
   const {
     commentsOpen,
-    draftAnchorSeq,
+    draftAnchor,
     isXl,
-    commentBlock,
+    commentAnchor,
     consumeDraftAnchor,
     setCommentsOpenPersist,
     commentsData,
@@ -267,6 +276,14 @@ export function DocEditor({
     postQuickComment,
     inlineBySeq,
   } = useDocCommentsController({ docId, canViewComments, spanKinds, spanHashes, spanRaws });
+
+  // 评论引文高亮（C1）：CSS Custom Highlight 不碰 DOM，编辑/只读两面共用。
+  const { locate: locateComment } = useDocCommentHighlights({
+    items: commentsData.items,
+    spanHashes,
+    spanRaws,
+    layoutKey: commentsOpen ? "open" : "closed",
+  });
 
   /**
    * 抽屉关闭后把焦点还给右缘拉手（§13.4）。键盘 / 读屏用户关闭浮层后
@@ -286,12 +303,51 @@ export function DocEditor({
    * 却看到上次留下的评论列表"。
    */
   const [railTab, setRailTab] = useState<DocRailTab>("comments");
+  const openCommentsWithDraft = useCallback(
+    (draft: CommentAnchorDraft) => {
+      setRailTab("comments");
+      commentAnchor(draft);
+    },
+    [commentAnchor],
+  );
   const openComments = useCallback(
     (seq: number | null) => {
-      setRailTab("comments");
-      commentBlock(seq);
+      openCommentsWithDraft({ seq });
     },
-    [commentBlock],
+    [openCommentsWithDraft],
+  );
+
+  /**
+   * 只读面的选区评论（C1）：`[data-doc-block]` 内选中一句 → 浮出「评论」。
+   * 编辑面在 BlockNoteDocEditor 里自己采集（它持有 editor 才能把块还原成
+   * span seq），两条路最终都汇到同一个 `openCommentsWithDraft`。
+   */
+  const readonlyRootRef = useRef<HTMLDivElement>(null);
+  const { target: readonlySelectionTarget, clear: clearReadonlySelection } = useDomSelectionComment({
+    rootRef: readonlyRootRef,
+    enabled: readOnly && canComment,
+  });
+  const pickReadonlySelection = useCallback(
+    (target: DomSelectionTarget) => {
+      const index = blocks.findIndex((block) => block.id === target.blockId);
+      const block = index >= 0 ? blocks[index] : undefined;
+      let seq: number | null = index >= 0 ? index : null;
+      let hint: string | undefined;
+      if (block?.kind === "markdown") {
+        const matched = matchSpanSeqForBlock(block.source, spanRaws);
+        if (matched !== null) seq = matched;
+        const derived = blockHintFor(block.source);
+        if (derived) hint = derived;
+      }
+      const fields = anchorFieldsForSelection(target.blockText, target.start, target.end);
+      openCommentsWithDraft({
+        seq,
+        ...(hint ? { hint } : {}),
+        ...(fields ?? { quote: target.text }),
+      });
+      clearReadonlySelection();
+    },
+    [blocks, clearReadonlySelection, openCommentsWithDraft, spanRaws],
   );
   const openOutline = useCallback(() => {
     setRailTab("outline");
@@ -519,6 +575,7 @@ export function DocEditor({
           postComment={postQuickComment}
           inlineComments={inlineBySeq}
           onOpenComments={() => openComments(null)}
+          onSelectionComment={openCommentsWithDraft}
         />
       ) : blocks.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-foreground/15 p-8 text-center">
@@ -526,7 +583,7 @@ export function DocEditor({
         </div>
       ) : (
         <BlockContextProvider value={context}>
-          <div className="mt-4 space-y-3">
+          <div ref={readonlyRootRef} className="mt-4 space-y-3">
             {blocks.map((block, index) => (
               <DocBlock
                 key={block.id}
@@ -560,6 +617,11 @@ export function DocEditor({
                 onDropOnBlock={readOnly ? undefined : () => handleDrop(index)}
               />
             ))}
+            <SelectionCommentButton
+              target={readonlySelectionTarget}
+              onPick={pickReadonlySelection}
+              onDismiss={clearReadonlySelection}
+            />
           </div>
         </BlockContextProvider>
       )}
@@ -604,9 +666,10 @@ export function DocEditor({
                   spanKinds,
                   currentHashes: spanHashes,
                   spanRaws,
-                  draftAnchorSeq,
+                  draftAnchor,
                   onDraftAnchorConsumed: consumeDraftAnchor,
                   data: commentsData,
+                  onLocate: locateComment,
                 }}
               />
             </div>
@@ -669,9 +732,10 @@ export function DocEditor({
                 spanKinds,
                 currentHashes: spanHashes,
                 spanRaws,
-                draftAnchorSeq,
+                draftAnchor,
                 onDraftAnchorConsumed: consumeDraftAnchor,
                 data: commentsData,
+                onLocate: locateComment,
               }}
             />
           </DialogContent>

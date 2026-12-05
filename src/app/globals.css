@@ -795,6 +795,17 @@
     box-shadow: 0 0 0 1px hsl(var(--brand) / 0.55);
   }
 
+  /* 评论引文高亮（C1）：CSS Custom Highlight 只登记 Range、不改 DOM，
+     编辑面（ProseMirror）与只读面共用。颜色仍然只来自 tokens。 */
+  ::highlight(doc-comment) {
+    background-color: hsl(var(--brand) / 0.16);
+    text-decoration: underline dotted hsl(var(--brand) / 0.55);
+    text-underline-offset: 2px;
+  }
+  ::highlight(doc-comment-focus) {
+    background-color: hsl(var(--brand) / 0.34);
+  }
+
   /* ---- 拖拽 / 选中反馈的硬编码色 ----
      BN 用 #64a0ff14（选中节点、拖放目标）、#e1e1e1/#5a5a5a（hover）、
      #f2f1ee（code block 预览占位），均不随 tokens 且暗色是手写分支 →

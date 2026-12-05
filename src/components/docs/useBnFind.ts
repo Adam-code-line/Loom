@@ -46,7 +46,10 @@ export function useBnFind(editor: LiveEditor) {
    */
   const refresh = useCallback(
     (options?: { scroll?: boolean; keepActiveAt?: number }) => {
-      const view = editor.prosemirrorView;
+      // 组件级测试/未挂载视图时 prosemirrorView 可能还不存在：查找整体跳过，
+      // 不把"编辑器还没 ready"变成页面崩溃。
+      const view = editor.prosemirrorView as typeof editor.prosemirrorView | undefined;
+      if (!view) return;
       const next = collectFindMatches(view.state.doc, query, caseSensitive);
       const nextActive =
         next.length === 0
@@ -75,7 +78,8 @@ export function useBnFind(editor: LiveEditor) {
   /** 关闭时清掉高亮。 */
   useEffect(() => {
     if (open) return;
-    writeFindState(editor.prosemirrorView, { query: "", matches: [], active: -1 });
+    const view = editor.prosemirrorView as typeof editor.prosemirrorView | undefined;
+    if (view) writeFindState(view, { query: "", matches: [], active: -1 });
   }, [open, editor]);
 
   const openBar = useCallback(() => {
@@ -87,7 +91,7 @@ export function useBnFind(editor: LiveEditor) {
   const closeBar = useCallback(() => {
     setOpen(false);
     // Esc 关闭后焦点回到正文（否则读屏/键盘用户会停在已卸载的输入框上）。
-    editor.prosemirrorView.focus();
+    (editor.prosemirrorView as typeof editor.prosemirrorView | undefined)?.focus();
   }, [editor]);
 
   useEffect(() => {
@@ -109,10 +113,12 @@ export function useBnFind(editor: LiveEditor) {
   const go = useCallback(
     (delta: number) => {
       if (matches.length === 0) return;
+      const view = editor.prosemirrorView as typeof editor.prosemirrorView | undefined;
+      if (!view) return;
       const next = (active + delta + matches.length) % matches.length;
       setActive(next);
-      writeFindState(editor.prosemirrorView, { active: next });
-      selectFindMatch(editor.prosemirrorView, matches[next]);
+      writeFindState(view, { active: next });
+      selectFindMatch(view, matches[next]);
     },
     [active, editor, matches],
   );
@@ -120,7 +126,8 @@ export function useBnFind(editor: LiveEditor) {
   const replaceOne = useCallback(() => {
     const target = matches[active];
     if (!target) return;
-    const view = editor.prosemirrorView;
+    const view = editor.prosemirrorView as typeof editor.prosemirrorView | undefined;
+    if (!view) return;
     view.dispatch(view.state.tr.insertText(replace, target.from, target.to).scrollIntoView());
     // 替换后文档长度可能变化，按新文档重算；尽量停在原下标附近。
     refresh({ keepActiveAt: active });
@@ -128,7 +135,8 @@ export function useBnFind(editor: LiveEditor) {
 
   const replaceAll = useCallback(() => {
     if (matches.length === 0) return;
-    const view = editor.prosemirrorView;
+    const view = editor.prosemirrorView as typeof editor.prosemirrorView | undefined;
+    if (!view) return;
     const transaction = view.state.tr;
     // 从后往前替换：前面的位置不会因为后面的文本长度变化而失效。
     for (let index = matches.length - 1; index >= 0; index -= 1) {

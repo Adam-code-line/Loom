@@ -42,7 +42,7 @@ check("查找条有替换/全部替换", findBar.includes("替换") && findBar.i
 
 const controller = readFileSync("src/components/docs/useBnFind.ts", "utf8");
 check("Cmd/Ctrl+F 打开查找", controller.includes('event.key.toLowerCase() === "f"'));
-check("Esc 关闭并把焦点还给正文", controller.includes("prosemirrorView.focus()"));
+check("Esc 关闭并把焦点还给正文", controller.includes("closeBar") && controller.includes("?.focus()"));
 check("全部替换从后往前应用（位置不失效）", controller.includes("for (let index = matches.length - 1; index >= 0; index -= 1)"));
 check("替换走编辑器事务（进撤销栈）", controller.includes("view.state.tr.insertText(replace"));
 

@@ -41,6 +41,9 @@ const PUBLIC_API = new Set([
   "src/app/api/auth/[...all]/route.ts", // better-auth：自带 origin 校验与会话管理
   "src/app/api/models/route.ts", // 模型清单：纯 Registry 元数据，无 key 无用户数据
   "src/app/api/extensions/route.ts", // 扩展清单：无用户数据
+  // D3 附件读取：公开分享页的图片要能匿名显示，所以不能强制 requireUser；
+  // 路由内部自己做 owner → 文档可见性 → shareId 三级校验，无权一律 404。
+  "src/app/api/attachments/[id]/route.ts",
 ]);
 
 const unguardedApis = API_ROUTES.filter((file) => {

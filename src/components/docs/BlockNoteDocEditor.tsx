@@ -11,7 +11,9 @@ import { useTheme } from "next-themes";
 
 import { buildSlashItems, buildWikiLinkItems } from "./blocknote-menu";
 import { useBnAnnotations, type BnInlineItems } from "./useBnAnnotations";
+import { useBnFind } from "./useBnFind";
 import { useBnSync } from "./useBnSync";
+import { DocFindBar } from "./DocFindBar";
 import { QuickCommentPopover } from "./QuickCommentPopover";
 
 /**
@@ -72,6 +74,9 @@ export function BlockNoteDocEditor({
 
   const editor = useBnSync(content, onChange, docId);
 
+  // 富文本查找替换（D2）：装饰器高亮 + 事务替换，快捷键 Cmd/Ctrl+F。
+  const find = useBnFind(editor);
+
   // slash 菜单 / [[ 双链候选：纯构建函数，只随编辑器与候选源变化重算。
   const slashGetItems = useMemo(() => buildSlashItems(editor), [editor]);
   const wikiGetItems = useMemo(
@@ -110,6 +115,24 @@ export function BlockNoteDocEditor({
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
     >
+      {find.open ? (
+        <DocFindBar
+          query={find.query}
+          replace={find.replace}
+          caseSensitive={find.caseSensitive}
+          activeIndex={find.activeIndex}
+          total={find.total}
+          inputRef={find.inputRef}
+          onQueryChange={find.setQuery}
+          onReplaceChange={find.setReplace}
+          onToggleCase={find.toggleCase}
+          onPrev={find.goPrev}
+          onNext={find.goNext}
+          onReplaceOne={find.replaceOne}
+          onReplaceAll={find.replaceAll}
+          onClose={find.closeBar}
+        />
+      ) : null}
       {/* 悬停块的 💬：浮在块的**右侧**页边——左侧是 BlockNote 拖拽把手
           （hover 出现在块左上角）的地盘，放左边会和它重叠。右偏移取
           -1.75rem（= 按钮宽度 size-7）：按钮左缘与 wrapper 右缘**齐平

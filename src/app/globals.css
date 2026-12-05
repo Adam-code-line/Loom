@@ -978,4 +978,50 @@
   @page {
     margin: 16mm 14mm;
   }
+
+  /* 分页（D7）：标题不落页尾、代码/表格/引用/图不被腰斩。 */
+  :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid-page;
+    page-break-after: avoid;
+  }
+  :is(pre, table, blockquote, figure),
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"],
+  .blocknote-doc .bn-block-content[data-content-type="table"],
+  .blocknote-doc .bn-block-content[data-content-type="loomBlock"] {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  img,
+  svg,
+  canvas,
+  video {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
+  /* 外部链接展开 URL：打印件上点不了链接，文本必须自带去处。 */
+  a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.75em;
+    color: #555;
+    word-break: break-all;
+  }
+
+  /* 暗色代码面在纸上会变成黑块：统一转浅底黑字，语法 token 一并压黑。 */
+  .code-pre,
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"],
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > pre {
+    background: #fff !important;
+    color: #111 !important;
+    border-color: #d4d4d4 !important;
+  }
+  .code-pre span,
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] span {
+    color: #111 !important;
+  }
+  .code-pre .code-line::before,
+  .code-line-no {
+    color: #777 !important;
+    opacity: 1 !important;
+  }
 }

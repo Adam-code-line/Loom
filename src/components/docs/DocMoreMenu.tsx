@@ -9,6 +9,7 @@ import {
   MoreHorizontal,
   Pin,
   PinOff,
+  Printer,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -121,6 +122,16 @@ export function DocMoreMenu({
               <Download className="size-3 shrink-0 text-muted-foreground" />
               导出 markdown
             </a>
+          </DropdownMenuItem>
+
+          {/* 打印 / 另存为 PDF（D7）：走浏览器原生打印，打印样式在 globals.css
+              的 @media print 里（分页、链接展开、暗色代码面转浅）。 */}
+          <DropdownMenuItem
+            title="打印或另存为 PDF"
+            onSelect={() => window.setTimeout(() => window.print(), 0)}
+          >
+            <Printer className="size-3 shrink-0 text-muted-foreground" />
+            打印 / PDF
           </DropdownMenuItem>
 
           {isOwner ? (

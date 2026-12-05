@@ -63,7 +63,19 @@ export function DocRail({
   return (
     <section className={shell} aria-label="文档侧栏">
       <div className="flex shrink-0 items-center gap-1">
-        <div role="tablist" aria-label="文档侧栏视图" className="flex min-w-0 flex-1 items-center gap-0.5">
+        <div
+          role="tablist"
+          aria-label="文档侧栏视图"
+          className="flex min-w-0 flex-1 items-center gap-0.5"
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+            event.preventDefault();
+            const next: DocRailTab = tab === "comments" ? "outline" : "comments";
+            onTabChange(next);
+            // tab 切换后焦点跟到新 tab 上（WAI-ARIA tabs 的方向键约定）。
+            requestAnimationFrame(() => document.getElementById(tabId(next))?.focus());
+          }}
+        >
           <RailTab
             id={tabId("comments")}
             controls={panelId("comments")}

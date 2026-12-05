@@ -24,6 +24,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 import { DocConflictBanner } from "./DocConflictBanner";
 import { DocRail, type DocRailTab } from "./DocRail";
+import { DocShortcutsDialog } from "./DocShortcutsDialog";
 import { DocToolbar } from "./DocToolbar";
 import { useDocCommentsController } from "./useDocCommentsController";
 import {
@@ -297,6 +298,27 @@ export function DocEditor({
     setCommentsOpenPersist(true);
   }, [setCommentsOpenPersist]);
 
+  /**
+   * 快捷键帮助（D8）：`?`（Shift+/）在正文外打开。输入框 / 可编辑区 /
+   * 下拉里不抢键——用户真的在打问号时，帮助面板不该弹出来。
+   */
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const isQuestion = event.key === "?" || (event.key === "/" && event.shiftKey);
+      if (!isQuestion) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) {
+        return;
+      }
+      event.preventDefault();
+      setShortcutsOpen(true);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
   function insertBelow(blockId: string, entry: InsertableBlock) {
     pendingInsertRef.current = {
       afterId: blockId,
@@ -438,6 +460,7 @@ export function DocEditor({
               if (commentsOpen && railTab === "outline") setCommentsOpenPersist(false);
               else openOutline();
             }}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
             historySlot={
               <DocHistoryPanel
                 docId={docId}
@@ -654,6 +677,8 @@ export function DocEditor({
           </DialogContent>
         </Dialog>
       ) : null}
+
+      <DocShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
   );
 

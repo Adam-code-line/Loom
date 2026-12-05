@@ -200,7 +200,11 @@ export function CodeBlock({
     : code.split("\n").map((line) => line);
 
   return (
-    <figure className="group my-4 overflow-hidden rounded-xl border border-[hsl(var(--code-surface-border))] bg-[hsl(var(--code-surface))]">
+    <figure
+      role="group"
+      aria-label={`${label} 代码块`}
+      className="group my-4 overflow-hidden rounded-xl border border-[hsl(var(--code-surface-border))] bg-[hsl(var(--code-surface))]"
+    >
       <figcaption className="flex items-center justify-between gap-2 border-b border-[hsl(var(--code-surface-border))] px-3 py-1.5">
         <span className="font-mono text-2xs uppercase tracking-wider text-[hsl(var(--code-muted))]">
           {label}

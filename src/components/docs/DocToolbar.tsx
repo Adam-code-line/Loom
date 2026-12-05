@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Code2, ListTree, MessageSquare, Redo2, Undo2 } from "lucide-react";
+import { ChevronDown, Code2, Keyboard, ListTree, MessageSquare, Redo2, Undo2 } from "lucide-react";
 
 import { CodeBlockPrefsMenu } from "./CodeBlockPrefsMenu";
 import { SaveIndicator, type SaveState } from "./SaveIndicator";
@@ -31,6 +31,8 @@ export interface DocToolbarProps {
   /** 大纲入口（D1）：所有可见者都能用（只读也是导航）。 */
   outlineCount: number;
   onToggleOutline: () => void;
+  /** 快捷键帮助（D8）：`?` 是隐藏入口，工具条保留一个可发现按钮。 */
+  onOpenShortcuts: () => void;
   /** 历史版本抽屉（DocHistoryPanel），由 DocEditor 注入以避免拖动它依赖的数据。 */
   historySlot: ReactNode;
   save: SaveState;
@@ -52,6 +54,7 @@ export function DocToolbar({
   onToggleComments,
   outlineCount,
   onToggleOutline,
+  onOpenShortcuts,
   historySlot,
   save,
 }: DocToolbarProps) {
@@ -148,6 +151,15 @@ export function DocToolbar({
         ) : null}
         {/* 代码块阅读偏好（D4）：只读视角也要能调（行号/换行是读的偏好）。 */}
         <CodeBlockPrefsMenu />
+        <button
+          type="button"
+          onClick={onOpenShortcuts}
+          title="键盘快捷键（?）"
+          aria-label="键盘快捷键"
+          className="inline-flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
+        >
+          <Keyboard className="size-3.5" />
+        </button>
         {historySlot}
         {/* 保存态固定槽位：状态在 idle 时也占位，避免按钮行随文案增减跳动。 */}
         <span className="inline-flex min-w-16 justify-end">

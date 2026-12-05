@@ -100,6 +100,17 @@ export function useDocCommentsController({
   // 评论数据源：面板与块旁淡显行共用（能看文档就能看评论，恒拉取）。
   const commentsData = useDocComments(docId, canViewComments);
   const unresolvedCount = commentsData.items.filter((c) => !c.resolved).length;
+  const unreadCount = commentsData.unreadCount;
+
+  /**
+   * 打开评论栏即视作"看过"（C2）：刷新 / 新评论轮询进来都会触发，hook 内
+   * 部 5s 节流，避免和 30s 轮询叠成双倍写请求。面板关闭时不推进游标——
+   * 只浏览正文的用户不该被自动清掉未读徽标。
+   */
+  useEffect(() => {
+    if (!commentsOpen || !canViewComments) return;
+    void commentsData.markRead();
+  }, [commentsOpen, canViewComments, commentsData.items, commentsData.markRead]);
 
   /**
    * xl 智能默认（§13.2）：用户没手动表态过、且加载完发现有未解决评论时，
@@ -190,6 +201,7 @@ export function useDocCommentsController({
     setCommentsOpenPersist,
     commentsData,
     unresolvedCount,
+    unreadCount,
     postQuickComment,
     inlineBySeq,
   };

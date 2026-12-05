@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Check,
   CornerDownRight,
@@ -108,6 +108,10 @@ export interface DocCommentsData {
   loading: boolean;
   error: string | null;
   setError: (message: string | null) => void;
+  /** 别人在我上次看过之后新发的评论数（C2）。 */
+  unreadCount: number;
+  /** 标记已读（打开评论栏时调用，内部节流）。 */
+  markRead: () => Promise<void>;
   reload: () => Promise<void>;
 }
 
@@ -120,8 +124,11 @@ export interface DocCommentsData {
 export function useDocComments(docId: string, enabled = true): DocCommentsData {
   const [items, setItems] = useState<CommentItem[]>([]);
   const [mentionOptions, setMentionOptions] = useState<Array<{ id: string; label: string }>>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
+  /** 已读上报节流：面板开着时每次轮询都会触发，不能每次都打服务端。 */
+  const lastMarkedRef = useRef(0);
 
   const reload = useCallback(async () => {
     if (!enabled) return;
@@ -131,9 +138,11 @@ export function useDocComments(docId: string, enabled = true): DocCommentsData {
       const data = (await res.json()) as {
         comments: CommentItem[];
         mentionOptions: Array<{ id: string; label: string }>;
+        unreadCount?: number;
       };
       setItems(data.comments);
       setMentionOptions(data.mentionOptions);
+      setUnreadCount(data.unreadCount ?? 0);
       setError(null);
     } catch (e) {
       // Chrome/Firefox 的网络失败是 TypeError("Failed to fetch")，直接抛给
@@ -150,6 +159,25 @@ export function useDocComments(docId: string, enabled = true): DocCommentsData {
     }
   }, [docId, enabled]);
 
+  /**
+   * 标记已读（C2）：打开评论栏 / 栏内来了新评论时调用。
+   *
+   * 5s 节流：挂载 + 30s 轮询 + 评论列表引用变化都会触发，但"看到"的语义
+   * 只要求大致的时间游标；每次都写库既没必要，也会和轮询叠成双倍请求。
+   */
+  const markRead = useCallback(async () => {
+    if (!enabled) return;
+    const now = Date.now();
+    if (now - lastMarkedRef.current < 5_000) return;
+    lastMarkedRef.current = now;
+    try {
+      const res = await fetch(`/api/documents/${docId}/comments/read`, { method: "POST" });
+      if (res.ok) setUnreadCount(0);
+    } catch {
+      // 已读标记失败不打扰用户：下次打开/轮询还会再试，未读徽标稍后自然收敛。
+    }
+  }, [docId, enabled]);
+
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -162,7 +190,7 @@ export function useDocComments(docId: string, enabled = true): DocCommentsData {
     return () => clearInterval(timer);
   }, [enabled, reload]);
 
-  return { items, mentionOptions, loading, error, setError, reload };
+  return { items, mentionOptions, loading, error, setError, unreadCount, markRead, reload };
 }
 
 const KIND_LABELS: Record<string, string> = {

@@ -412,3 +412,69 @@ check("评论引文高亮走 CSS Custom Highlight（不插 DOM，兼容两套渲
     css.includes("::highlight(doc-comment)")
   );
 })());
+
+/* ── 7. 评论未读（C2） ───────────────────────────────────────── */
+
+check("未读游标是一人一文档一行，不建评论×用户放大表", (() => {
+  const schema = readFileSync("prisma/schema.prisma", "utf8");
+  return (
+    schema.includes("model DocumentReadState") &&
+    schema.includes("@@unique([documentId, userId])") &&
+    schema.includes("lastReadAt DateTime @default(now())")
+  );
+})());
+
+check("C2 迁移已登记（建表 + 唯一键 + 级联删）", (() => {
+  const sql = readFileSync(
+    "prisma/migrations/20261205190000_document_read_state/migration.sql",
+    "utf8",
+  );
+  return (
+    sql.includes('CREATE TABLE "DocumentReadState"') &&
+    sql.includes('UNIQUE INDEX "DocumentReadState_documentId_userId_key"') &&
+    sql.includes("ON DELETE CASCADE")
+  );
+})());
+
+check("未读口径：别人发的、晚于游标；无游标视为全部已读", (() => {
+  const src = readFileSync("src/app/api/documents/[id]/comments/route.ts", "utf8");
+  return (
+    src.includes("documentReadState.findUnique") &&
+    src.includes("authorId: { not: user.id }") &&
+    src.includes("createdAt: { gt: readState.lastReadAt }") &&
+    src.includes(": 0;") &&
+    src.includes("unreadCount,")
+  );
+})());
+
+check("标记已读走独立 POST，权限与读评论一致（view 档）", (() => {
+  const src = readFileSync("src/app/api/documents/[id]/comments/read/route.ts", "utf8");
+  return (
+    src.includes("documentReadState.upsert") &&
+    src.includes("docVisibleWhere") &&
+    src.includes("lastReadAt: now")
+  );
+})());
+
+check("前端已读上报节流 + 打开评论栏才推进游标", (() => {
+  const hookSrc = readFileSync("src/components/docs/DocComments.tsx", "utf8");
+  const controllerSrc = readFileSync("src/components/docs/useDocCommentsController.ts", "utf8");
+  return (
+    hookSrc.includes("lastMarkedRef") &&
+    hookSrc.includes("5_000") &&
+    hookSrc.includes("unreadCount") &&
+    controllerSrc.includes("commentsData.markRead()") &&
+    controllerSrc.includes("if (!commentsOpen || !canViewComments) return;")
+  );
+})());
+
+check("未读入口：工具栏与右缘拉手在关闭态优先显示未读数", (() => {
+  const toolbar = readFileSync("src/components/docs/DocToolbar.tsx", "utf8");
+  const editor = readFileSync("src/components/docs/DocEditor.tsx", "utf8");
+  return (
+    toolbar.includes("unreadCount > 0") &&
+    toolbar.includes("条未读") &&
+    editor.includes("unreadCount > 0") &&
+    editor.includes("条未读评论")
+  );
+})());

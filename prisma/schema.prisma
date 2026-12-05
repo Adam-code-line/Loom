@@ -59,6 +59,8 @@ model User {
   modelConfigs  ModelConfig[]
   agentTasks    AgentTask[]
   attachments   DocumentAttachment[]
+  /// 评论已读游标（C2）：每人每文档一行，记录"看到哪一刻"。
+  documentReadStates DocumentReadState[]
 }
 
 model Session {
@@ -354,6 +356,7 @@ model Document {
   chunks      DocumentChunk[]
   shares      DocumentShare[]
   comments    DocumentComment[]
+  readStates  DocumentReadState[]
   activities  DocumentActivity[]
   /// 双链（P3）：本文档写出的 [[ ]] 链接（出链）与被别的文档链入（入链）。
   linksOut    DocumentLink[] @relation("linkSource")
@@ -507,6 +510,24 @@ model DocumentComment {
 
   @@index([documentId, createdAt])
   @@index([parentId])
+}
+
+/// 评论已读游标（C2，docs/实时协作优化方案.md）：每人每文档一行。
+///
+/// 只存"最后一次看到评论的时刻"：未读 = 该时刻之后别人发的评论条数。
+/// 不建"每条评论 × 每个用户"的已读表——评论量增长时那是 O(N×M) 的放大，
+/// 而评论未读只关心"有没有新的"，一个时间戳足够，且天然支持回复线程。
+/// 无记录 = 全部已读（老用户首次进入不会突然背上一屏未读）。
+model DocumentReadState {
+  id         String   @id @default(cuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt DateTime @default(now())
+
+  @@unique([documentId, userId])
+  @@index([userId])
 }
 
 /// 协作活动流（团队协作方案 §5.2，P1）：给相关人的"发生了什么"。

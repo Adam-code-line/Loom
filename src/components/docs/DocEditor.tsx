@@ -273,6 +273,7 @@ export function DocEditor({
     setCommentsOpenPersist,
     commentsData,
     unresolvedCount,
+    unreadCount,
     postQuickComment,
     inlineBySeq,
   } = useDocCommentsController({ docId, canViewComments, spanKinds, spanHashes, spanRaws });
@@ -516,6 +517,7 @@ export function DocEditor({
             commentsOpen={commentsOpen}
             railTab={railTab}
             unresolvedCount={unresolvedCount}
+            unreadCount={unreadCount}
             onToggleComments={() => {
               if (commentsOpen && railTab === "comments") setCommentsOpenPersist(false);
               else openComments(null);
@@ -700,14 +702,22 @@ export function DocEditor({
           onClick={() => openComments(null)}
           aria-expanded={false}
           aria-label={
-            unresolvedCount > 0 ? `打开评论，${unresolvedCount} 条未解决` : "打开评论"
+            unreadCount > 0
+              ? `打开评论，${unreadCount} 条未读`
+              : unresolvedCount > 0
+                ? `打开评论，${unresolvedCount} 条未解决`
+                : "打开评论"
           }
-          title="查看评论"
+          title={unreadCount > 0 ? `${unreadCount} 条未读评论` : "查看评论"}
           className="fixed right-0 top-1/2 z-40 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-lg border border-r-0 border-foreground/12 bg-card px-1.5 py-2.5 text-2xs text-muted-foreground shadow-panel transition hover:text-foreground print:hidden"
         >
           <MessageSquare className="size-3.5" />
           <span className="[writing-mode:vertical-rl] tracking-widest">评论</span>
-          {unresolvedCount > 0 ? (
+          {unreadCount > 0 ? (
+            <span className="rounded-full bg-brand px-1 py-0.5 text-3xs font-semibold text-brand-foreground">
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          ) : unresolvedCount > 0 ? (
             <span className="rounded-full bg-brand/15 px-1 py-0.5 text-3xs text-foreground">
               {unresolvedCount}
             </span>

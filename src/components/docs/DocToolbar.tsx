@@ -27,6 +27,8 @@ export interface DocToolbarProps {
   /** 当前侧栏 tab（D1）：评论按钮在"右栏开着但停在大纲"时点一下应切回评论。 */
   railTab: "comments" | "outline";
   unresolvedCount: number;
+  /** 别人发的、我还没看过的评论数（C2）；面板关闭时优先展示它。 */
+  unreadCount: number;
   onToggleComments: () => void;
   /** 大纲入口（D1）：所有可见者都能用（只读也是导航）。 */
   outlineCount: number;
@@ -51,6 +53,7 @@ export function DocToolbar({
   commentsOpen,
   railTab,
   unresolvedCount,
+  unreadCount,
   onToggleComments,
   outlineCount,
   onToggleOutline,
@@ -132,7 +135,7 @@ export function DocToolbar({
           <button
             type="button"
             onClick={onToggleComments}
-            title="块级评论"
+            title={unreadCount > 0 ? `评论（${unreadCount} 条未读）` : "块级评论"}
             aria-expanded={commentsOpen && railTab === "comments"}
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
               commentsOpen && railTab === "comments"
@@ -142,7 +145,19 @@ export function DocToolbar({
           >
             <MessageSquare className="size-3" />
             评论
-            {unresolvedCount > 0 ? (
+            {commentsOpen && railTab === "comments" ? (
+              unresolvedCount > 0 ? (
+                <span className="rounded-full bg-brand/15 px-1.5 text-3xs text-foreground">
+                  {unresolvedCount}
+                </span>
+              ) : null
+            ) : unreadCount > 0 ? (
+              // 关闭状态下未读优先：它回答"有没有新东西"，未解决数回答
+              // "还有多少没处理"，前者才是回到文档的那一眼需要的信号。
+              <span className="rounded-full bg-brand px-1.5 text-3xs font-semibold text-brand-foreground">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            ) : unresolvedCount > 0 ? (
               <span className="rounded-full bg-brand/15 px-1.5 text-3xs text-foreground">
                 {unresolvedCount}
               </span>

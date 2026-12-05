@@ -40,6 +40,22 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     orderBy: { createdAt: "asc" },
   });
 
+  // 未读（C2）：只看"上次看过之后、别人发的"评论；自己发的不算未读。
+  // 无游标 = 全部已读——老用户第一次进入不会被历史评论刷出一屏未读。
+  const readState = await prisma.documentReadState.findUnique({
+    where: { documentId_userId: { documentId: id, userId: user.id } },
+    select: { lastReadAt: true },
+  });
+  const unreadCount = readState
+    ? await prisma.documentComment.count({
+        where: {
+          documentId: id,
+          authorId: { not: user.id },
+          createdAt: { gt: readState.lastReadAt },
+        },
+      })
+    : 0;
+
   // 作者名字批量解析（评论流要显示"谁说的"，user 表不建外键关系）。
   const authorIds = [...new Set(rows.map((r) => r.authorId))];
   const users = authorIds.length
@@ -66,6 +82,7 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     : [];
 
   return Response.json({
+    unreadCount,
     mentionOptions: candidates.map((u) => ({
       id: u.id,
       label: u.name || u.email || "（用户已注销）",

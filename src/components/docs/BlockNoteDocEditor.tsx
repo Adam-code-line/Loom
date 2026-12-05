@@ -36,6 +36,8 @@ import { QuickCommentPopover } from "./QuickCommentPopover";
 export interface BlockNoteDocEditorProps {
   content: string;
   onChange: (next: string) => void;
+  /** 附件上传的归属文档（D3）：服务端按这篇文档的 edit 档校验。 */
+  docId?: string;
   editable?: boolean;
   /** [[ 双链候选（owner 库标题清单，已剔除本文档）。 */
   linkTargets?: Array<{ id: string; title: string }>;
@@ -56,6 +58,7 @@ export interface BlockNoteDocEditorProps {
 export function BlockNoteDocEditor({
   content,
   onChange,
+  docId,
   editable = true,
   linkTargets,
   canComment = false,
@@ -67,7 +70,7 @@ export function BlockNoteDocEditor({
 }: BlockNoteDocEditorProps) {
   const { resolvedTheme } = useTheme();
 
-  const editor = useBnSync(content, onChange);
+  const editor = useBnSync(content, onChange, docId);
 
   // slash 菜单 / [[ 双链候选：纯构建函数，只随编辑器与候选源变化重算。
   const slashGetItems = useMemo(() => buildSlashItems(editor), [editor]);

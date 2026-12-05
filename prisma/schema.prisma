@@ -58,6 +58,7 @@ model User {
   folders       Folder[]
   modelConfigs  ModelConfig[]
   agentTasks    AgentTask[]
+  attachments   DocumentAttachment[]
 }
 
 model Session {
@@ -357,6 +358,8 @@ model Document {
   /// 双链（P3）：本文档写出的 [[ ]] 链接（出链）与被别的文档链入（入链）。
   linksOut    DocumentLink[] @relation("linkSource")
   linksIn     DocumentLink[] @relation("linkTarget")
+  /// 正文里引用的上传附件（D3）：删除文档时只断开关联，文件本体由清理脚本处理。
+  attachments DocumentAttachment[]
   ownerId     String
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -670,4 +673,30 @@ model AgentProposal {
 
   @@index([taskId])
   @@index([ownerId, status, createdAt])
+}
+
+/// 文档附件（D3 图片上传管线）。
+///
+/// 文件本体落本地 `data/uploads/`（不进 public，避免绕过权限直链），
+/// 库里只存元数据：读取时用它做 owner / 文档可见性 / 已发布分享的鉴权，
+/// 清理时按 ownerId / documentId 找孤儿文件。
+///
+/// documentId 可空：BlockNote 的上传发生在"插入图片"那一刻，文档可能还是
+/// 一份尚未落库的新草稿；空 = 只有 owner 能读。文档删除时只 SetNull，
+/// 不级联删文件（用户可能还在别处引用这张图）。
+model DocumentAttachment {
+  id           String    @id @default(cuid())
+  ownerId      String
+  owner        User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  documentId   String?
+  document     Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  /// 存储文件名（相对 data/uploads，含扩展名），也是对外 URL 的最后一段。
+  storageKey   String    @unique
+  originalName String
+  mime         String
+  size         Int
+  createdAt    DateTime  @default(now())
+
+  @@index([ownerId, createdAt])
+  @@index([documentId])
 }

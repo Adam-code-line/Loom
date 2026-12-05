@@ -470,6 +470,7 @@ export function DocEditor({
         <BlockNoteDocEditor
           content={content}
           onChange={update}
+          docId={docId}
           linkTargets={linkTargets?.filter((t) => t.id !== docId)}
           canComment={canComment}
           spanRaws={spanRaws}

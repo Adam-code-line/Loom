@@ -36,9 +36,31 @@ import { liveSchema, type LiveEditor } from "./blocknote-schema";
 export function useBnSync(
   content: string,
   onChange: (next: string) => void,
+  docId?: string,
 ): LiveEditor {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+
+  /** 附件上传要带 docId（服务端按 edit 档过闸）；ref 保证编辑器实例只建一次。 */
+  const docIdRef = useRef(docId);
+  docIdRef.current = docId;
+
+  /**
+   * BlockNote 的图片上传通路（D3）：粘贴/拖拽/插入三条入口最终都调它。
+   * 返回相对 URL，markdown 存 `/api/attachments/<id>`；读取时由附件路由
+   * 做权限校验（私有存储 + 鉴权路由）。
+   */
+  const uploadFile = async (file: File): Promise<string> => {
+    const form = new FormData();
+    form.append("file", file);
+    if (docIdRef.current) form.append("docId", docIdRef.current);
+    const res = await fetch("/api/uploads", { method: "POST", body: form });
+    const payload = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+    if (!res.ok || !payload?.url) {
+      throw new Error(payload?.error ?? `图片上传失败（HTTP ${res.status}）`);
+    }
+    return payload.url;
+  };
 
   const editorRef = useRef<LiveEditor | null>(null);
   if (!editorRef.current) {
@@ -48,6 +70,8 @@ export function useBnSync(
       dictionary: zh,
       // 转换走 headless 单例（serialize 层），初始文档一次成型。
       initialContent: contentToBnBlocks(getDocEditor(), content) as never,
+      // 图片/附件上传（D3）：粘贴、拖拽、插入共用一条通路。
+      uploadFile,
       // 语法高亮插件（shiki 语言 chunk 按需加载，不放首屏）。
       extensions: [
         SyntaxHighlightingExtension({ createHighlighter: getHighlighter as never }),

@@ -1,0 +1,120 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+/**
+ * 文档附件（D3 图片上传管线）的校验与本地存储。
+ *
+ * 三个边界：
+ *  1. **魔数嗅探**而不是信客户端 MIME：改扩展名/伪造 Content-Type 都能绕过
+ *     白名单，只有文件头能说明它到底是什么；
+ *  2. **大小/类型白名单**在读取后立刻判定，拒绝时不落半截文件；
+ *  3. **存储键由服务端生成**（UUID + 嗅探出的扩展名），不用原文件名拼路径
+ *     ——原文件名里的 `../` 是目录穿越入口。
+ *
+ * 文件落 `data/uploads/`（`.gitignore` 已忽略 data/），不走 public：
+ * 公开目录会被 Next 静态直出，没法在读取时做文档权限校验。
+ */
+
+/** 单文件上限：10MB。图片粘贴/拖拽的常见上限，再大应当走对象存储。 */
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+const MIME_BY_EXT = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+} as const;
+
+export type AttachmentExt = keyof typeof MIME_BY_EXT;
+
+export type UploadValidation =
+  | { ok: true; mime: string; ext: AttachmentExt }
+  | { ok: false; error: string };
+
+/** 文件头嗅探：只认站内实际会用的四种位图。 */
+export function sniffImageMime(bytes: Uint8Array): string | null {
+  if (bytes.length >= 8) {
+    const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    if (png.every((value, index) => bytes[index] === value)) return MIME_BY_EXT.png;
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return MIME_BY_EXT.jpg;
+  }
+  if (bytes.length >= 6) {
+    const header = String.fromCharCode(...bytes.slice(0, 6));
+    if (header === "GIF87a" || header === "GIF89a") return MIME_BY_EXT.gif;
+  }
+  if (bytes.length >= 12) {
+    const riff = String.fromCharCode(...bytes.slice(0, 4));
+    const webp = String.fromCharCode(...bytes.slice(8, 12));
+    if (riff === "RIFF" && webp === "WEBP") return MIME_BY_EXT.webp;
+  }
+  return null;
+}
+
+/** 扩展名 ↔ MIME（服务端统一口径，避免同一张图两种 mime）。 */
+export function extForMime(mime: string): AttachmentExt | null {
+  for (const [ext, value] of Object.entries(MIME_BY_EXT) as Array<[AttachmentExt, string]>) {
+    if (value === mime) return ext;
+  }
+  return null;
+}
+
+/** 上传前校验：大小 + 魔数。返回服务端认定的 MIME/扩展名。 */
+export function validateImageUpload(bytes: Uint8Array, declaredSize?: number): UploadValidation {
+  const size = declaredSize ?? bytes.byteLength;
+  if (size <= 0) return { ok: false, error: "文件是空的" };
+  if (size > MAX_UPLOAD_BYTES) {
+    return { ok: false, error: `图片不能超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB` };
+  }
+  const mime = sniffImageMime(bytes);
+  if (!mime) return { ok: false, error: "只支持 PNG / JPEG / GIF / WebP 图片" };
+  const ext = extForMime(mime);
+  if (!ext) return { ok: false, error: "不支持的图片格式" };
+  return { ok: true, mime, ext };
+}
+
+/** 存储键白名单：UUID + 4 种扩展名，杜绝路径穿越（读取路径前必须过它）。 */
+const STORAGE_KEY_RE = /^[0-9a-f-]{36}\.(png|jpg|gif|webp)$/;
+
+export function isValidStorageKey(key: string): boolean {
+  return STORAGE_KEY_RE.test(key);
+}
+
+/** 附件在本机磁盘上的根目录。测试与清理脚本共用这一处。 */
+export function uploadRoot(): string {
+  return path.join(process.cwd(), "data", "uploads");
+}
+
+export function attachmentPath(storageKey: string): string {
+  if (!isValidStorageKey(storageKey)) throw new Error("非法的附件存储键");
+  return path.join(uploadRoot(), storageKey);
+}
+
+/** 落盘：目录不存在就建；返回存储键（也是 URL 的最后一段）。 */
+export async function saveAttachment(bytes: Uint8Array, ext: AttachmentExt): Promise<string> {
+  const storageKey = `${randomUUID()}.${ext}`;
+  const root = uploadRoot();
+  await mkdir(root, { recursive: true });
+  await writeFile(attachmentPath(storageKey), bytes);
+  return storageKey;
+}
+
+export async function readAttachment(storageKey: string): Promise<Buffer> {
+  return readFile(attachmentPath(storageKey));
+}
+
+/** 数据库写入失败时回滚已落盘的文件（避免半截状态）。 */
+export async function removeAttachment(storageKey: string): Promise<void> {
+  try {
+    await unlink(attachmentPath(storageKey));
+  } catch {
+    // 文件本来就不在：幂等清理，不抛。
+  }
+}
+
+/** 对外 URL（相对路径，markdown 里存的也是它）。 */
+export function attachmentUrl(id: string): string {
+  return `/api/attachments/${id}`;
+}

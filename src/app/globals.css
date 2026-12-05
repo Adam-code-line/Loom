@@ -595,6 +595,25 @@
     animation: comment-flash 1.2s ease-out;
   }
 
+  /* 移动端格式条（D5）：BlockNote 原生 MobileFormattingToolbarController 已经
+     提供粗体/斜体/链接/代码等命令，并用 --bn-vv-* 跟随虚拟键盘/视口变化。
+     这里只补两件它不负责的事：刘海安全区留白、超窄屏横向兜底。
+     **不引入第二套命令**——选择文本后的浮条始终是 BN 的那一套。 */
+  .bn-mobile-formatting-toolbar {
+    z-index: 70;
+    max-width: var(--bn-vv-width, 100vw);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .bn-mobile-formatting-toolbar .bn-toolbar {
+    max-width: calc(var(--bn-vv-width, 100vw) - 1rem);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .bn-mobile-formatting-toolbar .bn-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
   /* 查找命中（D2）：decoration 只改背景/描边，不改变 layout；当前命中更实一档。
      颜色仍只来自 tokens（--brand），跟随明暗模式。 */
   .doc-find-hit {

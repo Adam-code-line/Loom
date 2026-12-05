@@ -272,6 +272,20 @@ export const APP_TOKENS: {
     "--code-surface-border": "30 12% 20%",
     "--code-text": "40 20% 92%",
     "--code-muted": "30 10% 62%",
+
+    /* 语法高亮 token（shiki 主题只引用这些变量，见 lib/code-highlight.ts）。
+       代码面恒为深色，所以明暗两套用同一组值；色相全部压暖，
+       避免冷紫/冷蓝在麻布与夜色里"跳出来"。 */
+    "--code-syntax-comment": "30 10% 48%",
+    "--code-syntax-keyword": "350 55% 72%",
+    "--code-syntax-string": "95 32% 66%",
+    "--code-syntax-number": "38 70% 68%",
+    "--code-syntax-function": "35 68% 70%",
+    "--code-syntax-type": "178 32% 66%",
+    "--code-syntax-variable": "40 20% 86%",
+    "--code-syntax-punct": "30 12% 60%",
+    "--code-syntax-tag": "22 60% 70%",
+    "--code-syntax-invalid": "0 62% 68%",
   },
 
   dark: {
@@ -355,6 +369,18 @@ export const APP_TOKENS: {
     "--code-surface-border": "30 12% 20%",
     "--code-text": "40 18% 90%",
     "--code-muted": "30 10% 60%",
+
+    /* 语法高亮 token：代码面恒为深色，与 light 那份同值。 */
+    "--code-syntax-comment": "30 10% 48%",
+    "--code-syntax-keyword": "350 55% 72%",
+    "--code-syntax-string": "95 32% 66%",
+    "--code-syntax-number": "38 70% 68%",
+    "--code-syntax-function": "35 68% 70%",
+    "--code-syntax-type": "178 32% 66%",
+    "--code-syntax-variable": "40 20% 86%",
+    "--code-syntax-punct": "30 12% 60%",
+    "--code-syntax-tag": "22 60% 70%",
+    "--code-syntax-invalid": "0 62% 68%",
   },
 };
 

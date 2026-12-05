@@ -2,10 +2,14 @@
 
 import { useEffect, useRef } from "react";
 import { BlockNoteEditor } from "@blocknote/core";
+// 语法高亮：与只读面/对话流共用同一个 shiki 实例与 token 主题
+// （lib/code-highlight.ts），不采用官方包写死的 github 色板。
+import { SyntaxHighlightingExtension } from "@blocknote/core/extensions";
 // 中文 UI 字典：slash 菜单（一级标题/引用…）、格式工具条 tooltip、占位符、
 // 拖拽 handle / 表格 handle 菜单全部中文化（同包同版本，无需额外依赖）。
 import { zh } from "@blocknote/core/locales";
 
+import { getHighlighter } from "@/lib/code-highlight";
 import {
   blocksFingerprint,
   bnBlocksToDoc,
@@ -44,6 +48,10 @@ export function useBnSync(
       dictionary: zh,
       // 转换走 headless 单例（serialize 层），初始文档一次成型。
       initialContent: contentToBnBlocks(getDocEditor(), content) as never,
+      // 语法高亮插件（shiki 语言 chunk 按需加载，不放首屏）。
+      extensions: [
+        SyntaxHighlightingExtension({ createHighlighter: getHighlighter as never }),
+      ],
     }) as LiveEditor;
   }
   const editor = editorRef.current;

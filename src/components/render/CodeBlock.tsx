@@ -3,6 +3,7 @@
 import { Check, Copy, Download } from "lucide-react";
 import {
   Children,
+  Fragment,
   isValidElement,
   useCallback,
   useEffect,
@@ -10,6 +11,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+
+// 只取类型：运行时用动态 import 拉高亮器——shiki 内核不能进共享首屏
+// （CodeBlock 在对话、只读文档、历史预览都会被静态引用）。
+import type { HighlightToken } from "@/lib/code-highlight";
 
 /**
  * 对话流里的代码块（Markdown 的 ``` 围栏）。
@@ -114,6 +119,28 @@ export function CodeBlock({
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  /**
+   * 语法高亮（与编辑面 / 只读文档同一套 token 主题）。
+   * 语言包首次出现时才异步加载；加载/高亮完成前先显示纯文本，
+   * 流式输出时每次内容变化都重新高亮（旧结果取消，不会闪回）。
+   */
+  const [highlightLines, setHighlightLines] = useState<HighlightToken[][] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setHighlightLines(null);
+    void import("@/lib/code-highlight")
+      .then(({ highlightCodeToLines }) => highlightCodeToLines(code, language))
+      .then((lines) => {
+        if (!cancelled) setHighlightLines(lines);
+      })
+      .catch(() => {
+        // 高亮器 chunk 加载失败：保持纯文本，代码块本身不受影响。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [code, language]);
+
   // 卸载 / 重渲染时清掉定时器，避免对已卸载组件 setState。
   useEffect(
     () => () => {
@@ -169,7 +196,27 @@ export function CodeBlock({
         </div>
       </figcaption>
       <pre className="overflow-x-auto px-5 py-4 text-[0.8125rem] leading-[1.65] text-[hsl(var(--code-text))]">
-        <code className="font-mono">{children}</code>
+        <code className="font-mono">
+          {highlightLines
+            ? highlightLines.map((line, lineIndex) => (
+                <Fragment key={lineIndex}>
+                  {line.map((token, tokenIndex) => (
+                    <span
+                      key={tokenIndex}
+                      style={{
+                        color: token.color,
+                        fontStyle: token.italic ? "italic" : undefined,
+                        fontWeight: token.bold ? 600 : undefined,
+                      }}
+                    >
+                      {token.content}
+                    </span>
+                  ))}
+                  {lineIndex < highlightLines.length - 1 ? "\n" : null}
+                </Fragment>
+              ))
+            : children}
+        </code>
       </pre>
     </figure>
   );

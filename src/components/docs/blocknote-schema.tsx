@@ -3,10 +3,12 @@
 import { useMemo } from "react";
 import {
   BlockNoteSchema,
+  createCodeBlockSpec,
   defaultBlockSpecs,
   defaultInlineContentSpecs,
   defaultStyleSpecs,
 } from "@blocknote/core";
+import { codeBlockOptions as BN_CODE_OPTIONS } from "@blocknote/code-block";
 import { createReactBlockSpec } from "@blocknote/react";
 
 import type { Block } from "@/lib/chat/blocks-schema";
@@ -70,10 +72,47 @@ const loomBlockSpec = createReactBlockSpec(
   },
 );
 
-/** 编辑器 schema：默认块 + loomBlock（React 渲染版）。 */
+/**
+ * 代码块语言白名单（方案 §14.2）：与 `lib/code-highlight.ts` 的按需加载
+ * 语言包一一对应。不放开全量语言，避免下拉菜单变成"五十种没听过的语法"，
+ * 也避免用户选中一个我们没有 token 语言包、高亮静默失败的选项。
+ */
+const SUPPORTED_LANGUAGES = [
+  "text",
+  "typescript",
+  "tsx",
+  "javascript",
+  "jsx",
+  "json",
+  "shellscript",
+  "css",
+  "html",
+  "python",
+  "sql",
+  "markdown",
+  "yaml",
+] as const;
+
+const codeBlockOptions = {
+  // 跟随官方默认（javascript），避免新建代码块的 markdown 围栏从
+  // ```javascript 变成 ```text（存储口径不因高亮改版而漂移）。
+  defaultLanguage: BN_CODE_OPTIONS.defaultLanguage,
+  supportedLanguages: Object.fromEntries(
+    SUPPORTED_LANGUAGES.filter((key) => key in BN_CODE_OPTIONS.supportedLanguages).map((key) => [
+      key,
+      BN_CODE_OPTIONS.supportedLanguages[key as keyof typeof BN_CODE_OPTIONS.supportedLanguages],
+    ]),
+  ),
+};
+
+/** 编辑器 schema：默认块 + 白名单代码块 + loomBlock（React 渲染版）。 */
 export const liveSchema = new BlockNoteSchema({
   // createReactBlockSpec 返回工厂，schema 要的是 spec 实例——调用一次。
-  blockSpecs: { ...defaultBlockSpecs, [LOOM_BLOCK_TYPE]: loomBlockSpec() },
+  blockSpecs: {
+    ...defaultBlockSpecs,
+    codeBlock: createCodeBlockSpec(codeBlockOptions as never),
+    [LOOM_BLOCK_TYPE]: loomBlockSpec(),
+  },
   inlineContentSpecs: defaultInlineContentSpecs,
   styleSpecs: defaultStyleSpecs,
 });

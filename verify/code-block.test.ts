@@ -8,6 +8,8 @@
  *
  * 跑法：npx vitest run verify/code-block.test.ts
  */
+import { readFileSync } from "node:fs";
+
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -65,4 +67,41 @@ check(
   "codeLanguage 认不出时返回 undefined（而不是报错）",
   codeLanguage(createElement("code", {})) === undefined &&
     codeLanguage("纯文本") === undefined,
+);
+
+// ── 6. 语法高亮：编辑 / 只读 / 对话三面同一套 token 主题 ──────────
+const highlighterSrc = readFileSync("src/lib/code-highlight.ts", "utf8");
+check(
+  "高亮主题只引用 --code-syntax-* tokens（不写死色值）",
+  highlighterSrc.includes("hsl(var(--code-syntax-") && !/#[0-9a-f]{3,6}\b/i.test(highlighterSrc),
+);
+check(
+  "语言包按需动态加载（不把全部语法打进主 chunk）",
+  highlighterSrc.includes("import(\"@shikijs/langs-precompiled/typescript\")"),
+);
+check(
+  "对话/只读代码块接同一高亮器",
+  readFileSync("src/components/render/CodeBlock.tsx", "utf8").includes("highlightCodeToLines"),
+);
+check(
+  "编辑面接同一高亮器",
+  readFileSync("src/components/docs/useBnSync.ts", "utf8").includes(
+    "SyntaxHighlightingExtension({ createHighlighter: getHighlighter",
+  ),
+);
+const tokenSrc = readFileSync("src/lib/theme/tokens.ts", "utf8");
+check(
+  "tokens 定义完整语法高亮变量",
+  [
+    "--code-syntax-comment",
+    "--code-syntax-keyword",
+    "--code-syntax-string",
+    "--code-syntax-number",
+    "--code-syntax-function",
+    "--code-syntax-type",
+    "--code-syntax-variable",
+    "--code-syntax-punct",
+    "--code-syntax-tag",
+    "--code-syntax-invalid",
+  ].every((token) => tokenSrc.includes(`"${token}"`)),
 );

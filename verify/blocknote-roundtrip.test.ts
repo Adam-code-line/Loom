@@ -23,8 +23,7 @@ import {
   splitDocSegments,
 } from "../src/lib/documents/blocknote-serialize";
 
-/** remark 往返逐字节保真的语料（方案 §7.3）。 */
-const LOSSLESS_CORPUS = [
+/** remark 往返逐字节保真的语料（方案 §7.3）。 */const LOSSLESS_CORPUS = [
   "# 标题一\n\n开场段落，中英混排 mixed with English。\n",
   "1. 有序一\n2. 有序二\n3. 有序三\n",
   "段落里有 [[双链页面]] 和 `inline code` 与 **加粗**。\n",
@@ -99,6 +98,32 @@ describe("contentToBnBlocks → bnBlocksToDoc（往返）", () => {
     const content = `## 复盘\n\n${BAD_FENCE}\n\n结尾。`;
     const out = bnBlocksToDoc(editor, contentToBnBlocks(editor, content));
     expect(out).toContain(BAD_FENCE);
+  });
+
+  it("代码围栏语言不可识别时降级 text，不让编辑器抛错（Language \\ is not supported 回归）", () => {
+    // 真实故障：AI 生成/粘贴的文档里出现 ```\ 与 ```prisma，BlockNote
+    // 的 code block 对未知语言直接 throw，整页编辑器崩。解析前必须兜底。
+    const content = [
+      "```\\",
+      "文档级：摘要 + 标签。",
+      "```",
+      "",
+      "```prisma",
+      "model Doc { id String }",
+      "```",
+      "",
+      "```js",
+      "const ok = true;",
+      "```",
+    ].join("\n");
+
+    expect(() => contentToBnBlocks(editor, content)).not.toThrow();
+    const out = bnBlocksToDoc(editor, contentToBnBlocks(editor, content));
+    expect(out).toContain("```text");
+    expect(out).toContain("文档级：摘要 + 标签。");
+    expect(out).toContain("model Doc { id String }");
+    // 认识的别名不改写（存储口径稳定）。
+    expect(out).toContain("```js");
   });
 
   it("围栏装进 loomBlock 节点，kind/载荷上 props（渲染/齿轮要用）", () => {

@@ -140,6 +140,52 @@ export function normalizeCodeLanguage(raw?: string): string | null {
   return lang in LANG_LOADERS ? lang : null;
 }
 
+/**
+ * 解析 markdown 前归一化围栏语言（编辑器防线）。
+ *
+ * BlockNote 的 code block 对未知语言**直接 throw**：
+ * `Language ${n} is not supported.` —— 一份文档里出现 ```\、```prisma、
+ * ```c 这种信息串，整页编辑器就会崩。这里的策略是**只修认识不了的**：
+ *   - 认识的语言 / 别名（js、ts、bash…）原文保留：BlockNote 能解析，而且
+ *     改写会污染"未编辑透传"的逐字节口径；
+ *   - 未知 / 脏 info 一律降级 ```text（代码内容一字不动，只是不高亮）。
+ * 围栏内的代码行不受影响（闭合围栏不能带 info，带 info 的 ``` 行按内容保留）。
+ */
+export function normalizeMarkdownCodeFences(markdown: string): string {
+  if (!markdown.includes("```")) return markdown;
+  const lines = markdown.split("\n");
+  let inside = false;
+  let fenceLength = 0;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    const match = /^([ \t]{0,3})(`{3,})(.*)$/.exec(line);
+    if (!match) continue;
+    const [, indent, fence, rest] = match;
+    const info = rest.trim();
+
+    if (!inside) {
+      inside = true;
+      fenceLength = fence.length;
+      if (!info) continue;
+      const token = (info.split(/\s+/)[0] ?? "").toLowerCase();
+      const known =
+        ["text", "txt", "plain", "plaintext", "none"].includes(token) ||
+        normalizeCodeLanguage(token) !== null;
+      // 未知语言降级 text；认识的保留原文（别名不迁移，避免无改动保存时重写文档）。
+      lines[index] = `${indent}${fence}${known ? token : "text"}`;
+      continue;
+    }
+
+    // 闭合围栏不允许带 info；长度不短于开启围栏才算闭合。
+    if (info === "" && fence.length >= fenceLength) {
+      inside = false;
+      fenceLength = 0;
+    }
+  }
+  return lines.join("\n");
+}
+
 export interface HighlightToken {
   content: string;
   color?: string;

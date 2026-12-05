@@ -5,6 +5,7 @@ import {
   getCodeBlockPrefs,
   setCodeBlockPrefs,
 } from "@/lib/code-block-prefs";
+import { normalizeMarkdownCodeFences } from "@/lib/code-highlight";
 
 import { check } from "./_harness";
 
@@ -49,3 +50,32 @@ check("行号开关由根属性驱动", css.includes('html[data-code-line-number
 
 const toolbar = readFileSync("src/components/docs/DocToolbar.tsx", "utf8");
 check("工具条提供代码块显示菜单（只读也可用）", toolbar.includes("<CodeBlockPrefsMenu />"));
+
+/* ── 围栏语言归一化：坏 info 不能让整页编辑器崩（BlockNote 对未知语言 throw） ── */
+
+check("围栏脏 info（`\\`）降级 text", (() => {
+  return normalizeMarkdownCodeFences("```\\\ncode\n```") === "```text\ncode\n```";
+})());
+
+check("围栏未知语言（prisma）降级 text，代码内容不动", (() => {
+  const output = normalizeMarkdownCodeFences("```prisma\nmodel A {}\n```");
+  return output === "```text\nmodel A {}\n```";
+})());
+
+check("认识的别名原样保留（js/ts/bash 不改写存储口径）", (() => {
+  return (
+    normalizeMarkdownCodeFences("```ts\nconst a = 1;\n```") === "```ts\nconst a = 1;\n```" &&
+    normalizeMarkdownCodeFences("```bash\necho hi\n```") === "```bash\necho hi\n```" &&
+    normalizeMarkdownCodeFences("```js\nconst a = 1;\n```") === "```js\nconst a = 1;\n```"
+  );
+})());
+
+check("合法围栏与代码正文原样保留（含围栏内以 ``` 开头的代码行）", (() => {
+  const input = "```python\nprint('x')\n```\n\n```text\n```not-a-fence\n```";
+  return normalizeMarkdownCodeFences(input) === input;
+})());
+
+check("contentToBnBlocks 在解析前调用围栏归一化（唯一入口防线）", (() => {
+  const src = readFileSync("src/lib/documents/blocknote-serialize.ts", "utf8");
+  return src.includes("normalizeMarkdownCodeFences(segment.text");
+})());

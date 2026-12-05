@@ -28,6 +28,7 @@ import {
 } from "@blocknote/core";
 
 import { scanBlockSpans, parseBlocks } from "@/lib/chat/blocks-parser";
+import { normalizeMarkdownCodeFences } from "@/lib/code-highlight";
 
 /** 自定义块在 BlockNote 文档里的 type 名。 */
 export const LOOM_BLOCK_TYPE = "loomBlock";
@@ -157,7 +158,9 @@ export function contentToBnBlocks(editor: DocConverter, content: string): DocBlo
       } as unknown as DocBlockNode);
       continue;
     }
-    const md = segment.text.replace(/[\r\n]+$/, "");
+    // 围栏语言先归一化：BlockNote 遇到不认识的 info 会直接 throw，
+    // 文档里一个 ```\ / ```prisma 就能把整页编辑器带崩（实测故障）。
+    const md = normalizeMarkdownCodeFences(segment.text.replace(/[\r\n]+$/, ""));
     if (!md.trim()) continue;
     for (const block of editor.tryParseMarkdownToBlocks(md)) blocks.push(block);
   }

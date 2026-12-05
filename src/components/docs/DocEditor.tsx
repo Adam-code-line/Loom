@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import dynamic from "next/dynamic";
 import { ListTree, Loader2, MessageSquare } from "lucide-react";
 
@@ -213,23 +221,33 @@ export function DocEditor({
     commit(deleteBlock(content, blockId), "delete");
   }
 
-  const blocks = useMemo(() => parseBlocks(content, { messageId: docId }), [content, docId]);
+  /**
+   * 长文性能（D6）：解析 / 分块 / 大纲都是 O(全文) 的纯派生，不能让它们
+   * 卡在每一次击键的同步渲染里。`useDeferredValue` 让正文输入先上屏，
+   * 派生结果晚一帧更新；只读态没有连续输入，deferred 值首帧就与 content
+   * 相等，行为不变。
+   */
+  const derivedContent = useDeferredValue(content);
+  const blocks = useMemo(
+    () => parseBlocks(derivedContent, { messageId: docId }),
+    [derivedContent, docId],
+  );
 
   // 评论锚点的"当前序列"（团队协作 §5.1）：与块解析同源（scanBlockSpans），
   // hash 只在内容真正变化时重算。面板的失配判定和发表的锚点三元组都用它。
   // spanRaws 给 BlockNote 编辑面的悬停快捷评论做"块 → span"对位。
   const { spanKinds, spanHashes, spanRaws } = useMemo(() => {
-    const spans = scanBlockSpans(content);
+    const spans = scanBlockSpans(derivedContent);
     return {
       spanKinds: spans.map((s) => s.kind),
       spanHashes: spans.map((s) => blockHash(s.raw)),
       spanRaws: spans.map((s) => s.raw),
     };
-  }, [content]);
+  }, [derivedContent]);
 
   // 大纲（D1）：纯派生，不落库。标题结构指纹变化时才让观察器重建，
   // 正文普通击键不重绑 IntersectionObserver。
-  const outline = useMemo(() => buildOutline(content), [content]);
+  const outline = useMemo(() => buildOutline(derivedContent), [derivedContent]);
   const outlineSignature = useMemo(
     () => outline.map((item) => `${item.level}:${item.text}`).join("|"),
     [outline],

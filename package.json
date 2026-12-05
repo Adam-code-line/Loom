@@ -23,6 +23,7 @@
     "agent:a4": "tsx scripts/agent-a4-smoke.ts",
     "db:status": "tsx scripts/db-status.ts",
     "ctx:check": "tsx scripts/context-status.ts",
+    "doc:perf": "tsx scripts/doc-perf.ts",
     "db:studio": "prisma studio",
     "db:psql": "D:\\PostgreSQL\\18\\bin\\psql.exe -U postgres -d loom",
     "db:generate": "prisma generate",

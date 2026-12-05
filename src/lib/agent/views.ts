@@ -1,0 +1,106 @@
+import type { PendingProposalView } from "@/components/tasks/ProposalReview";
+import { diffLines, diffStats } from "@/lib/documents/diff";
+import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
+
+import {
+  parseProposalPayload,
+  type EditPayload,
+  type LinkSuggestionsPayload,
+  type MovePayload,
+  type NewDocPayload,
+  type TagsPayload,
+} from "./proposals";
+import { KIND_LABELS, LOW_RISK_PROPOSAL_KINDS, type TaskKind } from "./types";
+
+/**
+ * 提案行 → 审阅视图模型（B2 抽出，/tasks 与 /tasks/[id] 共用）。
+ *
+ * 视图里的 diff、目录路径、相对时间都在服务端算好——客户端组件只渲染，
+ * 不碰 Date / prisma。抽成纯函数后，两个页面不会出现"一个截 60 行、
+ * 一个展示全文"的口径漂移。
+ */
+
+export interface ProposalRow {
+  id: string;
+  kind: string;
+  rationale: string;
+  createdAt: Date;
+  taskId: string;
+  targetDocId: string | null;
+  payload: string;
+}
+
+export interface ProposalTask {
+  kind: string;
+  goal: string;
+}
+
+export interface ProposalTargetDoc {
+  title: string;
+  content: string;
+}
+
+/** 默认完整 diff 的行数上限（超出才标记 truncated）。 */
+export const DEFAULT_MAX_DIFF_LINES = 2000;
+
+export function toPendingProposalView(input: {
+  row: ProposalRow;
+  task: ProposalTask | undefined;
+  doc: ProposalTargetDoc | undefined;
+  folderPathOf: (id: string | null) => string;
+  maxDiffLines?: number;
+}): PendingProposalView {
+  const { row, task, doc, folderPathOf, maxDiffLines = DEFAULT_MAX_DIFF_LINES } = input;
+  const taskKind = (task?.kind ?? "custom") as TaskKind;
+  const base: PendingProposalView = {
+    id: row.id,
+    kind: row.kind,
+    rationale: row.rationale,
+    timeLabel: formatRelativeTime(row.createdAt.getTime()),
+    taskId: row.taskId,
+    taskLabel: KIND_LABELS[taskKind] ?? taskKind,
+    taskGoal: task?.goal ? markdownToPlainText(task.goal, 48) : "",
+    lowRisk: (LOW_RISK_PROPOSAL_KINDS as readonly string[]).includes(row.kind),
+    docTitle: doc?.title ?? null,
+  };
+
+  const payload = parseProposalPayload(row.kind, row.payload);
+  if (!payload) return { ...base, broken: true };
+
+  if (row.kind === "new_doc") {
+    const p = payload as NewDocPayload;
+    return {
+      ...base,
+      newDoc: { title: p.title, docKind: p.docKind, tags: p.tags, content: p.content },
+    };
+  }
+  if (row.kind === "tag_suggestions") {
+    const p = payload as TagsPayload;
+    return { ...base, tags: { add: p.add, remove: p.remove } };
+  }
+  if (row.kind === "move") {
+    const p = payload as MovePayload;
+    return { ...base, move: { folderId: p.folderId, folderPath: folderPathOf(p.folderId) } };
+  }
+  if (row.kind === "edit_doc") {
+    const p = payload as EditPayload;
+    const lines = doc ? diffLines(doc.content, p.newContent) : [];
+    const stats = diffStats(lines);
+    return {
+      ...base,
+      edit: {
+        title: p.title,
+        added: stats.added,
+        removed: stats.removed,
+        truncated: lines.length > maxDiffLines,
+        lines: lines.slice(0, maxDiffLines),
+        proposedContent: p.newContent,
+      },
+    };
+  }
+  if (row.kind === "link_suggestions") {
+    const p = payload as LinkSuggestionsPayload;
+    return { ...base, links: p.links };
+  }
+  return { ...base, broken: true };
+}

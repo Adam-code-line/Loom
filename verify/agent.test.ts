@@ -14,6 +14,9 @@ import {
   FINISH_TOOL,
   IMPLEMENTED_KINDS,
   KIND_LABELS,
+  REJECT_REASONS,
+  REJECT_REASON_LABELS,
+  isRejectReason,
   LEASE_MARGIN_MS,
   LOW_RISK_PROPOSAL_KINDS,
   PROPOSAL_KINDS,
@@ -38,6 +41,7 @@ import {
 } from "../src/lib/agent/proposals";
 import { TASK_DEFINITIONS, taskDefinition } from "../src/lib/agent/definitions";
 import { scopeFilters } from "../src/lib/agent/scope";
+import { toPendingProposalView } from "../src/lib/agent/views";
 import {
   agentPreamble,
   buildTaskMessages,
@@ -283,6 +287,61 @@ check(
         return gte instanceof Date;
       })
     );
+  })(),
+);
+
+/* ── 1.7 审阅与拒绝（B2） ─────────────────────────────────────── */
+
+check(
+  "拒绝原因是固定枚举且都有中文名",
+  REJECT_REASONS.every(
+    (reason) => typeof REJECT_REASON_LABELS[reason] === "string" && isRejectReason(reason),
+  ) && !isRejectReason("bogus"),
+  JSON.stringify(REJECT_REASONS),
+);
+
+check(
+  "审阅视图：new_doc 保留全文（不再只给 200 字预览）",
+  (() => {
+    const content = "正文".repeat(500);
+    const view = toPendingProposalView({
+      row: {
+        id: "p1",
+        kind: "new_doc",
+        rationale: "r",
+        createdAt: new Date(0),
+        taskId: "t1",
+        targetDocId: null,
+        payload: JSON.stringify({ title: "T", content, tags: ["a"], docKind: "note" }),
+      },
+      task: { kind: "daily_brief", goal: "g" },
+      doc: undefined,
+      folderPathOf: () => "",
+    });
+    return view.newDoc?.content === content;
+  })(),
+);
+
+check(
+  "审阅视图：edit 展示完整 diff（不再截到 60 行）",
+  (() => {
+    const base = Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n");
+    const changed = Array.from({ length: 80 }, (_, i) => `line ${i} changed`).join("\n");
+    const view = toPendingProposalView({
+      row: {
+        id: "p2",
+        kind: "edit_doc",
+        rationale: "r",
+        createdAt: new Date(0),
+        taskId: "t1",
+        targetDocId: "d1",
+        payload: JSON.stringify({ newContent: changed }),
+      },
+      task: { kind: "lint_audit", goal: "g" },
+      doc: { title: "D", content: base },
+      folderPathOf: () => "",
+    });
+    return Boolean(view.edit && view.edit.lines.length > 60 && !view.edit.truncated);
   })(),
 );
 

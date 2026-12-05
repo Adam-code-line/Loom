@@ -25,22 +25,32 @@ export interface CleanupResult {
   deleted: number;
 }
 
+export interface CleanupOptions {
+  /** 只清理某个用户的提案（手动清理入口）；缺省即系统级巡检。 */
+  ownerId?: string;
+  /** 忽略保留期，直接删掉该范围内全部 stale / superseded（手动清理用）。 */
+  deleteAllStale?: boolean;
+}
+
 export async function cleanupAgentProposals(
   now: number = Date.now(),
+  options: CleanupOptions = {},
 ): Promise<CleanupResult> {
   const cutoff = new Date(now - PROPOSAL_RETENTION_DAYS * DAY_MS);
+  const ownerWhere = options.ownerId ? { ownerId: options.ownerId } : {};
 
   // 超期未签收 → stale（不静默删除，留一条"它过期了"的记录）。
   const expired = await prisma.agentProposal.updateMany({
-    where: { status: "pending", createdAt: { lt: cutoff } },
+    where: { ...ownerWhere, status: "pending", createdAt: { lt: cutoff } },
     data: { status: "stale", reviewedAt: new Date(now) },
   });
 
   // 已终结的历史 → 删除（以处理时间 reviewedAt 为准，避免误删刚过期的）。
   const deleted = await prisma.agentProposal.deleteMany({
     where: {
+      ...ownerWhere,
       status: { in: ["stale", "superseded"] },
-      reviewedAt: { lt: cutoff },
+      ...(options.deleteAllStale ? {} : { reviewedAt: { lt: cutoff } }),
     },
   });
 
@@ -48,6 +58,7 @@ export async function cleanupAgentProposals(
     logEvent("agent.proposal.cleaned", {
       expired: expired.count,
       deleted: deleted.count,
+      ...(options.ownerId ? { ownerScope: true } : {}),
     });
   }
   return { expired: expired.count, deleted: deleted.count };

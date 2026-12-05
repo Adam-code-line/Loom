@@ -694,6 +694,10 @@ model AgentProposal {
   status       String    @default("pending")
   /// accept 后实际落库的文档
   appliedDocId String?
+  /// 结构化拒绝原因（B2，可聚合）：inaccurate | too_broad | already_done | unnecessary | other
+  rejectReason String?
+  /// 接受时是否被用户就地编辑过（质量信号：需要人改 = 提案还不够好）
+  editedAtReview Boolean @default(false)
   reviewedAt   DateTime?
   createdAt    DateTime  @default(now())
 

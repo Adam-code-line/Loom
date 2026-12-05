@@ -1,0 +1,229 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+
+import { AppHeader } from "@/components/layout/AppHeader";
+import { AppShell } from "@/components/layout/AppShell";
+import { ProposalReview, type PendingProposalView } from "@/components/tasks/ProposalReview";
+import {
+  StaleProposalList,
+  type StaleProposalItem,
+} from "@/components/tasks/StaleProposalList";
+import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
+import { prisma } from "@/lib/db";
+import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { folderPath } from "@/lib/documents/folders";
+import { formatRelativeTime } from "@/lib/format";
+import { sessionUser } from "@/lib/session";
+import {
+  KIND_LABELS,
+  PROPOSAL_KIND_LABELS,
+  parseBudget,
+  parseJsonObject,
+  type ProposalKind,
+  type TaskKind,
+  type TaskStats,
+} from "@/lib/agent/types";
+import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
+import { toPendingProposalView } from "@/lib/agent/views";
+
+/**
+ * 任务详情 /tasks/[id]（优化建议 §3.4，B2）。
+ *
+ * 列表页回答"有哪些任务"，这一页回答"这次任务到底做了什么"：
+ * 目标、状态、预算消耗、失败原因 / 部分完成说明，以及它产出的全部提案
+ * （待签收 / 失效 / 已处理）。审阅仍然只在提案制之内——这里不绕过签收。
+ */
+export const dynamic = "force-dynamic";
+
+const STATUS_LABELS: Record<string, string> = {
+  queued: "排队中",
+  running: "运行中",
+  awaiting_review: "待签收",
+  done: "已完成",
+  failed: "失败",
+  canceled: "已取消",
+};
+
+const HISTORY_LABELS: Record<string, string> = {
+  accepted: "已接受",
+  rejected: "已拒绝",
+  stale: "已失效",
+  superseded: "已被取代",
+};
+
+export default async function TaskDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const user = await sessionUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent(`/tasks/${id}`)}`);
+
+  const task = await prisma.agentTask.findFirst({ where: { id, ownerId: user.id } });
+  if (!task) notFound();
+
+  const [proposals, folderRows, vis] = await Promise.all([
+    prisma.agentProposal.findMany({
+      where: { taskId: task.id, ownerId: user.id },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.folder.findMany({
+      where: { ownerId: user.id },
+      select: { id: true, name: true, parentId: true, order: true },
+    }),
+    loadVisibility(user.id),
+  ]);
+
+  const targetIds = [
+    ...new Set(proposals.map((row) => row.targetDocId).filter((x): x is string => Boolean(x))),
+  ];
+  const targetDocs = targetIds.length
+    ? await prisma.document.findMany({
+        where: { AND: [{ id: { in: targetIds } }, docVisibleWhere(vis)] },
+        select: { id: true, title: true, content: true },
+      })
+    : [];
+  const docById = new Map(targetDocs.map((doc) => [doc.id, doc]));
+  const folderPathOf = (fid: string | null): string =>
+    fid
+      ? folderPath(folderRows, fid)
+          .map((node) => node.name)
+          .join("/")
+      : "";
+
+  const pendingRows = proposals.filter((row) => row.status === "pending");
+  const pendingViews: PendingProposalView[] = pendingRows.map((row) =>
+    toPendingProposalView({
+      row,
+      task,
+      doc: row.targetDocId ? docById.get(row.targetDocId) : undefined,
+      folderPathOf,
+    }),
+  );
+
+  const titleOf = (row: (typeof proposals)[number]): string => {
+    const payload = parseProposalPayload(row.kind, row.payload);
+    if (payload && row.kind === "new_doc") return (payload as NewDocPayload).title;
+    if (row.targetDocId) return docById.get(row.targetDocId)?.title ?? "（目标文档已不可见）";
+    return "（无标题）";
+  };
+
+  const staleItems: StaleProposalItem[] = proposals
+    .filter((row) => row.status === "stale" || row.status === "superseded")
+    .map((row) => ({
+      id: row.id,
+      kindLabel: PROPOSAL_KIND_LABELS[row.kind as ProposalKind] ?? row.kind,
+      title: titleOf(row),
+      timeLabel: formatRelativeTime(row.createdAt.getTime()),
+    }));
+
+  const history = proposals.filter(
+    (row) => row.status === "accepted" || row.status === "rejected",
+  );
+
+  const kind = task.kind as TaskKind;
+  const budget = parseBudget(task.budget, kind);
+  const output = parseJsonObject(task.output);
+  const stats = (output.stats ?? {}) as Partial<TaskStats>;
+  const summary = typeof output.summary === "string" ? output.summary : null;
+
+  return (
+    <AppShell>
+      <AppHeader
+        back={{ href: "/tasks", title: "回到任务台" }}
+        logo
+        title={`${KIND_LABELS[kind] ?? kind} · 详情`}
+        titleExtra={
+          <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs text-muted-foreground">
+            {STATUS_LABELS[task.status] ?? task.status}
+          </span>
+        }
+      />
+
+      <main className="mx-auto max-w-4xl px-4 py-8">
+        <section className="rounded-2xl border border-foreground/10 bg-card px-5 py-4 shadow-panel">
+          <p className="text-3xs uppercase tracking-wider text-muted-foreground">任务目标</p>
+          <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+            {task.goal}
+          </p>
+
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-3xs text-muted-foreground">
+            <span>创建于 {formatRelativeTime(task.createdAt.getTime())}</span>
+            <span className="tabular-nums">
+              步骤 {stats.steps ?? 0}/{budget.maxSteps}
+            </span>
+            <span className="tabular-nums">
+              {stats.tokens ?? 0} tok · {formatMs(stats.ms ?? 0)}
+            </span>
+            {task.status === "queued" ? <TaskCancelButton taskId={task.id} /> : null}
+          </div>
+
+          {task.status === "failed" && task.error ? (
+            <p className="mt-3 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-xs text-destructive">
+              {task.error}
+            </p>
+          ) : null}
+          {summary ? (
+            <p className="mt-3 rounded-lg border border-foreground/10 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+              {summary}
+            </p>
+          ) : null}
+        </section>
+
+        <section id="review" className="mt-8">
+          <h2 className="text-sm font-semibold tracking-tight text-foreground">
+            待签收 · {pendingViews.length}
+          </h2>
+          <div className="mt-3">
+            <ProposalReview proposals={pendingViews} groupByTask={false} />
+          </div>
+        </section>
+
+        {staleItems.length > 0 ? (
+          <div className="mt-8">
+            <StaleProposalList items={staleItems} />
+          </div>
+        ) : null}
+
+        {history.length > 0 ? (
+          <section className="mt-8">
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">已处理</h2>
+            <ul className="mt-2 space-y-1.5">
+              {history.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-foreground/10 bg-card/60 px-3 py-1.5"
+                >
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="shrink-0 rounded border border-foreground/12 px-1.5 py-0.5 text-3xs text-muted-foreground">
+                      {PROPOSAL_KIND_LABELS[row.kind as ProposalKind] ?? row.kind}
+                    </span>
+                    <span className="truncate text-xs text-foreground">{titleOf(row)}</span>
+                  </span>
+                  <span className="shrink-0 text-3xs text-muted-foreground">
+                    {HISTORY_LABELS[row.status] ?? row.status} · {formatRelativeTime(row.createdAt.getTime())}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <div className="mt-8">
+          <Link
+            href="/tasks"
+            className="text-xs text-muted-foreground transition hover:text-foreground"
+          >
+            ← 回到任务台
+          </Link>
+        </div>
+      </main>
+    </AppShell>
+  );
+}
+
+function formatMs(ms: number): string {
+  if (ms <= 0) return "—";
+  return ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 60_000)}min`;
+}

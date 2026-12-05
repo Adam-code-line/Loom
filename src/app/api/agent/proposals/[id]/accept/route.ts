@@ -1,6 +1,6 @@
-import { jsonError, route } from "@/lib/api";
+import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
-import { acceptProposal, ReviewError } from "@/lib/agent/review";
+import { acceptProposal, ReviewError, type ProposalEdits } from "@/lib/agent/review";
 
 /**
  * /api/agent/proposals/[id]/accept
@@ -16,8 +16,16 @@ type Ctx = { params: Promise<{ id: string }> };
 export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
+  // 就地编辑后接受（B2）：body 可选携带 title / content；不传就是原样接受。
+  const body = (await readJson(req)) as Partial<{
+    title: unknown;
+    content: unknown;
+  }> | null;
+  const edits: ProposalEdits = {};
+  if (typeof body?.title === "string") edits.title = body.title.slice(0, 500);
+  if (typeof body?.content === "string") edits.content = body.content.slice(0, 200_000);
   try {
-    const outcome = await acceptProposal(id, user.id);
+    const outcome = await acceptProposal(id, user.id, edits);
     return Response.json(outcome);
   } catch (e) {
     if (e instanceof ReviewError) return jsonError(e.message, e.status);

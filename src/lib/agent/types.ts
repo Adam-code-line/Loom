@@ -78,6 +78,28 @@ export const PROPOSAL_STATUSES = [
 ] as const;
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 
+/** 结构化拒绝原因（B2）：固定几类，才能聚合出"拒绝原因 → 改提示词 / 改工具面"的闭环。 */
+export const REJECT_REASONS = [
+  "inaccurate",
+  "too_broad",
+  "already_done",
+  "unnecessary",
+  "other",
+] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
+export function isRejectReason(value: unknown): value is RejectReason {
+  return typeof value === "string" && (REJECT_REASONS as readonly string[]).includes(value);
+}
+
+export const REJECT_REASON_LABELS: Record<RejectReason, string> = {
+  inaccurate: "内容不准",
+  too_broad: "范围过大",
+  already_done: "已手动处理",
+  unnecessary: "不需要",
+  other: "其他",
+};
+
 /* ------------------------------ 作用域 ------------------------------ */
 
 /**

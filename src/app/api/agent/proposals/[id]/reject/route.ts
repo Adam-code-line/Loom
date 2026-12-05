@@ -1,6 +1,7 @@
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { rejectProposal, ReviewError } from "@/lib/agent/review";
+import { isRejectReason } from "@/lib/agent/types";
 
 /**
  * /api/agent/proposals/[id]/reject
@@ -15,10 +16,17 @@ type Ctx = { params: Promise<{ id: string }> };
 export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
-  const body = (await readJson(req)) as Partial<{ reason: string }> | null;
-  const reason = typeof body?.reason === "string" && body.reason.trim() ? body.reason : undefined;
+  const body = (await readJson(req)) as Partial<{ reason: unknown; note: unknown }> | null;
+  // 结构化原因（B2）：只接受固定枚举；非法值直接 422，避免脏数据混进统计。
+  if (body?.reason !== undefined && !isRejectReason(body.reason)) {
+    return Response.json({ error: "未知的拒绝原因" }, { status: 422 });
+  }
+  const note = typeof body?.note === "string" && body.note.trim() ? body.note : undefined;
   try {
-    const outcome = await rejectProposal(id, user.id, reason);
+    const outcome = await rejectProposal(id, user.id, {
+      reason: isRejectReason(body?.reason) ? body.reason : undefined,
+      note,
+    });
     return Response.json(outcome);
   } catch (e) {
     if (e instanceof ReviewError) return jsonError(e.message, e.status);

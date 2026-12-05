@@ -1,8 +1,13 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { ProposalReview, type PendingProposalView } from "@/components/tasks/ProposalReview";
+import {
+  StaleProposalList,
+  type StaleProposalItem,
+} from "@/components/tasks/StaleProposalList";
 import { SuggestionBar, type TaskSuggestion } from "@/components/tasks/SuggestionBar";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
@@ -10,27 +15,21 @@ import { TaskComposer } from "@/components/tasks/TaskComposer";
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
-import { diffLines, diffStats } from "@/lib/documents/diff";
 import { folderPath } from "@/lib/documents/folders";
 import { sessionUser } from "@/lib/session";
-import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
+import { formatRelativeTime } from "@/lib/format";
 import { uncoveredClusters } from "@/lib/agent/clusters";
 import {
   KIND_LABELS,
-  LOW_RISK_PROPOSAL_KINDS,
+  PROPOSAL_KIND_LABELS,
   parseBudget,
   parseJsonObject,
+  type ProposalKind,
   type TaskKind,
   type TaskStats,
 } from "@/lib/agent/types";
-import {
-  parseProposalPayload,
-  type EditPayload,
-  type LinkSuggestionsPayload,
-  type MovePayload,
-  type NewDocPayload,
-  type TagsPayload,
-} from "@/lib/agent/proposals";
+import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
+import { toPendingProposalView } from "@/lib/agent/views";
 
 /**
  * 任务台 /tasks（docs/Agent编排方案.md §7.4，A1）。
@@ -46,8 +45,11 @@ import {
 export const dynamic = "force-dynamic";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 const INBOX_SUGGEST_MIN = 5;
 const SHELL_TOPIC_SUGGEST_MIN = 3;
+/** 完整 diff 的行数上限：超过才标 truncated（正常提案远小于此）。 */
+const MAX_DIFF_LINES = 2000;
 
 const STATUS_LABELS: Record<string, string> = {
   queued: "排队中",
@@ -92,6 +94,9 @@ export default async function TasksPage() {
     lastLint,
     shellTopics,
     compileDocs,
+    staleRows,
+    reviewedMonth,
+    editedAccepted,
   ] = await Promise.all([
       prisma.agentProposal.findMany({
         where: { ownerId: user.id, status: "pending" },
@@ -143,13 +148,37 @@ export default async function TasksPage() {
         select: { id: true, title: true, tags: true, aiTags: true, updatedAt: true },
         take: 500,
       }),
+      // 失效 / 被取代的提案（B2）：给"重跑 / 清理"两个出口。
+      prisma.agentProposal.findMany({
+        where: { ownerId: user.id, status: { in: ["stale", "superseded"] } },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      // 质量指标（B2）：近 30 天签收结构。
+      prisma.agentProposal.groupBy({
+        by: ["status"],
+        where: { ownerId: user.id, reviewedAt: { gte: new Date(Date.now() - MONTH_MS) } },
+        _count: { _all: true },
+      }),
+      prisma.agentProposal.count({
+        where: {
+          ownerId: user.id,
+          status: "accepted",
+          editedAtReview: true,
+          reviewedAt: { gte: new Date(Date.now() - MONTH_MS) },
+        },
+      }),
     ]);
 
   // 目标文档标题：只查**当前仍可见**的（提案生成后被撤权的，标题也不该再露出来）。
   // content 给 edit 提案算 diff（典型待签收是几十条，正文只在需要时拼片段）。
   const vis = await loadVisibility(user.id);
   const targetIds = [
-    ...new Set(pendingRows.map((row) => row.targetDocId).filter((id): id is string => Boolean(id))),
+    ...new Set(
+      [...pendingRows, ...staleRows]
+        .map((row) => row.targetDocId)
+        .filter((id): id is string => Boolean(id)),
+    ),
   ];
   const targetDocs = targetIds.length
     ? await prisma.document.findMany({
@@ -177,67 +206,16 @@ export default async function TasksPage() {
           .join("/")
       : "";
 
-  const pendingViews: PendingProposalView[] = pendingRows.map((row) => {
-    const task = taskById.get(row.taskId);
-    const taskKind = (task?.kind ?? "custom") as TaskKind;
-    const base: PendingProposalView = {
-      id: row.id,
-      kind: row.kind,
-      rationale: row.rationale,
-      timeLabel: formatRelativeTime(row.createdAt.getTime()),
-      taskLabel: KIND_LABELS[taskKind] ?? taskKind,
-      taskGoal: task?.goal ? markdownToPlainText(task.goal, 48) : "",
-      lowRisk: (LOW_RISK_PROPOSAL_KINDS as readonly string[]).includes(row.kind),
-      docTitle: row.targetDocId ? (docTitleById.get(row.targetDocId) ?? null) : null,
-    };
-    const payload = parseProposalPayload(row.kind, row.payload);
-    if (!payload) return { ...base, broken: true };
-    if (row.kind === "new_doc") {
-      const p = payload as NewDocPayload;
-      return {
-        ...base,
-        newDoc: {
-          title: p.title,
-          docKind: p.docKind,
-          tags: p.tags,
-          preview: markdownToPlainText(p.content, 200),
-        },
-      };
-    }
-    if (row.kind === "tag_suggestions") {
-      const p = payload as TagsPayload;
-      return { ...base, tags: { add: p.add, remove: p.remove } };
-    }
-    if (row.kind === "move") {
-      const p = payload as MovePayload;
-      return { ...base, move: { folderId: p.folderId, folderPath: folderPathOf(p.folderId) } };
-    }
-    if (row.kind === "edit_doc") {
-      const p = payload as EditPayload;
-      const current = row.targetDocId ? docById.get(row.targetDocId) : undefined;
-      // diff 用"当前库里的正文 → 提案正文"，窗口截在首个变更附近（最多 60 行）。
-      const allLines = current ? diffLines(current.content, p.newContent) : [];
-      const stats = diffStats(allLines);
-      const firstChange = allLines.findIndex((line) => line.kind !== "same");
-      const start = firstChange === -1 ? 0 : Math.max(0, firstChange - 3);
-      const end = Math.min(allLines.length, start + 60);
-      return {
-        ...base,
-        edit: {
-          title: p.title,
-          added: stats.added,
-          removed: stats.removed,
-          truncated: start > 0 || end < allLines.length,
-          lines: allLines.slice(start, end),
-        },
-      };
-    }
-    if (row.kind === "link_suggestions") {
-      const p = payload as LinkSuggestionsPayload;
-      return { ...base, links: p.links };
-    }
-    return { ...base, broken: true };
-  });
+  // 审阅视图模型（B2 抽出，与 /tasks/[id] 共用同一个映射）。
+  const pendingViews: PendingProposalView[] = pendingRows.map((row) =>
+    toPendingProposalView({
+      row,
+      task: taskById.get(row.taskId),
+      doc: row.targetDocId ? docById.get(row.targetDocId) : undefined,
+      folderPathOf,
+      maxDiffLines: MAX_DIFF_LINES,
+    }),
+  );
 
   const pendingCountByTask = new Map(
     pendingByTask.map((group) => [group.taskId, group._count._all]),
@@ -271,6 +249,35 @@ export default async function TasksPage() {
   const reviewedTotal = reviewedWeek.reduce((sum, row) => sum + row._count._all, 0);
   const acceptedTotal = reviewedWeek.find((row) => row.status === "accepted")?._count._all ?? 0;
   const weekRate = reviewedTotal > 0 ? Math.round((acceptedTotal / reviewedTotal) * 100) : null;
+
+  // ── 失效提案（B2）：给"重跑 / 清理"两个出口 ──
+  const staleItems: StaleProposalItem[] = staleRows.map((row) => {
+    const payload = parseProposalPayload(row.kind, row.payload);
+    let title = row.targetDocId ? (docTitleById.get(row.targetDocId) ?? "") : "";
+    if (payload && row.kind === "new_doc") title = (payload as NewDocPayload).title;
+    return {
+      id: row.id,
+      kindLabel: PROPOSAL_KIND_LABELS[row.kind as ProposalKind] ?? row.kind,
+      title: title || "（无标题）",
+      timeLabel: formatRelativeTime(row.createdAt.getTime()),
+    };
+  });
+
+  // ── 质量指标（B2）：近 30 天接受率 / 失效率 / 接受时被编辑比例 ──
+  const monthTotal = reviewedMonth.reduce((sum, row) => sum + row._count._all, 0);
+  const monthAccepted = reviewedMonth.find((row) => row.status === "accepted")?._count._all ?? 0;
+  const monthStale = reviewedMonth.find((row) => row.status === "stale")?._count._all ?? 0;
+  const monthRate = monthTotal > 0 ? Math.round((monthAccepted / monthTotal) * 100) : null;
+  const staleRate = monthTotal > 0 ? Math.round((monthStale / monthTotal) * 100) : null;
+  const editedRate =
+    monthAccepted > 0 ? Math.round((editedAccepted / monthAccepted) * 100) : null;
+  const finishedTasks = taskViews.filter(
+    (task) => (task.status === "done" || task.status === "awaiting_review") && task.ms > 0,
+  );
+  const avgMs =
+    finishedTasks.length > 0
+      ? Math.round(finishedTasks.reduce((sum, task) => sum + task.ms, 0) / finishedTasks.length)
+      : null;
 
   // 建议条（方案 §11，A3 + A4 补的供给侧信号）：四个信号现算，不在后台维护待办表。
   const suggestions: TaskSuggestion[] = [];
@@ -369,52 +376,79 @@ export default async function TasksPage() {
           <TaskComposer inboxCount={inboxCount} />
         </div>
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <section id="review">
-            <h2 className="text-lg font-semibold tracking-tight text-foreground">待签收</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              AI 的整理结果先落成提案，你点了接受才写进文档库——Agent 永远不直接改定稿。
+        {/* 任务优先（B2）：先看"Agent 在干什么 / 干过什么"，再看产出。 */}
+        <section className="mt-8">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">任务</h2>
+            <span className="text-3xs text-muted-foreground">
+              {activeTasks.length} 进行中 · {archivedTasks.length} 历史
+            </span>
+          </div>
+          {taskViews.length === 0 ? (
+            <p className="mt-3 rounded-xl border border-dashed border-foreground/15 px-3 py-6 text-center text-xs text-muted-foreground">
+              还没有任务记录。用上面的模板或一句话让 Agent 开始整理。
             </p>
-            <div className="mt-4">
-              <ProposalReview proposals={pendingViews} />
-            </div>
-          </section>
+          ) : (
+            <ul className="mt-3 grid gap-2 md:grid-cols-2">
+              {[...activeTasks, ...archivedTasks].map((task) => (
+                <TaskCard key={task.id} task={task} />
+              ))}
+            </ul>
+          )}
+        </section>
 
-          <aside className="space-y-6">
-            <section>
-              <h2 className="text-sm font-semibold tracking-tight text-foreground">进行中</h2>
-              {activeTasks.length === 0 ? (
-                <p className="mt-2 rounded-xl border border-dashed border-foreground/15 px-3 py-4 text-xs text-muted-foreground">
-                  没有进行中的任务。
-                </p>
-              ) : (
-                <ul className="mt-2 space-y-2">
-                  {activeTasks.map((task) => (
-                    <TaskCard key={task.id} task={task} />
-                  ))}
-                </ul>
-              )}
-            </section>
+        <section id="review" className="mt-10">
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">待签收</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            AI 的整理结果先落成提案，你点了接受才写进文档库——Agent 永远不直接改定稿。
+            new_doc / edit_doc 可以先改标题与正文再签收。
+          </p>
+          <div className="mt-4">
+            <ProposalReview proposals={pendingViews} />
+          </div>
+        </section>
 
-            <section>
-              <h2 className="text-sm font-semibold tracking-tight text-foreground">最近任务</h2>
-              {archivedTasks.length === 0 ? (
-                <p className="mt-2 rounded-xl border border-dashed border-foreground/15 px-3 py-4 text-xs text-muted-foreground">
-                  还没有任务记录。
-                </p>
-              ) : (
-                <ul className="mt-2 space-y-2">
-                  {archivedTasks.map((task) => (
-                    <TaskCard key={task.id} task={task} />
-                  ))}
-                </ul>
-              )}
-            </section>
-          </aside>
+        <section className="mt-10">
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">质量</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            近 30 天的签收结构。「接受时被编辑」越高，说明提案越需要人改——是提示词与工具面最该看的一个数。
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <StatCard
+              label="30 天接受率"
+              value={monthRate === null ? "—" : `${monthRate}%`}
+              hint={monthTotal > 0 ? `处理 ${monthTotal} 条` : "近 30 天没有签收记录"}
+            />
+            <StatCard
+              label="失效率"
+              value={staleRate === null ? "—" : `${staleRate}%`}
+              hint={monthStale > 0 ? `${monthStale} 条因目标变更失效` : "没有失效提案"}
+            />
+            <StatCard
+              label="接受时被编辑"
+              value={editedRate === null ? "—" : `${editedRate}%`}
+              hint={monthAccepted > 0 ? `${editedAccepted}/${monthAccepted} 条被改过` : "近 30 天没有接受记录"}
+            />
+            <StatCard
+              label="平均任务耗时"
+              value={formatDuration(avgMs)}
+              hint={finishedTasks.length > 0 ? `${finishedTasks.length} 个已完成任务` : "暂无样本"}
+            />
+          </div>
+        </section>
+
+        <div className="mt-10">
+          <StaleProposalList items={staleItems} />
         </div>
       </main>
     </AppShell>
   );
+}
+
+function formatDuration(ms: number | null): string {
+  if (ms === null) return "—";
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${Math.round(ms / 60_000)}min`;
 }
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
@@ -457,10 +491,13 @@ function TaskCard({ task }: { task: TaskView }) {
           </span>
         ) : null}
         {task.pendingProposals > 0 ? (
-          <a href="#review" className="text-brand hover:underline">
+          <Link href={`/tasks/${task.id}#review`} className="text-brand hover:underline">
             {task.pendingProposals} 条提案待签收
-          </a>
+          </Link>
         ) : null}
+        <Link href={`/tasks/${task.id}`} className="text-muted-foreground hover:underline">
+          详情
+        </Link>
         {task.status === "queued" ? <TaskCancelButton taskId={task.id} /> : null}
       </div>
       {task.status === "failed" && task.error ? (

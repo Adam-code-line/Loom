@@ -9,6 +9,8 @@ import { logEvent } from "@/lib/observability";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 
 import {
+  MAX_EDIT_CONTENT,
+  MAX_NEW_DOC_CONTENT,
   mergeRelatedSection,
   mergeTags,
   normalizeTag,
@@ -19,7 +21,12 @@ import {
   type NewDocPayload,
   type TagsPayload,
 } from "./proposals";
-import { LOW_RISK_PROPOSAL_KINDS, type ProposalKind } from "./types";
+import {
+  LOW_RISK_PROPOSAL_KINDS,
+  isRejectReason,
+  type ProposalKind,
+  type RejectReason,
+} from "./types";
 
 /**
  * 提案签收（docs/Agent编排方案.md §7，A1）。
@@ -51,10 +58,20 @@ export interface ReviewOutcome {
   docId?: string;
 }
 
+/**
+ * 「就地编辑后接受」（B2）：审阅时直接改标题 / 正文再签收。
+ * 只对 new_doc / edit_doc 生效——标签与移动没有可编辑的正文。
+ */
+export interface ProposalEdits {
+  title?: string;
+  content?: string;
+}
+
 /** 接受一条提案；目标失效时返回 stale 而不是抛错（stale 是合法终态）。 */
 export async function acceptProposal(
   proposalId: string,
   ownerId: string,
+  edits?: ProposalEdits,
 ): Promise<ReviewOutcome> {
   const proposal = await prisma.agentProposal.findUnique({
     where: { id: proposalId },
@@ -82,9 +99,19 @@ export async function acceptProposal(
 
   if (proposal.kind === "new_doc") {
     const p = payload as NewDocPayload;
+    // 就地编辑后接受：标题 / 正文可改，其余（标签、来源、类型）沿提案。
+    const title = (edits?.title ?? p.title).trim();
+    const content = edits?.content ?? p.content;
+    if (!title) throw new ReviewError(422, "标题不能为空");
+    if (title.length > 60) throw new ReviewError(422, "标题过长（上限 60 字）");
+    if (!content.trim()) throw new ReviewError(422, "正文不能为空");
+    if (content.length > MAX_NEW_DOC_CONTENT) {
+      throw new ReviewError(422, `正文过长（上限 ${MAX_NEW_DOC_CONTENT} 字）`);
+    }
+    const edited = title !== p.title || content !== p.content;
     const doc = createDoc({
-      title: p.title,
-      content: p.content,
+      title,
+      content,
       // 拍板 ②：审阅即转正——接受后直接建正式文档，不再进草稿区。
       inbox: false,
       tags: p.tags.map(normalizeTag).filter(Boolean),
@@ -93,7 +120,7 @@ export async function acceptProposal(
     const created = await prisma.$transaction(async (tx) => {
       const claimed = await tx.agentProposal.updateMany({
         where: { id: proposal.id, status: "pending" },
-        data: { status: "accepted", reviewedAt: new Date() },
+        data: { status: "accepted", reviewedAt: new Date(), editedAtReview: edited },
       });
       if (claimed.count === 0) throw new ReviewError(409, "提案已被处理过");
       const row = await tx.document.create({
@@ -106,7 +133,7 @@ export async function acceptProposal(
           documentId: row.id,
           content: doc.content,
           blocks: deriveDocumentBlocks(doc.content),
-          note: "AI 提案转正",
+          note: edited ? "AI 提案转正（人工编辑）" : "AI 提案转正",
           authorId: ownerId,
         },
       });
@@ -210,8 +237,17 @@ export async function acceptProposal(
       await markStale(proposal.id, proposal.kind);
       return reviewed({ status: "stale" });
     }
-    const newTitle = p.title ?? doc.title;
-    if (p.newContent === doc.content && newTitle === doc.title) {
+    const proposedTitle = p.title ?? doc.title;
+    const newTitle = (edits?.title ?? proposedTitle).trim();
+    const newContent = edits?.content ?? p.newContent;
+    if (!newTitle) throw new ReviewError(422, "标题不能为空");
+    if (newTitle.length > 120) throw new ReviewError(422, "标题过长（上限 120 字）");
+    if (!newContent.trim()) throw new ReviewError(422, "正文不能为空");
+    if (newContent.length > MAX_EDIT_CONTENT) {
+      throw new ReviewError(422, `正文过长（上限 ${MAX_EDIT_CONTENT} 字）`);
+    }
+    const edited = newTitle !== proposedTitle || newContent !== p.newContent;
+    if (newContent === doc.content && newTitle === doc.title) {
       // 提案的目标状态已经是现状（别处先改到位了）：没有可应用的改动。
       await markStale(proposal.id, proposal.kind);
       return reviewed({ status: "stale" });
@@ -221,8 +257,9 @@ export async function acceptProposal(
       kind: proposal.kind,
       doc,
       newTitle,
-      newContent: p.newContent,
+      newContent,
       reviewerId: ownerId,
+      edited,
     });
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed(outcome);
@@ -248,6 +285,7 @@ export async function acceptProposal(
       newTitle: doc.title,
       newContent: merged,
       reviewerId: ownerId,
+      edited: false,
     });
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed(outcome);
@@ -256,12 +294,25 @@ export async function acceptProposal(
   throw new ReviewError(422, `该提案类型（${proposal.kind}）暂不支持签收`);
 }
 
-/** 拒绝一条提案（reason 可选，只记结构不记正文）。 */
+/**
+ * 拒绝一条提案（B2：原因结构化，可聚合）。
+ *
+ * `input` 兼容旧的自由文本（冒烟脚本仍传字符串）：
+ *   - 字符串 → 当作 note，只进事件不进库；
+ *   - 对象 → reason 是固定枚举，落 `rejectReason`（用于"拒绝原因 → 改提示词"的闭环）。
+ */
+export interface RejectInput {
+  reason?: RejectReason;
+  note?: string;
+}
+
 export async function rejectProposal(
   proposalId: string,
   ownerId: string,
-  reason?: string,
+  input?: RejectInput | string,
 ): Promise<{ status: "rejected" }> {
+  const normalized: RejectInput =
+    typeof input === "string" ? { note: input } : (input ?? {});
   const proposal = await prisma.agentProposal.findUnique({
     where: { id: proposalId },
     select: { id: true, ownerId: true, kind: true, status: true, createdAt: true, taskId: true },
@@ -271,15 +322,23 @@ export async function rejectProposal(
   }
   const done = await prisma.agentProposal.updateMany({
     where: { id: proposalId, status: "pending" },
-    data: { status: "rejected", reviewedAt: new Date() },
+    data: {
+      status: "rejected",
+      reviewedAt: new Date(),
+      rejectReason: normalized.reason ?? null,
+    },
   });
   if (done.count === 0) {
     throw new ReviewError(409, "提案已被处理过，不能重复拒绝");
   }
+  const note = normalized.note?.trim();
   logEvent("agent.proposal.rejected", {
     kind: proposal.kind,
     ageMs: Date.now() - proposal.createdAt.getTime(),
-    ...(reason ? { reason: reason.slice(0, 120) } : {}),
+    ...(normalized.reason && isRejectReason(normalized.reason)
+      ? { reason: normalized.reason }
+      : {}),
+    ...(note ? { note: note.slice(0, 120) } : {}),
   });
   await closeTaskIfReviewed(proposal.taskId);
   return { status: "rejected" };
@@ -385,6 +444,8 @@ async function applyContentProposal(input: {
   newTitle: string;
   newContent: string;
   reviewerId: string;
+  /** 接受时是否被用户就地编辑过（质量信号）。 */
+  edited: boolean;
 }): Promise<ReviewOutcome> {
   const blocks = deriveDocumentBlocks(input.newContent);
   const searchText = buildSearchText({
@@ -396,7 +457,11 @@ async function applyContentProposal(input: {
   await prisma.$transaction(async (tx) => {
     const claimed = await tx.agentProposal.updateMany({
       where: { id: input.proposalId, status: "pending" },
-      data: { status: "accepted", reviewedAt: new Date() },
+      data: {
+        status: "accepted",
+        reviewedAt: new Date(),
+        editedAtReview: input.edited,
+      },
     });
     if (claimed.count === 0) throw new ReviewError(409, "提案已被处理过");
     await tx.document.update({
@@ -408,7 +473,7 @@ async function applyContentProposal(input: {
         documentId: input.doc.id,
         content: input.newContent,
         blocks,
-        note: "AI 提案转正",
+        note: input.edited ? "AI 提案转正（人工编辑）" : "AI 提案转正",
         authorId: input.reviewerId,
       },
     });

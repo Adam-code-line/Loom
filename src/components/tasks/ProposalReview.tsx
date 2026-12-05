@@ -1,8 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FilePenLine, FilePlus2, FolderInput, Link2, Loader2, Tags } from "lucide-react";
+import {
+  FilePenLine,
+  FilePlus2,
+  FolderInput,
+  Link2,
+  Loader2,
+  PencilLine,
+  Tags,
+  X,
+} from "lucide-react";
+
+import { REJECT_REASONS, REJECT_REASON_LABELS, type RejectReason } from "@/lib/agent/types";
 
 /**
  * 待签收提案的视图模型（RSC 页组装，客户端只渲染）。
@@ -13,36 +24,39 @@ export type PendingProposalView = {
   kind: string;
   rationale: string;
   timeLabel: string;
+  taskId: string;
   taskLabel: string;
   taskGoal: string;
   lowRisk: boolean;
   docTitle: string | null;
   broken?: boolean;
-  newDoc?: { title: string; docKind?: string; tags: string[]; preview: string };
+  /** new_doc：全文（审阅要看清，不再只给 200 字预览）。 */
+  newDoc?: { title: string; docKind?: string; tags: string[]; content: string };
   tags?: { add: string[]; remove: string[] };
   move?: { folderId: string | null; folderPath: string };
-  /** edit_doc：标题变更 + 行级 diff 片段（服务端算好并截断，客户端只渲染）。 */
+  /** edit_doc：标题变更 + 行级 diff（完整，超出上限才标记 truncated）+ 提案正文（可编辑）。 */
   edit?: {
     title?: string;
     added: number;
     removed: number;
     truncated: boolean;
     lines: Array<{ kind: "same" | "add" | "del"; text: string }>;
+    proposedContent: string;
   };
   /** link_suggestions：要补的 [[双链]]。 */
   links?: Array<{ targetTitle: string; reason: string }>;
 };
 
 /**
- * 待签收提案列表（任务台右栏主体，docs/Agent编排方案.md §7）。
+ * 待签收提案列表（任务台主体，docs/Agent编排方案.md §7 + 优化建议 §3.4）。
  *
- * 三种签收面共用一套动作（接受 / 拒绝），差异只在预览形态：
- *   - new_doc：逐条预览（标题 / 标签 / 正文摘选），**不参与批量**（拍板②：
- *     审阅即转正，必须看见内容才点接受）；
- *   - tag_suggestions / move：低风险，可单条也可批量（方案 §7.2）。
+ * B2 的变化：
+ *   - **按任务分组**：同一任务产出的提案放在一起，能看出"这批整理想干什么"；
+ *   - **全文 / 完整 diff**：new_doc 展开全文、edit 不再截 60 行（超出上限才提示）；
+ *   - **编辑后接受**：new_doc / edit_doc 可以先改标题与正文再签收；
+ *   - **结构化拒绝原因**：拒绝时选一个固定原因，便于聚合改进提示词。
  *
- * 接受结果 stale（目标被删 / 撤权 / 目录没了）不是错误：就地提示"已失效"，
- * router.refresh() 之后它自然从待签收列表消失。
+ * 接受结果 stale 不是错误：提示"已失效，可重跑"，刷新后从列表消失。
  */
 
 const KIND_META: Record<string, { label: string; icon: typeof Tags }> = {
@@ -53,23 +67,69 @@ const KIND_META: Record<string, { label: string; icon: typeof Tags }> = {
   move: { label: "移动目录", icon: FolderInput },
 };
 
-export function ProposalReview({ proposals }: { proposals: PendingProposalView[] }) {
+interface ProposalGroup {
+  taskId: string;
+  taskLabel: string;
+  taskGoal: string;
+  items: PendingProposalView[];
+}
+
+export function ProposalReview({
+  proposals,
+  groupByTask = true,
+}: {
+  proposals: PendingProposalView[];
+  groupByTask?: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const lowRisk = proposals.filter((p) => p.lowRisk);
-  const previews = proposals.filter((p) => !p.lowRisk);
+  const groups = useMemo<ProposalGroup[]>(() => {
+    const map = new Map<string, ProposalGroup>();
+    for (const proposal of proposals) {
+      const key = groupByTask ? proposal.taskId : "__all__";
+      const group = map.get(key) ?? {
+        taskId: proposal.taskId,
+        taskLabel: proposal.taskLabel,
+        taskGoal: proposal.taskGoal,
+        items: [],
+      };
+      group.items.push(proposal);
+      map.set(key, group);
+    }
+    return [...map.values()];
+  }, [proposals, groupByTask]);
 
-  async function act(id: string, action: "accept" | "reject") {
+  async function act(
+    id: string,
+    action: "accept" | "reject",
+    options?: { title?: string; content?: string; reason?: RejectReason },
+  ) {
     setBusy(id);
     setNotice(null);
     try {
-      const res = await fetch(`/api/agent/proposals/${id}/${action}`, { method: "POST" });
+      const res = await fetch(`/api/agent/proposals/${id}/${action}`, {
+        method: "POST",
+        headers:
+          action === "accept" || options?.reason
+            ? { "content-type": "application/json" }
+            : undefined,
+        body:
+          action === "accept"
+            ? JSON.stringify(
+                options?.title !== undefined || options?.content !== undefined
+                  ? { title: options?.title, content: options?.content }
+                  : {},
+              )
+            : options?.reason
+              ? JSON.stringify({ reason: options.reason })
+              : undefined,
+      });
       const data = (await res.json().catch(() => ({}))) as { error?: string; status?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       if (action === "accept" && data.status === "stale") {
-        setNotice("该提案已标记为失效：目标被删 / 撤权 / 目录没了，或文档已有新版本。基于最新内容重跑任务即可。");
+        setNotice("该提案已失效：目标被删 / 撤权 / 目录没了，或文档已有新版本。可在任务详情里一键重跑。");
       }
       router.refresh();
     } catch (e) {
@@ -113,7 +173,7 @@ export function ProposalReview({ proposals }: { proposals: PendingProposalView[]
   if (proposals.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-foreground/15 p-8 text-center text-sm text-muted-foreground">
-        没有待签收的提案。下发一条「整理收件箱」任务，AI 的整理结果会出现在这里。
+        没有待签收的提案。下发一个任务，AI 的整理结果会出现在这里。
       </div>
     );
   }
@@ -126,51 +186,77 @@ export function ProposalReview({ proposals }: { proposals: PendingProposalView[]
         </p>
       ) : null}
 
-      {previews.length > 0 ? (
-        <ul className="space-y-3">
-          {previews.map((proposal) => (
-            <ProposalCard
-              key={proposal.id}
-              proposal={proposal}
-              busy={busy === proposal.id}
-              onAct={(action) => void act(proposal.id, action)}
-            />
-          ))}
-        </ul>
-      ) : null}
-
-      {lowRisk.length > 0 ? (
-        <section>
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              低风险建议 · {lowRisk.length} 条
-            </h3>
-            {lowRisk.length > 1 ? (
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void batchAccept(lowRisk.map((p) => p.id))}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 bg-card px-2.5 py-1 text-2xs text-foreground transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-60"
-              >
-                {busy === "batch" ? <Loader2 className="size-3 animate-spin" /> : null}
-                全部接受
-              </button>
+      {groups.map((group) => {
+        const previews = group.items.filter((p) => !p.lowRisk);
+        const lowRisk = group.items.filter((p) => p.lowRisk);
+        return (
+          <section key={group.taskId} className="space-y-3">
+            {groupByTask ? (
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-foreground/10 pb-1.5">
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <span className="text-xs font-medium text-foreground">{group.taskLabel}</span>
+                  <span className="truncate text-3xs text-muted-foreground">
+                    {group.taskGoal}
+                  </span>
+                </div>
+                <a
+                  href={`/tasks/${group.taskId}`}
+                  className="shrink-0 text-3xs text-muted-foreground transition hover:text-foreground"
+                >
+                  任务详情 →
+                </a>
+              </div>
             ) : null}
-          </div>
-          {/* 同一篇文档的多条建议聚在一组里（跨文档的批量看不出语境） */}
-          <ul className="mt-2 space-y-2">
-            {lowRisk.map((proposal) => (
-              <ProposalCard
-                key={proposal.id}
-                proposal={proposal}
-                busy={busy === proposal.id}
-                onAct={(action) => void act(proposal.id, action)}
-                compact
-              />
-            ))}
-          </ul>
-        </section>
-      ) : null}
+
+            {previews.length > 0 ? (
+              <ul className="space-y-3">
+                {previews.map((proposal) => (
+                  <ProposalCard
+                    key={proposal.id}
+                    proposal={proposal}
+                    busy={busy === proposal.id}
+                    onAccept={(edits) => void act(proposal.id, "accept", edits)}
+                    onReject={(reason) => void act(proposal.id, "reject", { reason })}
+                  />
+                ))}
+              </ul>
+            ) : null}
+
+            {lowRisk.length > 0 ? (
+              <div>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-3xs font-medium uppercase tracking-wider text-muted-foreground">
+                    低风险建议 · {lowRisk.length} 条
+                  </h3>
+                  {lowRisk.length > 1 ? (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => void batchAccept(lowRisk.map((p) => p.id))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 bg-card px-2.5 py-1 text-2xs text-foreground transition hover:border-foreground/25 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {busy === "batch" ? <Loader2 className="size-3 animate-spin" /> : null}
+                      全部接受
+                    </button>
+                  ) : null}
+                </div>
+                <ul className="mt-2 space-y-2">
+                  {lowRisk.map((proposal) => (
+                    <ProposalCard
+                      key={proposal.id}
+                      proposal={proposal}
+                      busy={busy === proposal.id}
+                      onAccept={() => void act(proposal.id, "accept")}
+                      onReject={(reason) => void act(proposal.id, "reject", { reason })}
+                      compact
+                    />
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -178,16 +264,44 @@ export function ProposalReview({ proposals }: { proposals: PendingProposalView[]
 function ProposalCard({
   proposal,
   busy,
-  onAct,
+  onAccept,
+  onReject,
   compact = false,
 }: {
   proposal: PendingProposalView;
   busy: boolean;
-  onAct: (action: "accept" | "reject") => void;
+  onAccept: (edits?: { title?: string; content?: string }) => void;
+  onReject: (reason?: RejectReason) => void;
   compact?: boolean;
 }) {
   const meta = KIND_META[proposal.kind] ?? { label: proposal.kind, icon: Tags };
   const Icon = meta.icon;
+  const editable = Boolean(proposal.newDoc || proposal.edit);
+
+  // 就地编辑草稿：初始值就是提案值；改没改在提交时判定。
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(
+    proposal.newDoc?.title ?? proposal.edit?.title ?? proposal.docTitle ?? "",
+  );
+  const [content, setContent] = useState(
+    proposal.newDoc?.content ?? proposal.edit?.proposedContent ?? "",
+  );
+  const [showReject, setShowReject] = useState(false);
+
+  const accept = () => {
+    if (!editing) {
+      onAccept();
+      return;
+    }
+    onAccept({
+      ...(title !== (proposal.newDoc?.title ?? proposal.edit?.title ?? proposal.docTitle)
+        ? { title }
+        : {}),
+      ...(content !== (proposal.newDoc?.content ?? proposal.edit?.proposedContent)
+        ? { content }
+        : {}),
+    });
+  };
 
   return (
     <li
@@ -204,22 +318,47 @@ function ProposalCard({
             {meta.label}
           </span>
           <span className="text-3xs text-muted-foreground/70">{proposal.timeLabel}</span>
-          <span className="text-3xs text-muted-foreground/70">{proposal.taskLabel}</span>
         </div>
 
         {proposal.broken ? (
           <p className="mt-1 text-xs text-destructive">提案内容损坏，无法应用——请拒绝它。</p>
         ) : proposal.newDoc ? (
           <div className="mt-1">
-            <p className="text-sm font-medium text-foreground">{proposal.newDoc.title}</p>
-            <p className="mt-0.5 text-2xs text-muted-foreground">
-              {proposal.newDoc.docKind ? `${proposal.newDoc.docKind} · ` : ""}
-              {proposal.newDoc.tags.length > 0 ? `#${proposal.newDoc.tags.join(" #")} · ` : ""}
-              正式文档
-            </p>
-            <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
-              {proposal.newDoc.preview}
-            </p>
+            {editing ? (
+              <>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  maxLength={60}
+                  className="w-full rounded-lg border border-foreground/15 bg-background/60 px-2 py-1 text-sm font-medium text-foreground outline-none focus:border-primary/60"
+                />
+                <textarea
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  rows={8}
+                  className="mt-1.5 w-full resize-y rounded-lg border border-foreground/15 bg-background/60 px-2 py-1.5 text-xs leading-relaxed text-foreground outline-none focus:border-primary/60"
+                />
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium text-foreground">{proposal.newDoc.title}</p>
+                <p className="mt-0.5 text-2xs text-muted-foreground">
+                  {proposal.newDoc.docKind ? `${proposal.newDoc.docKind} · ` : ""}
+                  {proposal.newDoc.tags.length > 0
+                    ? `#${proposal.newDoc.tags.join(" #")} · `
+                    : ""}
+                  正式文档
+                </p>
+                <details className="group mt-1">
+                  <summary className="cursor-pointer text-2xs text-brand hover:underline">
+                    展开全文（{proposal.newDoc.content.length} 字）
+                  </summary>
+                  <div className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-foreground/10 bg-muted/30 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
+                    {proposal.newDoc.content}
+                  </div>
+                </details>
+              </>
+            )}
           </div>
         ) : proposal.edit ? (
           <div className="mt-1">
@@ -231,10 +370,26 @@ function ProposalCard({
               <span className="text-emerald-600">+{proposal.edit.added}</span>
               <span className="mx-1 text-muted-foreground/50">/</span>
               <span className="text-destructive">-{proposal.edit.removed}</span>
-              {proposal.edit.truncated ? "（仅展示变更附近片段）" : ""}
+              {proposal.edit.truncated ? "（变更过大，仅展示前段）" : "（完整 diff）"}
             </p>
-            {proposal.edit.lines.length > 0 ? (
-              <div className="mt-1 max-h-56 overflow-auto rounded-lg border border-foreground/10 bg-muted/30 px-2 py-1.5 font-mono text-3xs leading-relaxed">
+            {editing ? (
+              <>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  maxLength={120}
+                  placeholder="标题"
+                  className="mt-1.5 w-full rounded-lg border border-foreground/15 bg-background/60 px-2 py-1 text-xs text-foreground outline-none focus:border-primary/60"
+                />
+                <textarea
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  rows={10}
+                  className="mt-1.5 w-full resize-y rounded-lg border border-foreground/15 bg-background/60 px-2 py-1.5 font-mono text-3xs leading-relaxed text-foreground outline-none focus:border-primary/60"
+                />
+              </>
+            ) : proposal.edit.lines.length > 0 ? (
+              <div className="mt-1 max-h-80 overflow-auto rounded-lg border border-foreground/10 bg-muted/30 px-2 py-1.5 font-mono text-3xs leading-relaxed">
                 {proposal.edit.lines.map((line, index) => (
                   <div
                     key={index}
@@ -275,12 +430,18 @@ function ProposalCard({
             </p>
             <p className="mt-0.5 flex flex-wrap gap-1">
               {proposal.tags.add.map((tag) => (
-                <span key={`a-${tag}`} className="rounded border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-3xs text-brand">
+                <span
+                  key={`a-${tag}`}
+                  className="rounded border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-3xs text-brand"
+                >
                   +{tag}
                 </span>
               ))}
               {proposal.tags.remove.map((tag) => (
-                <span key={`r-${tag}`} className="rounded border border-foreground/15 bg-muted/40 px-1.5 py-0.5 text-3xs text-muted-foreground line-through">
+                <span
+                  key={`r-${tag}`}
+                  className="rounded border border-foreground/15 bg-muted/40 px-1.5 py-0.5 text-3xs text-muted-foreground line-through"
+                >
                   {tag}
                 </span>
               ))}
@@ -288,7 +449,9 @@ function ProposalCard({
           </div>
         ) : proposal.move ? (
           <p className="mt-1 text-xs text-foreground">
-            <span className="text-muted-foreground">{proposal.docTitle ?? "（目标文档已不可见）"}</span>
+            <span className="text-muted-foreground">
+              {proposal.docTitle ?? "（目标文档已不可见）"}
+            </span>
             <span className="mx-1.5 text-muted-foreground">→</span>
             {proposal.move.folderPath || "根目录"}
           </p>
@@ -299,26 +462,100 @@ function ProposalCard({
             理由：{proposal.rationale}（{proposal.taskGoal}）
           </p>
         ) : null}
+
+        {editable && !editing ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setEditing(true)}
+            className="mt-2 inline-flex items-center gap-1 text-3xs text-muted-foreground transition hover:text-foreground"
+          >
+            <PencilLine className="size-3" />
+            编辑后接受
+          </button>
+        ) : null}
+
       </div>
 
-      <div className="flex shrink-0 flex-col gap-1.5">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => onAct("accept")}
-          className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
-        >
-          {busy ? <Loader2 className="size-3 animate-spin" /> : null}
-          {proposal.newDoc ? "接受并转正" : "接受"}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => onAct("reject")}
-          className="rounded-lg border border-foreground/12 px-2.5 py-1 text-2xs text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
-        >
-          拒绝
-        </button>
+      <div className="flex w-28 shrink-0 flex-col gap-1.5">
+        {editing ? (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={accept}
+              className="inline-flex items-center justify-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+            >
+              {busy ? <Loader2 className="size-3 animate-spin" /> : null}
+              保存并接受
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setEditing(false);
+                setTitle(
+                  proposal.newDoc?.title ?? proposal.edit?.title ?? proposal.docTitle ?? "",
+                );
+                setContent(
+                  proposal.newDoc?.content ?? proposal.edit?.proposedContent ?? "",
+                );
+              }}
+              className="rounded-lg border border-foreground/12 px-2.5 py-1 text-2xs text-muted-foreground transition hover:text-foreground"
+            >
+              取消编辑
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={accept}
+              className="inline-flex items-center justify-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+            >
+              {busy ? <Loader2 className="size-3 animate-spin" /> : null}
+              {proposal.newDoc ? "接受并转正" : "接受"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setShowReject((v) => !v)}
+              className="rounded-lg border border-foreground/12 px-2.5 py-1 text-2xs text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
+            >
+              拒绝
+            </button>
+          </>
+        )}
+
+        {showReject ? (
+          <div className="rounded-lg border border-foreground/12 bg-card p-1.5">
+            <div className="flex items-center justify-between px-0.5 pb-1">
+              <span className="text-3xs text-muted-foreground">拒绝原因</span>
+              <button
+                type="button"
+                onClick={() => setShowReject(false)}
+                className="text-muted-foreground hover:text-foreground"
+                aria-label="关闭"
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              {REJECT_REASONS.map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onReject(reason)}
+                  className="rounded px-1.5 py-1 text-left text-3xs text-muted-foreground transition hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+                >
+                  {REJECT_REASON_LABELS[reason]}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </li>
   );

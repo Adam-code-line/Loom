@@ -11,6 +11,7 @@ import { useTheme } from "next-themes";
 
 import { buildSlashItems, buildWikiLinkItems } from "./blocknote-menu";
 import { useBnAnnotations, type BnInlineItems } from "./useBnAnnotations";
+import { useBnCodeLines } from "./useBnCodeLines";
 import { useBnFind } from "./useBnFind";
 import { useBnSync } from "./useBnSync";
 import { DocFindBar } from "./DocFindBar";
@@ -76,6 +77,8 @@ export function BlockNoteDocEditor({
 
   // 富文本查找替换（D2）：装饰器高亮 + 事务替换，快捷键 Cmd/Ctrl+F。
   const find = useBnFind(editor);
+  // 代码块行号（D4）：ProseMirror widget，偏好开关只切 CSS 可见性。
+  useBnCodeLines(editor);
 
   // slash 菜单 / [[ 双链候选：纯构建函数，只随编辑器与候选源变化重算。
   const slashGetItems = useMemo(() => buildSlashItems(editor), [editor]);

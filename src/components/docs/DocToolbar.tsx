@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Code2, ListTree, MessageSquare, Redo2, Undo2 } from "lucide-react";
 
+import { CodeBlockPrefsMenu } from "./CodeBlockPrefsMenu";
 import { SaveIndicator, type SaveState } from "./SaveIndicator";
 
 /**
@@ -145,6 +146,8 @@ export function DocToolbar({
             ) : null}
           </button>
         ) : null}
+        {/* 代码块阅读偏好（D4）：只读视角也要能调（行号/换行是读的偏好）。 */}
+        <CodeBlockPrefsMenu />
         {historySlot}
         {/* 保存态固定槽位：状态在 idle 时也占位，避免按钮行随文案增减跳动。 */}
         <span className="inline-flex min-w-16 justify-end">

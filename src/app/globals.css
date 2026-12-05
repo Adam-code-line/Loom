@@ -581,6 +581,71 @@
     background: hsl(var(--card));
   }
 
+  /* ---- 代码块行号 + 自动换行（D4，阅读偏好）----
+     行号不进 markdown：
+       - 只读面每行是块级 span，行号用 CSS counter 生成（::before 不参与选区/复制）；
+       - 编辑面由 ProseMirror widget 渲染 `.code-line-no`（见 bn-code-lines）。
+     换行由 <html data-code-wrap> 驱动，三种渲染面同一份偏好。 */
+  .code-pre .code-lines {
+    display: block;
+    counter-reset: code-line;
+  }
+  .code-pre .code-line {
+    display: block;
+    position: relative;
+    min-height: 1.65em;
+  }
+  .code-pre .code-line::before {
+    counter-increment: code-line;
+    content: counter(code-line);
+    position: absolute;
+    right: calc(100% + 0.75rem);
+    width: 2rem;
+    text-align: right;
+    color: hsl(var(--code-muted));
+    opacity: 0.55;
+    user-select: none;
+    pointer-events: none;
+  }
+  html[data-code-line-numbers="off"] .code-pre .code-line::before {
+    display: none;
+  }
+
+  .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > pre {
+    padding-left: 1.25rem;
+    transition: padding-left 0.15s ease;
+  }
+  html[data-code-line-numbers="on"] .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > pre {
+    padding-left: 3.25rem;
+  }
+  .code-line-no {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 3rem;
+    margin-left: -3rem;
+    padding-right: 0.75rem;
+    text-align: right;
+    color: hsl(var(--code-muted));
+    opacity: 0.55;
+    user-select: none;
+    pointer-events: none;
+  }
+  html[data-code-line-numbers="off"] .code-line-no {
+    display: none;
+  }
+
+  html[data-code-wrap="on"] .code-pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: hidden;
+  }
+  html[data-code-wrap="on"] .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > pre,
+  html[data-code-wrap="on"] .blocknote-doc .bn-block-content[data-content-type="codeBlock"] > pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: hidden;
+  }
+
   /* 评论跳转的目标块轻闪：不改变布局，只叠一圈短促的 brand 描边。 */
   @keyframes comment-flash {
     from {

@@ -1,18 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Plugin, PluginKey } from "@tiptap/pm/state";
 
 import type { FindMatch } from "@/lib/documents/find-text";
 
 import { collectFindMatches, findPlugin, findPluginKey, selectFindMatch, writeFindState } from "./bn-find";
+import { getBnPluginHost } from "./bn-plugin-host";
 import type { LiveEditor } from "./blocknote-schema";
-
-/** TipTap 实例上注册/卸载 ProseMirror 插件的两个方法（BN 未公开类型）。 */
-interface PluginHost {
-  registerPlugin: (plugin: Plugin) => unknown;
-  unregisterPlugin: (key: PluginKey) => unknown;
-}
 
 /**
  * 富文本查找替换的控制器（D2）。
@@ -38,7 +32,7 @@ export function useBnFind(editor: LiveEditor) {
 
   /** 注册插件（只做 decoration，不改文档）。 */
   useEffect(() => {
-    const host = (editor as unknown as { _tiptapEditor?: PluginHost })._tiptapEditor;
+    const host = getBnPluginHost(editor);
     if (!host) return;
     host.registerPlugin(findPlugin);
     return () => {

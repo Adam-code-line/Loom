@@ -1,9 +1,8 @@
 "use client";
 
-import { Check, Copy, Download } from "lucide-react";
+import { Check, Copy, Download, WrapText } from "lucide-react";
 import {
   Children,
-  Fragment,
   isValidElement,
   useCallback,
   useEffect,
@@ -15,6 +14,7 @@ import {
 // 只取类型：运行时用动态 import 拉高亮器——shiki 内核不能进共享首屏
 // （CodeBlock 在对话、只读文档、历史预览都会被静态引用）。
 import type { HighlightToken } from "@/lib/code-highlight";
+import { setCodeBlockPrefs, useCodeBlockPrefs } from "@/lib/code-block-prefs";
 
 /**
  * 对话流里的代码块（Markdown 的 ``` 围栏）。
@@ -116,6 +116,7 @@ export function CodeBlock({
   language?: string;
 }) {
   const code = codeText(children);
+  const prefs = useCodeBlockPrefs();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -176,6 +177,28 @@ export function CodeBlock({
     ? (LABELS[language] ?? language.toUpperCase())
     : "CODE";
 
+  /**
+   * 每一行一个块级 span：行号用 CSS counter 生成（不进入复制文本，也不改
+   * markdown）。高亮未就绪时按纯文本切行，视觉上不会先出现"没有行号"的
+   * 中间态再跳一下。
+   */
+  const lineNodes: ReactNode[] = highlightLines
+    ? highlightLines.map((line) =>
+        line.map((token, tokenIndex) => (
+          <span
+            key={tokenIndex}
+            style={{
+              color: token.color,
+              fontStyle: token.italic ? "italic" : undefined,
+              fontWeight: token.bold ? 600 : undefined,
+            }}
+          >
+            {token.content}
+          </span>
+        )),
+      )
+    : code.split("\n").map((line) => line);
+
   return (
     <figure className="group my-4 overflow-hidden rounded-xl border border-[hsl(var(--code-surface-border))] bg-[hsl(var(--code-surface))]">
       <figcaption className="flex items-center justify-between gap-2 border-b border-[hsl(var(--code-surface-border))] px-3 py-1.5">
@@ -183,6 +206,13 @@ export function CodeBlock({
           {label}
         </span>
         <div className="flex items-center gap-0.5">
+          <CodeAction
+            onClick={() => setCodeBlockPrefs({ wrap: !prefs.wrap })}
+            label={prefs.wrap ? "取消自动换行" : "自动换行"}
+            done={prefs.wrap}
+          >
+            <WrapText size={13} />
+          </CodeAction>
           <CodeAction
             onClick={copy}
             label={copied ? "已复制" : "复制代码"}
@@ -195,27 +225,17 @@ export function CodeBlock({
           </CodeAction>
         </div>
       </figcaption>
-      <pre className="overflow-x-auto px-5 py-4 text-[0.8125rem] leading-[1.65] text-[hsl(var(--code-text))]">
-        <code className="font-mono">
-          {highlightLines
-            ? highlightLines.map((line, lineIndex) => (
-                <Fragment key={lineIndex}>
-                  {line.map((token, tokenIndex) => (
-                    <span
-                      key={tokenIndex}
-                      style={{
-                        color: token.color,
-                        fontStyle: token.italic ? "italic" : undefined,
-                        fontWeight: token.bold ? 600 : undefined,
-                      }}
-                    >
-                      {token.content}
-                    </span>
-                  ))}
-                  {lineIndex < highlightLines.length - 1 ? "\n" : null}
-                </Fragment>
-              ))
-            : children}
+      <pre
+        className={`code-pre overflow-x-auto py-4 text-[0.8125rem] leading-[1.65] text-[hsl(var(--code-text))] ${
+          prefs.lineNumbers ? "pl-12 pr-5" : "px-5"
+        }`}
+      >
+        <code className="code-lines font-mono">
+          {lineNodes.map((content, lineIndex) => (
+            <span key={lineIndex} className="code-line">
+              {content}
+            </span>
+          ))}
         </code>
       </pre>
     </figure>

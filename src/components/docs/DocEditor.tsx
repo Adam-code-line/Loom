@@ -129,6 +129,7 @@ export function DocEditor({
     reset,
     takeServer,
     overwrite,
+    mergeFromServer,
     flush,
     savedAt,
     peerSavedAt,
@@ -567,8 +568,11 @@ export function DocEditor({
           <DocConflictBanner
             peerNote={peerNote}
             conflict={Boolean(conflictDoc)}
+            localContent={content}
+            serverContent={conflictDoc?.content ?? ""}
             onTakeServer={takeServer}
             onOverwrite={overwrite}
+            onMerge={mergeFromServer}
           />
 
       {sourceMode ? (

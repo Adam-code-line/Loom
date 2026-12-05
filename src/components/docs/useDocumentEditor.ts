@@ -48,6 +48,8 @@ export interface DocumentEditorState {
   takeServer: () => void;
   /** 冲突后坚持用本地版本覆盖服务端（把服务端的 updatedAt 当作新 base 再存一次）。 */
   overwrite: () => void;
+  /** 冲突时逐块采纳服务端后的合并内容：以服务端版本为 base 覆盖保存（C4）。 */
+  mergeFromServer: (next: string) => void;
   /** 最近一次保存成功的时间戳（"已保存 · 刚刚"用）；还没有成功过为 null。 */
   savedAt: number | null;
   /** 另一标签页保存这篇文档的时间戳（多标签页预警用）；近期没有为 null。 */
@@ -235,6 +237,28 @@ export function useDocumentEditor({
     void save();
   }, [conflictDoc, save]);
 
+  /**
+   * 逐块采纳（C4）：合并结果里既有我的块、也有服务端的块。
+   *
+   * 与"用我的覆盖"同一语义——最终以我方内容落库——区别只是内容先在本地
+   * 拼好；base 仍对齐到 409 时拿到的服务端版本，避免合并后再次撞版本。
+   */
+  const mergeFromServer = useCallback(
+    (next: string) => {
+      const doc = conflictDoc;
+      if (!doc) return;
+      contentRef.current = next;
+      setContent(next);
+      setDirty(next !== savedRef.current);
+      baseRef.current = doc.updatedAt;
+      setConflictDoc(null);
+      setError(null);
+      setStatus("idle");
+      void save();
+    },
+    [conflictDoc, save],
+  );
+
   useEffect(() => {
     unmountedRef.current = false;
     return () => {
@@ -290,6 +314,7 @@ export function useDocumentEditor({
     flush,
     takeServer,
     overwrite,
+    mergeFromServer,
     savedAt,
     peerSavedAt,
     dirty,

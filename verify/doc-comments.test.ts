@@ -14,6 +14,7 @@ import {
   presenceSnapshot,
   setPresenceEditing,
 } from "@/lib/documents/presence";
+import { mergeConflictBlocks, summarizeConflict } from "@/lib/documents/conflict-merge";
 
 import { check } from "./_harness";
 
@@ -557,5 +558,54 @@ check("在线头像进入工具条，无人时不占位", (() => {
     toolbar.includes("presenceSlot") &&
     presence.includes("正在编辑") &&
     presence.includes("members.length === 0")
+  );
+})());
+
+/* ── 9. 保存冲突降级（C4） ─────────────────────────────────── */
+
+const CONFLICT_LOCAL = "开头相同。\n\n第二段是本地写的。\n\n结尾也相同。";
+const CONFLICT_SERVER = "开头相同。\n\n第二段是服务端的。\n\n结尾也相同。";
+
+check("冲突摘要按段落对齐：只标出真正不同的那段", (() => {
+  const summary = summarizeConflict(CONFLICT_LOCAL, CONFLICT_SERVER);
+  return (
+    summary.comparable &&
+    summary.localBlocks === 3 &&
+    summary.changed.length === 1 &&
+    summary.changed[0]!.index === 1 &&
+    summary.changed[0]!.local.includes("本地") &&
+    summary.changed[0]!.server.includes("服务端")
+  );
+})());
+
+check("逐块采纳只替换勾选段，其余本地内容与排版保持", (() => {
+  const merged = mergeConflictBlocks(CONFLICT_LOCAL, CONFLICT_SERVER, [1]);
+  return (
+    merged !== null &&
+    merged.includes("第二段是服务端的") &&
+    !merged.includes("第二段是本地写的") &&
+    merged.includes("开头相同。") &&
+    merged.includes("结尾也相同。") &&
+    merged.split("\n\n").length === 3
+  );
+})());
+
+check("块数不一致不做块级合并（结构分叉只能整份取舍）", (() => {
+  const summary = summarizeConflict("甲段。\n\n乙段。", "只有一个大段，把两段并了。");
+  return !summary.comparable && mergeConflictBlocks("甲段。\n\n乙段。", "只有一个大段，把两段并了。", [0]) === null;
+})());
+
+check("冲突条展示差异摘要与逐块入口，合并后以服务端版本为 base", (() => {
+  const banner = readFileSync("src/components/docs/DocConflictBanner.tsx", "utf8");
+  const editorHook = readFileSync("src/components/docs/useDocumentEditor.ts", "utf8");
+  const editor = readFileSync("src/components/docs/DocEditor.tsx", "utf8");
+  return (
+    banner.includes("summarizeConflict") &&
+    banner.includes("逐块对比") &&
+    banner.includes("采用所选块并保存") &&
+    banner.includes("mergeConflictBlocks") &&
+    editorHook.includes("mergeFromServer") &&
+    editorHook.includes("baseRef.current = doc.updatedAt") &&
+    editor.includes("mergeFromServer")
   );
 })());

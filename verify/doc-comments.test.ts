@@ -98,13 +98,22 @@ check(
 );
 
 /* ── 3.7 块旁淡显评论（批次②打磨） ────────────────────────────── */
+// B1 解耦后评论副作用收进 useDocCommentsController（DocEditor 只消费），
+// 契约断言改读新文件——规则本身不变。
+const controllerSrc = readFileSync(
+  "src/components/docs/useDocCommentsController.ts",
+  "utf8",
+);
 check(
   "评论取数是共享 hook（面板与块旁淡显行一次 GET 两个消费面）",
-  panelSrc.includes("export function useDocComments") && editorSrc2.includes("useDocComments(docId, canViewComments)"),
+  panelSrc.includes("export function useDocComments") &&
+    controllerSrc.includes("useDocComments(docId, canViewComments)"),
 );
 check(
   "块旁只挂未解决且对位成功的评论（resolved/整篇/lost 不上块旁）",
-  editorSrc2.includes("item.resolved || !item.anchor") && editorSrc2.includes("ra.status === \"lost\"") && editorSrc2.includes("continue"),
+  controllerSrc.includes("item.resolved || !item.anchor") &&
+    controllerSrc.includes("ra.status === \"lost\"") &&
+    controllerSrc.includes("continue"),
 );
 const blockSrc2 = readFileSync("src/components/docs/DocBlock.tsx", "utf8");
 check(

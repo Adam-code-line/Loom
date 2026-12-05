@@ -2,24 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Check, ChevronDown, Code2, Loader2, MessageSquare, Redo2, Undo2 } from "lucide-react";
+import { Loader2, MessageSquare } from "lucide-react";
 
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
-import {
-  blockHash,
-  contextForAnchor,
-  excerptForAnchor,
-  resolveAnchor,
-} from "@/lib/documents/comment-anchor";
+import { blockHash } from "@/lib/documents/comment-anchor";
 import { DocHistory } from "@/lib/documents/doc-history";
-import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { mascotSend } from "@/lib/mascot/store";
 
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 
-import { DocComments, useDocComments } from "./DocComments";
+import { DocComments } from "./DocComments";
+import { DocConflictBanner } from "./DocConflictBanner";
+import { DocToolbar } from "./DocToolbar";
+import { useDocCommentsController } from "./useDocCommentsController";
 import {
   deleteBlock,
   insertBlockAfter,
@@ -50,12 +47,6 @@ const BlockNoteDocEditor = dynamic(
     ),
   },
 );
-
-/**
- * xl 右栏的用户手动开合偏好（localStorage）。只在 xl 下写入——窄屏抽屉的
- * 临时开合不该把桌面右栏永久关掉。
- */
-const RAIL_PREF_KEY = "loom:doc-comments:rail";
 
 /**
  * 文档正文的**写**视图（P1）。
@@ -235,138 +226,19 @@ export function DocEditor({
     };
   }, [content]);
 
-  /** 评论面板开关 + "从第 N 块进面板"的预填锚点（null = 整篇评论）。 */
-  const [commentsOpen, setCommentsOpen] = useState(false);
-  const [draftAnchorSeq, setDraftAnchorSeq] = useState<number | null>(null);
-  /**
-   * 是否为 xl（≥1280）。评论面板**按断点只挂载一套**：宽屏右栏、窄屏抽屉。
-   * 之前两套同时挂载、抽屉靠 `xl:hidden` 藏内容，但 Radix 的遮罩不继承这个
-   * 类——宽屏点评论只剩一层虚化，正文还被锁住（方案 §12.1）。
-   */
-  const isXl = useMediaQuery("(min-width: 1280px)");
-
-  /** xl 右栏的用户开合偏好（null = 从未手动操作过，交给智能默认）。 */
-  const [railPref, setRailPref] = useState<boolean | null>(null);
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(RAIL_PREF_KEY);
-      if (raw === "1") setRailPref(true);
-      else if (raw === "0") setRailPref(false);
-    } catch {
-      // 隐私模式 / 存储禁用：按未表态处理，走智能默认。
-    }
-  }, []);
-
-  const setCommentsOpenPersist = useCallback(
-    (open: boolean) => {
-      setCommentsOpen(open);
-      if (!isXl) return;
-      setRailPref(open);
-      try {
-        window.localStorage.setItem(RAIL_PREF_KEY, open ? "1" : "0");
-      } catch {
-        // 存不住只影响下次进入的默认值。
-      }
-    },
-    [isXl],
-  );
-
-  const commentBlock = useCallback(
-    (seq: number | null) => {
-      setCommentsOpenPersist(true);
-      setDraftAnchorSeq(seq);
-    },
-    [setCommentsOpenPersist],
-  );
-
-  /** 面板消费掉预填锚点后回调置空（hooks 规矩：稳定引用，不进条件渲染）。 */
-  const consumeDraftAnchor = useCallback(() => setDraftAnchorSeq(null), []);
-
-  // 评论数据源：面板与块旁淡显行共用（能看文档就能看评论，恒拉取）。
-  const commentsData = useDocComments(docId, canViewComments);
-  const unresolvedCount = commentsData.items.filter((c) => !c.resolved).length;
-
-  /**
-   * xl 智能默认（§13.2）：用户没手动表态过、且加载完发现有未解决评论时，
-   * 自动展开右栏。只自动一次——用户随后关掉会写偏好，下次不再弹。
-   * 窄屏不自动弹，避免一进文档就被抽屉打断阅读。
-   */
-  const autoOpenedRef = useRef(false);
-  useEffect(() => {
-    if (autoOpenedRef.current || !isXl || railPref !== null || commentsData.loading) return;
-    autoOpenedRef.current = true;
-    if (unresolvedCount > 0) setCommentsOpen(true);
-  }, [isXl, railPref, commentsData.loading, unresolvedCount]);
-
-  // 偏好恢复：从窄屏放大到 xl、或刷新后读到偏好，按偏好落位（仅 xl）。
-  useEffect(() => {
-    if (isXl && railPref !== null) setCommentsOpen(railPref);
-  }, [isXl, railPref]);
-
-  /**
-   * 块旁快捷浮层的发表通路（§5.1）：锚点三元组在这里拼（面板 post 的
-   * 同款规则），hint 是发表时悬停块的归一化文本（旁注行挂对段落用的
-   * 展示线索，可空），发完刷新共享数据源——面板开着的话列表立刻出现。
-   */
-  const postQuickComment = useCallback(
-    async (body: string, mentionIds: string[], seq: number | null, hint?: string) => {
-      const raw = seq !== null ? spanRaws[seq] : undefined;
-      const quote = raw ? excerptForAnchor(raw) : undefined;
-      const context = raw && quote ? contextForAnchor(raw, quote) : {};
-      const anchor =
-        seq !== null && spanKinds[seq] && spanHashes[seq]
-          ? {
-              seq,
-              kind: spanKinds[seq],
-              hash: spanHashes[seq],
-              hint,
-              ...(quote ? { quote } : {}),
-              ...context,
-            }
-          : null;
-      const res = await fetch(`/api/documents/${docId}/comments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body, anchor, mentions: mentionIds }),
-      });
-      if (!res.ok) {
-        const payload = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(payload.error ?? `HTTP ${res.status}`);
-      }
-      await commentsData.reload();
-    },
-    [docId, spanKinds, spanHashes, spanRaws, commentsData.reload],
-  );
-
-  /**
-   * 块旁淡显行（§5.1 的"旁注"形态）：未解决、锚定到块、且对位成功（located /
-   * moved）的评论按 seq 分组，附带锚点的 hint（挂对段落用的线索，可空）；
-   * 失配的与已解决的不上块旁（面板里有全量）。
-   */
-  const inlineBySeq = useMemo(() => {
-    const map = new Map<
-      number,
-      Array<{ id: string; author: string; body: string; moved: boolean; hint?: string }>
-    >();
-    if (!canViewComments) return map;
-    for (const item of commentsData.items) {
-      if (item.resolved || !item.anchor) continue;
-      const ra = resolveAnchor(item.anchor, spanHashes, spanRaws);
-      if (ra.status === "lost") continue;
-      const list = map.get(ra.seq) ?? [];
-      list.push({
-        id: item.id,
-        author: item.author,
-        body: item.body,
-        moved: ra.status === "moved",
-        hint: item.anchor.hint,
-      });
-      // list 组装完必须写回 map——之前漏了这行，淡显行永远是空的
-      // （面板能看到评论、块旁永远没有，就是这里断的）。
-      map.set(ra.seq, list);
-    }
-    return map;
-  }, [canViewComments, commentsData.items, spanHashes, spanRaws]);
+  // 评论副作用（开合 / 断点 / 偏好 / 数据源 / 锚点映射 / 快捷发表）收在 hook 里。
+  const {
+    commentsOpen,
+    draftAnchorSeq,
+    isXl,
+    commentBlock,
+    consumeDraftAnchor,
+    setCommentsOpenPersist,
+    commentsData,
+    unresolvedCount,
+    postQuickComment,
+    inlineBySeq,
+  } = useDocCommentsController({ docId, canViewComments, spanKinds, spanHashes, spanRaws });
 
   function insertBelow(blockId: string, entry: InsertableBlock) {
     pendingInsertRef.current = {
@@ -485,136 +357,47 @@ export function DocEditor({
         }
       >
         <div className="min-w-0">
-      {/* 工具条：左边是"加东西"，右边是"存到哪了"；滚动长文时吸顶。 */}
-      <div className="bar-surface sticky top-14 z-30 -mx-1 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-foreground/[0.07] px-2 py-1.5 print:hidden">
-        {/* 只读视角没有写入口：插入菜单与源码模式都不出现（历史/保存态保留，
-            版本抽屉 view 档可读）。 */}
-        {!readOnly ? (
-          <div className="flex items-center gap-1.5">
-            {/* 撤销/重做（P0）：只服务源码模式路径——BlockNote 主路径的
-                Cmd+Z 由它自己的 undo 管（双层撤销会互相打架）。 */}
-            {sourceMode ? (
-              <>
-                <button
-                  type="button"
-                  onClick={runUndo}
-                  disabled={!canUndo}
-                  title="撤销（Cmd/Ctrl+Z）"
-                  aria-label="撤销"
-                  className="inline-flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
-                >
-                  <Undo2 className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={runRedo}
-                  disabled={!canRedo}
-                  title="重做（Cmd/Ctrl+Shift+Z）"
-                  aria-label="重做"
-                  className="inline-flex size-7 items-center justify-center rounded-md border border-foreground/12 bg-card text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
-                >
-                  <Redo2 className="size-3.5" />
-                </button>
-              </>
-            ) : null}
-            {/* BlockNote 主路径不再挂「插入块」：它只能追加到文末、语义重复，
-                且它的 appendBlock → content 改写会触发外部同步回环。正文里
-                输入 / （中文菜单）在光标位置插入，才是原生且正确的入口。 */}
-
-            {/* 源码模式收进"更多"（方案 §9 拍板：定位是修复出口，
-                不与主编辑路径并排抢注意力）。 */}
-            <SourceModeMenu
-              active={sourceMode}
-              onToggle={toggleSourceMode}
-              blocksCount={blocks.length}
-            />
-          </div>
-        ) : null}
-
-        <div className="flex items-center gap-3">
-          {/* 评论开关：能看文档就能看评论流（view 只读）；「与我共享」接收者
-              虽然 readOnly，面板是旁注不是写动作，不撞权限。未解决计数做
-              徽标——不点开面板也知道有讨论在进行。 */}
-          {canViewComments ? (
-            <button
-              type="button"
-              onClick={() => setCommentsOpenPersist(!commentsOpen)}
-              title="块级评论"
-              aria-expanded={commentsOpen}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
-                commentsOpen
-                  ? "border-brand/50 bg-brand/10 text-foreground"
-                  : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
-              }`}
-            >
-              <MessageSquare className="size-3" />
-              评论
-              {unresolvedCount > 0 ? (
-                <span className="rounded-full bg-brand/15 px-1.5 text-3xs text-foreground">
-                  {unresolvedCount}
-                </span>
-              ) : null}
-            </button>
-          ) : null}
-          {/* 块数（视觉对齐 B 档）：常驻像调试信息，收进「更多」菜单。 */}
-          <DocHistoryPanel
-            docId={docId}
-            content={content}
-            updatedAt={updatedAt}
-            dirty={dirty}
-            onRestored={(doc) => {
-              // 恢复也进撤销栈：手滑恢复错版本能一键退回。
-              history.push(content, "restore");
-              bumpHistory();
-              reset(doc.content, doc.updatedAt);
+          <DocToolbar
+            readOnly={readOnly}
+            sourceMode={sourceMode}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onUndo={runUndo}
+            onRedo={runRedo}
+            onToggleSourceMode={toggleSourceMode}
+            blocksCount={blocks.length}
+            canViewComments={canViewComments}
+            commentsOpen={commentsOpen}
+            unresolvedCount={unresolvedCount}
+            onToggleComments={() => setCommentsOpenPersist(!commentsOpen)}
+            historySlot={
+              <DocHistoryPanel
+                docId={docId}
+                content={content}
+                updatedAt={updatedAt}
+                dirty={dirty}
+                onRestored={(doc) => {
+                  // 恢复也进撤销栈：手滑恢复错版本能一键退回。
+                  history.push(content, "restore");
+                  bumpHistory();
+                  reset(doc.content, doc.updatedAt);
+                }}
+              />
+            }
+            save={{
+              status,
+              error,
+              conflict: Boolean(conflictDoc),
+              savedAt,
             }}
           />
-          {/* 保存态固定槽位：状态在 idle 时也占位，避免按钮行随文案增减跳动。 */}
-          <span className="inline-flex min-w-16 justify-end">
-            <SaveIndicator
-              status={status}
-              error={error}
-              conflict={Boolean(conflictDoc)}
-              savedAt={savedAt}
-            />
-          </span>
-        </div>
-      </div>
 
-      {/* 多标签页预警（P0 §5.3）：在 409 冲突发生**之前**把"有别人在改"说出来。 */}
-      {peerNote && !conflictDoc ? (
-        <div className="mt-3 rounded-lg border border-brand/30 bg-brand/[0.06] px-3 py-2 text-xs text-foreground">
-          另一个标签页刚保存过这篇文档。继续编辑的话，保存时会先让你选择「以服务端为准」或「用我的覆盖」。
-        </div>
-      ) : null}
-
-      {conflictDoc ? (
-        <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/[0.06] px-3 py-2 text-xs leading-relaxed text-foreground">
-          <span className="inline-flex items-center gap-1 font-medium">
-            <AlertTriangle className="size-3.5 text-destructive" />
-            这份文档在别处改过了
-          </span>
-          <span className="ml-1 text-muted-foreground">
-            你的改动还在，但直接保存会覆盖掉另一处的版本。先选一个：
-          </span>
-          <span className="mt-2 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={takeServer}
-              className="rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-foreground shadow-panel transition hover:border-foreground/25 hover:border-foreground/25"
-            >
-              以服务端为准
-            </button>
-            <button
-              type="button"
-              onClick={overwrite}
-              className="rounded-md border border-destructive/30 px-2 py-1 text-2xs font-medium text-destructive transition hover:bg-destructive/10"
-            >
-              用我的覆盖
-            </button>
-          </span>
-        </div>
-      ) : null}
+          <DocConflictBanner
+            peerNote={peerNote}
+            conflict={Boolean(conflictDoc)}
+            onTakeServer={takeServer}
+            onOverwrite={overwrite}
+          />
 
       {sourceMode ? (
         <div>
@@ -788,121 +571,4 @@ export function DocEditor({
   }
 }
 
-/**
- * "更多"菜单（P2 §9 拍板）：源码模式收进来，定位是修复出口——
- * 块渲染不出来 / 想看原文时才进，不与主编辑路径并排抢注意力。
- */
-function SourceModeMenu({
-  active,
-  onToggle,
-  blocksCount,
-}: {
-  active: boolean;
-  onToggle: () => void;
-  blocksCount: number;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
-          active
-            ? "border-foreground/25 bg-foreground/[0.06] text-foreground"
-            : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
-        }`}
-      >
-        更多
-        <ChevronDown className="size-3" />
-      </button>
-      {open ? (
-        <div
-          className="panel-pop absolute left-0 top-8 z-30 w-52 rounded-lg border border-foreground/12 bg-card py-1 shadow-panel-lg"
-          onMouseLeave={() => setOpen(false)}
-        >
-          {/* 块数从工具栏搬来：要看的时刻在这（排查渲染问题时），不必常驻。 */}
-          <p className="border-b border-foreground/[0.06] px-3 pb-1.5 pt-0.5 text-3xs text-muted-foreground/70">
-            当前 {blocksCount} 块
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              onToggle();
-              setOpen(false);
-            }}
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-muted-foreground transition hover:bg-foreground/[0.04] hover:text-foreground"
-          >
-            <Code2 className="size-3" />
-            {active ? "回到预览" : "源码模式（修复出口）"}
-          </button>
-          <p className="px-3 pb-1.5 pt-1 text-3xs leading-relaxed text-muted-foreground/70">
-            直接改 markdown 原文，围栏渲染不出来时从这里看与修。
-          </p>
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
-/** 保存状态：只在"有话说"的时候占位，避免一行常驻文字把正文挤下去。 */
-function SaveIndicator({
-  status,
-  error,
-  conflict,
-  savedAt,
-}: {
-  status: "idle" | "saving" | "saved" | "error" | "conflict";
-  error: string | null;
-  conflict: boolean;
-  savedAt: number | null;
-}) {
-  if (conflict) {
-    return <span className="text-2xs text-destructive">有冲突，未保存</span>;
-  }
-  if (status === "saving") {
-    return (
-      <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground">
-        <Loader2 className="size-3 animate-spin" />
-        保存中…
-      </span>
-    );
-  }
-  if (status === "saved") {
-    return (
-      <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground">
-        <Check className="size-3" />
-        已保存{savedAt ? <SavedAgo at={savedAt} /> : null}
-      </span>
-    );
-  }
-  if (status === "error") {
-    return (
-      <span className="inline-flex max-w-64 items-center gap-1 truncate text-2xs text-destructive" title={error ?? undefined}>
-        <AlertTriangle className="size-3 shrink-0" />
-        {error ?? "保存失败"}
-      </span>
-    );
-  }
-  return null;
-}
-
-/** "已保存 · 刚刚 / N 分钟前"：让用户随时能回答"现在这份是新的吗"。 */
-function SavedAgo({ at }: { at: number }) {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setTick((t) => t + 1), 15000);
-    return () => clearInterval(timer);
-  }, []);
-  const seconds = Math.floor((Date.now() - at) / 1000);
-  const label =
-    seconds < 60
-      ? "刚刚"
-      : seconds < 3600
-        ? `${Math.floor(seconds / 60)} 分钟前`
-        : seconds < 86400
-          ? `${Math.floor(seconds / 3600)} 小时前`
-          : `${Math.floor(seconds / 86400)} 天前`;
-  return <span className="text-muted-foreground/70">· {label}</span>;
-}

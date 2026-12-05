@@ -2,9 +2,33 @@
 
 import { useEffect, useRef, useState } from "react";
 import { markdown } from "@codemirror/lang-markdown";
+import { search } from "@codemirror/search";
+import { EditorState } from "@codemirror/state";
 import { basicSetup, EditorView } from "codemirror";
 
 const INDENT = "  ";
+
+/**
+ * 源码模式 Ctrl+F 的中文文案（D2 收尾）。
+ *
+ * CodeMirror 的搜索面板本身是英文硬编码文案，但它提供了 `EditorState.phrases`
+ * 翻译层；这里只翻译搜索面板用到的短语，不改结构、不重写面板。
+ */
+const SEARCH_PHRASES: Record<string, string> = {
+  Find: "查找",
+  Replace: "替换为",
+  next: "下一个",
+  previous: "上一个",
+  all: "全选匹配",
+  "match case": "区分大小写",
+  regexp: "正则",
+  "by word": "全词匹配",
+  replace: "替换",
+  "replace all": "全部替换",
+  close: "关闭",
+  "Go to line": "跳转到行",
+  go: "跳转",
+};
 
 /** [[ 补全候选（文档阅读页传 owner 库的标题清单，已剔除本文档自己）。 */
 export interface LinkTarget {
@@ -251,6 +275,9 @@ export function MarkdownSourceEditor({
       parent: host,
       extensions: [
         basicSetup,
+        // 搜索面板：中文文案 + 固定在编辑器顶部（与富文本查找条同一位置口径）。
+        EditorState.phrases.of(SEARCH_PHRASES),
+        search({ top: true }),
         markdown(),
         EditorView.lineWrapping,
         EditorView.theme({
@@ -414,7 +441,7 @@ export function MarkdownSourceEditor({
     <div className="relative">
       <div
         ref={hostRef}
-        className="mt-4 h-[min(70vh,560px)] overflow-hidden rounded-xl border border-foreground/12 bg-card transition focus-within:border-primary/50"
+        className="loom-source-editor mt-4 h-[min(70vh,560px)] overflow-hidden rounded-xl border border-foreground/12 bg-card transition focus-within:border-primary/50"
       />
       {slash ? (
         <ul

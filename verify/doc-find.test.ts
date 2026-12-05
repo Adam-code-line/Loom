@@ -58,3 +58,6 @@ check("编辑面挂载查找条与控制器", bnEditor.includes("<DocFindBar") &
 
 const sourceEditor = readFileSync("src/components/docs/MarkdownSourceEditor.tsx", "utf8");
 check("源码模式复用 CodeMirror 自带搜索（basicSetup）", sourceEditor.includes("basicSetup"));
+check("源码搜索面板中文化（Find → 查找）", sourceEditor.includes("SEARCH_PHRASES") && sourceEditor.includes('Find: "查找"'));
+check("源码搜索面板固定在顶部", sourceEditor.includes("search({ top: true })"));
+check("源码搜索面板使用站点 tokens 样式", css.includes(".loom-source-editor .cm-search"));

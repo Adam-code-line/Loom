@@ -14,6 +14,7 @@ import {
   resolveAnchor,
 } from "@/lib/documents/comment-anchor";
 import { DocHistory } from "@/lib/documents/doc-history";
+import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { mascotSend } from "@/lib/mascot/store";
 
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -49,6 +50,12 @@ const BlockNoteDocEditor = dynamic(
     ),
   },
 );
+
+/**
+ * xl 右栏的用户手动开合偏好（localStorage）。只在 xl 下写入——窄屏抽屉的
+ * 临时开合不该把桌面右栏永久关掉。
+ */
+const RAIL_PREF_KEY = "loom:doc-comments:rail";
 
 /**
  * 文档正文的**写**视图（P1）。
@@ -231,11 +238,46 @@ export function DocEditor({
   /** 评论面板开关 + "从第 N 块进面板"的预填锚点（null = 整篇评论）。 */
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [draftAnchorSeq, setDraftAnchorSeq] = useState<number | null>(null);
+  /**
+   * 是否为 xl（≥1280）。评论面板**按断点只挂载一套**：宽屏右栏、窄屏抽屉。
+   * 之前两套同时挂载、抽屉靠 `xl:hidden` 藏内容，但 Radix 的遮罩不继承这个
+   * 类——宽屏点评论只剩一层虚化，正文还被锁住（方案 §12.1）。
+   */
+  const isXl = useMediaQuery("(min-width: 1280px)");
 
-  const commentBlock = useCallback((seq: number | null) => {
-    setCommentsOpen(true);
-    setDraftAnchorSeq(seq);
+  /** xl 右栏的用户开合偏好（null = 从未手动操作过，交给智能默认）。 */
+  const [railPref, setRailPref] = useState<boolean | null>(null);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(RAIL_PREF_KEY);
+      if (raw === "1") setRailPref(true);
+      else if (raw === "0") setRailPref(false);
+    } catch {
+      // 隐私模式 / 存储禁用：按未表态处理，走智能默认。
+    }
   }, []);
+
+  const setCommentsOpenPersist = useCallback(
+    (open: boolean) => {
+      setCommentsOpen(open);
+      if (!isXl) return;
+      setRailPref(open);
+      try {
+        window.localStorage.setItem(RAIL_PREF_KEY, open ? "1" : "0");
+      } catch {
+        // 存不住只影响下次进入的默认值。
+      }
+    },
+    [isXl],
+  );
+
+  const commentBlock = useCallback(
+    (seq: number | null) => {
+      setCommentsOpenPersist(true);
+      setDraftAnchorSeq(seq);
+    },
+    [setCommentsOpenPersist],
+  );
 
   /** 面板消费掉预填锚点后回调置空（hooks 规矩：稳定引用，不进条件渲染）。 */
   const consumeDraftAnchor = useCallback(() => setDraftAnchorSeq(null), []);
@@ -243,6 +285,23 @@ export function DocEditor({
   // 评论数据源：面板与块旁淡显行共用（能看文档就能看评论，恒拉取）。
   const commentsData = useDocComments(docId, canViewComments);
   const unresolvedCount = commentsData.items.filter((c) => !c.resolved).length;
+
+  /**
+   * xl 智能默认（§13.2）：用户没手动表态过、且加载完发现有未解决评论时，
+   * 自动展开右栏。只自动一次——用户随后关掉会写偏好，下次不再弹。
+   * 窄屏不自动弹，避免一进文档就被抽屉打断阅读。
+   */
+  const autoOpenedRef = useRef(false);
+  useEffect(() => {
+    if (autoOpenedRef.current || !isXl || railPref !== null || commentsData.loading) return;
+    autoOpenedRef.current = true;
+    if (unresolvedCount > 0) setCommentsOpen(true);
+  }, [isXl, railPref, commentsData.loading, unresolvedCount]);
+
+  // 偏好恢复：从窄屏放大到 xl、或刷新后读到偏好，按偏好落位（仅 xl）。
+  useEffect(() => {
+    if (isXl && railPref !== null) setCommentsOpen(railPref);
+  }, [isXl, railPref]);
 
   /**
    * 块旁快捷浮层的发表通路（§5.1）：锚点三元组在这里拼（面板 post 的
@@ -416,12 +475,14 @@ export function DocEditor({
         </div>
       ) : null}
 
-      {/* 编辑区 + 评论旁注栏：xl 起两栏（评论常驻右侧），更窄的屏评论走抽屉。
-          网格常驻（即使侧栏收起），避免开合时正文宽度跳变。 */}
+      {/* 编辑区 + 评论旁注栏：xl 且展开时才两栏（评论常驻右侧），更窄的屏
+          评论走抽屉。断点只挂载一套（isXl 判别），不靠 CSS 藏内容。 */}
       <div
-        className={`xl:items-start ${
-          commentsOpen ? "xl:grid xl:grid-cols-[minmax(0,1fr)_17.5rem] xl:gap-6" : ""
-        }`}
+        className={
+          isXl && commentsOpen
+            ? "xl:grid xl:grid-cols-[minmax(0,1fr)_17.5rem] xl:items-start xl:gap-6"
+            : ""
+        }
       >
         <div className="min-w-0">
       {/* 工具条：左边是"加东西"，右边是"存到哪了"；滚动长文时吸顶。 */}
@@ -477,7 +538,7 @@ export function DocEditor({
           {canViewComments ? (
             <button
               type="button"
-              onClick={() => setCommentsOpen((v) => !v)}
+              onClick={() => setCommentsOpenPersist(!commentsOpen)}
               title="块级评论"
               aria-expanded={commentsOpen}
               className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
@@ -629,13 +690,27 @@ export function DocEditor({
       )}
         </div>
 
-        {/* xl 常驻右侧旁注栏：宽屏不挤压正文（网格留了固定 17.5rem 栏位）。 */}
-        {canViewComments ? (
-          <aside
-            aria-label="文档评论旁注栏"
-            className="hidden xl:sticky xl:top-20 xl:block xl:max-h-[calc(100vh-6.5rem)] xl:overflow-y-auto print:hidden"
-          >
-            {commentsOpen ? (
+        {/* xl 常驻右侧旁注栏（仅宽屏且展开时挂载）。滚动容器与拉手分开：
+            拉手绝对定位在栏左缘，若和内容共用 overflow-y-auto 会被裁掉。 */}
+        {isXl && commentsOpen && canViewComments ? (
+          <aside aria-label="文档评论旁注栏" className="relative hidden xl:block print:hidden">
+            {/* 展开态的拉手：吸附在右栏左缘，点一下收起（§13.1）。 */}
+            <button
+              type="button"
+              onClick={() => setCommentsOpenPersist(false)}
+              aria-expanded
+              aria-label="收起评论栏"
+              title="收起评论栏"
+              className="absolute -left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-1 rounded-l-lg border border-r-0 border-foreground/12 bg-card px-1 py-2 text-3xs text-muted-foreground shadow-panel transition hover:text-foreground"
+            >
+              <MessageSquare className="size-3" />
+              {unresolvedCount > 0 ? (
+                <span className="rounded-full bg-brand/15 px-1 text-foreground">
+                  {unresolvedCount}
+                </span>
+              ) : null}
+            </button>
+            <div className="xl:sticky xl:top-20 xl:max-h-[calc(100vh-6.5rem)] xl:overflow-y-auto">
               <DocComments
                 docId={docId}
                 canEdit={!readOnly}
@@ -647,19 +722,45 @@ export function DocEditor({
                 onDraftAnchorConsumed={consumeDraftAnchor}
                 data={commentsData}
                 variant="rail"
-                onClose={() => setCommentsOpen(false)}
+                onClose={() => setCommentsOpenPersist(false)}
               />
-            ) : null}
+            </div>
           </aside>
         ) : null}
       </div>
 
-      {/* <xl：评论走右侧抽屉（与历史同款几何），不把正文往下推。 */}
-      {commentsOpen && canViewComments ? (
-        <Dialog open onOpenChange={(open) => setCommentsOpen(open)}>
+      {/* 右缘竖向拉手（§13.1）：收起时任何滚动位置都在，不用回顶部找入口。
+          视口中线右侧，避开右下角可拖动的鲁姆与滚动条；xl 展开后由上面的
+          吸附拉手接管。 */}
+      {canViewComments && !commentsOpen ? (
+        <button
+          type="button"
+          onClick={() => setCommentsOpenPersist(true)}
+          aria-expanded={false}
+          aria-label={
+            unresolvedCount > 0 ? `打开评论，${unresolvedCount} 条未解决` : "打开评论"
+          }
+          title="查看评论"
+          className="fixed right-0 top-1/2 z-40 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-lg border border-r-0 border-foreground/12 bg-card px-1.5 py-2.5 text-2xs text-muted-foreground shadow-panel transition hover:text-foreground print:hidden"
+        >
+          <MessageSquare className="size-3.5" />
+          <span className="[writing-mode:vertical-rl] tracking-widest">评论</span>
+          {unresolvedCount > 0 ? (
+            <span className="rounded-full bg-brand/15 px-1 py-0.5 text-3xs text-foreground">
+              {unresolvedCount}
+            </span>
+          ) : null}
+        </button>
+      ) : null}
+
+      {/* <xl：评论走右侧抽屉（与历史同款几何），不把正文往下推。
+          只在窄屏挂载——宽屏只有右栏一套，杜绝"遮罩在、内容不在"的空浮层。 */}
+      {!isXl && commentsOpen && canViewComments ? (
+        <Dialog open onOpenChange={(open) => setCommentsOpenPersist(open)}>
           <DialogContent
             hideClose
             aria-label="文档评论"
+            overlayClassName="xl:hidden"
             className="left-auto right-0 top-0 flex h-full w-full max-w-md translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-r-0 p-0 print:hidden xl:hidden data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right"
           >
             <DocComments
@@ -673,7 +774,7 @@ export function DocEditor({
               onDraftAnchorConsumed={consumeDraftAnchor}
               data={commentsData}
               variant="drawer"
-              onClose={() => setCommentsOpen(false)}
+              onClose={() => setCommentsOpenPersist(false)}
             />
           </DialogContent>
         </Dialog>

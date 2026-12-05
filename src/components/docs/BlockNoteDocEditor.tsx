@@ -475,7 +475,7 @@ export function BlockNoteDocEditor({
   //   第二遍：评论带 hint（发表时的块文本）就精确挂回那一块；没有 hint
   //   （旧评论）或块编辑后对不上的降级挂 span 首块。点击行打开面板。
   const [inlineRows, setInlineRows] = useState<
-    Array<{ top: number; seq: number; items: InlineItems }>
+    Array<{ blockId: string; top: number; seq: number; items: InlineItems }>
   >([]);
   /**
    * 布局版本：wrapper 尺寸变化（窗口缩放 / 图片加载 / 侧栏开合）时 +1，
@@ -510,7 +510,7 @@ export function BlockNoteDocEditor({
     if (!wrap) return;
     const wrapRect = wrap.getBoundingClientRect();
     // 第一遍（data-id 同时存在于 bn-block-outer 与内部块上，只取顶层）。
-    type Info = { top: number; seq: number; norm: string };
+    type Info = { blockId: string; top: number; seq: number; norm: string };
     const infos: Info[] = [];
     for (const el of wrap.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]")) {
       const blockId = el.getAttribute("data-id");
@@ -521,6 +521,7 @@ export function BlockNoteDocEditor({
       const seq = matchSpanSeqForBlock(md, spanRaws ?? []);
       if (seq === null || !map.has(seq)) continue;
       infos.push({
+        blockId,
         // 页边批注与块**顶**对齐（与只读路径 DocBlock 的 aside top-0 一致）。
         top: el.getBoundingClientRect().top - wrapRect.top,
         seq,
@@ -550,9 +551,9 @@ export function BlockNoteDocEditor({
       if (!first) continue;
       byBlock.set(first, [...(byBlock.get(first) ?? []), ...items]);
     }
-    const rows: Array<{ top: number; seq: number; items: InlineItems }> = [];
+    const rows: Array<{ blockId: string; top: number; seq: number; items: InlineItems }> = [];
     for (const [info, items] of byBlock) {
-      rows.push({ top: info.top, seq: info.seq, items });
+      rows.push({ blockId: info.blockId, top: info.top, seq: info.seq, items });
     }
     rows.sort((a, b) => a.top - b.top);
     setInlineRows(rows);
@@ -631,6 +632,25 @@ export function BlockNoteDocEditor({
           点击打开底部评论面板看全量。absolute 定位不参与 BlockNote 的
           文档流，top 由测量 effect 按 DOM 实测给出；同一 span 的多块按
           hint 分挂，key 不能只用 seq（会同 seq 多行）。 */}
+      {/* 有未解决评论的块：页边常显一个小 brand 点（§13.3），不再"只有
+          悬停才知道有讨论"。悬停同一块时让位给展开的 💬——按 blockId 精确
+          互斥，不按坐标猜（代码块的按钮顶与块顶相差 10px）。 */}
+      {inlineRows.map((row) =>
+        quickComment?.blockId === row.blockId ? null : (
+          <button
+            key={`dot-${row.blockId}`}
+            type="button"
+            onClick={onOpenComments}
+            disabled={!onOpenComments}
+            title={`${row.items.length} 条未解决评论`}
+            aria-label={`查看这一段 ${row.items.length} 条未解决评论`}
+            style={{ top: row.top + 3 }}
+            className="absolute right-[-1.25rem] z-10 flex size-4 items-center justify-center rounded-full border border-brand/40 bg-card shadow-panel transition hover:scale-110 hover:border-brand disabled:cursor-default print:hidden max-xl:hidden"
+          >
+            <span className="size-1.5 rounded-full bg-brand" />
+          </button>
+        ),
+      )}
       {inlineRows.map((row) => (
         <div
           key={`${row.seq}-${Math.round(row.top)}`}

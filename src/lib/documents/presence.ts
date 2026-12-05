@@ -93,6 +93,15 @@ export function setPresenceEditing(docId: string, userId: string, editing: boole
   if (editing) current.editing.set(userId, Date.now());
   else current.editing.delete(userId);
   notify(docId);
+  // 没有任何连接、也没有编辑声明时顺手回收空房，避免长尾文档在内存里
+  // 留一张空表（POST 可能先于 SSE 连接到达，也可能在服务重启后残留）。
+  if (
+    current.entries.size === 0 &&
+    current.listeners.size === 0 &&
+    current.editing.size === 0
+  ) {
+    rooms.delete(docId);
+  }
 }
 
 /** 当前在线快照：按 userId 去重（多标签），编辑中优先排序。 */

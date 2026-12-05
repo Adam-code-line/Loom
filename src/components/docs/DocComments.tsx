@@ -15,6 +15,7 @@ import {
 import { contextForAnchor, excerptForAnchor, resolveAnchor } from "@/lib/documents/comment-anchor";
 import { formatRelativeTime } from "@/lib/format";
 
+import { scrollToBlock } from "./block-scroll";
 import { MentionTextarea } from "./MentionTextarea";
 
 /**
@@ -126,42 +127,6 @@ function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind;
 }
 
-/**
- * 评论跳转（§4.3 缺陷修复）：只读态找 `[data-doc-block]`，编辑态 BlockNote
- * 的块是 `.bn-block-outer[data-id]`——此前只查前者，编辑态点「第 N 块」
- * 毫无反应。对不上时至少滚到编辑器顶部，不让按钮看起来"坏了"。
- */
-function findBlockElement(seq: number): HTMLElement | null {
-  const readonly = document.querySelectorAll<HTMLElement>("[data-doc-block]");
-  if (readonly.length > 0) return readonly[seq] ?? null;
-
-  const topLevel = document.querySelectorAll<HTMLElement>(
-    ".blocknote-doc .bn-editor > .bn-block-group > .bn-block-outer",
-  );
-  if (topLevel.length > 0) return topLevel[seq] ?? null;
-
-  const all = [
-    ...document.querySelectorAll<HTMLElement>(".blocknote-doc .bn-block-outer[data-id]"),
-  ].filter((el) => !el.parentElement?.closest(".bn-block-outer"));
-  return all[seq] ?? null;
-}
-
-function scrollToSeq(seq: number) {
-  const el = findBlockElement(seq);
-  if (!el) {
-    document
-      .querySelector(".blocknote-doc, [data-doc-block]")
-      ?.scrollIntoView({ block: "start", behavior: "smooth" });
-    return;
-  }
-  el.scrollIntoView({ block: "center", behavior: "smooth" });
-  el.classList.remove("comment-flash");
-  // 强制回流，让连续点击同一块也能重播动画。
-  void el.offsetWidth;
-  el.classList.add("comment-flash");
-  window.setTimeout(() => el.classList.remove("comment-flash"), 1400);
-}
-
 export function DocComments({
   docId,
   canEdit,
@@ -174,6 +139,7 @@ export function DocComments({
   data,
   variant = "panel",
   onClose,
+  embedded = false,
 }: {
   docId: string;
   /** resolved 标记是 owner/edit 的权力（§5.1）。 */
@@ -195,6 +161,11 @@ export function DocComments({
   variant?: "panel" | "rail" | "drawer";
   /** 关闭（抽屉 / 收起右栏）。 */
   onClose?: () => void;
+  /**
+   * 嵌在 DocRail 的 tab 里：外层的卡片、标题行、关闭按钮都由 rail 提供，
+   * 这里不再重复（否则右栏会出现"评论"两个标题）。
+   */
+  embedded?: boolean;
 }) {
   const { items, mentionOptions, loading, error, setError, reload } = data;
 
@@ -388,7 +359,7 @@ export function DocComments({
           {!isReply && item.anchor && ra && ra.status !== "lost" ? (
             <button
               type="button"
-              onClick={() => scrollToSeq(ra.seq)}
+              onClick={() => scrollToBlock(ra.seq)}
               title={
                 item.anchor.quote
                   ? `引用：${item.anchor.quote}`
@@ -589,8 +560,12 @@ export function DocComments({
 
   const indexOf = (item: CommentItem) => items.findIndex((candidate) => candidate.id === item.id);
 
-  const containerClass =
-    variant === "panel"
+  const containerClass = embedded
+    ? // 嵌在 DocRail 里：非 panel/rail 的那套就是窄屏抽屉，自带纵向布局。
+      variant === "panel" || variant === "rail"
+      ? ""
+      : "flex h-full min-h-0 flex-col"
+    : variant === "panel"
       ? "mt-4 rounded-xl border border-foreground/[0.08] bg-card/60 p-4 print:hidden"
       : variant === "rail"
         ? "rounded-xl border border-foreground/[0.08] bg-card/60 p-3 print:hidden"
@@ -723,23 +698,25 @@ export function DocComments({
 
   return (
     <section className={containerClass} aria-label="文档评论">
-      <div className="flex items-center gap-2 text-2xs text-muted-foreground">
-        <MessageSquare className="size-3 text-brand" />
-        <span>评论</span>
-        <span className="text-muted-foreground/70">
-          {items.filter((c) => !c.resolved).length} 条未解决
-        </span>
-        {onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭评论"
-            className="ml-auto rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
-          >
-            <X className="size-3.5" />
-          </button>
-        ) : null}
-      </div>
+      {embedded ? null : (
+        <div className="flex items-center gap-2 text-2xs text-muted-foreground">
+          <MessageSquare className="size-3 text-brand" />
+          <span>评论</span>
+          <span className="text-muted-foreground/70">
+            {items.filter((c) => !c.resolved).length} 条未解决
+          </span>
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭评论"
+              className="ml-auto rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
+      )}
 
       {/* 窄屏抽屉：列表自己滚，发表区吸在抽屉底部（§13.4）。
           长列表里找发送按钮是移动端最常见的挫败点。 */}
@@ -753,7 +730,7 @@ export function DocComments({
           ) : null}
         </>
       ) : (
-        <div className="mt-2">
+        <div className={embedded ? "" : "mt-2"}>
           {composer}
           {list}
         </div>

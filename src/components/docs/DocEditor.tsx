@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import dynamic from "next/dynamic";
-import { Loader2, MessageSquare } from "lucide-react";
+import { ListTree, Loader2, MessageSquare } from "lucide-react";
 
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
 import { blockHash } from "@/lib/documents/comment-anchor";
 import { DocHistory } from "@/lib/documents/doc-history";
+import { buildOutline } from "@/lib/documents/outline";
 import { mascotSend } from "@/lib/mascot/store";
 
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 
-import { DocComments } from "./DocComments";
 import { DocConflictBanner } from "./DocConflictBanner";
+import { DocRail, type DocRailTab } from "./DocRail";
 import { DocToolbar } from "./DocToolbar";
 import { useDocCommentsController } from "./useDocCommentsController";
 import {
@@ -226,6 +227,14 @@ export function DocEditor({
     };
   }, [content]);
 
+  // 大纲（D1）：纯派生，不落库。标题结构指纹变化时才让观察器重建，
+  // 正文普通击键不重绑 IntersectionObserver。
+  const outline = useMemo(() => buildOutline(content), [content]);
+  const outlineSignature = useMemo(
+    () => outline.map((item) => `${item.level}:${item.text}`).join("|"),
+    [outline],
+  );
+
   // 评论副作用（开合 / 断点 / 偏好 / 数据源 / 锚点映射 / 快捷发表）收在 hook 里。
   const {
     commentsOpen,
@@ -250,6 +259,24 @@ export function DocEditor({
   const closeCommentDrawer = useCallback(() => {
     setCommentsOpenPersist(false);
     window.setTimeout(() => commentTabRef.current?.focus(), 0);
+  }, [setCommentsOpenPersist]);
+
+  /**
+   * 右栏/抽屉当前 tab（D1）。打开评论面时强制回到评论 tab，
+   * 打开大纲时强制回到大纲 tab——入口与内容必须对得上，不能"点了大纲
+   * 却看到上次留下的评论列表"。
+   */
+  const [railTab, setRailTab] = useState<DocRailTab>("comments");
+  const openComments = useCallback(
+    (seq: number | null) => {
+      setRailTab("comments");
+      commentBlock(seq);
+    },
+    [commentBlock],
+  );
+  const openOutline = useCallback(() => {
+    setRailTab("outline");
+    setCommentsOpenPersist(true);
   }, [setCommentsOpenPersist]);
 
   function insertBelow(blockId: string, entry: InsertableBlock) {
@@ -382,8 +409,17 @@ export function DocEditor({
             blocksCount={blocks.length}
             canViewComments={canViewComments}
             commentsOpen={commentsOpen}
+            railTab={railTab}
             unresolvedCount={unresolvedCount}
-            onToggleComments={() => setCommentsOpenPersist(!commentsOpen)}
+            onToggleComments={() => {
+              if (commentsOpen && railTab === "comments") setCommentsOpenPersist(false);
+              else openComments(null);
+            }}
+            outlineCount={outline.length}
+            onToggleOutline={() => {
+              if (commentsOpen && railTab === "outline") setCommentsOpenPersist(false);
+              else openOutline();
+            }}
             historySlot={
               <DocHistoryPanel
                 docId={docId}
@@ -440,7 +476,7 @@ export function DocEditor({
           mentionOptions={commentsData.mentionOptions}
           postComment={postQuickComment}
           inlineComments={inlineBySeq}
-          onOpenComments={() => commentBlock(null)}
+          onOpenComments={() => openComments(null)}
         />
       ) : blocks.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-foreground/15 p-8 text-center">
@@ -455,9 +491,9 @@ export function DocEditor({
                 block={block}
                 readOnly={readOnly}
                 canComment={canComment}
-                onComment={canComment ? () => commentBlock(index) : undefined}
+                onComment={canComment ? () => openComments(index) : undefined}
                 inlineComments={inlineBySeq.get(index)}
-                onOpenComments={canComment ? () => commentBlock(index) : undefined}
+                onOpenComments={canComment ? () => openComments(index) : undefined}
                 onDelete={() => removeBlock(block.id)}
                 onPatch={(blockId, props) => {
                   const target = blocks.find((item) => item.id === blockId);
@@ -490,36 +526,46 @@ export function DocEditor({
         {/* xl 常驻右侧旁注栏（仅宽屏且展开时挂载）。滚动容器与拉手分开：
             拉手绝对定位在栏左缘，若和内容共用 overflow-y-auto 会被裁掉。 */}
         {isXl && commentsOpen && canViewComments ? (
-          <aside aria-label="文档评论旁注栏" className="relative hidden xl:block print:hidden">
+          <aside aria-label="文档侧栏" className="relative hidden xl:block print:hidden">
             {/* 展开态的拉手：吸附在右栏左缘，点一下收起（§13.1）。 */}
             <button
               type="button"
               onClick={() => setCommentsOpenPersist(false)}
               aria-expanded
-              aria-label="收起评论栏"
-              title="收起评论栏"
+              aria-label="收起侧栏"
+              title="收起侧栏"
               className="absolute -left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-1 rounded-l-lg border border-r-0 border-foreground/12 bg-card px-1 py-2 text-3xs text-muted-foreground shadow-panel transition hover:text-foreground"
             >
-              <MessageSquare className="size-3" />
-              {unresolvedCount > 0 ? (
+              {railTab === "outline" ? (
+                <ListTree className="size-3" />
+              ) : (
+                <MessageSquare className="size-3" />
+              )}
+              {railTab === "comments" && unresolvedCount > 0 ? (
                 <span className="rounded-full bg-brand/15 px-1 text-foreground">
                   {unresolvedCount}
                 </span>
               ) : null}
             </button>
             <div className="xl:sticky xl:top-20 xl:max-h-[calc(100vh-6.5rem)] xl:overflow-y-auto">
-              <DocComments
-                docId={docId}
-                canEdit={!readOnly}
-                canComment
-                spanKinds={spanKinds}
-                currentHashes={spanHashes}
-                spanRaws={spanRaws}
-                draftAnchorSeq={draftAnchorSeq}
-                onDraftAnchorConsumed={consumeDraftAnchor}
-                data={commentsData}
+              <DocRail
                 variant="rail"
+                tab={railTab}
+                onTabChange={setRailTab}
                 onClose={() => setCommentsOpenPersist(false)}
+                outline={outline}
+                outlineSignature={outlineSignature}
+                commentProps={{
+                  docId,
+                  canEdit: !readOnly,
+                  canComment,
+                  spanKinds,
+                  currentHashes: spanHashes,
+                  spanRaws,
+                  draftAnchorSeq,
+                  onDraftAnchorConsumed: consumeDraftAnchor,
+                  data: commentsData,
+                }}
               />
             </div>
           </aside>
@@ -533,7 +579,7 @@ export function DocEditor({
         <button
           ref={commentTabRef}
           type="button"
-          onClick={() => setCommentsOpenPersist(true)}
+          onClick={() => openComments(null)}
           aria-expanded={false}
           aria-label={
             unresolvedCount > 0 ? `打开评论，${unresolvedCount} 条未解决` : "打开评论"
@@ -563,22 +609,28 @@ export function DocEditor({
         >
           <DialogContent
             hideClose
-            aria-label="文档评论"
+            aria-label="文档侧栏"
             overlayClassName="xl:hidden"
             className="left-auto right-0 top-0 flex h-full w-full max-w-md translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-r-0 p-0 print:hidden xl:hidden data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right"
           >
-            <DocComments
-              docId={docId}
-              canEdit={!readOnly}
-              canComment
-              spanKinds={spanKinds}
-              currentHashes={spanHashes}
-              spanRaws={spanRaws}
-              draftAnchorSeq={draftAnchorSeq}
-              onDraftAnchorConsumed={consumeDraftAnchor}
-              data={commentsData}
+            <DocRail
               variant="drawer"
+              tab={railTab}
+              onTabChange={setRailTab}
               onClose={closeCommentDrawer}
+              outline={outline}
+              outlineSignature={outlineSignature}
+              commentProps={{
+                docId,
+                canEdit: !readOnly,
+                canComment,
+                spanKinds,
+                currentHashes: spanHashes,
+                spanRaws,
+                draftAnchorSeq,
+                onDraftAnchorConsumed: consumeDraftAnchor,
+                data: commentsData,
+              }}
             />
           </DialogContent>
         </Dialog>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Code2, MessageSquare, Redo2, Undo2 } from "lucide-react";
+import { ChevronDown, Code2, ListTree, MessageSquare, Redo2, Undo2 } from "lucide-react";
 
 import { SaveIndicator, type SaveState } from "./SaveIndicator";
 
@@ -23,8 +23,13 @@ export interface DocToolbarProps {
   blocksCount: number;
   canViewComments: boolean;
   commentsOpen: boolean;
+  /** 当前侧栏 tab（D1）：评论按钮在"右栏开着但停在大纲"时点一下应切回评论。 */
+  railTab: "comments" | "outline";
   unresolvedCount: number;
   onToggleComments: () => void;
+  /** 大纲入口（D1）：所有可见者都能用（只读也是导航）。 */
+  outlineCount: number;
+  onToggleOutline: () => void;
   /** 历史版本抽屉（DocHistoryPanel），由 DocEditor 注入以避免拖动它依赖的数据。 */
   historySlot: ReactNode;
   save: SaveState;
@@ -41,8 +46,11 @@ export function DocToolbar({
   blocksCount,
   canViewComments,
   commentsOpen,
+  railTab,
   unresolvedCount,
   onToggleComments,
+  outlineCount,
+  onToggleOutline,
   historySlot,
   save,
 }: DocToolbarProps) {
@@ -92,7 +100,27 @@ export function DocToolbar({
         </div>
       ) : null}
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
+        {/* 大纲入口（D1）：所有可见者都能用；与评论共用右栏的 tab，不新开浮层。 */}
+        <button
+          type="button"
+          onClick={onToggleOutline}
+          title="文档大纲"
+          aria-expanded={commentsOpen && railTab === "outline"}
+          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
+            commentsOpen && railTab === "outline"
+              ? "border-brand/50 bg-brand/10 text-foreground"
+              : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
+          }`}
+        >
+          <ListTree className="size-3" />
+          大纲
+          {outlineCount > 0 ? (
+            <span className="rounded-full bg-brand/15 px-1.5 text-3xs text-foreground">
+              {outlineCount}
+            </span>
+          ) : null}
+        </button>
         {/* 评论开关：能看文档就能看评论流（view 只读）；「与我共享」接收者
             虽然 readOnly，面板是旁注不是写动作，不撞权限。未解决计数做
             徽标——不点开面板也知道有讨论在进行。 */}
@@ -101,9 +129,9 @@ export function DocToolbar({
             type="button"
             onClick={onToggleComments}
             title="块级评论"
-            aria-expanded={commentsOpen}
+            aria-expanded={commentsOpen && railTab === "comments"}
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
-              commentsOpen
+              commentsOpen && railTab === "comments"
                 ? "border-brand/50 bg-brand/10 text-foreground"
                 : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
             }`}

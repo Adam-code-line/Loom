@@ -21,6 +21,33 @@ import type { CommentItem } from "./DocComments";
 
 const COMMENT_HIGHLIGHT = "doc-comment";
 const FOCUS_HIGHLIGHT = "doc-comment-focus";
+const STYLE_ID = "loom-doc-comment-highlight-style";
+
+/**
+ * 高亮样式运行时注入。
+ *
+ * 不放进 globals.css 的原因很实际：Turbopack 的 CSS 解析器（LightningCSS）
+ * 还不认 `::highlight()` 这个伪元素，构建期遇到会直接报 "not a valid
+ * pseudo-element" 并失败。浏览器支持度已经够（Chrome 105+ / Safari 17.2+），
+ * 运行时注入 <style> 既绕开构建器限制，也和"不支持就静默降级"的策略一致。
+ */
+function ensureHighlightStyles(): void {
+  if (typeof document === "undefined") return;
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = `
+::highlight(${COMMENT_HIGHLIGHT}) {
+  background-color: hsl(var(--brand) / 0.16);
+  text-decoration: underline dotted hsl(var(--brand) / 0.55);
+  text-underline-offset: 2px;
+}
+::highlight(${FOCUS_HIGHLIGHT}) {
+  background-color: hsl(var(--brand) / 0.34);
+}
+`;
+  document.head.appendChild(style);
+}
 
 interface HighlightRegistryLike {
   set(name: string, highlight: unknown): void;
@@ -92,6 +119,7 @@ export function useDocCommentHighlights({
   // 视口尺寸变化（窗口缩放 / 侧栏开合改变正文宽度）后 Range 的矩形会变，
   // 重新测量一次；不重算也没有错误，只是高亮框可能暂时盖偏。
   useEffect(() => {
+    ensureHighlightStyles();
     const onResize = () => setTick((value) => value + 1);
     window.addEventListener("resize", onResize);
     return () => {

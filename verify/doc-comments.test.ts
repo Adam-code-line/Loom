@@ -410,13 +410,14 @@ check("发表时把选区偏移一起写进锚点（buildAnchor 带 start/end）
 
 check("评论引文高亮走 CSS Custom Highlight（不插 DOM，兼容两套渲染面）", (() => {
   const src = readFileSync("src/components/docs/useDocCommentHighlights.ts", "utf8");
-  const css = readFileSync("src/app/globals.css", "utf8");
   return (
     src.includes("CSS") &&
     src.includes("highlights") &&
     src.includes("new Highlight") &&
     src.includes("locateQuoteRange") &&
-    css.includes("::highlight(doc-comment)")
+    // 样式必须运行时注入：Turbopack 解析 `::highlight()` 会构建失败。
+    src.includes("ensureHighlightStyles") &&
+    src.includes("::highlight(")
   );
 })());
 

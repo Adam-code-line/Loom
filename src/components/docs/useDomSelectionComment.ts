@@ -47,6 +47,7 @@ export function useDomSelectionComment({
     }
 
     let raf = 0;
+    let settle = 0;
 
     const capture = () => {
       const root = rootRef.current;
@@ -133,7 +134,14 @@ export function useDomSelectionComment({
 
     const onSelectionChange = () => {
       const selection = window.getSelection();
-      if (!selection || selection.isCollapsed) setTarget(null);
+      if (!selection || selection.isCollapsed) {
+        setTarget(null);
+        return;
+      }
+      // 兜底：双击 / 程序化选中 / 键盘选择不一定有 pointerup，等选区稳定
+      // 250ms 后再采集一次。拖拽过程中会不断重置，不会让浮钮跟着手指跑。
+      window.clearTimeout(settle);
+      settle = window.setTimeout(capture, 250);
     };
     const onPointerUp = () => schedule();
     const onKeyUp = (event: KeyboardEvent) => {
@@ -145,6 +153,7 @@ export function useDomSelectionComment({
     document.addEventListener("keyup", onKeyUp);
     return () => {
       cancelAnimationFrame(raf);
+      window.clearTimeout(settle);
       document.removeEventListener("selectionchange", onSelectionChange);
       document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("keyup", onKeyUp);

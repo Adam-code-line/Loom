@@ -795,16 +795,9 @@
     box-shadow: 0 0 0 1px hsl(var(--brand) / 0.55);
   }
 
-  /* 评论引文高亮（C1）：CSS Custom Highlight 只登记 Range、不改 DOM，
-     编辑面（ProseMirror）与只读面共用。颜色仍然只来自 tokens。 */
-  ::highlight(doc-comment) {
-    background-color: hsl(var(--brand) / 0.16);
-    text-decoration: underline dotted hsl(var(--brand) / 0.55);
-    text-underline-offset: 2px;
-  }
-  ::highlight(doc-comment-focus) {
-    background-color: hsl(var(--brand) / 0.34);
-  }
+  /* 评论引文高亮（C1）的样式在 useDocCommentHighlights 里运行时注入：
+     Turbopack/LightningCSS 目前不认 `::highlight()` 伪元素，写进这里会直接
+     让生产构建失败。运行时 <style> 不经过构建期 CSS 解析，浏览器支持就生效。 */
 
   /* ---- 拖拽 / 选中反馈的硬编码色 ----
      BN 用 #64a0ff14（选中节点、拖放目标）、#e1e1e1/#5a5a5a（hover）、

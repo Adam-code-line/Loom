@@ -219,6 +219,17 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
   const reviewedTotal = reviewedWeek.reduce((sum, row) => sum + row._count._all, 0);
   const acceptedTotal = reviewedWeek.find((row) => row.status === "accepted")?._count._all ?? 0;
   const weekRate = reviewedTotal > 0 ? Math.round((acceptedTotal / reviewedTotal) * 100) : null;
+  const runningCount = taskViews.filter(
+    (task) => task.status === "running" || task.status === "queued",
+  ).length;
+
+  // 首屏只保留"值得看一眼"的数：0 与「暂无」不是信息，不占位置。
+  const metrics = [
+    pendingViews.length > 0 ? { label: "待签收", value: String(pendingViews.length) } : null,
+    signals.inboxCount > 0 ? { label: "收件箱草稿", value: String(signals.inboxCount) } : null,
+    weekRate !== null ? { label: "本周签收率", value: `${weekRate}%` } : null,
+    runningCount > 0 ? { label: "进行中", value: String(runningCount) } : null,
+  ].filter((item): item is { label: string; value: string } => item !== null);
 
   // ── 失效提案（B2）：给"重跑 / 清理"两个出口 ──
   const staleItems: StaleProposalItem[] = staleRows.map((row) => {
@@ -257,35 +268,22 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
       <TaskAutoRefresh active={hasRunning} />
 
       <main className="mx-auto max-w-6xl px-4 py-8">
-        {/* 库的当前状态：三个数回答"值不值得现在跑一轮整理" */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatCard label="待签收提案" value={String(pendingViews.length)} hint="签收后才落库" />
-          <StatCard
-            label="收件箱草稿"
-            value={String(signals.inboxCount)}
-            hint={signals.inboxCount > 0 ? "可交给收件箱整理" : "暂无草稿"}
-          />
-          <StatCard
-            label="本周签收率"
-            value={weekRate === null ? "—" : `${weekRate}%`}
-            hint={reviewedTotal > 0 ? `近 7 天处理 ${reviewedTotal} 条` : "近 7 天没有签收记录"}
-          />
-          <StatCard
-            label="进行中任务"
-            value={String(taskViews.filter((t) => t.status === "running" || t.status === "queued").length)}
-            hint={hasRunning ? "每 5s 自动刷新" : "空闲"}
-          />
-        </div>
+        {/* 库的当前状态：一条紧凑指标行，只留非零项（0 不是信息）。 */}
+        {metrics.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-foreground/[0.08] pb-4">
+            {metrics.map((metric) => (
+              <span key={metric.label} className="inline-flex items-baseline gap-1.5">
+                <span className="text-lg font-semibold tabular-nums text-foreground">
+                  {metric.value}
+                </span>
+                <span className="text-xs text-muted-foreground">{metric.label}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
 
         <section className="mt-8">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-sm font-semibold tracking-tight text-foreground">
-              批量与模板任务
-            </h2>
-            <span className="text-3xs text-muted-foreground">
-              日常也可以直接在对话里说一句，由模型识别并派发
-            </span>
-          </div>
+          <h2 className="text-sm font-semibold tracking-tight text-foreground">模板任务</h2>
           <div className="mt-3">
             <TaskComposer inboxCount={signals.inboxCount} />
           </div>
@@ -300,7 +298,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
             </span>
           </div>
           {taskViews.length === 0 ? (
-            <p className="mt-3 rounded-xl border border-dashed border-foreground/15 px-3 py-6 text-center text-xs text-muted-foreground">
+            <p className="mt-3 text-xs text-muted-foreground">
               还没有任务记录。用上面的模板或一句话让 Agent 开始整理。
             </p>
           ) : (
@@ -314,24 +312,20 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
 
         <section id="review" className="mt-10">
           <h2 className="text-lg font-semibold tracking-tight text-foreground">待处理</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            AI 产出的两种中间态都收在这里：对话里的轻整理进草稿，后台任务产提案。
-            草稿由你确认转正，提案由你签收落库——Agent 永远不直接改定稿。
-          </p>
 
-          {/* AI 整理草稿（D2）：先列对话直接产出的草稿，再去签收提案。 */}
-          <div className="mt-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-semibold tracking-tight text-foreground">AI 整理草稿</h3>
-              <span className="text-3xs text-muted-foreground">
-                {overview.counts.inbox} 份待确认
-              </span>
-            </div>
-            {inboxItems.length === 0 ? (
-              <p className="mt-3 rounded-xl border border-dashed border-foreground/15 px-3 py-5 text-center text-xs text-muted-foreground">
-                没有待确认的草稿。对话里说「整理成主题页」会先生成草稿。
-              </p>
-            ) : (
+          {inboxItems.length === 0 && pendingViews.length === 0 ? (
+            <p className="mt-3 text-xs text-muted-foreground">没有待处理项。</p>
+          ) : null}
+
+          {/* AI 整理草稿（D2）：只为"有草稿"这一态出列表，空态不占版面。 */}
+          {inboxItems.length > 0 ? (
+            <div className="mt-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold tracking-tight text-foreground">AI 整理草稿</h3>
+                <span className="text-3xs text-muted-foreground">
+                  {overview.counts.inbox} 份待确认
+                </span>
+              </div>
               <ul className="mt-3 grid gap-2 md:grid-cols-2">
                 {inboxItems.map((item) => (
                   <li
@@ -361,31 +355,37 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
                   </li>
                 ))}
               </ul>
-            )}
-          </div>
+            </div>
+          ) : null}
 
-          <div className="mt-8">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-semibold tracking-tight text-foreground">待签收提案</h3>
-              <span className="text-3xs text-muted-foreground">
-                {overview.counts.pendingProposals} 条
-              </span>
+          {pendingViews.length > 0 ? (
+            <div className="mt-8">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold tracking-tight text-foreground">待签收提案</h3>
+                <span className="text-3xs text-muted-foreground">
+                  {overview.counts.pendingProposals} 条
+                </span>
+              </div>
+              <div className="mt-4">
+                <ProposalReview proposals={pendingViews} />
+              </div>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              后台任务的变更建议。new_doc / edit_doc 可以先改标题与正文再签收。
-            </p>
-            <div className="mt-4">
-              <ProposalReview proposals={pendingViews} />
-            </div>
-          </div>
+          ) : null}
         </section>
 
-        <section className="mt-10">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">质量</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            近 30 天的签收结构。「接受时被编辑」越高，说明提案越需要人改——是提示词与工具面最该看的一个数。
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {/* 质量与来源是运营视角的盘点数据，默认收起，不占首屏。 */}
+        <details className="group mt-10 rounded-xl border border-foreground/10">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-semibold tracking-tight text-foreground transition [&::-webkit-details-marker]:hidden">
+            质量与来源（近 30 天）
+            <span className="text-2xs font-normal text-muted-foreground group-open:hidden">
+              展开
+            </span>
+            <span className="hidden text-2xs font-normal text-muted-foreground group-open:inline">
+              收起
+            </span>
+          </summary>
+          <div className="px-4 pb-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <StatCard
               label="30 天接受率"
               value={monthRate === null ? "—" : `${monthRate}%`}
@@ -447,10 +447,8 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
               </tbody>
             </table>
           </div>
-          <p className="mt-1 text-3xs text-muted-foreground/70">
-            签收率 = 已签收 /（已签收 + 已拒绝），不含待签收；样本少时仅供参考。
-          </p>
-        </section>
+          </div>
+        </details>
 
         <div className="mt-10">
           <StaleProposalList items={staleItems} />
@@ -494,17 +492,14 @@ function TaskCard({ task }: { task: TaskView }) {
           {STATUS_LABELS[task.status] ?? task.status}
         </span>
       </div>
-      <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
+      <p
+        className="mt-1 line-clamp-1 text-2xs leading-relaxed text-muted-foreground"
+        title={task.goal}
+      >
         {task.goal}
       </p>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-3xs text-muted-foreground/80">
         <span>{task.createdLabel}</span>
-        {task.status === "running" || task.status === "awaiting_review" || task.status === "done" ? (
-          <span className="tabular-nums">
-            步骤 {task.steps}/{task.stepLimit}
-            {task.tokens > 0 ? ` · ${task.tokens.toLocaleString()} tok` : ""}
-          </span>
-        ) : null}
         {task.pendingProposals > 0 ? (
           <Link href={`/tasks/${task.id}#review`} className="text-brand hover:underline">
             {task.pendingProposals} 条提案待签收

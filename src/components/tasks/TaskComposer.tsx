@@ -82,17 +82,18 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
             type="button"
             disabled={disabled}
             onClick={() => void submit(definition.kind)}
-            className="group flex items-start gap-3 rounded-2xl border border-foreground/10 bg-card px-4 py-4 text-left shadow-panel transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
+            title={description}
+            className="group flex items-center gap-3 rounded-xl border border-foreground/10 bg-card px-4 py-3 text-left shadow-panel transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <Icon className="mt-0.5 size-4 shrink-0 text-brand" />
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-                {definition.card!.title}
-                {busy === definition.kind ? <Loader2 className="size-3.5 animate-spin" /> : null}
-              </span>
-              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                {description}
-              </span>
+            <Icon className="size-4 shrink-0 text-brand" />
+            <span className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium text-foreground">
+              <span className="truncate">{definition.card!.title}</span>
+              {disabled && definition.kind === "inbox_triage" ? (
+                <span className="truncate text-2xs font-normal text-muted-foreground">
+                  收件箱暂无草稿
+                </span>
+              ) : null}
+              {busy === definition.kind ? <Loader2 className="size-3.5 animate-spin" /> : null}
             </span>
           </button>
         );
@@ -115,13 +116,10 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
           onChange={(e) => setGoal(e.target.value)}
           rows={2}
           maxLength={2000}
-          placeholder="描述你想让 Agent 做什么（可读文档、检索，也能产出待签收提案：新建 / 编辑 / 标签 / 移动 / 补链）"
+          placeholder="描述你想让 Agent 做什么…"
           className="mt-2 w-full resize-none rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60"
         />
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-3xs text-muted-foreground/70">
-            写操作（整理 / 体检修复）走上面的模板任务，产出提案待签收
-          </span>
+        <div className="mt-2 flex justify-end">
           <button
             type="submit"
             disabled={busy !== null || !goal.trim()}

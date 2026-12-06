@@ -233,8 +233,7 @@ export default async function TodayPage({
                 正在生成今日上下文…
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                Agent 正在汇总近两天的变更、待签收提案与草稿。完成后会以「待签收」出现在这里，
-                页面每 5 秒自动刷新，不需要重复点击。
+                Agent 正在汇总近两天的变更与待办，完成后以「待签收」出现在这里。
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-2xs">
                 <Link
@@ -332,7 +331,7 @@ export default async function TodayPage({
               </Link>
             ) : null}
             {pendingItems.length === 0 ? (
-              <p className="mt-3 rounded-xl border border-dashed border-foreground/15 px-3 py-6 text-center text-xs text-muted-foreground">
+              <p className="mt-3 text-xs text-muted-foreground">
                 没有待签收的提案。Agent 的整理结果会先落到这里。
               </p>
             ) : (

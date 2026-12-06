@@ -292,7 +292,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
         {/* 任务优先（B2）：先看"Agent 在干什么 / 干过什么"，再看产出。 */}
         <section className="mt-8">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-lg font-semibold tracking-tight text-foreground">任务</h2>
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">任务</h2>
             <span className="text-3xs text-muted-foreground">
               {activeTasks.length} 进行中 · {archivedTasks.length} 历史
             </span>
@@ -311,7 +311,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
         </section>
 
         <section id="review" className="mt-10">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">待处理</h2>
+          <h2 className="text-sm font-semibold tracking-tight text-foreground">待处理</h2>
 
           {inboxItems.length === 0 && pendingViews.length === 0 ? (
             <p className="mt-3 text-xs text-muted-foreground">没有待处理项。</p>

@@ -70,6 +70,9 @@ export const POST = route(async (req: Request): Promise<Response> => {
         goal: task.goal,
         createdAt: task.createdAt,
       },
+      // 命中在飞任务时没有新建（daily_brief / lint_audit）——前端据此保持
+      // 「正在生成」态，不把它当成一次新的下发。
+      deduped: task.deduped,
     });
   } catch (e) {
     // createAgentTask 的抛错只有一种来源：入参 / 模型可用性校验（方案 §5.2）。

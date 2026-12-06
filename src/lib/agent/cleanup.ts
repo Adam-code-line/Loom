@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 
+import { parseProposalPayload, type NewDocPayload } from "./proposals";
+import type { TaskKind } from "./types";
+
 /**
  * 提案留存清理（docs/Agent编排优化建议.md §3.7，B0）。
  *
@@ -62,4 +65,132 @@ export async function cleanupAgentProposals(
     });
   }
   return { expired: expired.count, deleted: deleted.count };
+}
+
+/* ------------------------ 简报 / 体检：在飞去重与历史重复收敛 ------------------------ */
+
+const DEDUPE_TASK_KINDS: readonly TaskKind[] = ["daily_brief", "lint_audit"];
+
+export interface BriefDedupResult {
+  canceledTasks: number;
+  supersededProposals: number;
+}
+
+interface ActiveTaskRow {
+  id: string;
+  kind: string;
+  status: string;
+  createdAt: Date;
+}
+
+/** 纯函数：同一 kind 的在飞任务只留一条（running 优先、其次最早创建），返回要取消的 id。 */
+export function pickDuplicateActiveTaskIds(rows: readonly ActiveTaskRow[]): string[] {
+  const byKind = new Map<string, ActiveTaskRow[]>();
+  for (const row of rows) {
+    const list = byKind.get(row.kind) ?? [];
+    list.push(row);
+    byKind.set(row.kind, list);
+  }
+  const ids: string[] = [];
+  for (const list of byKind.values()) {
+    const sorted = [...list].sort((a, b) => {
+      if (a.status !== b.status) return a.status === "running" ? -1 : 1;
+      return a.createdAt.getTime() - b.createdAt.getTime();
+    });
+    ids.push(...sorted.slice(1).map((row) => row.id));
+  }
+  return ids;
+}
+
+function localDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** 一条 pending new_doc 若是《今日上下文》，返回它的日期键（标题日期优先）。 */
+export function briefProposalDateKey(row: { payload: string; createdAt: Date }): string | null {
+  const payload = parseProposalPayload("new_doc", row.payload) as NewDocPayload | null;
+  if (!payload) return null;
+  const isBrief = payload.docKind === "brief" || payload.title.startsWith("今日上下文");
+  if (!isBrief) return null;
+  const m = /(\d{4}-\d{2}-\d{2})/.exec(payload.title);
+  return m ? m[1] : localDateKey(row.createdAt);
+}
+
+/** 纯函数：同一天的简报提案只留最新一条，返回应置为 superseded 的 id。 */
+export function pickDuplicateBriefProposalIds(
+  rows: readonly { id: string; payload: string; createdAt: Date }[],
+): string[] {
+  const newest = new Map<string, { id: string; at: number }>();
+  const groups = new Map<string, string[]>();
+  for (const row of rows) {
+    const key = briefProposalDateKey(row);
+    if (!key) continue;
+    const list = groups.get(key) ?? [];
+    list.push(row.id);
+    groups.set(key, list);
+    const current = newest.get(key);
+    if (!current || row.createdAt.getTime() > current.at) {
+      newest.set(key, { id: row.id, at: row.createdAt.getTime() });
+    }
+  }
+  const duplicates: string[] = [];
+  for (const [key, list] of groups) {
+    const keep = newest.get(key)?.id;
+    duplicates.push(...list.filter((id) => id !== keep));
+  }
+  return duplicates;
+}
+
+/**
+ * 收敛历史的重复产出（B5，用户手动入口触发，不静默删除）：
+ *   - queued / running 的简报、体检任务，每个 kind 只留一条，其余置 canceled；
+ *   - 同一日期的多份待签收简报提案，保留最新一份，其余置 superseded。
+ *
+ * 返回实际处理条数；页面据此提示"清理了 N 条"。
+ */
+export async function dedupeBriefArtifacts(
+  ownerId: string,
+  now: number = Date.now(),
+): Promise<BriefDedupResult> {
+  const [activeTasks, pendingNewDocs] = await Promise.all([
+    prisma.agentTask.findMany({
+      where: {
+        ownerId,
+        kind: { in: [...DEDUPE_TASK_KINDS] },
+        status: { in: ["queued", "running"] },
+      },
+      select: { id: true, kind: true, status: true, createdAt: true },
+    }),
+    prisma.agentProposal.findMany({
+      where: { ownerId, status: "pending", kind: "new_doc" },
+      select: { id: true, payload: true, createdAt: true },
+    }),
+  ]);
+
+  const cancelIds = pickDuplicateActiveTaskIds(activeTasks);
+  const canceled = cancelIds.length
+    ? await prisma.agentTask.updateMany({
+        where: { id: { in: cancelIds }, status: { in: ["queued", "running"] } },
+        data: { status: "canceled", finishedAt: new Date(now) },
+      })
+    : { count: 0 };
+
+  const supersedeIds = pickDuplicateBriefProposalIds(pendingNewDocs);
+  const superseded = supersedeIds.length
+    ? await prisma.agentProposal.updateMany({
+        where: { id: { in: supersedeIds }, status: "pending" },
+        data: { status: "superseded", reviewedAt: new Date(now) },
+      })
+    : { count: 0 };
+
+  if (canceled.count > 0 || superseded.count > 0) {
+    logEvent("agent.brief.deduped", {
+      canceled: canceled.count,
+      superseded: superseded.count,
+    });
+  }
+  return { canceledTasks: canceled.count, supersededProposals: superseded.count };
 }

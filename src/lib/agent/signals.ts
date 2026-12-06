@@ -62,7 +62,7 @@ export function deriveSignals(snapshot: SignalSnapshot): AgentSignal[] {
       kind: "proposal_backlog",
       label: `${snapshot.pendingProposals} 条提案待签收`,
       hint: "先清掉积压：新提案会盖过同一文档的旧提案，攒着只会更难审",
-      href: "/tasks#review",
+      href: "/today?view=all#review",
     });
   }
   if (snapshot.staleTopics > 0) {

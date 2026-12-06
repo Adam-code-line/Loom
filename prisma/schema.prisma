@@ -678,6 +678,9 @@ model AgentTask {
   @@index([ownerId, status, createdAt])
   @@index([status, createdAt])
   @@index([source, createdAt])
+  // 注意：daily_brief / lint_audit 的部分唯一索引（ownerId, kind）无法用 Prisma
+  // 语法表达，由 migration 20261206140000_agent_task_dedupe 维护；
+  // 代码口径见 src/lib/agent/queue.ts 的 DEDUPE_KINDS。
 }
 
 /// Agent 提案：一条待签收的变更意图（docs/Agent编排方案.md §4.2）。

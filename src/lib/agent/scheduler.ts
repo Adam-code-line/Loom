@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 
 import { createAgentTask } from "./queue";
+import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import { DEFAULT_GOALS } from "./types";
 
 /**
@@ -139,9 +140,11 @@ export async function runScheduledTick(
   const owners = ownerIds ?? (await activeOwners(now));
   const fired: ScheduleFireResult[] = [];
   for (const ownerId of owners) {
+    // 任意触发方式都算"今天/本周已经跑过"（B5）：手动点过一次简报，
+    // 定时就不该再补一条；失败 / 取消的任务不算，留给定时重试。
     const [dailyLast, lintLast] = await Promise.all([
-      lastScheduledRun(ownerId, "daily_brief"),
-      lastScheduledRun(ownerId, "lint_audit"),
+      lastRunForKind(ownerId, "daily_brief"),
+      lastRunForKind(ownerId, "lint_audit"),
     ]);
     const due = dueSchedules(now, config, {
       daily_brief: dailyLast,
@@ -150,14 +153,19 @@ export async function runScheduledTick(
     for (const fire of due) {
       const goal = DEFAULT_GOALS[fire.kind];
       if (!goal) continue;
+      // 今天已经有简报提案或简报文档（可能来自手动派发）——不再补一条。
+      if (fire.kind === "daily_brief" && (await briefAvailableToday(ownerId, now))) {
+        continue;
+      }
       try {
-        await createAgentTask({
+        const task = await createAgentTask({
           ownerId,
           kind: fire.kind,
           goal,
           trigger: "schedule",
           source: "schedule",
         });
+        if (task.deduped) continue;
         fired.push({ ownerId, kind: fire.kind });
         logEvent("agent.schedule.fired", { kind: fire.kind });
       } catch (e) {
@@ -176,13 +184,47 @@ export async function runScheduledTick(
   return fired;
 }
 
-async function lastScheduledRun(ownerId: string, kind: ScheduledKind): Promise<Date | null> {
+/**
+ * 任意触发方式的最近一次运行（B5）。
+ *
+ * 旧口径只看 `trigger=schedule`：用户早上手动点过简报，定时到了还会再建一条，
+ * 于是产出两份重复的《今日上下文》。失败 / 取消的任务不参与"已跑过"判断，
+ * 否则一次坏配置会让当天的定时任务永远不再重试。
+ */
+async function lastRunForKind(ownerId: string, kind: ScheduledKind): Promise<Date | null> {
   const row = await prisma.agentTask.findFirst({
-    where: { ownerId, kind, trigger: "schedule" },
+    where: { ownerId, kind, status: { notIn: ["failed", "canceled"] } },
     orderBy: { createdAt: "desc" },
     select: { createdAt: true },
   });
   return row?.createdAt ?? null;
+}
+
+/**
+ * 今天是否已经有《今日上下文》（B5）：待签收的简报提案，或今天更新过的简报文档。
+ * 用于兜住"任务已完成但定时在别的时刻又补一条"的重复。
+ */
+async function briefAvailableToday(ownerId: string, now: Date): Promise<boolean> {
+  const dayStart = startOfDay(now);
+  const [pendingNewDocs, briefDoc] = await Promise.all([
+    prisma.agentProposal.findMany({
+      where: { ownerId, status: "pending", kind: "new_doc", createdAt: { gte: dayStart } },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: { payload: true },
+    }),
+    prisma.document.findFirst({
+      where: { ownerId, docKind: "brief", updatedAt: { gte: dayStart } },
+      select: { id: true },
+    }),
+  ]);
+  if (briefDoc) return true;
+  return pendingNewDocs.some((row) => {
+    const payload = parseProposalPayload("new_doc", row.payload) as NewDocPayload | null;
+    return Boolean(
+      payload && (payload.docKind === "brief" || payload.title.startsWith("今日上下文")),
+    );
+  });
 }
 
 async function activeOwners(now: Date): Promise<string[]> {

@@ -121,6 +121,10 @@ export type LoomEvent =
   | "agent.proposal.cleaned"
   /** 人工取消（只能撤 queued；running 靠租约回收，方案 §5.2）。 */
   | "agent.task.canceled"
+  /** 命中在飞去重（B5）：重复点击没有新建任务，直接复用已有行。 */
+  | "agent.task.deduped"
+  /** 历史重复清理（B5）：取消多余在飞任务 / 取代同日旧简报提案的条数。 */
+  | "agent.brief.deduped"
   /** 定时任务真的触发了吗（A3）：自动调度是否在跑的唯一证据。 */
   | "agent.schedule.fired"
   /** 预算耗尽但已有提案的软着陆（A4）：wiki_compile 的「部分完成」，值得看见。 */
@@ -346,6 +350,8 @@ function defaultLevel(
     case "agent.proposal.rejected":
     case "agent.proposal.cleaned":
     case "agent.task.canceled":
+    case "agent.task.deduped":
+    case "agent.brief.deduped":
     case "agent.schedule.fired":
       return "debug";
     case "mcp.start":

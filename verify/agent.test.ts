@@ -67,6 +67,11 @@ import {
   startOfWeek,
 } from "../src/lib/agent/scheduler";
 import {
+  briefProposalDateKey,
+  pickDuplicateActiveTaskIds,
+  pickDuplicateBriefProposalIds,
+} from "../src/lib/agent/cleanup";
+import {
   installSink,
   logEvent,
   resetSink,
@@ -1092,7 +1097,61 @@ check(
       kinds.has("stale_topic") &&
       kinds.has("unread_comments") &&
       loud.find((s) => s.kind === "inbox_backlog")?.action === "inbox_triage" &&
-      loud.find((s) => s.kind === "proposal_backlog")?.href === "/tasks#review"
+      loud.find((s) => s.kind === "proposal_backlog")?.href === "/today?view=all#review"
     );
   })(),
+);
+
+/* ── 8. 简报/体检去重与历史重复收敛（B5） ───────────────────── */
+
+check(
+  "pickDuplicateActiveTaskIds：running 优先保留，其余同 kind 在飞任务取消",
+  (() => {
+    const rows = [
+      { id: "brief-queued-old", kind: "daily_brief", status: "queued", createdAt: new Date(2026, 11, 6, 8, 0) },
+      { id: "brief-queued-new", kind: "daily_brief", status: "queued", createdAt: new Date(2026, 11, 6, 8, 1) },
+      { id: "brief-running", kind: "daily_brief", status: "running", createdAt: new Date(2026, 11, 6, 8, 2) },
+      { id: "lint-only", kind: "lint_audit", status: "queued", createdAt: new Date(2026, 11, 6, 9, 0) },
+    ];
+    const cancelled = new Set(pickDuplicateActiveTaskIds(rows));
+    return (
+      cancelled.size === 2 &&
+      cancelled.has("brief-queued-old") &&
+      cancelled.has("brief-queued-new") &&
+      !cancelled.has("brief-running") &&
+      !cancelled.has("lint-only")
+    );
+  })(),
+);
+
+check(
+  "pickDuplicateBriefProposalIds：同一天保留最新一份简报提案，其它日期不误伤",
+  (() => {
+    const payload = (title: string) =>
+      JSON.stringify({ title, content: "正文", tags: ["简报"], docKind: "brief" });
+    const rows = [
+      { id: "d6-old", payload: payload("今日上下文 2026-12-06"), createdAt: new Date(2026, 11, 6, 8, 0) },
+      { id: "d6-new", payload: payload("今日上下文 2026-12-06"), createdAt: new Date(2026, 11, 6, 8, 5) },
+      { id: "d5", payload: payload("今日上下文 2026-12-05"), createdAt: new Date(2026, 11, 5, 8, 0) },
+      {
+        id: "other",
+        payload: JSON.stringify({ title: "产品周报", content: "正文", tags: [], docKind: "analysis" }),
+        createdAt: new Date(2026, 11, 6, 9, 0),
+      },
+    ];
+    const duplicates = pickDuplicateBriefProposalIds(rows);
+    return duplicates.length === 1 && duplicates[0] === "d6-old";
+  })(),
+);
+
+check(
+  "briefProposalDateKey：非简报返回 null，标题没有日期时回落到创建日",
+  briefProposalDateKey({
+    payload: JSON.stringify({ title: "产品周报", content: "正文", tags: [], docKind: "analysis" }),
+    createdAt: new Date(2026, 11, 6, 9, 0),
+  }) === null &&
+    briefProposalDateKey({
+      payload: JSON.stringify({ title: "今日上下文", content: "正文", tags: ["简报"], docKind: "brief" }),
+      createdAt: new Date(2026, 11, 6, 9, 0),
+    }) === "2026-12-06",
 );

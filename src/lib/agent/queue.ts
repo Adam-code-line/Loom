@@ -48,14 +48,61 @@ export interface CreateAgentTaskInput {
   priority?: number;
 }
 
-/** 建任务。模型可用性在此校验（服务端唯一可信的入口）。 */
-export async function createAgentTask(input: CreateAgentTaskInput) {
+/**
+ * 需要去重的任务类型：同一 owner + kind 同时最多一条 queued / running。
+ *
+ * 只覆盖"重复点击没有意义、反而会产出重复提案"的两类（简报 / 体检）：
+ * 其余任务（整理收件箱、编译、自定义）允许用户按不同目标连续派发。
+ * 与数据库里的部分唯一索引（migration 20261206140000_agent_task_dedupe）同一口径。
+ */
+export const DEDUPE_KINDS: readonly TaskKind[] = ["daily_brief", "lint_audit"];
+
+export function isDedupedKind(kind: TaskKind): boolean {
+  return DEDUPE_KINDS.includes(kind);
+}
+
+export type CreatedAgentTask = Awaited<ReturnType<typeof prisma.agentTask.create>> & {
+  /** true = 命中在飞任务，没有新建（API 用它给前端提示，不打断用户操作）。 */
+  deduped: boolean;
+};
+
+/** 找一条同 owner + kind 的在飞任务（queued / running）。 */
+async function findActiveTask(ownerId: string, kind: TaskKind) {
+  return prisma.agentTask.findFirst({
+    where: { ownerId, kind, status: { in: ["queued", "running"] } },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
+}
+
+/**
+ * 建任务。模型可用性在此校验（服务端唯一可信的入口）。
+ *
+ * 幂等（B5）：daily_brief / lint_audit 在飞时不重复建，直接返回已有任务并标
+ * `deduped`。并发下靠部分唯一索引兜底——第二个 create 命中 P2002 时回查已有行。
+ */
+export async function createAgentTask(input: CreateAgentTaskInput): Promise<CreatedAgentTask> {
   if (!isTaskKind(input.kind)) {
     throw new Error(`未知任务类型：${input.kind}`);
   }
   const goal = input.goal.trim();
   if (!goal) throw new Error("任务目标不能为空");
   if (goal.length > 2000) throw new Error("任务目标过长（上限 2000 字符）");
+
+  if (isDedupedKind(input.kind)) {
+    const existing = await findActiveTask(input.ownerId, input.kind);
+    if (existing) {
+      logEvent("agent.task.deduped", {
+        taskId: existing.id.slice(0, 8),
+        kind: existing.kind,
+        status: existing.status,
+      });
+      return { ...existing, deduped: true };
+    }
+  }
 
   let providerId = input.providerId;
   let modelId = input.modelId;
@@ -83,23 +130,41 @@ export async function createAgentTask(input: CreateAgentTaskInput) {
     timeoutMs: positiveOr(input.budget?.timeoutMs, base.timeoutMs),
   };
 
-  const task = await prisma.agentTask.create({
-    data: {
-      ownerId: input.ownerId,
-      kind: input.kind,
-      goal,
-      scope: JSON.stringify(input.scope ?? {}),
-      budget: JSON.stringify(budget),
-      trigger: input.trigger ?? "manual",
-      source: input.source ?? "unknown",
-      providerId,
-      modelId,
-      priority:
-        typeof input.priority === "number" && Number.isFinite(input.priority)
-          ? Math.floor(input.priority)
-          : 0,
-    },
-  });
+  let task: Awaited<ReturnType<typeof prisma.agentTask.create>>;
+  try {
+    task = await prisma.agentTask.create({
+      data: {
+        ownerId: input.ownerId,
+        kind: input.kind,
+        goal,
+        scope: JSON.stringify(input.scope ?? {}),
+        budget: JSON.stringify(budget),
+        trigger: input.trigger ?? "manual",
+        source: input.source ?? "unknown",
+        providerId,
+        modelId,
+        priority:
+          typeof input.priority === "number" && Number.isFinite(input.priority)
+            ? Math.floor(input.priority)
+            : 0,
+      },
+    });
+  } catch (e) {
+    // 并发兜底：部分唯一索引挡住第二条在飞任务时，回查已有行按去重返回。
+    if (isDedupedKind(input.kind) && isUniqueViolation(e)) {
+      const existing = await findActiveTask(input.ownerId, input.kind);
+      if (existing) {
+        logEvent("agent.task.deduped", {
+          taskId: existing.id.slice(0, 8),
+          kind: existing.kind,
+          status: existing.status,
+          reason: "unique_conflict",
+        });
+        return { ...existing, deduped: true };
+      }
+    }
+    throw e;
+  }
   logEvent("agent.task.queued", {
     taskId: task.id.slice(0, 8),
     kind: task.kind,
@@ -107,7 +172,7 @@ export async function createAgentTask(input: CreateAgentTaskInput) {
     source: task.source,
     scopeKeys: Object.keys(input.scope ?? {}).join(","),
   });
-  return task;
+  return { ...task, deduped: false };
 }
 
 function positiveOr(value: number | undefined, fallback: number): number {

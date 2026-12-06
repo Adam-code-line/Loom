@@ -278,19 +278,19 @@ function ConversationRow({
   return (
     <li
       className={cn(
-        "group/item relative flex items-start gap-2 rounded-lg px-2.5 py-2 transition-colors",
+        "group/item relative flex items-center gap-2 rounded-lg px-2.5 py-2 transition-colors",
         active ? "bg-card text-foreground shadow-panel" : "hover:bg-muted/50",
       )}
     >
       <MessageSquare
         className={cn(
-          "mt-0.5 size-3.5 shrink-0",
+          "size-3.5 shrink-0",
           active ? "text-brand" : "text-muted-foreground",
         )}
       />
 
-      {/* 只有文字区域是链接。右侧那一格归"时间 / 删除"独占，
-          两个可点目标不重叠，标题和摘要也都不需要再为它让位。 */}
+      {/* 单行：标题 + 时间/删除。摘要不进列表——历史一多，两行文本会把
+          侧栏撑成一面"文字墙"；要看预览点进去即可。 */}
       <Link
         href={`/c/${item.id}`}
         onClick={onNavigate}
@@ -299,11 +299,6 @@ function ConversationRow({
       >
         <span className="block truncate text-xs font-medium">
           {item.title}
-        </span>
-        <span className="mt-0.5 block truncate text-2xs font-normal text-muted-foreground">
-          {item.preview
-            ? markdownToPlainText(item.preview, 40)
-            : `（还没有消息）· ${item.modelId}`}
         </span>
       </Link>
 
@@ -349,19 +344,15 @@ function ConversationRow({
  */
 function PendingRow({ pending }: { pending: PendingConversation }) {
   return (
-    <li className="flex items-start gap-2 rounded-lg bg-card px-2.5 py-2 text-foreground shadow-panel">
-      <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-brand" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-xs font-medium">
-          {markdownToPlainText(pending.preview, 40) || "新对话"}
-        </span>
-        <span className="mt-0.5 flex items-center gap-1 text-2xs font-normal text-muted-foreground">
-          <Loader2 className="size-3 shrink-0 animate-spin" />
-          {pending.saving ? "保存中…" : "生成中…"}
-        </span>
+    <li className="flex items-center gap-2 rounded-lg bg-card px-2.5 py-2 text-foreground shadow-panel">
+      <MessageSquare className="size-3.5 shrink-0 text-brand" />
+      <span className="min-w-0 flex-1 truncate text-xs font-medium">
+        {markdownToPlainText(pending.preview, 40) || "新对话"}
       </span>
-      {/* 与真实行对齐：右侧那一格平时是时间、悬停是删除。占位行两样都没有。 */}
-      <span className="block h-4 w-14 shrink-0" />
+      <span className="flex shrink-0 items-center gap-1 text-2xs font-normal text-muted-foreground">
+        <Loader2 className="size-3 shrink-0 animate-spin" />
+        {pending.saving ? "保存中…" : "生成中…"}
+      </span>
     </li>
   );
 }

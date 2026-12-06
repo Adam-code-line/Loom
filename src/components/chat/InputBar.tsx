@@ -269,7 +269,7 @@ export function InputBar({
                 }
               }}
               rows={1}
-              placeholder="发消息……（Enter 发送，Shift+Enter 换行，可贴图或点画板按钮）"
+              placeholder="发消息…"
               disabled={disabled}
               className={`chat-input-area min-h-[36px] flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1.5 py-2 text-sm leading-relaxed text-foreground outline-none transition-[height] duration-150 ease-out placeholder:text-muted-foreground focus:outline-none motion-reduce:transition-none ${
                 scrollable ? "is-scrollable" : ""

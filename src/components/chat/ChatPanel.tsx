@@ -5,7 +5,6 @@ import Link from "next/link";
 import { PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
-import { LogoMark } from "@/components/brand/Logo";
 import { RailMenuButton } from "@/components/layout/RailMenuButton";
 import { cn } from "@/lib/utils";
 import {
@@ -364,7 +363,7 @@ function ChatPanelInner({
 
   // 文档侧栏（右侧）：默认展开——它就是"看对话时顺手查文档"的工作台；
   // 用户收起过一次就尊重选择。同样只在挂载后读，避免 SSR 首帧不一致。
-  const [docSidebarOpen, setDocSidebarOpen] = useState(true);
+  const [docSidebarOpen, setDocSidebarOpen] = useState(false);
   const [mobileDocSidebarOpen, setMobileDocSidebarOpen] = useState(false);
 
   useEffect(() => {
@@ -427,9 +426,9 @@ function ChatPanelInner({
 
   return (
     <div className="flex h-full flex-col bg-transparent">
-      {/* 顶部 navbar：Logo（品牌色）+ 会话名 + 模型切换器 + 用量徽标。
-          底栏是透明的一体化输入框（InputBar），不再套浅灰横条，
-          让对话内容一直延伸到页面底部。账号/主题入口在左轨底部（织机壳）。 */}
+      {/* 顶部 navbar：会话名 + 模型切换器 + 用量徽标。
+          品牌 Logo 已在左轨常驻，这里不再重复，把宽度留给会话名。
+          底栏是透明的一体化输入框（InputBar）。账号/主题入口在左轨底部。 */}
       <header className="bar-surface sticky top-0 z-30 shrink-0 border-b border-foreground/[0.08]">
         <div className="flex h-14 w-full items-center gap-2 px-3">
           {/* 移动端左轨入口（<lg 才显示）。 */}
@@ -458,13 +457,6 @@ function ChatPanelInner({
           </button>
 
           <div className="flex min-w-0 items-center gap-2">
-            <Link
-              href="/"
-              className="inline-flex shrink-0 items-center justify-center"
-              title="回到首页"
-            >
-              <LogoMark size={24} />
-            </Link>
             <span className="truncate text-sm font-medium text-foreground">
               {headerTitle}
             </span>

@@ -10,6 +10,7 @@ import type { ParsedBlock } from "@/lib/chat/blocks-parser";
 import type { InsertableBlock } from "@/lib/documents/serialize";
 
 import { InsertBlockMenu } from "./InsertBlockMenu";
+import { QuickCommentPopover } from "./QuickCommentPopover";
 
 /**
  * 文档里的一个块：渲染 + 悬浮操作条（编辑 / 在下方插入 / 拖拽 / 删除）。
@@ -38,6 +39,7 @@ export function DocBlock({
   readOnly = false,
   canComment = false,
   onComment,
+  quickComment,
   inlineComments,
   onOpenComments,
   dragging = false,
@@ -69,6 +71,21 @@ export function DocBlock({
   canComment?: boolean;
   onComment?: () => void;
   /**
+   * 只读面就地评论：点块旁 💬 直接在块旁弹输入浮层，不用跳到评论栏底部。
+   * seq 用 span 序列（与锚点同源），hint 是块文本线索（可空）。
+   */
+  quickComment?: {
+    seq: number;
+    hint?: string;
+    mentionOptions: Array<{ id: string; label: string }>;
+    onPost: (
+      body: string,
+      mentions: string[],
+      seq: number | null,
+      hint?: string,
+    ) => Promise<void>;
+  };
+  /**
    * 块旁淡显行（§5.1）：锚定到这块的未解决评论前几条，小字弱化不喧宾。
    * "旁注"要让人不点开面板也看得见讨论在进行——但视觉分量必须低于正文。
    */
@@ -87,6 +104,10 @@ export function DocBlock({
 }) {
   const [editing, setEditing] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
+  /** 就地评论浮层：打开时冻结指针位置，避免鼠标在浮层里移动把输入框拖走。 */
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerTop, setComposerTop] = useState<number | null>(null);
+  const [hoverTop, setHoverTop] = useState<number | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const canEdit = editableProps(block) !== null;
@@ -155,6 +176,18 @@ export function DocBlock({
       className={`group/docblock relative scroll-mt-20 break-inside-avoid rounded-lg transition ${
         flash ? "ring-2 ring-brand/50 ring-offset-2 ring-offset-background" : ""
       } ${dragging ? "opacity-40" : ""}`}
+      onMouseMove={
+        readOnly && canComment && !composerOpen
+          ? (event) => {
+              const rect = rootRef.current?.getBoundingClientRect();
+              if (!rect) return;
+              const y = event.clientY - rect.top;
+              // 6px 阈值：既让按钮跟着指针走，又不至于每移动一像素都重渲染。
+              setHoverTop((prev) => (prev === null || Math.abs(prev - y) >= 6 ? y : prev));
+            }
+          : undefined
+      }
+      onMouseLeave={readOnly && canComment ? () => setHoverTop(null) : undefined}
       {...dndProps}
     >
       <BlockScheduler block={block} />
@@ -209,17 +242,38 @@ export function DocBlock({
         </aside>
       ) : null}
 
-      {/* 只读接收者的评论泡：唯一的悬浮控件（评论是旁注不是写动作）。 */}
-      {readOnly && canComment && onComment ? (
+      {/* 只读接收者的评论泡：跟着指针在块的右侧页边浮动，点开就地输入。
+          之前固定在块顶（top-1），长块 / 图片块要评论下半部分时得回到块顶。 */}
+      {readOnly && canComment && (onComment || quickComment) ? (
         <button
           type="button"
-          onClick={onComment}
-          title="评论这一块"
-          aria-label="评论这一块"
-          className="pointer-events-none absolute right-1 top-1 rounded-md border border-foreground/12 bg-card/95 p-0.5 shadow-panel transition group-hover/docblock:pointer-events-auto group-hover/docblock:opacity-100 print:hidden opacity-0"
+          onClick={() => {
+            if (quickComment) {
+              setComposerTop(hoverTop);
+              setComposerOpen(true);
+            } else {
+              onComment?.();
+            }
+          }}
+          title="评论这一段"
+          aria-label="评论这一段"
+          style={{ top: hoverTop === null ? 4 : Math.max(4, hoverTop - 14) }}
+          className="pointer-events-none absolute right-1 z-20 rounded-md border border-foreground/12 bg-card/95 p-0.5 shadow-panel transition group-hover/docblock:pointer-events-auto group-hover/docblock:opacity-100 focus-visible:opacity-100 print:hidden opacity-0"
         >
           <MessageSquare className="size-3.5 text-muted-foreground" />
         </button>
+      ) : null}
+
+      {/* 就地评论浮层：贴着这一块的右侧弹出，发表后自动收起。 */}
+      {quickComment && composerOpen ? (
+        <QuickCommentPopover
+          top={composerTop === null ? 32 : Math.max(32, composerTop + 18)}
+          seq={quickComment.seq}
+          hint={quickComment.hint}
+          mentionOptions={quickComment.mentionOptions}
+          onPost={quickComment.onPost}
+          onClose={() => setComposerOpen(false)}
+        />
       ) : null}
 
       {/* 只读视角（view/comment 接收者）不渲染操作条：连 hover 都不出现，

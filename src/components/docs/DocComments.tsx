@@ -806,7 +806,7 @@ export function DocComments({
           </span>
           <p className="text-2xs font-medium text-foreground/80">还没有评论</p>
           <p className="text-3xs leading-relaxed text-muted-foreground">
-            选中正文里的某一句开始讨论，或直接发表整篇评论
+            选中某一句，或把鼠标移到段落旁点评论图标；也可以直接发表整篇评论
           </p>
         </div>
       ) : (

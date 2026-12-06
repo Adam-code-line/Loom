@@ -603,7 +603,9 @@ export function DocEditor({
           mentionOptions={commentsData.mentionOptions}
           postComment={postQuickComment}
           inlineComments={hideMarginComments ? undefined : inlineBySeq}
-          showMarginActions={!hideMarginComments}
+          // 评论栏开着时仍保留悬停 💬：用户要的是"在旁边就能评论"，
+          // 不能因为打开了全量列表就只剩栏底那个整篇输入框。淡显行才该收起。
+          showMarginActions={canComment}
           onOpenComments={() => openComments(null)}
           onSelectionComment={openCommentsWithDraft}
         />
@@ -621,6 +623,20 @@ export function DocEditor({
                 readOnly={readOnly}
                 canComment={canComment}
                 onComment={canComment ? () => openComments(index) : undefined}
+                quickComment={
+                  canComment
+                    ? {
+                        seq:
+                          block.kind === "markdown"
+                            ? (matchSpanSeqForBlock(block.source, spanRaws) ?? index)
+                            : index,
+                        hint:
+                          block.kind === "markdown" ? blockHintFor(block.source) : undefined,
+                        mentionOptions: commentsData.mentionOptions,
+                        onPost: postQuickComment,
+                      }
+                    : undefined
+                }
                 inlineComments={hideMarginComments ? undefined : inlineBySeq.get(index)}
                 onOpenComments={canComment ? () => openComments(index) : undefined}
                 onDelete={() => removeBlock(block.id)}

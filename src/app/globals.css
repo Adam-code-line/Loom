@@ -340,6 +340,22 @@
     animation: panel-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
+  /* rail-in：右侧评论/大纲栏展开时的滑入（轻位移 + 淡入），
+     与正文变窄同时发生，避免"啪"地出现。 */
+  @keyframes rail-in {
+    from {
+      opacity: 0;
+      transform: translateX(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  .rail-in {
+    animation: rail-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
   /* saving-bar：文档自动保存的顶部进度线（编辑器升级方案 P0 §5.3）。
      自动保存是亚秒级动作，做假百分比没意义：一段光带往返滑，表达"在保存"。 */
   @keyframes saving-slide {
@@ -862,6 +878,7 @@
     .woven-char,
     .shuttle-rule,
     .panel-pop,
+    .rail-in,
     .saving-bar,
     .weft-in,
     .shuttle-sweep,

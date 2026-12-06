@@ -749,7 +749,10 @@ export function DocEditor({
         {/* xl 常驻右侧旁注栏（仅宽屏且展开时挂载）。滚动容器与拉手分开：
             拉手绝对定位在栏左缘，若和内容共用 overflow-y-auto 会被裁掉。 */}
         {isXl && commentsOpen && canViewComments ? (
-          <aside aria-label="文档侧栏" className="relative hidden xl:block print:hidden">
+          <aside
+            aria-label="文档侧栏"
+            className="relative hidden xl:block xl:self-stretch print:hidden"
+          >
             {/* 展开态的拉手：吸附在右栏左缘，点一下收起（§13.1）。 */}
             <button
               type="button"
@@ -773,7 +776,7 @@ export function DocEditor({
             {/* 右栏是定高 flex：头（tab）固定、列表自己滚、发表区吸底。
                 不给外层 overflow-y-auto——那会把"列表滚动 + 输入吸底"退化成
                 整栏一起滚，用户回看长列表时输入框会跟着跑掉。 */}
-            <div className="xl:sticky xl:top-20 xl:flex xl:h-[calc(100vh-6.5rem)] xl:min-h-0 xl:flex-col">
+            <div className="rail-in xl:sticky xl:top-20 xl:flex xl:h-[calc(100vh-6.5rem)] xl:min-h-0 xl:flex-col">
               <DocRail
                 variant="rail"
                 tab={railTab}

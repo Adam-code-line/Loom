@@ -146,7 +146,6 @@ export default async function TaskDetailPage({
     <AppShell>
       <AppHeader
         back={{ href: "/today?view=all", title: "回到工作台" }}
-        logo
         title={`${KIND_LABELS[kind] ?? kind} · 详情`}
         titleExtra={
           <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs text-muted-foreground">

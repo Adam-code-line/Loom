@@ -1,8 +1,7 @@
-import Link from "next/link";
-import { ArrowLeft, Blocks, Cpu, Palette } from "lucide-react";
+import { Blocks, Cpu, Palette } from "lucide-react";
 
+import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
-import { RailMenuButton } from "@/components/layout/RailMenuButton";
 import {
   listExtensionMetadata,
   registryCounts,
@@ -65,19 +64,11 @@ export default async function ExtensionsPage() {
 
   return (
     <AppShell>
-      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
-        <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-4">
-          <RailMenuButton />
-          <Link
-            href="/"
-            className="inline-flex size-7 items-center justify-center rounded-lg border border-foreground/12 bg-card text-muted-foreground transition hover:text-foreground"
-            title="回到首页"
-          >
-            <ArrowLeft className="size-3.5" />
-          </Link>
-          <span className="text-sm font-medium text-foreground">扩展管理</span>
-        </div>
-      </header>
+      <AppHeader
+        back={{ href: "/", title: "回到首页" }}
+        title="扩展"
+        maxWidth="max-w-5xl"
+      />
 
       <main className="mx-auto max-w-5xl px-4 py-8">
         <div className="rounded-2xl border border-foreground/10 bg-card p-6 shadow-panel">

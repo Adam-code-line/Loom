@@ -4,12 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   FileText,
+  LayoutDashboard,
   Network,
   Puzzle,
   Search,
   Settings,
   SquarePen,
-  Sun,
 } from "lucide-react";
 
 import { HeaderUserArea } from "@/components/auth/HeaderUserArea";
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * 左轨导航（P4 织机壳）：全站统一的一列"机架"。导航自上而下
- * 今天 / 对话 / 文档 / 图谱 / 扩展，底部固定 设置 + 用户区。
+ * 工作台 / 对话 / 文档 / 图谱 / 扩展，底部固定 设置 + 用户区。
  *
  * B5 起任务台并入「工作台」：左轨只保留一个入口，页内用「今天 / 全部任务」
  * 两个标签切换；/tasks 只做兼容重定向。
@@ -31,8 +31,8 @@ import { cn } from "@/lib/utils";
 const RAIL_ITEMS = [
   {
     href: "/today",
-    label: "今天",
-    icon: Sun,
+    label: "工作台",
+    icon: LayoutDashboard,
     active: (p: string) => p === "/today",
   },
   {

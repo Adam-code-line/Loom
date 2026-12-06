@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, BookMarked } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 import { SEED_PAGES, findSeedPage } from "@/lib/wiki/seed-pages";
+import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
-import { RailMenuButton } from "@/components/layout/RailMenuButton";
 import { SharedDoc } from "@/components/share/SharedDoc";
 
 /**
@@ -42,20 +42,15 @@ export default async function SeedPage({
 
   return (
     <AppShell>
-      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
-        <div className="mx-auto flex h-12 max-w-6xl items-center justify-between gap-3 px-4">
-          <div className="flex min-w-0 items-center gap-2">
-            <RailMenuButton />
-            <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-brand text-brand-foreground">
-              <BookMarked className="size-3" />
-            </span>
-            <span className="truncate text-sm font-medium text-foreground">
-              {page.title}
-            </span>
-            <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground">
-              示例
-            </span>
-          </div>
+      <AppHeader
+        back={{ href: "/docs", title: "回到文档列表" }}
+        title={page.title}
+        titleExtra={
+          <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground">
+            示例
+          </span>
+        }
+        actions={
           <Link
             href={`/c/new?q=${encodeURIComponent(
               `帮我起草一篇《${page.title}》主题页：用 wiki_upsert 归档。` +
@@ -65,8 +60,8 @@ export default async function SeedPage({
           >
             建一篇我自己的
           </Link>
-        </div>
-      </header>
+        }
+      />
       <main>
         <SharedDoc content={page.content} />
       </main>

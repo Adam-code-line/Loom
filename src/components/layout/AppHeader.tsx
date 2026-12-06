@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 
 import { BackButton } from "@/components/layout/BackButton";
-import { LogoMark } from "@/components/brand/Logo";
 import { RailMenuButton } from "@/components/layout/RailMenuButton";
 
 /**
@@ -11,13 +10,15 @@ import { RailMenuButton } from "@/components/layout/RailMenuButton";
  * + 右槽（页面动作）。用户区已收进左轨底部（P4 织机壳），头部不再
  * 重复挂账号入口。
  *
- * 收编范围：/docs、/docs/[id]、/settings、/tasks。对话页头部嵌在
- * ChatPanel 里且左槽要显示保存状态、右槽有模型切换器，形态差异大——
- * 单独维护（同样挂了 RailMenuButton）；首页 landing 头部同理。
+ * 收编范围：/today、/docs、/docs/[id]、/docs/seed、/docs/graph、
+ * /settings、/settings/extensions、/tasks/[id]。对话页头部嵌在 ChatPanel
+ * 里且左槽要显示保存状态、右槽有模型切换器，形态差异大——单独维护
+ * （同样挂了 RailMenuButton）；首页 landing 头部同理。
+ *
+ * 品牌 Logo 只在左轨常驻，页头不再重复，避免与左轨抢视觉焦点。
  */
 export function AppHeader({
   back,
-  logo = false,
   title,
   titleExtra,
   actions,
@@ -30,8 +31,6 @@ export function AppHeader({
    *   可能从对话/文档任意页经用户菜单进入），外链直落时回落到 href。
    */
   back?: { href: string; title: string; history?: boolean };
-  /** 标题前放 LogoMark（列表页用，阅读页不放）。 */
-  logo?: boolean;
   /** 左槽标题（truncate，长标题不挤掉右槽）。 */
   title: ReactNode;
   /** 标题旁的附加信息（计数、草稿/置顶徽章等），不受 truncate 影响。 */
@@ -59,7 +58,6 @@ export function AppHeader({
               </Link>
             )
           ) : null}
-          {logo ? <LogoMark size={24} /> : null}
           <span className="truncate text-sm font-medium text-foreground">{title}</span>
           {titleExtra}
         </div>

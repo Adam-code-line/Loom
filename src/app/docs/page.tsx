@@ -276,7 +276,6 @@ export default async function DocsPage({
     <AppShell>
       <AppHeader
         back={{ href: "/", title: "回到首页" }}
-        logo
         title="文档"
         titleExtra={<span className="shrink-0 text-xs text-muted-foreground">{formalTotal} 份</span>}
         actions={

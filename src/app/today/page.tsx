@@ -60,7 +60,7 @@ export default async function TodayPage({
   if (view === "all") {
     return (
       <AppShell>
-        <AppHeader logo title="工作台" />
+        <AppHeader title="工作台" />
         <div className="mx-auto w-full max-w-6xl px-4 pt-5">
           <WorkbenchTabs active="all" />
         </div>
@@ -191,7 +191,6 @@ export default async function TodayPage({
   return (
     <AppShell>
       <AppHeader
-        logo
         title="工作台"
         titleExtra={
           <span className="shrink-0 text-xs text-muted-foreground">

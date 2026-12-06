@@ -3,11 +3,11 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Boxes, Loader2 } from "lucide-react";
+import { Boxes, Loader2 } from "lucide-react";
 
 import type { GraphLink, GraphNode, WikiGraph as GraphData } from "@/lib/wiki/graph";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
-import { RailMenuButton } from "@/components/layout/RailMenuButton";
+import { AppHeader } from "@/components/layout/AppHeader";
 import { LABEL_ALL_MAX } from "./graph-constants";
 
 /**
@@ -199,35 +199,29 @@ export function WikiGraph() {
 
   return (
     <div className="flex h-full flex-col">
-      {/* 顶栏：返回 + 标题 + 星系模式开关 */}
-      <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08]">
-        <div className="mx-auto flex h-12 max-w-6xl items-center gap-3 px-4">
-          <RailMenuButton />
-          <Link
-            href="/docs"
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-3" />
-            文档区
-          </Link>
-          <span className="text-sm font-medium text-foreground">知识图谱</span>
-          {data ? (
-            <span className="text-2xs text-muted-foreground">
+      <AppHeader
+        back={{ href: "/docs", title: "回到文档" }}
+        title="知识图谱"
+        titleExtra={
+          data ? (
+            <span className="shrink-0 text-2xs text-muted-foreground">
               {data.nodes.length} 篇 · {data.links.length} 条关联
             </span>
-          ) : null}
+          ) : null
+        }
+        actions={
           <button
             type="button"
             onClick={() => setMode(mode === "2d" ? "3d" : "2d")}
             disabled={!data || data.nodes.length === 0}
             title="切换星系模式（WebGL 3D，首次切换才加载分包）"
-            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-foreground/12 bg-card px-2.5 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex items-center gap-1.5 rounded-md border border-foreground/12 bg-card px-2.5 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Boxes className="size-3.5" />
             {mode === "2d" ? "星系模式" : "回到平面"}
           </button>
-        </div>
-      </header>
+        }
+      />
 
       <div ref={wrapRef} className="relative min-h-0 flex-1">
         {/* 加载 / 出错 / 空库三态 */}

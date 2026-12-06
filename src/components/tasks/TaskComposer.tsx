@@ -33,9 +33,10 @@ const ICONS: Record<TaskKind, LucideIcon> = {
   custom: Sparkles,
 };
 
+// 今日上下文只属于「今天」第一屏（B5）：批量模板里不再重复给入口。
 const TEMPLATES: TaskDefinition[] = (Object.keys(TASK_DEFINITIONS) as TaskKind[])
   .map((kind) => TASK_DEFINITIONS[kind])
-  .filter((definition) => definition.card !== null);
+  .filter((definition) => definition.card !== null && definition.kind !== "daily_brief");
 
 export function TaskComposer({ inboxCount }: { inboxCount: number }) {
   const router = useRouter();

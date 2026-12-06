@@ -1,31 +1,38 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, CalendarClock, CheckCircle2, Inbox } from "lucide-react";
+import { ArrowRight, CalendarClock, CheckCircle2, Inbox, Loader2 } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
+import { DedupBriefButton } from "@/components/tasks/DedupBriefButton";
 import { QuickDispatch } from "@/components/tasks/QuickDispatch";
 import { SuggestionBar, type TaskSuggestion } from "@/components/tasks/SuggestionBar";
+import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
+import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
 import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
+import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
 import { deriveSignals, lintAgeDays } from "@/lib/agent/signals";
 import { loadWorkOverview, summarizeProposal } from "@/lib/agent/work-overview";
 
+import { TasksWorkbench } from "./TasksWorkbench";
+
 /**
- * 「今天」登录后首页（docs/Agent编排优化建议.md §4.1，B1）。
+ * 工作台 /today（B5：今天与任务台合并）。
  *
- * 北极星场景：早上打开电脑，第一屏就该看到"今天有什么"——最近一份简报、
- * 等你签收的提案、以及现在值得做的动作。原来这些只是任务台里的一堆行，
- * 旗舰体验可感知性太弱；这一页把它们提到入口层。
+ * 一个入口、两个标签：
+ *   - `今天`：第一屏回答"今天有什么"——在飞的今日上下文、最近简报、
+ *     待签收提案与现在值得做的动作；
+ *   - `?view=all`：全量任务、模板、待处理、质量与来源度量（原 /tasks）。
  *
- * 整页 RSC 直读库，无副作用；写操作只发生在点按钮（QuickDispatch / SuggestionBar）。
+ * 生成反馈：在飞任务服务端渲染成「正在生成」卡片，并有 5s 自动刷新；
+ * 客户端按钮成功后保持 busy，不再出现"点了没反应 → 重复点击 → 重复简报"。
  */
 export const dynamic = "force-dynamic";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const LINT_SUGGEST_DAYS = 7;
 const BRIEF_PENDING_LIMIT = 5;
 
@@ -37,25 +44,70 @@ interface PendingItem {
   timeLabel: string;
 }
 
-export default async function TodayPage() {
+const DEDUPE_ACTIVE_STATUSES = ["queued", "running"] as const;
+
+export default async function TodayPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ view?: string }>;
+}) {
   const user = await sessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/today")}`);
 
+  const params = await searchParams;
+  const view = params?.view === "all" ? "all" : "today";
+
+  if (view === "all") {
+    return (
+      <AppShell>
+        <AppHeader logo title="工作台" />
+        <div className="mx-auto w-full max-w-6xl px-4 pt-5">
+          <WorkbenchTabs active="all" />
+        </div>
+        <TasksWorkbench ownerId={user.id} />
+      </AppShell>
+    );
+  }
+
   const now = Date.now();
-  // 待处理统一读模型（B2）：提案 / 草稿 / 失效 / 任务与信号一次查齐，
-  // 与任务台同一口径，不再各查一套。
-  const [overview, briefDoc] = await Promise.all([
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+
+  // 待处理统一读模型（B2）：提案 / 草稿 / 失效 / 任务与信号一次查齐。
+  // B5 追加在飞的简报任务：页面据此渲染「正在生成」并开启自动刷新。
+  const [overview, briefDoc, activeBriefTasks] = await Promise.all([
     loadWorkOverview(user.id),
     prisma.document.findFirst({
       where: { ownerId: user.id, docKind: "brief" },
       orderBy: { updatedAt: "desc" },
       select: { id: true, title: true, summary: true, content: true, updatedAt: true },
     }),
+    prisma.agentTask.findMany({
+      where: {
+        ownerId: user.id,
+        kind: "daily_brief",
+        status: { in: [...DEDUPE_ACTIVE_STATUSES] },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: { id: true, status: true, createdAt: true },
+    }),
   ]);
   const pendingRows = overview.pendingProposals;
   const signals = overview.signals;
+  const activeBrief = activeBriefTasks[0] ?? null;
 
-  // ── 今日简报：优先待签收的简报提案（刚跑完还没签），否则最近一份正式简报文档 ──
+  // ── 今日简报：优先最近一份待签收的简报提案，否则最近一份正式简报文档 ──
+  const briefProposalRows = pendingRows.flatMap((row) => {
+    if (row.kind !== "new_doc") return [];
+    const payload = parseProposalPayload(row.kind, row.payload) as NewDocPayload | null;
+    if (!payload) return [];
+    if (payload.docKind !== "brief" && !payload.title.startsWith("今日上下文")) return [];
+    return [{ row, payload }];
+  });
+  // pendingRows 按 createdAt 升序，取最后一条即最新一份。
+  const latestBrief = briefProposalRows.at(-1) ?? null;
+
   let brief: {
     title: string;
     preview: string;
@@ -65,22 +117,15 @@ export default async function TodayPage() {
     proposalId?: string;
   } | null = null;
 
-  for (const row of pendingRows) {
-    if (row.kind !== "new_doc") continue;
-    const payload = parseProposalPayload(row.kind, row.payload) as NewDocPayload | null;
-    if (!payload) continue;
-    if (payload.docKind === "brief" || payload.title.startsWith("今日上下文")) {
-      brief = {
-        title: payload.title,
-        preview: markdownToPlainText(payload.content, 320),
-        timeLabel: formatRelativeTime(row.createdAt.getTime()),
-        pending: true,
-        proposalId: row.id,
-      };
-      break;
-    }
-  }
-  if (!brief && briefDoc) {
+  if (latestBrief) {
+    brief = {
+      title: latestBrief.payload.title,
+      preview: markdownToPlainText(latestBrief.payload.content, 320),
+      timeLabel: formatRelativeTime(latestBrief.row.createdAt.getTime()),
+      pending: true,
+      proposalId: latestBrief.row.id,
+    };
+  } else if (briefDoc) {
     brief = {
       title: briefDoc.title,
       preview: markdownToPlainText(briefDoc.summary || briefDoc.content, 320),
@@ -89,6 +134,21 @@ export default async function TodayPage() {
       docId: briefDoc.id,
     };
   }
+
+  const briefIsToday = latestBrief
+    ? latestBrief.row.createdAt.getTime() >= todayStart.getTime()
+    : Boolean(briefDoc && briefDoc.updatedAt.getTime() >= todayStart.getTime());
+
+  // 历史重复（B5）：在飞任务 >1，或同一天有多份待签收简报。
+  const duplicateProposalIds = pickDuplicateBriefProposalIds(
+    briefProposalRows.map(({ row }) => ({
+      id: row.id,
+      payload: row.payload,
+      createdAt: row.createdAt,
+    })),
+  );
+  const duplicateBriefCount =
+    Math.max(0, activeBriefTasks.length - 1) + duplicateProposalIds.length;
 
   // ── 待签收（除简报外的最近几条）──
   const otherRows = pendingRows.filter((row) => row.id !== brief?.proposalId).slice(0, BRIEF_PENDING_LIMIT);
@@ -108,20 +168,9 @@ export default async function TodayPage() {
     summarizeProposal(row, (id) => titleById.get(id)),
   );
 
-  // ── 建议动作（B4：收件箱 / 提案积压 / 主题页过期 / 未读评论信号统一由
-  //    signals.ts 派生，与任务台同一口径）──
+  // ── 建议动作（B4：统一由 signals.ts 派生；简报生成只在第一屏给入口，
+  //    不再重复出现在建议条里）──
   const suggestions: TaskSuggestion[] = [];
-  const briefIsToday =
-    brief && !brief.pending
-      ? Boolean(briefDoc && now - briefDoc.updatedAt.getTime() < DAY_MS)
-      : Boolean(brief?.pending);
-  if (!briefIsToday) {
-    suggestions.push({
-      kind: "daily_brief",
-      label: brief ? "刷新今日上下文" : "生成今日上下文",
-      hint: "汇总最近两天的变更、待签收提案与草稿，产出一篇《今日上下文》",
-    });
-  }
   for (const signal of deriveSignals(signals)) {
     suggestions.push({
       kind: signal.action,
@@ -143,7 +192,7 @@ export default async function TodayPage() {
     <AppShell>
       <AppHeader
         logo
-        title="今天"
+        title="工作台"
         titleExtra={
           <span className="shrink-0 text-xs text-muted-foreground">
             {signals.pendingProposals > 0
@@ -151,32 +200,55 @@ export default async function TodayPage() {
               : "全部已处理"}
           </span>
         }
-        actions={
-          <Link
-            href="/tasks"
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground transition hover:text-foreground"
-          >
-            任务台 <ArrowRight className="size-3" />
-          </Link>
-        }
       />
+      <TaskAutoRefresh active={Boolean(activeBrief)} />
 
-      <main className="mx-auto max-w-5xl px-4 py-8">
-        {/* 第一屏：今日上下文 */}
+      <div className="mx-auto w-full max-w-6xl px-4 pt-5">
+        <WorkbenchTabs active="today" />
+      </div>
+
+      <main className="mx-auto max-w-5xl px-4 pb-8 pt-4">
+        {/* 第一屏：今日上下文（在飞 → 简报 → 空状态） */}
         <section className="rounded-2xl border border-brand/25 bg-brand/[0.04] px-5 py-5 shadow-panel">
           <div className="flex items-center justify-between gap-3">
             <p className="flex items-center gap-1.5 text-xs font-medium text-brand">
               <CalendarClock className="size-3.5" />
               今日上下文
             </p>
-            {brief ? (
+            {activeBrief ? (
+              <span className="rounded-full border border-brand/30 bg-card px-2 py-0.5 text-3xs text-brand">
+                {activeBrief.status === "queued" ? "排队中" : "生成中"}
+              </span>
+            ) : brief ? (
               <span className="rounded-full border border-foreground/12 bg-card px-2 py-0.5 text-3xs text-muted-foreground">
                 {brief.pending ? "待签收" : "已定稿"} · {brief.timeLabel}
               </span>
             ) : null}
           </div>
 
-          {brief ? (
+          {activeBrief ? (
+            <div className="mt-3">
+              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <Loader2 className="size-4 animate-spin text-brand" />
+                正在生成今日上下文…
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                Agent 正在汇总近两天的变更、待签收提案与草稿。完成后会以「待签收」出现在这里，
+                页面每 5 秒自动刷新，不需要重复点击。
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-2xs">
+                <Link
+                  href={`/tasks/${activeBrief.id}`}
+                  className="text-brand transition hover:underline"
+                >
+                  查看任务进度 →
+                </Link>
+                <span className="text-3xs text-muted-foreground/70">
+                  开始于 {formatRelativeTime(activeBrief.createdAt.getTime())}
+                </span>
+              </div>
+            </div>
+          ) : brief ? (
             <>
               <h1 className="mt-2 text-lg font-semibold tracking-tight text-foreground">
                 {brief.title}
@@ -187,7 +259,7 @@ export default async function TodayPage() {
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 {brief.pending ? (
                   <Link
-                    href="/tasks#review"
+                    href="/today?view=all#review"
                     className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-2xs font-medium text-background transition hover:opacity-90"
                   >
                     <CheckCircle2 className="size-3.5" />
@@ -201,6 +273,15 @@ export default async function TodayPage() {
                     阅读全文 <ArrowRight className="size-3.5" />
                   </Link>
                 ) : null}
+                {briefIsToday ? null : (
+                  <QuickDispatch
+                    kind="daily_brief"
+                    busyLabel="正在生成今日上下文…"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 bg-card px-3 py-1.5 text-2xs font-medium text-foreground transition hover:border-brand/40 disabled:opacity-60"
+                  >
+                    刷新今日上下文
+                  </QuickDispatch>
+                )}
               </div>
             </>
           ) : (
@@ -210,6 +291,7 @@ export default async function TodayPage() {
               </p>
               <QuickDispatch
                 kind="daily_brief"
+                busyLabel="正在生成今日上下文…"
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-2xs font-medium text-background transition hover:opacity-90 disabled:opacity-50"
               >
                 生成今日上下文
@@ -217,6 +299,8 @@ export default async function TodayPage() {
             </div>
           )}
         </section>
+
+        {duplicateBriefCount > 0 ? <DedupBriefButton count={duplicateBriefCount} /> : null}
 
         {suggestions.length > 0 ? (
           <div className="mt-4">
@@ -226,12 +310,12 @@ export default async function TodayPage() {
 
         <div className="mt-8">
           {/* 待处理（B3）：提案优先，草稿只给一条汇总入口——今天页只回答
-              "现在要处理什么"，全量任务/质量/草稿列表在任务台。 */}
+              "现在要处理什么"，全量任务/质量/草稿列表在「全部任务」。 */}
           <section>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-sm font-semibold tracking-tight text-foreground">待处理</h2>
               <Link
-                href="/tasks#review"
+                href="/today?view=all#review"
                 className="text-2xs text-muted-foreground transition hover:text-foreground"
               >
                 全部待处理与任务 →
@@ -239,7 +323,7 @@ export default async function TodayPage() {
             </div>
             {overview.counts.inbox > 0 ? (
               <Link
-                href="/tasks#review"
+                href="/today?view=all#review"
                 className="mt-3 flex items-center gap-2 rounded-xl border border-foreground/10 bg-secondary/40 px-3 py-2 text-2xs text-muted-foreground transition hover:border-brand/40 hover:text-foreground"
               >
                 <Inbox className="size-3.5 shrink-0 text-brand" aria-hidden />

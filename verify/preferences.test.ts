@@ -55,7 +55,7 @@ check(
 );
 check(
   "应用页统一包 AppShell；landing / 分享页不包（公开页不走织机壳）",
-  ["src/app/docs/page.tsx", "src/app/docs/[id]/page.tsx", "src/app/settings/page.tsx", "src/app/tasks/page.tsx", "src/app/c/new/page.tsx", "src/app/c/[conversationId]/page.tsx", "src/app/docs/graph/page.tsx"].every(
+  ["src/app/docs/page.tsx", "src/app/docs/[id]/page.tsx", "src/app/settings/page.tsx", "src/app/today/page.tsx", "src/app/c/new/page.tsx", "src/app/c/[conversationId]/page.tsx", "src/app/docs/graph/page.tsx"].every(
     (p) => readFileSync(p, "utf8").includes("<AppShell"),
   ) &&
     !readFileSync("src/app/page.tsx", "utf8").includes("AppShell") &&

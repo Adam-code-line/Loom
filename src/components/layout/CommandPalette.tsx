@@ -42,7 +42,7 @@ const NAV_ITEMS = [
   { href: "/c/new", label: "对话", icon: SquarePen },
   { href: "/docs", label: "文档", icon: FileText },
   { href: "/docs/graph", label: "图谱", icon: Network },
-  { href: "/tasks", label: "全部任务与待处理", icon: ListTodo },
+  { href: "/today?view=all", label: "全部任务与待处理", icon: ListTodo },
   { href: "/settings/extensions", label: "扩展", icon: Puzzle },
   { href: "/settings", label: "设置", icon: Settings },
   { href: "/", label: "首页", icon: House },

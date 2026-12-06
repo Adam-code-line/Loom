@@ -242,8 +242,8 @@ function AgentSection() {
 
           <div className="mt-8">
             <Button asChild variant="outline" size="sm">
-              <Link href="/tasks">
-                去任务台看看 <ArrowRight className="size-3.5" />
+              <Link href="/today?view=all">
+                去工作台看看 <ArrowRight className="size-3.5" />
               </Link>
             </Button>
           </div>

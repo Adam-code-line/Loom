@@ -66,7 +66,7 @@ export function DocAgentActions({ docId }: { docId: string }) {
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      setNotice("已派发，完成后到任务台签收提案。");
+      setNotice("已派发，完成后到工作台签收提案。");
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "派发失败，请稍后重试");
     } finally {
@@ -99,7 +99,7 @@ export function DocAgentActions({ docId }: { docId: string }) {
           </button>
         );
       })}
-      <span className="text-3xs text-muted-foreground/70">完成后去任务台签收</span>
+      <span className="text-3xs text-muted-foreground/70">完成后去工作台签收</span>
       {notice ? <span className="text-3xs text-muted-foreground">{notice}</span> : null}
     </div>
   );

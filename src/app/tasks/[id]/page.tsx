@@ -145,7 +145,7 @@ export default async function TaskDetailPage({
   return (
     <AppShell>
       <AppHeader
-        back={{ href: "/tasks", title: "回到任务台" }}
+        back={{ href: "/today?view=all", title: "回到工作台" }}
         logo
         title={`${KIND_LABELS[kind] ?? kind} · 详情`}
         titleExtra={
@@ -226,10 +226,10 @@ export default async function TaskDetailPage({
 
         <div className="mt-8">
           <Link
-            href="/tasks"
+            href="/today?view=all"
             className="text-xs text-muted-foreground transition hover:text-foreground"
           >
-            ← 回到任务台
+            ← 回到工作台
           </Link>
         </div>
       </main>

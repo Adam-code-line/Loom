@@ -483,7 +483,7 @@ function buildBriefReport(input: {
 
     lines.push("", "## 建议动作", "");
     const actions: string[] = [];
-    if (pendingTotal > 0) actions.push("去任务台签收提案（签收后才写进文档库）");
+    if (pendingTotal > 0) actions.push("去工作台签收提案（签收后才写进文档库）");
     if (inboxCount > 0) actions.push("交给收件箱整理，为草稿建议标签与目录");
     if (changedDocs.length > 0) actions.push("挑一篇变更文档精读，确认最新结论");
     if (actions.length === 0) actions.push("保持现状，今天没有必须处理的项");

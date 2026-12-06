@@ -31,7 +31,7 @@ const dispatchTaskTool: ToolSpec<{
     "把一件整理工作派给后台 Agent 任务队列（不在本轮对话里执行，也不会直接改文档）。" +
     "当用户说「整理收件箱 / 帮我体检一下 / 写今日简报 / 编译某主题 / 把库里的 X 整理成主题页」时调用。" +
     "参数只传 kind 与粗粒度 scope；**拿不准用户意图就先追问，不要猜**。" +
-    "派发后任务在后台跑，产出以提案形式在任务台等待签收，把「已派发 + 去哪签收」转告用户即可。",
+    "派发后任务在后台跑，产出以提案形式在工作台等待签收，把「已派发 + 去哪签收」转告用户即可。",
   parameters: z.object({
     kind: z.enum(TASK_KINDS).describe(
       "任务类型：inbox_triage 收件箱整理 / lint_audit 文档体检 / daily_brief 每日简报 / wiki_compile 主题页编译 / custom 自定义",
@@ -79,7 +79,7 @@ const dispatchTaskTool: ToolSpec<{
       return {
         text:
           `已派发「${KIND_LABELS[args.kind]}」任务（任务号 ${task.id.slice(0, 8)}），后台运行中。` +
-          "完成后到任务台签收提案；你也可以继续在这里问别的问题。",
+          "完成后到工作台签收提案；你也可以继续在这里问别的问题。",
         meta: {
           taskId: task.id,
           kind: args.kind,

@@ -74,6 +74,7 @@ const dispatchTaskTool: ToolSpec<{
         goal,
         scope,
         trigger: "manual",
+        source: "chat",
       });
       return {
         text:

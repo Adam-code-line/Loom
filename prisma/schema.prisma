@@ -656,6 +656,8 @@ model AgentTask {
   status      String   @default("queued")
   /// manual | schedule | signal
   trigger     String   @default("manual")
+  /// 来源入口（B4）：chat / today / tasks / doc / schedule / unknown
+  source      String   @default("unknown")
   providerId  String
   modelId     String
   /// 结果摘要与统计：{ summary, stats: { steps, tokens, ms } } 的 JSON
@@ -675,6 +677,7 @@ model AgentTask {
 
   @@index([ownerId, status, createdAt])
   @@index([status, createdAt])
+  @@index([source, createdAt])
 }
 
 /// Agent 提案：一条待签收的变更意图（docs/Agent编排方案.md §4.2）。

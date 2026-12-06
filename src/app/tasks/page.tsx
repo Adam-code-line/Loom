@@ -34,6 +34,7 @@ import {
   type NewDocPayload,
 } from "@/lib/agent/proposals";
 import { deriveSignals, lintAgeDays } from "@/lib/agent/signals";
+import { summarizeSourceStats } from "@/lib/agent/metrics";
 import { loadWorkOverview, summarizeInboxDoc } from "@/lib/agent/work-overview";
 import { toPendingProposalView } from "@/lib/agent/views";
 
@@ -149,6 +150,29 @@ export default async function TasksPage() {
   const pendingRows = overview.pendingProposals;
   const staleRows = overview.staleProposals;
   const signals = overview.signals;
+
+  // 来源度量（B4）：近 30 天各入口派了多少、签收率如何。
+  // 任务与提案各取一次候选集，在 JS 里按 source 聚合（自托管规模足够）。
+  const sourceSince = new Date(Date.now() - MONTH_MS);
+  const [sourceTasks, sourceProposalRows] = await Promise.all([
+    prisma.agentTask.findMany({
+      where: { ownerId: user.id, createdAt: { gte: sourceSince } },
+      select: { source: true },
+      take: 1000,
+    }),
+    prisma.agentProposal.findMany({
+      where: { ownerId: user.id, createdAt: { gte: sourceSince } },
+      select: { status: true, task: { select: { source: true } } },
+      take: 2000,
+    }),
+  ]);
+  const sourceStats = summarizeSourceStats(
+    sourceTasks,
+    sourceProposalRows.map((row) => ({
+      source: row.task?.source ?? "unknown",
+      status: row.status,
+    })),
+  );
 
   // 目标文档标题：只查**当前仍可见**的（提案生成后被撤权的，标题也不该再露出来）。
   // content 给 edit 提案算 diff（典型待签收是几十条，正文只在需要时拼片段）。
@@ -364,7 +388,7 @@ export default async function TasksPage() {
 
         {suggestions.length > 0 ? (
           <div className="mt-4">
-            <SuggestionBar suggestions={suggestions} />
+            <SuggestionBar suggestions={suggestions} source="tasks" />
           </div>
         ) : null}
 
@@ -498,6 +522,49 @@ export default async function TasksPage() {
               hint={finishedTasks.length > 0 ? `${finishedTasks.length} 个已完成任务` : "暂无样本"}
             />
           </div>
+
+          {/* 来源度量（B4）：哪个入口派的任务最容易被签收。 */}
+          <div className="mt-5 overflow-x-auto rounded-xl border border-foreground/10">
+            <table className="w-full min-w-[520px] text-left text-xs">
+              <thead className="bg-secondary/40 text-3xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">来源</th>
+                  <th className="px-3 py-2 font-medium">派发任务</th>
+                  <th className="px-3 py-2 font-medium">提案</th>
+                  <th className="px-3 py-2 font-medium">待签收</th>
+                  <th className="px-3 py-2 font-medium">签收率</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sourceStats.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">
+                      近 30 天还没有任务。可以从对话、今天页或文档页派发。
+                    </td>
+                  </tr>
+                ) : (
+                  sourceStats.map((row) => (
+                    <tr key={row.source} className="border-t border-foreground/8">
+                      <td className="px-3 py-2 text-foreground">{row.label}</td>
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">{row.tasks}</td>
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                        {row.proposals}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                        {row.pending}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                        {row.acceptedRate === null ? "—" : `${row.acceptedRate}%`}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-1 text-3xs text-muted-foreground/70">
+            签收率 = 已签收 /（已签收 + 已拒绝），不含待签收；样本少时仅供参考。
+          </p>
         </section>
 
         <div className="mt-10">

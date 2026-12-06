@@ -220,7 +220,7 @@ export default async function TodayPage() {
 
         {suggestions.length > 0 ? (
           <div className="mt-4">
-            <SuggestionBar suggestions={suggestions} />
+            <SuggestionBar suggestions={suggestions} source="today" />
           </div>
         ) : null}
 

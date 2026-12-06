@@ -61,6 +61,7 @@ export function DocAgentActions({ docId }: { docId: string }) {
           kind: action.kind,
           ...(action.goal ? { goal: action.goal } : {}),
           scope: { docIds: [docId] },
+          source: "doc",
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };

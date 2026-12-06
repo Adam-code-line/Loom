@@ -27,7 +27,16 @@ export interface TaskSuggestion {
 const CHIP_CLASS =
   "group inline-flex items-center gap-1.5 rounded-full border border-foreground/12 bg-card px-3 py-1.5 text-2xs text-foreground transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60";
 
-export function SuggestionBar({ suggestions }: { suggestions: TaskSuggestion[] }) {
+import type { TaskSource } from "@/lib/agent/types";
+
+export function SuggestionBar({
+  suggestions,
+  source,
+}: {
+  suggestions: TaskSuggestion[];
+  /** 来源入口（B4）：今天页 / 任务台各自上报，质量区按来源看转化。 */
+  source: TaskSource;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +51,7 @@ export function SuggestionBar({ suggestions }: { suggestions: TaskSuggestion[] }
       const res = await fetch("/api/agent/tasks", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind: suggestion.kind }),
+        body: JSON.stringify({ kind: suggestion.kind, source }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);

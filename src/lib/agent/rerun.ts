@@ -37,6 +37,7 @@ export async function rerunTaskFromProposal(
     scope: parseTaskScope(task.scope),
     budget: parseBudget(task.budget, kind),
     trigger: "manual",
+    source: "tasks",
     providerId: task.providerId,
     modelId: task.modelId,
   });

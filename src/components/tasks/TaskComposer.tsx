@@ -50,7 +50,7 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
       const res = await fetch("/api/agent/tasks", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind, ...(text ? { goal: text } : {}) }),
+        body: JSON.stringify({ kind, source: "tasks", ...(text ? { goal: text } : {}) }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);

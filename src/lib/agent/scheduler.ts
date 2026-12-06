@@ -156,6 +156,7 @@ export async function runScheduledTick(
           kind: fire.kind,
           goal,
           trigger: "schedule",
+          source: "schedule",
         });
         fired.push({ ownerId, kind: fire.kind });
         logEvent("agent.schedule.fired", { kind: fire.kind });

@@ -60,6 +60,34 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export type TaskTrigger = "manual" | "schedule" | "signal";
 
+/**
+ * 任务来源入口（B4）：用来回答"哪个入口派的任务最容易被签收"。
+ * trigger 描述"怎么触发"（手动/定时/信号），source 描述"从哪个界面发起"，
+ * 两者互补：定时任务 trigger=schedule、source=schedule；对话派发 trigger=manual、source=chat。
+ */
+export const TASK_SOURCES = [
+  "chat",
+  "today",
+  "tasks",
+  "doc",
+  "schedule",
+  "unknown",
+] as const;
+export type TaskSource = (typeof TASK_SOURCES)[number];
+
+export function isTaskSource(value: unknown): value is TaskSource {
+  return typeof value === "string" && (TASK_SOURCES as readonly string[]).includes(value);
+}
+
+export const TASK_SOURCE_LABELS: Record<TaskSource, string> = {
+  chat: "对话",
+  today: "今天页",
+  tasks: "任务台",
+  doc: "文档页",
+  schedule: "定时",
+  unknown: "未标记",
+};
+
 export const PROPOSAL_KINDS = [
   "new_doc",
   "edit_doc",

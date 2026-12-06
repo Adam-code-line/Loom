@@ -7,6 +7,7 @@ import {
   KIND_LABELS,
   isImplementedKind,
   isTaskKind,
+  isTaskSource,
   parseTaskScope,
 } from "@/lib/agent/types";
 
@@ -27,6 +28,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
     kind: string;
     goal: string;
     scope: Record<string, unknown>;
+    source: string;
   }> | null;
 
   const kind = body?.kind;
@@ -54,8 +56,12 @@ export const POST = route(async (req: Request): Promise<Response> => {
       ? parseTaskScope(JSON.stringify(body.scope))
       : undefined;
 
+  // 来源只用于度量，不参与权限或执行逻辑：白名单外一律 unknown，
+  // 不让客户端伪造一个统计口径。
+  const source = isTaskSource(body?.source) ? body.source : "unknown";
+
   try {
-    const task = await createAgentTask({ ownerId: user.id, kind, goal, scope });
+    const task = await createAgentTask({ ownerId: user.id, kind, goal, scope, source });
     return Response.json({
       task: {
         id: task.id,

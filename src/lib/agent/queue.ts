@@ -14,6 +14,7 @@ import {
   type TaskOutput,
   type TaskScope,
   type TaskStats,
+  type TaskSource,
   type TaskTrigger,
 } from "./types";
 
@@ -38,6 +39,8 @@ export interface CreateAgentTaskInput {
   /** 覆盖默认预算的部分字段（A1 的任务台按 kind 传默认值）。 */
   budget?: Partial<TaskBudget>;
   trigger?: TaskTrigger;
+  /** 来源入口（B4）：对话 / 今天页 / 任务台 / 文档页 / 定时。 */
+  source?: TaskSource;
   /** 显式指定模型；不传则走 resolveAgentModel() 的默认优先级。 */
   providerId?: string;
   modelId?: string;
@@ -88,6 +91,7 @@ export async function createAgentTask(input: CreateAgentTaskInput) {
       scope: JSON.stringify(input.scope ?? {}),
       budget: JSON.stringify(budget),
       trigger: input.trigger ?? "manual",
+      source: input.source ?? "unknown",
       providerId,
       modelId,
       priority:
@@ -100,6 +104,7 @@ export async function createAgentTask(input: CreateAgentTaskInput) {
     taskId: task.id.slice(0, 8),
     kind: task.kind,
     trigger: task.trigger,
+    source: task.source,
     scopeKeys: Object.keys(input.scope ?? {}).join(","),
   });
   return task;

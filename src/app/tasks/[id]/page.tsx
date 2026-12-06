@@ -28,6 +28,7 @@ import {
   type MergePayload,
   type NewDocPayload,
 } from "@/lib/agent/proposals";
+import { describeTaskResult } from "@/lib/agent/results";
 import { toPendingProposalView } from "@/lib/agent/views";
 
 /**
@@ -46,6 +47,7 @@ const STATUS_LABELS: Record<string, string> = {
   done: "已完成",
   failed: "失败",
   canceled: "已取消",
+  expired: "已过期",
 };
 
 const HISTORY_LABELS: Record<string, string> = {
@@ -142,6 +144,20 @@ export default async function TaskDetailPage({
   const stats = (output.stats ?? {}) as Partial<TaskStats>;
   const summary = typeof output.summary === "string" ? output.summary : null;
 
+  // 任务产出：优先已签收的 new_doc（报告 / 主题页 / 简报），其次 edit_doc 落库的文档。
+  const deliverableProposal =
+    proposals.find((row) => row.status === "accepted" && row.kind === "new_doc" && row.appliedDocId) ??
+    proposals.find((row) => row.status === "accepted" && (row.appliedDocId || row.targetDocId));
+  const deliverableDocId =
+    deliverableProposal?.appliedDocId ?? deliverableProposal?.targetDocId ?? null;
+  const result = describeTaskResult({
+    kind,
+    status: task.status,
+    taskId: task.id,
+    pendingProposals: pendingViews.length,
+    deliverableDocId,
+  });
+
   return (
     <AppShell>
       <AppHeader
@@ -155,6 +171,21 @@ export default async function TaskDetailPage({
       />
 
       <main className="mx-auto max-w-4xl px-4 py-8">
+        {result ? (
+          <section className="mb-6 rounded-xl border border-foreground/10 bg-card px-4 py-3 shadow-panel">
+            <p className="text-3xs uppercase tracking-wider text-muted-foreground">任务产出</p>
+            <p className="mt-1 text-sm text-foreground">{result.text}</p>
+            {result.href !== `/tasks/${task.id}` ? (
+              <Link
+                href={result.href}
+                className="mt-1.5 inline-flex text-xs font-medium text-brand hover:underline"
+              >
+                {result.cta} →
+              </Link>
+            ) : null}
+          </section>
+        ) : null}
+
         <section className="rounded-2xl border border-foreground/10 bg-card px-5 py-4 shadow-panel">
           <p className="text-3xs uppercase tracking-wider text-muted-foreground">任务目标</p>
           <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">

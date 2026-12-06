@@ -26,6 +26,7 @@ import {
 } from "@/lib/agent/proposals";
 import { summarizeSourceStats } from "@/lib/agent/metrics";
 import { loadWorkOverview, summarizeInboxDoc } from "@/lib/agent/work-overview";
+import { describeTaskResult } from "@/lib/agent/results";
 import { toPendingProposalView } from "@/lib/agent/views";
 
 /**
@@ -69,6 +70,7 @@ const STATUS_DOT: Record<string, string> = {
 
 interface TaskView {
   id: string;
+  kind: TaskKind;
   kindLabel: string;
   status: string;
   goal: string;
@@ -81,6 +83,8 @@ interface TaskView {
   tokens: number;
   ms: number;
   pendingProposals: number;
+  /** 已签收提案落库的文档（体检报告 / 主题页 / 简报），用于"查看产出"。 */
+  deliverableDocId: string | null;
 }
 
 export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
@@ -117,6 +121,30 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
         },
       }),
     ]);
+
+  // 任务产出：已签收的 new_doc / edit_doc 指向真正落库的文档，用于"查看报告/主题页"。
+  const taskIds = tasks.map((task) => task.id);
+  const deliverableRows = taskIds.length
+    ? await prisma.agentProposal.findMany({
+        where: {
+          ownerId,
+          taskId: { in: taskIds },
+          status: "accepted",
+          kind: { in: ["new_doc", "edit_doc"] },
+        },
+        orderBy: { reviewedAt: "desc" },
+        select: { taskId: true, kind: true, appliedDocId: true, targetDocId: true },
+      })
+    : [];
+  const deliverableByTask = new Map<string, string>();
+  for (const row of deliverableRows) {
+    const docId = row.appliedDocId ?? row.targetDocId;
+    if (!docId) continue;
+    // new_doc 最能代表"这次任务的产出"；edit_doc 只在没有报告时兜底。
+    if (!deliverableByTask.has(row.taskId) || row.kind === "new_doc") {
+      deliverableByTask.set(row.taskId, docId);
+    }
+  }
 
   const pendingRows = overview.pendingProposals;
   const staleRows = overview.staleProposals;
@@ -211,6 +239,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
     const stats = (output.stats ?? {}) as Partial<TaskStats>;
     return {
       id: task.id,
+      kind: task.kind as TaskKind,
       kindLabel: KIND_LABELS[task.kind as TaskKind] ?? task.kind,
       status: task.status,
       goal: task.goal,
@@ -223,6 +252,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
       tokens: stats.tokens ?? 0,
       ms: stats.ms ?? 0,
       pendingProposals: pendingCountByTask.get(task.id) ?? 0,
+      deliverableDocId: deliverableByTask.get(task.id) ?? null,
     };
   });
 
@@ -534,7 +564,15 @@ function TaskGroup({ title, tasks }: { title: string; tasks: TaskView[] }) {
  */
 function TaskRow({ task }: { task: TaskView }) {
   const isFailed = task.status === "failed";
-  const detail = isFailed && task.error ? task.error : task.goal;
+  // 完成/待签收的任务显示"产出了什么"，而不是继续复述当初的目标。
+  const result = describeTaskResult({
+    kind: task.kind,
+    status: task.status,
+    taskId: task.id,
+    pendingProposals: task.pendingProposals,
+    deliverableDocId: task.deliverableDocId,
+  });
+  const detail = isFailed && task.error ? task.error : (result?.text ?? task.goal);
   return (
     <li className="flex items-center gap-3 px-3 py-2.5">
       <span
@@ -558,9 +596,9 @@ function TaskRow({ task }: { task: TaskView }) {
         </span>
       </Link>
       <div className="flex shrink-0 items-center gap-2 text-3xs text-muted-foreground">
-        {task.pendingProposals > 0 ? (
-          <Link href={`/tasks/${task.id}#review`} className="text-brand hover:underline">
-            {task.pendingProposals} 条待签收
+        {result ? (
+          <Link href={result.href} className="text-brand hover:underline">
+            {result.cta}
           </Link>
         ) : null}
         <span className="hidden tabular-nums sm:inline">{task.createdLabel}</span>

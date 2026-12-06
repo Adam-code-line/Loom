@@ -5,6 +5,7 @@ import { nid } from "@/lib/utils";
 import { createDeltaBuffer, type DeltaBuffer } from "@/lib/chat/delta-buffer";
 import type { MessageImage } from "@/lib/extensions/types";
 import type { ChatMessage, ChatStreamStatus, ChatUsage } from "@/lib/chat/types";
+import { taskRefFromStatus } from "@/lib/chat/agent-task";
 
 /**
  * 把一个提交安排到下一个动画帧。
@@ -261,14 +262,27 @@ export function useChatStream(options: {
                 // 状态帧：进展示态（气泡等待文案随之切换）。
                 if (chunk.status) {
                   setStreamStatus(chunk.status);
+                  // 派发任务：把任务挂到这条回答上，正文写完后卡片仍在（B1 内存态，
+                  // B2 由 Message.meta 持久化）。状态帧只是触发，不承担存储。
+                  const task = taskRefFromStatus(chunk.status);
+                  if (task) {
+                    setMessages((prev) =>
+                      prev.map((m) =>
+                        m.id === assistantId ? { ...m, task } : m,
+                      ),
+                    );
+                  }
                 }
                 if (chunk.delta) {
                   // 第一个正文 delta 到达：阶段提示完成使命，立刻清掉，
                   // 让位给正常渲染（状态只描述"还没开始回答"的空窗）。
-                  // 例外：整理完成帧（阶段三 E）要活到本轮结束——
-                  // "✓ 已放入收件箱"的完成卡在正文上方停留整轮流式期间。
+                  // 例外：整理完成帧（阶段三 E）与任务派发帧要活到本轮结束——
+                  // 完成卡/任务卡在正文上方停留整轮流式期间。
                   setStreamStatus((prev) =>
-                    prev?.stage === "wiki_upsert_done" ? prev : null,
+                    prev?.stage === "wiki_upsert_done" ||
+                    prev?.stage === "task_dispatched"
+                      ? prev
+                      : null,
                   );
                   buffer.push(chunk.delta);
                 }

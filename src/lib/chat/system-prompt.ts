@@ -331,6 +331,25 @@ function wikiIngestSection(): string {
 }
 
 /**
+ * 对话与后台任务的分工（docs/对话与Agent边界收敛方案.md D5）。
+ *
+ * 没有这一节时，模型只从工具 description 里知道 dispatch_task 存在：
+ * 要么不知道能派任务，要么把批量整理硬塞进对话。这里把三档讲清楚——
+ * 直接回答 / wiki_upsert 轻整理 / dispatch_task 后台任务。
+ */
+function agentDispatchSection(): string {
+  return `
+【对话与后台任务的分工】
+- 只读、单轮、需要当场回答的问题：直接回答，不要派任务。
+- 把本轮聊出来的结论整理成一篇可长期保留的页面：用 wiki_upsert（进收件箱草稿）。
+- 需要批量处理、跨多篇文档，或用户明确说「整理收件箱 / 文档体检 / 今日简报 / 编译主题页」时：
+  调用 dispatch_task。参数只传 kind 与粗粒度 scope；拿不准用户要整理哪一批时先追问，不要猜。
+  派发后任务在后台运行，产出以「待签收提案」交付——用一两句话告诉用户已派发、
+  去任务台看进度与签收即可，不要在正文里复述任务内容，也不要在同一轮里自己先把整库做一遍。
+- 一次只处理一个焦点：本轮对话不承担批量维护。`;
+}
+
+/**
  * 生成系统提示词。
  *
  * @param userText 本轮用户输入。决定两件事：给哪些组件附上完整 props 签名，
@@ -382,6 +401,8 @@ ${describeComponentBlocks(componentDetail)}`;
   // 知识整理（智库 P1）：wiki_upsert 是服务端工具，没工具的轮次提了也调不了。
   if (toolsAvailable) {
     parts.push(wikiIngestSection());
+    // 对话 / 任务分工（§D5）：与 wiki_upsert 并列，避免模型把批量整理塞进对话。
+    parts.push(agentDispatchSection());
   }
 
   // 用户的块偏好（§4.2）：总量由 blockPrefsPromptSection 封顶（~200 token），

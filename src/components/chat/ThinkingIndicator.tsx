@@ -55,9 +55,11 @@ export function ThinkingIndicator({
     ? "正在思考…"
     : status.stage === "context_search"
       ? "正在检索你的文档…"
-      : status.docs > 0
-        ? `已结合 ${status.docs} 篇文档，正在思考…`
-        : "没找到相关文档，正在思考…";
+      : status.stage === "task_dispatched"
+        ? "后台任务已派发，正在继续回答…"
+        : status.docs > 0
+          ? `已结合 ${status.docs} 篇文档，正在思考…`
+          : "没找到相关文档，正在思考…";
 
   return (
     <span className="flex items-center gap-2 text-xs text-muted-foreground">

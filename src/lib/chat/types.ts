@@ -39,7 +39,28 @@ export type ChatStreamStatus =
       docId?: string;
       kept?: number;
       dropped?: number;
+    }
+  /** 对话里派发了后台任务（dispatch_task）：前端据此渲染任务卡。 */
+  | {
+      stage: "task_dispatched";
+      taskId: string;
+      kind: string;
+      label?: string;
+      goal: string;
     };
+
+/**
+ * 一条消息里挂的后台任务引用（B1/B2：对话 → 任务层的状态回流）。
+ *
+ * 它不是块、也不属于正文：消息内容仍是模型说的话，任务卡是附加在消息上的
+ * 状态数据。持久化时走 `Message.meta`，见 docs/对话与Agent边界收敛方案.md D1。
+ */
+export interface ChatTaskRef {
+  id: string;
+  kind: string;
+  label?: string;
+  goal: string;
+}
 
 /**
  * 一条对话消息。客户端状态以数组形式保存，发请求时把 user + assistant
@@ -58,6 +79,8 @@ export interface ChatMessage {
   done?: boolean;
   /** 该条消息在生成过程中是否被中止。 */
   aborted?: boolean;
+  /** 这条回答派发的后台任务（dispatch_task）；刷新后由 Message.meta 恢复。 */
+  task?: ChatTaskRef;
 }
 
 /**

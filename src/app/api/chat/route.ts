@@ -18,6 +18,7 @@ import { ensureTurnStore } from "@/lib/observability-node";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
 import { registerWikiTool } from "@/lib/wiki/wiki-tool";
 import { registerAgentTool } from "@/lib/agent/chat-tool";
+import { taskFrameFromToolMeta } from "@/lib/chat/agent-task";
 import {
   applyImageContext,
   estimateImageBytes,
@@ -375,6 +376,7 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                   // 整理仪式感（阶段三 E）：执行前发一帧"正在整理"（带标题与
                   // 来源数），前端据此把等待态换成整理卡。
                   const isWikiUpsert = chunk.toolCall.name === "wiki_upsert";
+                  const isDispatchTask = chunk.toolCall.name === "dispatch_task";
                   if (isWikiUpsert) {
                     const args = chunk.toolCall.args as { page?: string; sourceDocIds?: string[] };
                     write({
@@ -408,6 +410,12 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                         dropped: meta.dropped,
                       },
                     });
+                  }
+                  // 派发任务：把真实 taskId 作为状态帧回流，前端据此渲染任务卡。
+                  // 与 wiki_upsert 同款：只透传工具 meta 里的真实结果，不造假。
+                  if (isDispatchTask && "text" in result) {
+                    const frame = taskFrameFromToolMeta(result.meta);
+                    if (frame) write({ status: frame });
                   }
                   if ("block" in result) {
                     // 块直接以围栏文本写进回复流——客户端按块协议照常解析，

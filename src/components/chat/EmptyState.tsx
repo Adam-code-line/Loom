@@ -1,5 +1,7 @@
 "use client";
 
+import { FileText, ListTodo, MessageSquareText } from "lucide-react";
+
 import { LogoMark } from "@/components/brand/Logo";
 import { WikiStarter } from "@/components/wiki/WikiStarter";
 
@@ -15,6 +17,25 @@ const EXAMPLES = [
   "给一个 SaaS 落地页的标题和文案建议",
   "对比一下 React 与 Vue 的虚拟 DOM 差异",
   "写一个 Python 函数：去除字符串里的所有空白字符",
+];
+
+/** 能力清单（D6）：让用户在开口前就知道"说一句会发生什么、产物去哪看"。 */
+const CAPABILITIES = [
+  {
+    icon: MessageSquareText,
+    title: "直接回答",
+    detail: "提问、写作、分析，当场给结果，不落库。",
+  },
+  {
+    icon: FileText,
+    title: "整理成文档",
+    detail: "说「整理成主题页」，产物进收件箱草稿，你确认后转正。",
+  },
+  {
+    icon: ListTodo,
+    title: "派给后台",
+    detail: "整理收件箱、体检、写简报：后台跑，产出待签收提案。",
+  },
 ];
 
 export function EmptyState({
@@ -42,6 +63,26 @@ export function EmptyState({
             {ex}
           </button>
         ))}
+      </div>
+      {/* 能力清单（D6）：回答 / 整理 / 派任务三档先讲清，再给智库启动区。 */}
+      <div className="mt-6 grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
+        {CAPABILITIES.map((item) => {
+          const Icon = item.icon;
+          return (
+            <div
+              key={item.title}
+              className="rounded-xl border border-foreground/10 bg-card/60 px-3 py-2.5 text-left"
+            >
+              <p className="flex items-center gap-1.5 text-2xs font-medium text-foreground">
+                <Icon className="size-3.5 text-muted-foreground" aria-hidden />
+                {item.title}
+              </p>
+              <p className="mt-1 text-3xs leading-relaxed text-muted-foreground">
+                {item.detail}
+              </p>
+            </div>
+          );
+        })}
       </div>
       {/* 智库启动区（可感知方案 阶段一）：状态行 + 一键建主题页模板卡。
           放在通用示例之后——先让人开始对话，再让人发现"这里有库"。 */}

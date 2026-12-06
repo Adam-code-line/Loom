@@ -79,7 +79,12 @@ const dispatchTaskTool: ToolSpec<{
         text:
           `已派发「${KIND_LABELS[args.kind]}」任务（任务号 ${task.id.slice(0, 8)}），后台运行中。` +
           "完成后到任务台签收提案；你也可以继续在这里问别的问题。",
-        meta: { taskId: task.id, kind: args.kind },
+        meta: {
+          taskId: task.id,
+          kind: args.kind,
+          label: KIND_LABELS[args.kind],
+          goal,
+        },
       };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);

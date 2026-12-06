@@ -11,6 +11,7 @@ import { MessageCopyButton, MessageToDocButton } from "./BlockActions";
 import { WikiIngestButton } from "./WikiIngestButton";
 import { WikiIngestCardFromStatus } from "./WikiIngestCard";
 import { WikiInjectBanner, collectSourceBlocks } from "./WikiInjectBanner";
+import { ChatTaskCard } from "./ChatTaskCard";
 import { AskPanel } from "./AskPanel";
 import { ChatBlock, MessageBlockContext } from "./ChatBlock";
 import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
@@ -202,9 +203,13 @@ function AssistantBody({
         streaming={streaming}
       >
         {waiting ? (
-          <ThinkingIndicator status={streamStatus} />
+          <>
+            {message.task ? <ChatTaskCard task={message.task} /> : null}
+            <ThinkingIndicator status={streamStatus} />
+          </>
         ) : (
           <>
+            {message.task ? <ChatTaskCard task={message.task} /> : null}
             {wikiDone ? <WikiIngestCardFromStatus status={wikiDone} /> : null}
             <WikiInjectBanner sources={sourceBlocks} />
             <div className={singleMarkdown ? "" : "space-y-2"}>

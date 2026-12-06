@@ -89,7 +89,8 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     })),
     comments: rows.map((r) => {
       let anchor: {
-        seq: number;
+        /** 旧锚点（span 下标）；新块级锚点没有该项。 */
+        seq?: number;
         kind: string;
         hash: string;
         hint?: string;
@@ -99,9 +100,10 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
         start?: number;
         end?: number;
       } | null = null;
-      if (r.blockSeq !== null && r.blockKind !== null && r.blockHash !== null) {
+      // 新块级锚点没有 blockSeq，但仍要下发（kind + hash + quote）。
+      if (r.blockKind !== null && r.blockHash !== null) {
         anchor = {
-          seq: r.blockSeq,
+          ...(r.blockSeq !== null ? { seq: r.blockSeq } : {}),
           kind: r.blockKind,
           hash: r.blockHash,
           ...(r.blockHint ? { hint: r.blockHint } : {}),
@@ -136,7 +138,8 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const body = (await readJson(req)) as Partial<{
     body: string;
     anchor: {
-      seq: number;
+      /** 旧锚点带 span 下标；新块级锚点不带。 */
+      seq?: number;
       kind: string;
       hash: string;
       hint?: string;
@@ -163,12 +166,14 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   if (!text) return jsonError("评论内容不能为空");
   if (text.length > BODY_MAX) return jsonError(`评论最长 ${BODY_MAX} 字`);
 
-  // 锚点三元组：齐了才存（半截锚点等于没有，渲染层好判定）。
+  // 锚点：kind + hash 齐了就存（新块级锚点没有 seq；旧锚点 seq 非负才存）。
+  // 半截锚点等于没有，渲染层好判定。
   const a = body?.anchor;
+  const legacySeq = a && Number.isInteger(a.seq) && a.seq! >= 0 ? a.seq! : null;
   const anchor =
-    a && Number.isInteger(a.seq) && a.seq >= 0 && typeof a.kind === "string" && typeof a.hash === "string"
+    a && typeof a.kind === "string" && a.kind && typeof a.hash === "string"
       ? {
-          seq: a.seq,
+          seq: legacySeq,
           kind: a.kind.slice(0, 40),
           hash: a.hash.slice(0, 64),
           // 旁注行展示位置线索（可空）：只在真有内容时存，空串不占列。

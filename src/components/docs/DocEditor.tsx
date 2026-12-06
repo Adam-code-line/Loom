@@ -44,6 +44,8 @@ import {
 import { DocBlock } from "./DocBlock";
 import { DocHistory as DocHistoryPanel } from "./DocHistory";
 import { DocPresence } from "./DocPresence";
+import { kindLabel } from "./DocComments";
+import { InlineCommentComposer } from "./InlineCommentComposer";
 import { MarkdownSourceEditor } from "./MarkdownSourceEditor";
 import { SelectionCommentButton } from "./SelectionCommentButton";
 import { useDocCommentHighlights } from "./useDocCommentHighlights";
@@ -277,6 +279,7 @@ export function DocEditor({
     commentsData,
     unresolvedCount,
     unreadCount,
+    postComment,
     postQuickComment,
     inlineBySeq,
   } = useDocCommentsController({ docId, canViewComments, spanKinds, spanHashes, spanRaws });
@@ -338,9 +341,35 @@ export function DocEditor({
   );
 
   /**
+   * 选区评论就地浮层（阶段 2）：编辑/只读两面选中一句 → 直接在选区旁弹出
+   * 输入框，不再跳到右侧评论面板。`rect` 是选区的视口坐标，打开时冻结，
+   * 避免滚动后浮层跟丢。
+   */
+  const [selectionComposer, setSelectionComposer] = useState<{
+    draft: CommentAnchorDraft;
+    placement: { top: number; left: number };
+  } | null>(null);
+  const openSelectionComposer = useCallback(
+    (draft: CommentAnchorDraft, rect: DomSelectionTarget["rect"]) => {
+      const width = 288; // w-72
+      const cardHeight = 190;
+      const left = Math.min(
+        Math.max(8, rect.left),
+        Math.max(8, window.innerWidth - width - 8),
+      );
+      const below = rect.top + rect.height + 8;
+      const top =
+        below + cardHeight <= window.innerHeight
+          ? below
+          : Math.max(8, rect.top - cardHeight - 8);
+      setSelectionComposer({ draft, placement: { top, left } });
+    },
+    [],
+  );
+
+  /**
    * 只读面的选区评论（C1）：`[data-doc-block]` 内选中一句 → 浮出「评论」。
-   * 编辑面在 BlockNoteDocEditor 里自己采集（它持有 editor 才能把块还原成
-   * span seq），两条路最终都汇到同一个 `openCommentsWithDraft`。
+   * 编辑面在 BlockNoteDocEditor 里自己采集，两条路最终都进同一个就地浮层。
    */
   const readonlyRootRef = useRef<HTMLDivElement>(null);
   const { target: readonlySelectionTarget, clear: clearReadonlySelection } = useDomSelectionComment({
@@ -349,25 +378,30 @@ export function DocEditor({
   });
   const pickReadonlySelection = useCallback(
     (target: DomSelectionTarget) => {
-      const index = blocks.findIndex((block) => block.id === target.blockId);
-      const block = index >= 0 ? blocks[index] : undefined;
-      let seq: number | null = index >= 0 ? index : null;
-      let hint: string | undefined;
-      if (block?.kind === "markdown") {
-        const matched = matchSpanSeqForBlock(block.source, spanRaws);
-        if (matched !== null) seq = matched;
-        const derived = blockHintFor(block.source);
-        if (derived) hint = derived;
-      }
+      // 方案 B：选区直接锚到**语义块**（代码块/段落/标题…），不再换算 span 下标。
+      const hint = blockHintFor(target.blockText);
       const fields = anchorFieldsForSelection(target.blockText, target.start, target.end);
-      openCommentsWithDraft({
-        seq,
-        ...(hint ? { hint } : {}),
-        ...(fields ?? { quote: target.text }),
-      });
+      openSelectionComposer(
+        {
+          seq: null,
+          blockKind: target.blockKind,
+          blockSig: target.blockSig,
+          ...(hint ? { hint } : {}),
+          ...(fields ?? { quote: target.text }),
+        },
+        target.rect,
+      );
       clearReadonlySelection();
     },
-    [blocks, clearReadonlySelection, openCommentsWithDraft, spanRaws],
+    [clearReadonlySelection, openSelectionComposer],
+  );
+
+  /** 编辑面选区评论：同样进就地浮层（BlockNote 侧负责采集语义块）。 */
+  const onEditorSelectionComment = useCallback(
+    (draft: CommentAnchorDraft, rect: DomSelectionTarget["rect"]) => {
+      openSelectionComposer(draft, rect);
+    },
+    [openSelectionComposer],
   );
   const openOutline = useCallback(() => {
     setRailTab("outline");
@@ -607,7 +641,7 @@ export function DocEditor({
           // 不能因为打开了全量列表就只剩栏底那个整篇输入框。淡显行才该收起。
           showMarginActions={canComment}
           onOpenComments={() => openComments(null)}
-          onSelectionComment={openCommentsWithDraft}
+          onSelectionComment={onEditorSelectionComment}
         />
       ) : blocks.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-foreground/15 p-8 text-center">
@@ -671,6 +705,26 @@ export function DocEditor({
           </div>
         </BlockContextProvider>
       )}
+      {selectionComposer ? (
+        <InlineCommentComposer
+          placement={{ mode: "fixed", ...selectionComposer.placement }}
+          anchor={{
+            label: selectionComposer.draft.blockKind
+              ? kindLabel(selectionComposer.draft.blockKind)
+              : selectionComposer.draft.seq !== null
+                ? `锚定到第 ${selectionComposer.draft.seq + 1} 块`
+                : null,
+            ...(selectionComposer.draft.quote
+              ? { quote: selectionComposer.draft.quote }
+              : {}),
+          }}
+          mentionOptions={commentsData.mentionOptions}
+          onSubmit={(body, mentions) =>
+            postComment(body, mentions, selectionComposer.draft)
+          }
+          onClose={() => setSelectionComposer(null)}
+        />
+      ) : null}
         </div>
 
         {/* xl 常驻右侧旁注栏（仅宽屏且展开时挂载）。滚动容器与拉手分开：

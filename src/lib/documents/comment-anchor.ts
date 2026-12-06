@@ -24,7 +24,11 @@ export function blockHash(raw: string): string {
 }
 
 export interface CommentAnchor {
-  seq: number;
+  /**
+   * 旧锚点（legacy）：块在 scanBlockSpans 序列里的下标。
+   * 新锚点（块级）没有它——用 `kind + hash + quote` 定位。`seq` 缺省即新模型。
+   */
+  seq?: number;
   kind: string;
   hash: string;
   /**
@@ -61,7 +65,15 @@ export interface CommentAnchor {
  * 避免 UI 层各自拼三元组拼出自相矛盾的锚点）。
  */
 export interface CommentAnchorDraft {
+  /** 旧路径：块在 span 序列的下标；块级锚点为 null。 */
   seq: number | null;
+  /**
+   * 块级锚点（方案 B）：所在渲染块类型（code / paragraph / heading / list /
+   * image / 富围栏 kind）。与 `blockSig` 一起取代 span 下标。
+   */
+  blockKind?: string;
+  /** 块级锚点：块内容的稳定指纹（归一化文本 / 代码文本的 hash）。 */
+  blockSig?: string;
   hint?: string;
   quote?: string;
   prefix?: string;
@@ -85,8 +97,11 @@ export function resolveAnchor(
   currentHashes: string[],
   currentRaws?: string[],
 ): AnchorResolution {
-  if (currentHashes[anchor.seq] === anchor.hash) {
-    return { status: "located", seq: anchor.seq };
+  // 新块级锚点没有 seq，不能走 span 下标对位（由 DOM 层按引文/块指纹定位）。
+  if (typeof anchor.seq !== "number") return { status: "lost" };
+  const seq = anchor.seq;
+  if (currentHashes[seq] === anchor.hash) {
+    return { status: "located", seq };
   }
 
   // 引文锚点优先：段落被前置插入/轻微改写时，整块 hash 会变，但引文还在。
@@ -110,9 +125,9 @@ export function resolveAnchor(
       if (hits.length > 0) {
         // 仍有多处：取离原 seq 最近的一处，不硬猜「唯一」。
         const best = hits.reduce((a, b) =>
-          Math.abs(b - anchor.seq) < Math.abs(a - anchor.seq) ? b : a,
+          Math.abs(b - seq) < Math.abs(a - seq) ? b : a,
         );
-        return { status: best === anchor.seq ? "located" : "moved", seq: best };
+        return { status: best === seq ? "located" : "moved", seq: best };
       }
     }
   }
@@ -376,4 +391,136 @@ export function locateQuoteRange(
   const start = norm.map[chosen]!;
   const end = norm.map[chosen + quote.length - 1]! + 1;
   return { start, end };
+}
+
+/* ── 块级锚点（方案 B）：渲染块指纹 + 类型 ───────────────────────── */
+
+/** 旧锚点（带 span 下标）/ 新块级锚点（无下标）判别。 */
+export function isLegacyAnchor(anchor: CommentAnchor): boolean {
+  return typeof anchor.seq === "number";
+}
+
+/**
+ * 渲染块的内容指纹：归一化文本的 FNV-1a hash。
+ *
+ * 只做"这是不是同一块"的粗对位（quote 才是主判据）；跨编辑/只读两面
+ * 归一化口径一致，避免把空白差异算成不同块。
+ */
+export function blockSignature(text: string): string {
+  return blockHash(normalizeAnchorText(text));
+}
+
+/**
+ * BlockNote 的 `data-content-type` → 评论展示用的语义块类型。
+ * 未知类型落到 markdown（按"一段正文"处理），不硬造新标签。
+ */
+export function bnContentTypeToKind(contentType: string): string {
+  switch (contentType) {
+    case "codeBlock":
+      return "code";
+    case "heading":
+      return "heading";
+    case "bulletListItem":
+    case "numberedListItem":
+    case "checkListItem":
+      return "list";
+    case "quote":
+      return "quote";
+    case "image":
+      return "image";
+    case "table":
+      return "table";
+    case "paragraph":
+      return "paragraph";
+    default:
+      return "markdown";
+  }
+}
+
+/** 只读面（react-markdown 输出）的 HTML 标签 → 语义块类型。 */
+export function tagToBlockKind(tag: string): string {
+  const name = tag.toLowerCase();
+  if (name === "pre") return "code";
+  if (name === "blockquote") return "quote";
+  if (/^h[1-6]$/.test(name)) return "heading";
+  if (name === "li") return "list";
+  if (name === "table") return "table";
+  if (name === "p") return "paragraph";
+  if (name === "img") return "image";
+  return "markdown";
+}
+
+/* ── 草稿 → 提交体（面板与就地浮层共用） ─────────────────────────── */
+
+/** 旧锚点拼装需要的 span 序列（新块级锚点不用）。 */
+export interface AnchorBuildContext {
+  spanKinds: string[];
+  spanHashes: string[];
+  spanRaws: string[];
+}
+
+/** POST /comments 的 anchor 体：旧锚点带 seq，新块级锚点不带。 */
+export interface CommentAnchorPayload {
+  seq?: number;
+  kind: string;
+  hash: string;
+  hint?: string;
+  quote?: string;
+  prefix?: string;
+  suffix?: string;
+  start?: number;
+  end?: number;
+}
+
+/**
+ * 把草稿拼成可提交的锚点。
+ *
+ * - 有 `blockKind`：块级锚点（方案 B），kind + 块指纹 + 引文，无 span 下标。
+ * - 否则按旧路径：`seq` 非空且 span 齐了才成锚；没带 quote 时从 span 原文截。
+ * - 整篇评论（seq=null 且无 blockKind）返回 null。
+ */
+export function buildAnchorPayload(
+  draft: CommentAnchorDraft | null,
+  ctx: AnchorBuildContext,
+): CommentAnchorPayload | null {
+  if (!draft) return null;
+
+  if (draft.blockKind) {
+    return {
+      kind: draft.blockKind,
+      hash: draft.blockSig ?? "",
+      ...(draft.hint ? { hint: draft.hint } : {}),
+      ...(draft.quote ? { quote: draft.quote } : {}),
+      ...(draft.prefix ? { prefix: draft.prefix } : {}),
+      ...(draft.suffix ? { suffix: draft.suffix } : {}),
+      ...(draft.start !== undefined ? { start: draft.start } : {}),
+      ...(draft.end !== undefined ? { end: draft.end } : {}),
+    };
+  }
+
+  if (draft.seq === null || !ctx.spanKinds[draft.seq] || !ctx.spanHashes[draft.seq]) {
+    return null;
+  }
+  const seq = draft.seq;
+  const raw = ctx.spanRaws[seq];
+  let quote = draft.quote;
+  let prefix = draft.prefix;
+  let suffix = draft.suffix;
+  if (!quote && raw) {
+    quote = excerptForAnchor(raw);
+    const context = quote ? contextForAnchor(raw, quote) : {};
+    prefix = context.prefix;
+    suffix = context.suffix;
+  }
+  return {
+    seq,
+    kind: ctx.spanKinds[seq]!,
+    hash: ctx.spanHashes[seq]!,
+    ...(draft.hint ? { hint: draft.hint } : {}),
+    ...(quote ? { quote } : {}),
+    ...(prefix ? { prefix } : {}),
+    ...(suffix ? { suffix } : {}),
+    ...(draft.start !== undefined ? { start: draft.start } : {}),
+    ...(draft.end !== undefined ? { end: draft.end } : {}),
+  };
 }

@@ -12,10 +12,8 @@ import { useTheme } from "next-themes";
 import {
   anchorFieldsForSelection,
   blockHintFor,
-  matchSpanSeqForBlock,
   type CommentAnchorDraft,
 } from "@/lib/documents/comment-anchor";
-import { bnBlocksToDoc, getDocEditor, type DocBlockNode } from "@/lib/documents/blocknote-serialize";
 
 import { buildSlashItems, buildWikiLinkItems } from "./blocknote-menu";
 import { useBnAnnotations, type BnInlineItems } from "./useBnAnnotations";
@@ -66,8 +64,11 @@ export interface BlockNoteDocEditorProps {
   inlineComments?: Map<number, BnInlineItems>;
   /** 点击块旁评论行 → 打开底部评论面板看全量。 */
   onOpenComments?: () => void;
-  /** 选中一段正文后的评论入口（C1）：把锚点草稿交给 DocEditor 开面板。 */
-  onSelectionComment?: (draft: CommentAnchorDraft) => void;
+  /** 选中一段正文后的评论入口（阶段 2）：草稿 + 选区视口矩形交给 DocEditor 弹就地浮层。 */
+  onSelectionComment?: (
+    draft: CommentAnchorDraft,
+    rect: { top: number; left: number; width: number; height: number },
+  ) => void;
   /** 右栏展开时隐藏页边悬停钮，避免与右栏叠在一起（见 DocEditor 注释）。 */
   showMarginActions?: boolean;
 }
@@ -135,23 +136,23 @@ export function BlockNoteDocEditor({
   });
   const pickSelection = useCallback(
     (target: DomSelectionTarget) => {
-      const block = editor.getBlock(target.blockId) as unknown as DocBlockNode | undefined;
-      let seq: number | null = null;
-      let hint: string | undefined;
-      if (block) {
-        const markdown = bnBlocksToDoc(getDocEditor(), [block]);
-        seq = spanRaws ? matchSpanSeqForBlock(markdown, spanRaws) : null;
-        if (seq !== null) hint = blockHintFor(markdown);
-      }
+      // 方案 B：直接锚到编辑器里的**语义块**（代码块/段落/标题…），
+      // 用引用文本 + 块指纹定位，不再换算 span 下标（那会把整篇塌成第 0 块）。
+      const hint = blockHintFor(target.blockText);
       const fields = anchorFieldsForSelection(target.blockText, target.start, target.end);
-      onSelectionComment?.({
-        seq,
-        ...(hint ? { hint } : {}),
-        ...(fields ?? { quote: target.text }),
-      });
+      onSelectionComment?.(
+        {
+          seq: null,
+          blockKind: target.blockKind,
+          blockSig: target.blockSig,
+          ...(hint ? { hint } : {}),
+          ...(fields ?? { quote: target.text }),
+        },
+        target.rect,
+      );
       clearSelection();
     },
-    [clearSelection, editor, onSelectionComment, spanRaws],
+    [clearSelection, onSelectionComment],
   );
 
   return (

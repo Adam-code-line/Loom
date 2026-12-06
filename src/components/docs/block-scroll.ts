@@ -41,6 +41,11 @@ export function scrollToBlock(seq: number): void {
   flash(el);
 }
 
+/** 滚到指定元素并轻闪（新块级评论按块指纹/引文定位用）。 */
+export function scrollToElement(el: HTMLElement): void {
+  flash(el);
+}
+
 /** 文档顺序的标题元素（编辑态 / 只读态同一套口径）。 */
 export function headingElements(): HTMLElement[] {
   const editing = Array.from(

@@ -2,10 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { locateQuoteRange, resolveAnchor } from "@/lib/documents/comment-anchor";
+import {
+  isLegacyAnchor,
+  locateQuoteRange,
+  normalizeAnchorText,
+  resolveAnchor,
+} from "@/lib/documents/comment-anchor";
 import { buildTextIndex, rangeFromOffsets } from "@/lib/documents/text-range";
 
-import { blockElements, scrollToBlock } from "./block-scroll";
+import { blockElements, scrollToBlock, scrollToElement } from "./block-scroll";
 import type { CommentItem } from "./DocComments";
 
 /**
@@ -87,32 +92,80 @@ export function useDocCommentHighlights({
 }) {
   const rangesRef = useRef(new Map<string, Range>());
   const seqsRef = useRef(new Map<string, number>());
+  const elementsRef = useRef(new Map<string, HTMLElement>());
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const ranges = new Map<string, Range>();
     const seqs = new Map<string, number>();
+    const elements = new Map<string, HTMLElement>();
     const list: Range[] = [];
 
-    const elements = blockElements();
+    const blocks = blockElements();
+    // 同一元素在一条评论里可能被反复测量（引文 + 退化找块），缓存文本索引。
+    const indexCache = new WeakMap<HTMLElement, ReturnType<typeof buildTextIndex>>();
+    const textIndexOf = (el: HTMLElement) => {
+      const hit = indexCache.get(el);
+      if (hit) return hit;
+      const index = buildTextIndex(el);
+      indexCache.set(el, index);
+      return index;
+    };
+
     for (const item of items) {
-      if (item.resolved || !item.anchor?.quote) continue;
-      const resolved = resolveAnchor(item.anchor, spanHashes, spanRaws);
-      if (resolved.status === "lost") continue;
-      seqs.set(item.id, resolved.seq);
-      const element = elements[resolved.seq];
-      if (!element) continue;
-      const index = buildTextIndex(element);
-      const hit = locateQuoteRange(index.text, item.anchor);
-      if (!hit) continue;
-      const range = rangeFromOffsets(index, hit.start, hit.end);
-      if (!range) continue;
-      ranges.set(item.id, range);
-      list.push(range);
+      if (item.resolved || !item.anchor) continue;
+      const anchor = item.anchor;
+
+      // 旧锚点（有 span 下标）：沿用 seq 对位，行为不变。
+      if (isLegacyAnchor(anchor)) {
+        const resolved = resolveAnchor(anchor, spanHashes, spanRaws);
+        if (resolved.status === "lost") continue;
+        seqs.set(item.id, resolved.seq);
+        const element = blocks[resolved.seq];
+        if (!element) continue;
+        elements.set(item.id, element);
+        const index = textIndexOf(element);
+        const hit = locateQuoteRange(index.text, anchor);
+        if (!hit) continue;
+        const range = rangeFromOffsets(index, hit.start, hit.end);
+        if (!range) continue;
+        ranges.set(item.id, range);
+        list.push(range);
+        continue;
+      }
+
+      // 新块级锚点：全正文按引文找（跨编辑/只读两面），命中即滚到并高亮。
+      if (anchor.quote) {
+        let matched = false;
+        for (const element of blocks) {
+          const index = textIndexOf(element);
+          const hit = locateQuoteRange(index.text, anchor);
+          if (!hit) continue;
+          const range = rangeFromOffsets(index, hit.start, hit.end);
+          if (!range) continue;
+          ranges.set(item.id, range);
+          list.push(range);
+          elements.set(item.id, element);
+          matched = true;
+          break;
+        }
+        if (matched) continue;
+      }
+
+      // 没有引文（或引文已删）：按 hint / 块指纹退化为"滚到这块"，不猜句子。
+      const needle = anchor.hint ? normalizeAnchorText(anchor.hint) : "";
+      if (!needle) continue;
+      for (const element of blocks) {
+        if (normalizeAnchorText(textIndexOf(element).text).includes(needle)) {
+          elements.set(item.id, element);
+          break;
+        }
+      }
     }
 
     rangesRef.current = ranges;
     seqsRef.current = seqs;
+    elementsRef.current = elements;
     paint(COMMENT_HIGHLIGHT, list);
   }, [items, spanHashes, spanRaws, layoutKey, tick]);
 
@@ -130,24 +183,29 @@ export function useDocCommentHighlights({
     };
   }, []);
 
-  /** 点评论卡片/引文：滚到那句话并短暂加强高亮；对不上就退回滚块。 */
+  /** 点评论卡片/引文：滚到那句话并短暂加强高亮；没有引文就滚到块。 */
   const locate = useCallback((commentId: string) => {
     const range = rangesRef.current.get(commentId);
-    if (!range) {
-      const seq = seqsRef.current.get(commentId);
-      if (seq !== undefined) scrollToBlock(seq);
+    if (range) {
+      const rect = range.getBoundingClientRect();
+      window.scrollTo({
+        top: Math.max(0, rect.top + window.scrollY - window.innerHeight / 2 + rect.height / 2),
+        behavior: "smooth",
+      });
+      if (!supportsHighlight()) return;
+      paint(FOCUS_HIGHLIGHT, [range.cloneRange()]);
+      window.setTimeout(() => {
+        registry()?.delete(FOCUS_HIGHLIGHT);
+      }, 1400);
       return;
     }
-    const rect = range.getBoundingClientRect();
-    window.scrollTo({
-      top: Math.max(0, rect.top + window.scrollY - window.innerHeight / 2 + rect.height / 2),
-      behavior: "smooth",
-    });
-    if (!supportsHighlight()) return;
-    paint(FOCUS_HIGHLIGHT, [range.cloneRange()]);
-    window.setTimeout(() => {
-      registry()?.delete(FOCUS_HIGHLIGHT);
-    }, 1400);
+    const element = elementsRef.current.get(commentId);
+    if (element) {
+      scrollToElement(element);
+      return;
+    }
+    const seq = seqsRef.current.get(commentId);
+    if (seq !== undefined) scrollToBlock(seq);
   }, []);
 
   return { locate, supportsHighlight: supportsHighlight() };

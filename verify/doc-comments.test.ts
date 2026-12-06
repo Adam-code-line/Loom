@@ -102,7 +102,9 @@ check(
 );
 check(
   "只读接收者的块评论泡不受 readOnly 连坐（评论是旁注不是写动作）",
-  readFileSync("src/components/docs/DocBlock.tsx", "utf8").includes("readOnly && canComment && onComment"),
+  readFileSync("src/components/docs/DocBlock.tsx", "utf8").includes(
+    "readOnly && canComment && (onComment || quickComment)",
+  ),
 );
 const commentsRouteSrc = readFileSync("src/app/api/documents/[id]/comments/route.ts", "utf8");
 check(
@@ -403,8 +405,8 @@ check("两套渲染面都接入选区评论（编辑面 + 只读面同一入口�
   );
 })());
 
-check("发表时把选区偏移一起写进锚点（buildAnchor 带 start/end）", (() => {
-  const src = readFileSync("src/components/docs/DocComments.tsx", "utf8");
+check("发表时把选区偏移一起写进锚点（buildAnchorPayload 带 start/end）", (() => {
+  const src = readFileSync("src/lib/documents/comment-anchor.ts", "utf8");
   return src.includes("CommentAnchorDraft") && src.includes("start !== undefined") && src.includes("end !== undefined");
 })());
 

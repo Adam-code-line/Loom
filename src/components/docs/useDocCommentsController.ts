@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  contextForAnchor,
-  excerptForAnchor,
+  buildAnchorPayload,
   resolveAnchor,
   type CommentAnchorDraft,
 } from "@/lib/documents/comment-anchor";
@@ -134,22 +133,10 @@ export function useDocCommentsController({
    * 同款规则），hint 是发表时悬停块的归一化文本（旁注行挂对段落用的
    * 展示线索，可空），发完刷新共享数据源——面板开着的话列表立刻出现。
    */
-  const postQuickComment = useCallback(
-    async (body: string, mentionIds: string[], seq: number | null, hint?: string) => {
-      const raw = seq !== null ? spanRaws[seq] : undefined;
-      const quote = raw ? excerptForAnchor(raw) : undefined;
-      const context = raw && quote ? contextForAnchor(raw, quote) : {};
-      const anchor =
-        seq !== null && spanKinds[seq] && spanHashes[seq]
-          ? {
-              seq,
-              kind: spanKinds[seq],
-              hash: spanHashes[seq],
-              hint,
-              ...(quote ? { quote } : {}),
-              ...context,
-            }
-          : null;
+  /** 发表一条带锚点的评论（旧 seq 锚点 / 新块级锚点都由草稿统一拼装）。 */
+  const postComment = useCallback(
+    async (body: string, mentionIds: string[], draft: CommentAnchorDraft) => {
+      const anchor = buildAnchorPayload(draft, { spanKinds, spanHashes, spanRaws });
       const res = await fetch(`/api/documents/${docId}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -162,6 +149,13 @@ export function useDocCommentsController({
       await commentsData.reload();
     },
     [docId, spanKinds, spanHashes, spanRaws, commentsData.reload],
+  );
+
+  /** 块旁快捷评论的旧签名（seq + hint），内部走统一的 postComment。 */
+  const postQuickComment = useCallback(
+    (body: string, mentionIds: string[], seq: number | null, hint?: string) =>
+      postComment(body, mentionIds, { seq, hint }),
+    [postComment],
   );
 
   /**
@@ -202,6 +196,7 @@ export function useDocCommentsController({
     commentsData,
     unresolvedCount,
     unreadCount,
+    postComment,
     postQuickComment,
     inlineBySeq,
   };

@@ -15,8 +15,7 @@ import {
 } from "lucide-react";
 
 import {
-  contextForAnchor,
-  excerptForAnchor,
+  buildAnchorPayload,
   resolveAnchor,
   type CommentAnchorDraft,
 } from "@/lib/documents/comment-anchor";
@@ -76,7 +75,8 @@ export interface CommentItem {
   author: string;
   /** 锚点三元组 + hint + 引文锚点 v2 + 选区偏移 v3（旧评论没有新字段）。 */
   anchor: {
-    seq: number;
+    /** 旧锚点（span 下标）；新块级锚点为 undefined。 */
+    seq?: number;
     kind: string;
     hash: string;
     hint?: string;
@@ -187,6 +187,13 @@ export function useDocComments(docId: string, enabled = true): DocCommentsData {
 
 const KIND_LABELS: Record<string, string> = {
   markdown: "正文",
+  // 块级锚点（方案 B）：评论挂到渲染块上，不再显示"第 N 块"。
+  code: "代码块",
+  paragraph: "一段文字",
+  heading: "标题",
+  list: "列表",
+  quote: "引用",
+  image: "图片",
   chart: "图表",
   canvas: "画板",
   table: "表格",
@@ -195,7 +202,7 @@ const KIND_LABELS: Record<string, string> = {
   game: "游戏",
 };
 
-function kindLabel(kind: string): string {
+export function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind;
 }
 
@@ -274,33 +281,11 @@ export function DocComments({
    * 入口（草稿只有 seq）时才退化成整块引文，行为与 v2 完全一致。
    */
   function buildAnchor(current: CommentAnchorDraft | null) {
-    if (!current || current.seq === null || !spanKinds[current.seq] || !currentHashes[current.seq]) {
-      return null;
-    }
-    const seq = current.seq;
-    const raw = spanRaws[seq];
-    let quote = current.quote;
-    let prefix = current.prefix;
-    let suffix = current.suffix;
-    let start = current.start;
-    let end = current.end;
-    if (!quote && raw) {
-      quote = excerptForAnchor(raw);
-      const context = raw && quote ? contextForAnchor(raw, quote) : {};
-      prefix = context.prefix;
-      suffix = context.suffix;
-    }
-    return {
-      seq,
-      kind: spanKinds[seq],
-      hash: currentHashes[seq],
-      ...(current.hint ? { hint: current.hint } : {}),
-      ...(quote ? { quote } : {}),
-      ...(prefix ? { prefix } : {}),
-      ...(suffix ? { suffix } : {}),
-      ...(start !== undefined ? { start } : {}),
-      ...(end !== undefined ? { end } : {}),
-    };
+    return buildAnchorPayload(current, {
+      spanKinds,
+      spanHashes: currentHashes,
+      spanRaws,
+    });
   }
 
   async function post() {
@@ -405,10 +390,13 @@ export function DocComments({
   }
 
   // 锚点对位（逐条算，memo 防内容每敲一个字重算全部）；带引文锚点 v2。
+  // 新块级锚点没有 span 下标，交给 DOM 层按引文定位，这里返回 null。
   const resolvedAnchors = useMemo(
     () =>
       items.map((item) =>
-        item.anchor ? resolveAnchor(item.anchor, currentHashes, spanRaws) : null,
+        item.anchor && typeof item.anchor.seq === "number"
+          ? resolveAnchor(item.anchor, currentHashes, spanRaws)
+          : null,
       ),
     [items, currentHashes, spanRaws],
   );
@@ -524,38 +512,54 @@ export function DocComments({
               </span>
             </div>
 
-        {!isReply && item.anchor && ra && ra.status !== "lost" ? (
-          <button
-            type="button"
-            onClick={() => (onLocate ? onLocate(item.id) : scrollToBlock(ra.seq))}
-            title={
-              item.anchor.quote
-                ? `引用：${item.anchor.quote}`
-                : ra.status === "moved"
-                  ? "原文移动过，按内容对位到新位置"
-                  : "滚到这一块"
-            }
-            className={`mt-1.5 inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-3xs transition ${
-              ra.status === "moved"
-                ? "border-foreground/12 bg-muted/60 text-muted-foreground hover:text-foreground"
-                : "border-brand/30 bg-brand/[0.07] text-foreground hover:border-brand/60"
-            }`}
-          >
-            <MapPin className="size-2.5 shrink-0" />
-            <span className="truncate">
-              第 {ra.seq + 1} 块 · {kindLabel(item.anchor.kind)}
-            </span>
-            {ra.status === "moved" ? (
-              <span className="shrink-0 text-muted-foreground/80">已移动</span>
-            ) : null}
-          </button>
-        ) : !isReply && item.anchor ? (
-          <span
-            className="mt-1.5 inline-flex items-center rounded-md border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground"
-            title="锚定的块已改得对不上号，评论按整篇显示"
-          >
-            原文已改
-          </span>
+        {!isReply && item.anchor ? (
+          typeof item.anchor.seq === "number" ? (
+            ra && ra.status !== "lost" ? (
+              <button
+                type="button"
+                onClick={() => (onLocate ? onLocate(item.id) : scrollToBlock(ra.seq))}
+                title={
+                  item.anchor.quote
+                    ? `引用：${item.anchor.quote}`
+                    : ra.status === "moved"
+                      ? "原文移动过，按内容对位到新位置"
+                      : "滚到这一块"
+                }
+                className={`mt-1.5 inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-3xs transition ${
+                  ra.status === "moved"
+                    ? "border-foreground/12 bg-muted/60 text-muted-foreground hover:text-foreground"
+                    : "border-brand/30 bg-brand/[0.07] text-foreground hover:border-brand/60"
+                }`}
+              >
+                <MapPin className="size-2.5 shrink-0" />
+                <span className="truncate">
+                  第 {ra.seq + 1} 块 · {kindLabel(item.anchor.kind)}
+                </span>
+                {ra.status === "moved" ? (
+                  <span className="shrink-0 text-muted-foreground/80">已移动</span>
+                ) : null}
+              </button>
+            ) : (
+              <span
+                className="mt-1.5 inline-flex items-center rounded-md border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground"
+                title="锚定的块已改得对不上号，评论按整篇显示"
+              >
+                原文已改
+              </span>
+            )
+          ) : (
+            // 新块级锚点：只显示语义块类型，点击按引文/块指纹定位。
+            <button
+              type="button"
+              onClick={() => onLocate?.(item.id)}
+              disabled={!onLocate}
+              title="定位到这块"
+              className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-md border border-brand/30 bg-brand/[0.07] px-1.5 py-0.5 text-3xs text-foreground transition hover:border-brand/60 disabled:cursor-default"
+            >
+              <MapPin className="size-2.5 shrink-0" />
+              <span className="truncate">{kindLabel(item.anchor.kind)}</span>
+            </button>
+          )
         ) : null}
 
         {/* 引用片段：引文锚点 v2/v3 的可读位置线索（旧评论没有）。点击回正文。 */}
@@ -685,6 +689,9 @@ export function DocComments({
       ? "mt-4 rounded-xl border border-foreground/[0.08] bg-card/60 p-4 print:hidden"
       : "flex h-full min-h-0 flex-col rounded-xl border border-foreground/[0.08] bg-card/60 print:hidden";
 
+  /** 当前草稿是否锚定（旧 span 下标或新块级锚点）；整篇评论为 false。 */
+  const anchored = anchor ? anchor.seq !== null || Boolean(anchor.blockKind) : false;
+
   /** 发表区：comment 档以上才有输入；view 是纯阅读。 */
   const composer = canComment ? (
     <div>
@@ -698,16 +705,16 @@ export function DocComments({
               }}
               rows={2}
               placeholder={
-                anchor && anchor.seq !== null
-                  ? anchor.quote
+                anchored
+                  ? anchor?.quote
                     ? "评论选中的这句话…（@ 提及协作者，Ctrl+⏎ 发送）"
-                    : `评论第 ${anchor.seq + 1} 块…（@ 提及协作者，Ctrl+⏎ 发送）`
+                    : "评论这一段…（@ 提及协作者，Ctrl+⏎ 发送）"
                   : "评论这篇文档…（@ 提及协作者，Ctrl+⏎ 发送）"
               }
               className="w-full rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-1.5 text-sm text-foreground outline-none transition focus:border-primary/60"
             />
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {anchor && anchor.seq !== null ? (
+              {anchored && anchor ? (
                 <button
                   type="button"
                   onClick={() => setAnchor(null)}
@@ -717,13 +724,21 @@ export function DocComments({
                   <ScrollText className="size-3 shrink-0" />
                   {anchor.quote ? (
                     <>
-                      <span className="shrink-0">第 {anchor.seq + 1} 块</span>
+                      <span className="shrink-0">
+                        {anchor.seq !== null
+                          ? `第 ${anchor.seq + 1} 块`
+                          : kindLabel(anchor.blockKind ?? "")}
+                      </span>
                       <span className="min-w-0 truncate text-muted-foreground">
                         「{anchor.quote}」
                       </span>
                     </>
                   ) : (
-                    <span>锚定到第 {anchor.seq + 1} 块</span>
+                    <span>
+                      {anchor.seq !== null
+                        ? `锚定到第 ${anchor.seq + 1} 块`
+                        : `锚定到${kindLabel(anchor.blockKind ?? "")}`}
+                    </span>
                   )}
                   <X className="size-3 shrink-0" />
                 </button>

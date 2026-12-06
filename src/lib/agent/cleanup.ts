@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 
+import { isBriefPayload } from "./brief";
 import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import type { TaskKind } from "./types";
 
@@ -113,8 +114,7 @@ function localDateKey(date: Date): string {
 export function briefProposalDateKey(row: { payload: string; createdAt: Date }): string | null {
   const payload = parseProposalPayload("new_doc", row.payload) as NewDocPayload | null;
   if (!payload) return null;
-  const isBrief = payload.docKind === "brief" || payload.title.startsWith("今日上下文");
-  if (!isBrief) return null;
+  if (!isBriefPayload(payload)) return null;
   const m = /(\d{4}-\d{2}-\d{2})/.exec(payload.title);
   return m ? m[1] : localDateKey(row.createdAt);
 }

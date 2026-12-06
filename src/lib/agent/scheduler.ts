@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 
+import { BRIEF_TITLE_PREFIX, isBriefPayload } from "./brief";
 import { createAgentTask } from "./queue";
 import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import { DEFAULT_GOALS } from "./types";
@@ -214,17 +215,21 @@ async function briefAvailableToday(ownerId: string, now: Date): Promise<boolean>
       select: { payload: true },
     }),
     prisma.document.findFirst({
-      where: { ownerId, docKind: "brief", updatedAt: { gte: dayStart } },
+      where: {
+        ownerId,
+        updatedAt: { gte: dayStart },
+        OR: [
+          { docKind: "brief" },
+          { title: { startsWith: BRIEF_TITLE_PREFIX } },
+        ],
+      },
       select: { id: true },
     }),
   ]);
   if (briefDoc) return true;
-  return pendingNewDocs.some((row) => {
-    const payload = parseProposalPayload("new_doc", row.payload) as NewDocPayload | null;
-    return Boolean(
-      payload && (payload.docKind === "brief" || payload.title.startsWith("今日上下文")),
-    );
-  });
+  return pendingNewDocs.some((row) =>
+    isBriefPayload(parseProposalPayload("new_doc", row.payload) as NewDocPayload | null),
+  );
 }
 
 async function activeOwners(now: Date): Promise<string[]> {

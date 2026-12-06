@@ -41,9 +41,10 @@ export function hashContent(content: string): string {
 
 /**
  * docKind 的合法取值（"" = 未分类，DB 默认值）。
- * index / synthesis 是"编译知识"两类（docs/智库实施方案.md 任务 0.1）：
- * 只由人工与整理流程（P1 wiki_upsert）设置，**语义生成永远不会自动产出**——
- * 所以 AI 输出的校验枚举用 AUTO_DOC_KINDS（不含这两类），把口子焊死。
+ * index / synthesis 是"编译知识"两类（docs/智库实施方案.md 任务 0.1），
+ * brief 是每日简报流程产出的《今日上下文》：这三类都只由人工或流程设置，
+ * **语义生成永远不会自动产出**——AI 输出的校验枚举用 AUTO_DOC_KINDS
+ * （不含它们），落库时还要经 shouldAdoptAiDocKind 再挡一道。
  */
 export const DOC_KINDS = [
   "note",
@@ -53,11 +54,25 @@ export const DOC_KINDS = [
   "session",
   "index",
   "synthesis",
+  "brief",
 ] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
 
 /** 语义生成可自动判定的类型（人工/流程可设的全部 DOC_KINDS 的子集）。 */
 export const AUTO_DOC_KINDS = ["note", "plan", "analysis", "reference", "session"] as const;
+
+/**
+ * 后台语义生成是否可以改写 docKind。
+ *
+ * 人工接管的字段不动；已经是"流程设定的专门类型"（index / synthesis / brief）
+ * 也不动——它们不在 AUTO_DOC_KINDS 里，让 AI 改写只会把 brief 变成 note/analysis，
+ * 下游（今日页判定、图谱、MCP）就再也认不出这份文档。
+ */
+export function shouldAdoptAiDocKind(current: string, manual: boolean): boolean {
+  if (manual) return false;
+  if (!current) return true;
+  return (AUTO_DOC_KINDS as readonly string[]).includes(current);
+}
 
 const SemanticsSchema = z.object({
   summary: z.string().max(300),
@@ -290,7 +305,9 @@ async function runSemanticsOutcome(docId: string): Promise<SemanticsOutcome> {
   const data: Record<string, unknown> = { semanticsHash: hash, semanticsStatus: "ok" };
   if (!fresh.summaryManual) data.summary = parsed.summary;
   if (!fresh.aiTagsManual) data.aiTags = JSON.stringify(parsed.tags);
-  if (!fresh.docKindManual) data.docKind = parsed.docKind;
+  if (shouldAdoptAiDocKind(fresh.docKind, fresh.docKindManual)) {
+    data.docKind = parsed.docKind;
+  }
 
   await prismaUpdate(docId, data, {
     title: fresh.title,

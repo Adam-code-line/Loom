@@ -14,6 +14,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
 import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
+import { BRIEF_TITLE_PREFIX, isBriefPayload } from "@/lib/agent/brief";
 import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
 import { deriveSignals, lintAgeDays } from "@/lib/agent/signals";
 import { loadWorkOverview, summarizeProposal } from "@/lib/agent/work-overview";
@@ -78,7 +79,11 @@ export default async function TodayPage({
   const [overview, briefDoc, activeBriefTasks] = await Promise.all([
     loadWorkOverview(user.id),
     prisma.document.findFirst({
-      where: { ownerId: user.id, docKind: "brief" },
+      where: {
+        ownerId: user.id,
+        // 显式类型优先；历史数据可能被语义层改写过 docKind，用标题前缀兜底。
+        OR: [{ docKind: "brief" }, { title: { startsWith: BRIEF_TITLE_PREFIX } }],
+      },
       orderBy: { updatedAt: "desc" },
       select: { id: true, title: true, summary: true, content: true, updatedAt: true },
     }),
@@ -102,7 +107,7 @@ export default async function TodayPage({
     if (row.kind !== "new_doc") return [];
     const payload = parseProposalPayload(row.kind, row.payload) as NewDocPayload | null;
     if (!payload) return [];
-    if (payload.docKind !== "brief" && !payload.title.startsWith("今日上下文")) return [];
+    if (!isBriefPayload(payload)) return [];
     return [{ row, payload }];
   });
   // pendingRows 按 createdAt 升序，取最后一条即最新一份。

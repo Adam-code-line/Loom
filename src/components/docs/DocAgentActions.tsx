@@ -30,20 +30,20 @@ export function DocAgentActions({ docId }: { docId: string }) {
   const actions: Action[] = [
     {
       key: "lint",
-      label: "体检这篇",
+      label: "后台体检",
       icon: Stethoscope,
       kind: "lint_audit",
     },
     {
       key: "links",
-      label: "补双链",
+      label: "后台补链",
       icon: Link2,
       kind: "custom",
       goal: `为文档 ${docId} 找 2–5 个真正相关的文档，用 propose_links 建议在文末「## 相关主题」补 [[双链]]；不要改动正文其他部分，相关度不够就不提。`,
     },
     {
       key: "summary",
-      label: "生成摘要",
+      label: "后台摘要",
       icon: Sparkles,
       kind: "custom",
       goal: `为文档 ${docId} 写一段 3–5 句的摘要，用 propose_edit 把它作为文首的引用块并入（保留原文不动），标题不变。`,
@@ -75,7 +75,9 @@ export function DocAgentActions({ docId }: { docId: string }) {
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <span className="text-3xs uppercase tracking-wider text-muted-foreground/70">Agent</span>
+      <span className="text-3xs uppercase tracking-wider text-muted-foreground/70">
+        后台 Agent
+      </span>
       {actions.map((action) => {
         const Icon = action.icon;
         return (
@@ -83,6 +85,7 @@ export function DocAgentActions({ docId }: { docId: string }) {
             key={action.key}
             type="button"
             disabled={busy !== null}
+            title="派发到后台执行，产出以提案形式待签收"
             onClick={() => void run(action)}
             className="inline-flex items-center gap-1 rounded-lg border border-foreground/12 bg-card px-2 py-1 text-2xs text-muted-foreground shadow-panel transition hover:border-brand/40 hover:text-brand disabled:cursor-wait disabled:opacity-60"
           >
@@ -95,6 +98,7 @@ export function DocAgentActions({ docId }: { docId: string }) {
           </button>
         );
       })}
+      <span className="text-3xs text-muted-foreground/70">完成后去任务台签收</span>
       {notice ? <span className="text-3xs text-muted-foreground">{notice}</span> : null}
     </div>
   );

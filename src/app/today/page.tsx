@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, CalendarClock, CheckCircle2, Inbox, MessageSquare } from "lucide-react";
+import { ArrowRight, CalendarClock, CheckCircle2, Inbox } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
@@ -224,18 +224,29 @@ export default async function TodayPage() {
           </div>
         ) : null}
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-          {/* 待签收 */}
+        <div className="mt-8">
+          {/* 待处理（B3）：提案优先，草稿只给一条汇总入口——今天页只回答
+              "现在要处理什么"，全量任务/质量/草稿列表在任务台。 */}
           <section>
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold tracking-tight text-foreground">待签收</h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-sm font-semibold tracking-tight text-foreground">待处理</h2>
               <Link
                 href="/tasks#review"
                 className="text-2xs text-muted-foreground transition hover:text-foreground"
               >
-                查看全部
+                全部待处理与任务 →
               </Link>
             </div>
+            {overview.counts.inbox > 0 ? (
+              <Link
+                href="/tasks#review"
+                className="mt-3 flex items-center gap-2 rounded-xl border border-foreground/10 bg-secondary/40 px-3 py-2 text-2xs text-muted-foreground transition hover:border-brand/40 hover:text-foreground"
+              >
+                <Inbox className="size-3.5 shrink-0 text-brand" aria-hidden />
+                另有 {overview.counts.inbox} 份 AI 整理草稿待确认
+                <ArrowRight className="ml-auto size-3" aria-hidden />
+              </Link>
+            ) : null}
             {pendingItems.length === 0 ? (
               <p className="mt-3 rounded-xl border border-dashed border-foreground/15 px-3 py-6 text-center text-xs text-muted-foreground">
                 没有待签收的提案。Agent 的整理结果会先落到这里。
@@ -264,45 +275,6 @@ export default async function TodayPage() {
               </ul>
             )}
           </section>
-
-          {/* 库状态 */}
-          <aside className="space-y-3">
-            <h2 className="text-sm font-semibold tracking-tight text-foreground">库的状态</h2>
-            <div className="rounded-xl border border-foreground/10 bg-card px-3 py-3">
-              <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                <Inbox className="size-3.5" />
-                收件箱草稿
-              </p>
-              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                {signals.inboxCount}
-              </p>
-              <p className="mt-0.5 text-3xs text-muted-foreground/70">
-                {signals.inboxCount > 0 ? "可交给收件箱整理" : "暂无草稿"}
-              </p>
-            </div>
-            <div className="rounded-xl border border-foreground/10 bg-card px-3 py-3">
-              <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                <CheckCircle2 className="size-3.5" />
-                待签收提案
-              </p>
-              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                {signals.pendingProposals}
-              </p>
-              <p className="mt-0.5 text-3xs text-muted-foreground/70">签收后才写进文档库</p>
-            </div>
-            <div className="rounded-xl border border-foreground/10 bg-card px-3 py-3">
-              <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                <MessageSquare className="size-3.5" />
-                未读评论
-              </p>
-              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                {signals.unreadComments}
-              </p>
-              <p className="mt-0.5 text-3xs text-muted-foreground/70">
-                {signals.unreadComments > 0 ? "共享文档里有新讨论" : "没有新评论"}
-              </p>
-            </div>
-          </aside>
         </div>
       </main>
     </AppShell>

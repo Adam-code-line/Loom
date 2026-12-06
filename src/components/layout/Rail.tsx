@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   FileText,
-  ListTodo,
   Network,
   Puzzle,
   Search,
@@ -19,7 +18,10 @@ import { cn } from "@/lib/utils";
 
 /**
  * 左轨导航（P4 织机壳）：全站统一的一列"机架"。导航自上而下
- * 对话 / 文档 / 图谱 / 任务台 / 扩展，底部固定 设置 + 用户区。
+ * 今天 / 对话 / 文档 / 图谱 / 扩展，底部固定 设置 + 用户区。
+ *
+ * B3 起任务台不再并列：它是「今天」的二级入口（今天页头部链接与对话任务卡
+ * 都会进去），避免用户把任务台误解成"另一个对话功能"。
  *
  * 激活态 = 左缘一根丝线色竖线 + 卡片底（梭子轨迹的静态形态）；
  * 图标线条画风与全站一致，不添第二套视觉语言。
@@ -51,12 +53,6 @@ const RAIL_ITEMS = [
     label: "图谱",
     icon: Network,
     active: (p: string) => p.startsWith("/docs/graph"),
-  },
-  {
-    href: "/tasks",
-    label: "任务台",
-    icon: ListTodo,
-    active: (p: string) => p.startsWith("/tasks"),
   },
   {
     href: "/settings/extensions",

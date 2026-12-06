@@ -11,6 +11,7 @@ import {
   Puzzle,
   Settings,
   SquarePen,
+  Sun,
   SunMoon,
 } from "lucide-react";
 
@@ -28,19 +29,20 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 /**
  * 命令面板（P7 收尾，cmdk）：⌘K / Ctrl+K 唤出。
  *
- * 三组内容：静态导航（与左轨同一份目的地）、文档标题搜索（打开时拉一次
- * `/api/documents` 本地过滤——全文检索留在 `/docs` 服务端做，方案 §6.2）、
- * 常用动作（明暗三态切换）。
+ * 三组内容：静态导航（含左轨目的地 + 二级入口「全部任务与待处理」）、
+ * 文档标题搜索（打开时拉一次 `/api/documents` 本地过滤——全文检索留在
+ * `/docs` 服务端做，方案 §6.2）、常用动作（明暗三态切换）。
  *
  * 键盘行为全由 cmdk + Radix Dialog 提供：↑↓ 选择、↵ 打开、Esc 关闭、
  * 焦点圈定与归还；这里只负责"打开时取数"和"选中后跳转"。
  */
 
 const NAV_ITEMS = [
+  { href: "/today", label: "今天", icon: Sun },
   { href: "/c/new", label: "对话", icon: SquarePen },
   { href: "/docs", label: "文档", icon: FileText },
   { href: "/docs/graph", label: "图谱", icon: Network },
-  { href: "/tasks", label: "任务台", icon: ListTodo },
+  { href: "/tasks", label: "全部任务与待处理", icon: ListTodo },
   { href: "/settings/extensions", label: "扩展", icon: Puzzle },
   { href: "/settings", label: "设置", icon: Settings },
   { href: "/", label: "首页", icon: House },

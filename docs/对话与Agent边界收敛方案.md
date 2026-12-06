@@ -369,15 +369,15 @@ schema / parser / renderer / 序列化，且卡片是状态而不是内容，成
 | B3 | `bc1cd70` | 左轨移除任务台并列入口；命令面板补「今天」并保留任务台二级入口；今天页去重库状态栏、合并草稿入口；文档页动作改为「后台体检 / 后台补链 / 后台摘要」；任务台模板区标注为批量入口 | `verify/command-palette.test.ts` 9 条；`tsc` |
 | B4 | `d2a8041` | `AgentTask.source` + 索引；对话 / 今天 / 任务台 / 文档页 / 定时全部上报来源；质量区新增来源派发数与签收率表 | `verify/agent-metrics.test.ts` 4 条；`tsc` |
 
-### 11.1 需要落库的两条增量 SQL
+### 11.1 增量 SQL（已在本机数据库执行，2026-12-06）
 
-数据库可用时执行（与既有增量 SQL 同一处理方式）：
+两条迁移已改成可重复执行（`IF NOT EXISTS`），本机 PostgreSQL 已补齐：
 
 1. `prisma/migrations/20261206120000_message_meta/migration.sql`
 2. `prisma/migrations/20261206130000_agent_task_source/migration.sql`
 
-未执行前，代码里的 `meta` / `source` 不会生效；任务卡取不到历史任务、来源统计为空，
-其余功能不受影响。存量任务 `source` 统一为 `unknown`，不猜测历史来源。
+部署到其它环境时仍需执行；重复执行不会报错。存量任务 `source` 统一为 `unknown`，
+不猜测历史来源。
 
 ### 11.2 已知边界
 

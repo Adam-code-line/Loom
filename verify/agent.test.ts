@@ -19,10 +19,12 @@ import {
   isRejectReason,
   LEASE_MARGIN_MS,
   LOW_RISK_PROPOSAL_KINDS,
+  MAX_ATTEMPTS,
   PROPOSAL_KINDS,
   PROPOSAL_KIND_LABELS,
   TOOLS_BY_KIND,
   isLeaseExpired,
+  isRetriableFailure,
   isTaskKind,
   parseBudget,
   parseTaskScope,
@@ -50,6 +52,11 @@ import {
 } from "../src/lib/agent/prompts";
 import { outlineOf } from "../src/lib/agent/tools";
 import { clusterByTags, uncoveredClusters } from "../src/lib/agent/clusters";
+import {
+  INBOX_BACKLOG_MIN,
+  PENDING_BACKLOG_MIN,
+  deriveSignals,
+} from "../src/lib/agent/signals";
 import {
   DEFAULT_BRIEF_AT,
   DEFAULT_LINT_AT,
@@ -1046,3 +1053,46 @@ check(
     records.map((r) => `${r.event}:${r.level}`).join(" "),
   );
 }
+
+/* ── 信号层与失败重试（B4） ─────────────────────────────────── */
+
+check(
+  "失败重试只针对瞬时故障，且最多两次尝试（B4）",
+  MAX_ATTEMPTS === 2 &&
+    isRetriableFailure("timeout") &&
+    isRetriableFailure("provider_error: boom") &&
+    !isRetriableFailure("budget_tokens") &&
+    !isRetriableFailure("model_no_tools") &&
+    !isRetriableFailure("idle_no_tools"),
+);
+
+check(
+  "deriveSignals：阈值以下不提示，阈值以上按四类信号给出动作（B4）",
+  (() => {
+    const quiet = deriveSignals({
+      inboxCount: INBOX_BACKLOG_MIN - 1,
+      pendingProposals: PENDING_BACKLOG_MIN - 1,
+      unreadComments: 0,
+      staleTopics: 0,
+      lastLintAt: null,
+    });
+    const loud = deriveSignals({
+      inboxCount: INBOX_BACKLOG_MIN,
+      pendingProposals: PENDING_BACKLOG_MIN,
+      unreadComments: 3,
+      staleTopics: 2,
+      lastLintAt: null,
+    });
+    const kinds = new Set(loud.map((s) => s.kind));
+    return (
+      quiet.length === 0 &&
+      loud.length === 4 &&
+      kinds.has("inbox_backlog") &&
+      kinds.has("proposal_backlog") &&
+      kinds.has("stale_topic") &&
+      kinds.has("unread_comments") &&
+      loud.find((s) => s.kind === "inbox_backlog")?.action === "inbox_triage" &&
+      loud.find((s) => s.kind === "proposal_backlog")?.href === "/tasks#review"
+    );
+  })(),
+);

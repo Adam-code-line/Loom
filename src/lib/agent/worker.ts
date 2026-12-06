@@ -25,6 +25,12 @@ const LEASE_SWEEP_MS = 60_000;
 /** 提案清理是低频旁路（6 小时一次），不跟着 60s 巡检刷库。 */
 const CLEANUP_SWEEP_MS = 6 * 60 * 60_000;
 
+/**
+ * 本进程的 worker 标识（B4）：写入 AgentTask.leaseOwner，多实例时能看出
+ * 某条任务被哪个进程抢走/卡住。单机只是诊断信息，不参与正确性。
+ */
+const WORKER_ID = `w-${process.pid}-${Math.random().toString(36).slice(2, 6)}`;
+
 interface WorkerState {
   stopped: boolean;
 }
@@ -71,7 +77,7 @@ async function loop(state: WorkerState): Promise<void> {
         }
       }
       // 单循环没有并发，忙集恒空；参数保留给将来"单进程多协程"。
-      const task = await claimNextTask(new Set());
+      const task = await claimNextTask(new Set(), WORKER_ID);
       if (task) {
         await runAgentTask(task.id);
         continue; // 跑完立刻看下一条，不等轮询间隔

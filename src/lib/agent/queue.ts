@@ -4,7 +4,9 @@ import { logEvent } from "@/lib/observability";
 import { checkAgentModel, resolveAgentModel } from "./model";
 import {
   DEFAULT_BUDGETS,
+  MAX_ATTEMPTS,
   isLeaseExpired,
+  isRetriableFailure,
   isTaskKind,
   parseBudget,
   type TaskBudget,
@@ -39,6 +41,8 @@ export interface CreateAgentTaskInput {
   /** 显式指定模型；不传则走 resolveAgentModel() 的默认优先级。 */
   providerId?: string;
   modelId?: string;
+  /** 调度优先级（越大越先跑；默认 0）。B4：简报可优先于编译。 */
+  priority?: number;
 }
 
 /** 建任务。模型可用性在此校验（服务端唯一可信的入口）。 */
@@ -86,6 +90,10 @@ export async function createAgentTask(input: CreateAgentTaskInput) {
       trigger: input.trigger ?? "manual",
       providerId,
       modelId,
+      priority:
+        typeof input.priority === "number" && Number.isFinite(input.priority)
+          ? Math.floor(input.priority)
+          : 0,
     },
   });
   logEvent("agent.task.queued", {
@@ -108,13 +116,26 @@ function positiveOr(value: number | undefined, fallback: number): number {
  *
  * busyOwners 是调用方（worker）的内存忙集；DB 里的 running 再兜一层——
  * 覆盖"上一个 worker 还活着但内存忙集已丢"（比如被重启过一半）的情况。
+ *
+ * 排序：priority 大的先跑，同优先级按入队时间（B4）。
+ * 抢占时 attempts +1 并写入 leaseOwner（多实例诊断，B4）。
+ *
+ * 多实例：设 `LOOM_AGENT_SKIP_LOCKED=1` 时改走 `FOR UPDATE SKIP LOCKED`
+ * （PostgreSQL 原生队列，天然让多个 worker 各抢各的；默认关闭）。
  * 返回抢占后的最新行；没有可跑的返回 null。
  */
-export async function claimNextTask(busyOwners: ReadonlySet<string>) {
+export async function claimNextTask(
+  busyOwners: ReadonlySet<string>,
+  workerId?: string,
+) {
+  if (process.env.LOOM_AGENT_SKIP_LOCKED === "1") {
+    return claimWithSkipLocked(workerId);
+  }
+
   // 一次取一小批候选：候选里跳过"owner 忙"的，找到第一条真能抢的。
   const candidates = await prisma.agentTask.findMany({
     where: { status: "queued" },
-    orderBy: { createdAt: "asc" },
+    orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
     take: 10,
     select: { id: true, ownerId: true },
   });
@@ -126,13 +147,51 @@ export async function claimNextTask(busyOwners: ReadonlySet<string>) {
     if (running > 0) continue;
     const claimed = await prisma.agentTask.updateMany({
       where: { id: candidate.id, status: "queued" },
-      data: { status: "running", startedAt: new Date() },
+      data: {
+        status: "running",
+        startedAt: new Date(),
+        leaseOwner: workerId ?? null,
+        attempts: { increment: 1 },
+      },
     });
     if (claimed.count === 1) {
       return prisma.agentTask.findUnique({ where: { id: candidate.id } });
     }
   }
   return null;
+}
+
+/**
+ * 多实例抢占（B4）：`FOR UPDATE SKIP LOCKED` 在事务里锁住一条候选再更新。
+ * `NOT EXISTS` 保证同一 owner 不会有两个任务并发（与单机忙集同一语义）。
+ * 锁在事务提交时释放，候选之外的 worker 直接跳到下一条，不互相等待。
+ */
+async function claimWithSkipLocked(workerId?: string) {
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT t.id FROM "AgentTask" t
+      WHERE t.status = 'queued'
+        AND NOT EXISTS (
+          SELECT 1 FROM "AgentTask" r
+          WHERE r."ownerId" = t."ownerId" AND r.status = 'running'
+        )
+      ORDER BY t.priority DESC, t."createdAt" ASC
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    `;
+    if (rows.length === 0) return null;
+    const id = rows[0].id;
+    await tx.agentTask.update({
+      where: { id },
+      data: {
+        status: "running",
+        startedAt: new Date(),
+        leaseOwner: workerId ?? null,
+        attempts: { increment: 1 },
+      },
+    });
+    return tx.agentTask.findUnique({ where: { id } });
+  });
 }
 
 /**
@@ -151,7 +210,7 @@ export async function requeueStaleTasks(now: number = Date.now()): Promise<numbe
     if (!isLeaseExpired(task.startedAt, budget, now)) continue;
     const done = await prisma.agentTask.updateMany({
       where: { id: task.id, status: "running" },
-      data: { status: "queued", startedAt: null },
+      data: { status: "queued", startedAt: null, leaseOwner: null },
     });
     if (done.count === 1) {
       requeued += 1;
@@ -193,12 +252,47 @@ export async function finishAgentTask(
   });
 }
 
-/** 失败终态：reason 截断落库（完整归因靠事件与日志）。 */
+/**
+ * 失败收场：reason 截断落库（完整归因靠事件与日志）。
+ *
+ * B4：瞬时故障（超时 / provider 抖动）在首次尝试时自动重排队一次——
+ * attempts 已在抢占时 +1，达到 MAX_ATTEMPTS 后不再重试，避免坏配置无限烧钱。
+ * 任务内容类失败（预算耗尽 / 缺工具 / 空转）不重试。
+ */
 export async function failAgentTask(
   taskId: string,
   reason: string,
   output?: TaskOutput,
 ): Promise<void> {
+  const row = await prisma.agentTask.findUnique({
+    where: { id: taskId },
+    select: { attempts: true, kind: true, status: true },
+  });
+  if (
+    row &&
+    row.status === "running" &&
+    row.attempts < MAX_ATTEMPTS &&
+    isRetriableFailure(reason)
+  ) {
+    const requeued = await prisma.agentTask.updateMany({
+      where: { id: taskId, status: "running" },
+      data: {
+        status: "queued",
+        startedAt: null,
+        leaseOwner: null,
+        error: reason.slice(0, 500),
+      },
+    });
+    if (requeued.count === 1) {
+      logEvent("agent.task.queued", {
+        taskId: taskId.slice(0, 8),
+        kind: row.kind,
+        reason: "retry",
+        attempt: row.attempts,
+      });
+      return;
+    }
+  }
   await prisma.agentTask.updateMany({
     where: { id: taskId, status: "running" },
     data: {

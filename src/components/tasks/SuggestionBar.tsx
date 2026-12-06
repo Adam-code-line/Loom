@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Lightbulb, Loader2 } from "lucide-react";
 
@@ -10,13 +11,21 @@ import { ArrowRight, Lightbulb, Loader2 } from "lucide-react";
  * 信号在**页面打开时现算**（RSC 侧，见 /tasks 页），这里只负责展示与
  * 一键触发——不做后台扫描器："到点了该做点什么"是打开任务台那一刻的
  * 判断，不是一张要维护的待办表。
+ *
+ * B4：信号层扩到"提案积压 / 未读评论"这类**不下发任务**的建议，
+ * 所以 kind 可空，改用 href 导航。
  */
 
 export interface TaskSuggestion {
-  kind: "inbox_triage" | "lint_audit" | "daily_brief" | "wiki_compile";
+  kind?: "inbox_triage" | "lint_audit" | "daily_brief" | "wiki_compile";
+  /** 不可下发任务时的跳转目标（任务台待签收 / 文档列表）。 */
+  href?: string;
   label: string;
   hint: string;
 }
+
+const CHIP_CLASS =
+  "group inline-flex items-center gap-1.5 rounded-full border border-foreground/12 bg-card px-3 py-1.5 text-2xs text-foreground transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60";
 
 export function SuggestionBar({ suggestions }: { suggestions: TaskSuggestion[] }) {
   const router = useRouter();
@@ -26,6 +35,7 @@ export function SuggestionBar({ suggestions }: { suggestions: TaskSuggestion[] }
   if (suggestions.length === 0) return null;
 
   async function run(suggestion: TaskSuggestion) {
+    if (!suggestion.kind) return;
     setBusy(suggestion.label);
     setError(null);
     try {
@@ -51,23 +61,45 @@ export function SuggestionBar({ suggestions }: { suggestions: TaskSuggestion[] }
         现在值得做
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
-        {suggestions.map((suggestion) => (
-          <button
-            key={suggestion.label}
-            type="button"
-            disabled={busy !== null}
-            onClick={() => void run(suggestion)}
-            title={suggestion.hint}
-            className="group inline-flex items-center gap-1.5 rounded-full border border-foreground/12 bg-card px-3 py-1.5 text-2xs text-foreground transition hover:border-brand/40 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {busy === suggestion.label ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <ArrowRight className="size-3 text-brand" />
-            )}
-            {suggestion.label}
-          </button>
-        ))}
+        {suggestions.map((suggestion) => {
+          if (suggestion.kind) {
+            return (
+              <button
+                key={suggestion.label}
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void run(suggestion)}
+                title={suggestion.hint}
+                className={CHIP_CLASS}
+              >
+                {busy === suggestion.label ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <ArrowRight className="size-3 text-brand" />
+                )}
+                {suggestion.label}
+              </button>
+            );
+          }
+          if (suggestion.href) {
+            return (
+              <Link
+                key={suggestion.label}
+                href={suggestion.href}
+                title={suggestion.hint}
+                className={CHIP_CLASS}
+              >
+                <ArrowRight className="size-3 text-brand" />
+                {suggestion.label}
+              </Link>
+            );
+          }
+          return (
+            <span key={suggestion.label} title={suggestion.hint} className={CHIP_CLASS}>
+              {suggestion.label}
+            </span>
+          );
+        })}
       </div>
       {error ? <p className="mt-2 text-2xs text-destructive">{error}</p> : null}
     </div>

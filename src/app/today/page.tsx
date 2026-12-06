@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, CalendarClock, CheckCircle2, Inbox } from "lucide-react";
+import { ArrowRight, CalendarClock, CheckCircle2, Inbox, MessageSquare } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
@@ -22,6 +22,7 @@ import {
   type NewDocPayload,
   type TagsPayload,
 } from "@/lib/agent/proposals";
+import { deriveSignals, lintAgeDays, loadAgentSignals } from "@/lib/agent/signals";
 
 /**
  * 「今天」登录后首页（docs/Agent编排优化建议.md §4.1，B1）。
@@ -35,7 +36,6 @@ import {
 export const dynamic = "force-dynamic";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const INBOX_SUGGEST_MIN = 5;
 const LINT_SUGGEST_DAYS = 7;
 const BRIEF_PENDING_LIMIT = 5;
 
@@ -52,27 +52,18 @@ export default async function TodayPage() {
   if (!user) redirect(`/login?next=${encodeURIComponent("/today")}`);
 
   const now = Date.now();
-  const [pendingRows, inboxCount, lastLint, briefDoc] = await Promise.all([
+  const [pendingRows, briefDoc, signals] = await Promise.all([
     prisma.agentProposal.findMany({
       where: { ownerId: user.id, status: "pending" },
       orderBy: { createdAt: "desc" },
       take: 50,
-    }),
-    prisma.document.count({ where: { ownerId: user.id, inbox: true } }),
-    prisma.agentTask.findFirst({
-      where: {
-        ownerId: user.id,
-        kind: "lint_audit",
-        status: { in: ["done", "awaiting_review"] },
-      },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
     }),
     prisma.document.findFirst({
       where: { ownerId: user.id, docKind: "brief" },
       orderBy: { updatedAt: "desc" },
       select: { id: true, title: true, summary: true, content: true, updatedAt: true },
     }),
+    loadAgentSignals(user.id),
   ]);
 
   // ── 今日简报：优先待签收的简报提案（刚跑完还没签），否则最近一份正式简报文档 ──
@@ -156,7 +147,8 @@ export default async function TodayPage() {
     };
   });
 
-  // ── 建议动作（与任务台同一口径的轻量信号）──
+  // ── 建议动作（B4：收件箱 / 提案积压 / 主题页过期 / 未读评论信号统一由
+  //    signals.ts 派生，与任务台同一口径）──
   const suggestions: TaskSuggestion[] = [];
   const briefIsToday =
     brief && !brief.pending
@@ -169,20 +161,19 @@ export default async function TodayPage() {
       hint: "汇总最近两天的变更、待签收提案与草稿，产出一篇《今日上下文》",
     });
   }
-  if (inboxCount >= INBOX_SUGGEST_MIN) {
+  for (const signal of deriveSignals(signals)) {
     suggestions.push({
-      kind: "inbox_triage",
-      label: `收件箱积了 ${inboxCount} 份草稿`,
-      hint: "让 Agent 为草稿建议标签与目录，产出提案等你签收",
+      kind: signal.action,
+      href: signal.href,
+      label: signal.label,
+      hint: signal.hint,
     });
   }
-  const lintAgeDays = lastLint
-    ? Math.floor((now - lastLint.createdAt.getTime()) / DAY_MS)
-    : null;
-  if (lintAgeDays === null || lintAgeDays > LINT_SUGGEST_DAYS) {
+  const lintAge = lintAgeDays(signals, now);
+  if (lintAge === null || lintAge > LINT_SUGGEST_DAYS) {
     suggestions.push({
       kind: "lint_audit",
-      label: lintAgeDays === null ? "还没有跑过体检" : `距上次体检已 ${lintAgeDays} 天`,
+      label: lintAge === null ? "还没有跑过体检" : `距上次体检已 ${lintAge} 天`,
       hint: "六类规则全库扫描，产出体检报告与修复提案",
     });
   }
@@ -194,7 +185,9 @@ export default async function TodayPage() {
         title="今天"
         titleExtra={
           <span className="shrink-0 text-xs text-muted-foreground">
-            {pendingRows.length > 0 ? `${pendingRows.length} 条待签收` : "全部已处理"}
+            {signals.pendingProposals > 0
+              ? `${signals.pendingProposals} 条待签收`
+              : "全部已处理"}
           </span>
         }
         actions={
@@ -319,9 +312,11 @@ export default async function TodayPage() {
                 <Inbox className="size-3.5" />
                 收件箱草稿
               </p>
-              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">{inboxCount}</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
+                {signals.inboxCount}
+              </p>
               <p className="mt-0.5 text-3xs text-muted-foreground/70">
-                {inboxCount > 0 ? "可交给收件箱整理" : "暂无草稿"}
+                {signals.inboxCount > 0 ? "可交给收件箱整理" : "暂无草稿"}
               </p>
             </div>
             <div className="rounded-xl border border-foreground/10 bg-card px-3 py-3">
@@ -330,9 +325,21 @@ export default async function TodayPage() {
                 待签收提案
               </p>
               <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                {pendingRows.length}
+                {signals.pendingProposals}
               </p>
               <p className="mt-0.5 text-3xs text-muted-foreground/70">签收后才写进文档库</p>
+            </div>
+            <div className="rounded-xl border border-foreground/10 bg-card px-3 py-3">
+              <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
+                <MessageSquare className="size-3.5" />
+                未读评论
+              </p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
+                {signals.unreadComments}
+              </p>
+              <p className="mt-0.5 text-3xs text-muted-foreground/70">
+                {signals.unreadComments > 0 ? "共享文档里有新讨论" : "没有新评论"}
+              </p>
             </div>
           </aside>
         </div>

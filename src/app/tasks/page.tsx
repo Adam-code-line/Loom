@@ -33,6 +33,7 @@ import {
   type MergePayload,
   type NewDocPayload,
 } from "@/lib/agent/proposals";
+import { deriveSignals, lintAgeDays, loadAgentSignals } from "@/lib/agent/signals";
 import { toPendingProposalView } from "@/lib/agent/views";
 
 /**
@@ -50,7 +51,6 @@ export const dynamic = "force-dynamic";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
-const INBOX_SUGGEST_MIN = 5;
 const SHELL_TOPIC_SUGGEST_MIN = 3;
 /** 完整 diff 的行数上限：超过才标 truncated（正常提案远小于此）。 */
 const MAX_DIFF_LINES = 2000;
@@ -91,11 +91,10 @@ export default async function TasksPage() {
   const [
     pendingRows,
     tasks,
-    inboxCount,
+    signals,
     folderRows,
     reviewedWeek,
     pendingByTask,
-    lastLint,
     shellTopics,
     compileDocs,
     staleRows,
@@ -112,7 +111,8 @@ export default async function TasksPage() {
         orderBy: { createdAt: "desc" },
         take: 30,
       }),
-      prisma.document.count({ where: { ownerId: user.id, inbox: true } }),
+      // 信号层（B4）：收件箱 / 提案积压 / 主题页过期 / 未读评论，与 /today 同一口径。
+      loadAgentSignals(user.id),
       prisma.folder.findMany({
         where: { ownerId: user.id },
         select: { id: true, name: true, parentId: true, order: true },
@@ -127,17 +127,7 @@ export default async function TasksPage() {
         where: { ownerId: user.id, status: "pending" },
         _count: { _all: true },
       }),
-      // 建议条信号②：上次体检（跑完产提案的都算）。
-      prisma.agentTask.findFirst({
-        where: {
-          ownerId: user.id,
-          kind: "lint_audit",
-          status: { in: ["done", "awaiting_review"] },
-        },
-        orderBy: { createdAt: "desc" },
-        select: { createdAt: true },
-      }),
-      // 建议条信号③：空壳主题页（synthesis 且来源 ≤1）——sourceDocIds 是 JSON
+      // 空壳主题页（synthesis 且来源 ≤1）——sourceDocIds 是 JSON
       // 字符串列，SQL 里没法数元素，取候选集后在 JS 里过滤（封顶 500）。
       // tags 同时服务信号④（哪些簇已被主题页覆盖）。
       prisma.document.findMany({
@@ -200,23 +190,6 @@ export default async function TasksPage() {
     : [];
   const docById = new Map(targetDocs.map((doc) => [doc.id, doc]));
   const docTitleById = new Map(targetDocs.map((doc) => [doc.id, doc.title]));
-
-  // 主题页增量维护（B3）：来源文档比主题页新 → 建议重新编译（复用 semantics 的时间戳思路）。
-  const synthSourceIds = [
-    ...new Set(shellTopics.flatMap((doc) => parseStringArray(doc.sourceDocIds))),
-  ];
-  const synthSources = synthSourceIds.length
-    ? await prisma.document.findMany({
-        where: { id: { in: synthSourceIds }, ownerId: user.id },
-        select: { id: true, updatedAt: true },
-      })
-    : [];
-  const sourceUpdatedAt = new Map(synthSources.map((doc) => [doc.id, doc.updatedAt.getTime()]));
-  const staleSynthesisCount = shellTopics.filter((doc) =>
-    parseStringArray(doc.sourceDocIds).some(
-      (sourceId) => (sourceUpdatedAt.get(sourceId) ?? 0) > doc.updatedAt.getTime(),
-    ),
-  ).length;
 
   // 提案行的任务语境（任务可能已不在最近 30 条里，单独查一次）。
   const proposalTaskIds = [...new Set(pendingRows.map((row) => row.taskId))];
@@ -309,22 +282,22 @@ export default async function TasksPage() {
       ? Math.round(finishedTasks.reduce((sum, task) => sum + task.ms, 0) / finishedTasks.length)
       : null;
 
-  // 建议条（方案 §11，A3 + A4 补的供给侧信号）：四个信号现算，不在后台维护待办表。
+  // 建议条（方案 §11，A3/A4）：信号层（B4）统一派生收件箱 / 提案积压 /
+  // 主题页过期 / 未读评论；页面特有的空壳主题与可编译簇另行补充。
   const suggestions: TaskSuggestion[] = [];
-  if (inboxCount >= INBOX_SUGGEST_MIN) {
+  for (const signal of deriveSignals(signals)) {
     suggestions.push({
-      kind: "inbox_triage",
-      label: `收件箱积了 ${inboxCount} 份草稿`,
-      hint: "让 Agent 为草稿建议标签与目录，产出提案等你签收",
+      kind: signal.action,
+      href: signal.href,
+      label: signal.label,
+      hint: signal.hint,
     });
   }
-  const lintAgeDays = lastLint
-    ? Math.floor((Date.now() - lastLint.createdAt.getTime()) / (24 * 60 * 60 * 1000))
-    : null;
-  if (lintAgeDays === null || lintAgeDays > 7) {
+  const lintAge = lintAgeDays(signals);
+  if (lintAge === null || lintAge > 7) {
     suggestions.push({
       kind: "lint_audit",
-      label: lintAgeDays === null ? "还没有跑过体检" : `距上次体检已 ${lintAgeDays} 天`,
+      label: lintAge === null ? "还没有跑过体检" : `距上次体检已 ${lintAge} 天`,
       hint: "六类规则全库扫描，产出体检报告与修复提案",
     });
   }
@@ -360,14 +333,6 @@ export default async function TasksPage() {
       hint: `「${top.tag}」等簇同标签 ≥3 篇且还没有主题页——编译后检索优先命中编译知识，不依赖流量`,
     });
   }
-  // 主题页增量维护（B3）：来源有更新，主题页就"过期"了——建议增量重编译。
-  if (staleSynthesisCount > 0) {
-    suggestions.push({
-      kind: "wiki_compile",
-      label: `${staleSynthesisCount} 个主题页已过期`,
-      hint: "来源文档有更新——重新编译会把最新结论并入主题页，保留人工内容",
-    });
-  }
 
   return (
     <AppShell>
@@ -389,8 +354,8 @@ export default async function TasksPage() {
           <StatCard label="待签收提案" value={String(pendingViews.length)} hint="签收后才落库" />
           <StatCard
             label="收件箱草稿"
-            value={String(inboxCount)}
-            hint={inboxCount > 0 ? "可交给收件箱整理" : "暂无草稿"}
+            value={String(signals.inboxCount)}
+            hint={signals.inboxCount > 0 ? "可交给收件箱整理" : "暂无草稿"}
           />
           <StatCard
             label="本周签收率"
@@ -411,7 +376,7 @@ export default async function TasksPage() {
         ) : null}
 
         <div className="mt-6">
-          <TaskComposer inboxCount={inboxCount} />
+          <TaskComposer inboxCount={signals.inboxCount} />
         </div>
 
         {/* 任务优先（B2）：先看"Agent 在干什么 / 干过什么"，再看产出。 */}

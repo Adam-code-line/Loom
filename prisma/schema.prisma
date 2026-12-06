@@ -659,6 +659,12 @@ model AgentTask {
   /// 结果摘要与统计：{ summary, stats: { steps, tokens, ms } } 的 JSON
   output      String   @default("{}")
   error       String?
+  /// 尝试次数（含首次；B4）。抢占时 +1；瞬时故障失败后最多自动重排队一次。
+  attempts    Int      @default(0)
+  /// 调度优先级（越大越先跑；B4）。简报 > 常规 > 编译。
+  priority    Int      @default(0)
+  /// 抢占该任务的 worker 标识（B4，多实例诊断用；单机为进程级 id）。
+  leaseOwner  String?
   startedAt   DateTime?
   finishedAt  DateTime?
   createdAt   DateTime @default(now())

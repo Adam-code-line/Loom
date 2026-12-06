@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import type { ChatMessage, ToolCallRequest, ToolDefinition } from "@/lib/extensions/types";
 
 import { precompute } from "./precompute";
+import { createAgentProposal } from "./proposals";
 import { buildTaskMessages } from "./prompts";
 import { failAgentTask, finishAgentTask, updateTaskProgress } from "./queue";
 import { buildAgentTools, type AgentRunState } from "./tools";
@@ -131,10 +132,6 @@ async function execute(
     await fail("model_missing");
     return;
   }
-  if (model.supportsTools !== true) {
-    await fail("model_no_tools");
-    return;
-  }
 
   const precomputed = await precompute(task.ownerId, scope, kind, budget);
   logEvent("agent.task.started", {
@@ -143,6 +140,54 @@ async function execute(
     docs: precomputed.docs,
     steps0: budget.maxSteps,
   });
+
+  /**
+   * 确定性流水线（B4）：模型不支持工具时，lint_audit / daily_brief 的
+   * 报告骨架已经由 precompute 生成——直接落成 new_doc 提案，不强行失败。
+   * 其余 kind 没有确定性产物，照旧报 model_no_tools（不假装完成）。
+   */
+  if (model.supportsTools !== true) {
+    if (!precomputed.report) {
+      await fail("model_no_tools");
+      return;
+    }
+    const report = precomputed.report;
+    try {
+      await createAgentProposal({
+        taskId: task.id,
+        ownerId: task.ownerId,
+        kind: "new_doc",
+        payload: {
+          title: report.title,
+          content: report.content,
+          tags: report.tags,
+          docKind: report.docKind,
+          sourceDocIds: report.sourceDocIds,
+        },
+        rationale: report.rationale,
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      await fail(`proposal_error: ${message.slice(0, 120)}`);
+      return;
+    }
+    const ms = Date.now() - startedAt;
+    await finishAgentTask(task.id, "awaiting_review", {
+      summary: `模型不支持工具，已按确定性骨架生成《${report.title}》，等待签收。`,
+      proposals: 1,
+      stats: { ...stats, ms },
+    });
+    logEvent("agent.task.finished", {
+      taskId: task.id.slice(0, 8),
+      kind,
+      proposals: 1,
+      steps: 0,
+      tokens: 0,
+      ms,
+      deterministic: true,
+    });
+    return;
+  }
 
   const state: AgentRunState = {};
   const tools = buildAgentTools({ id: task.id, ownerId: task.ownerId, kind }, state);

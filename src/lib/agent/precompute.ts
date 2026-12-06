@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { lintWiki } from "@/lib/wiki/lint";
-import type { LintDocInput } from "@/lib/wiki/lint";
+import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
 
 import { clusterByTags, type ClusterDoc } from "./clusters";
 import { scopeFilters } from "./scope";
@@ -24,6 +24,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface PrecomputeResult {
   docs: number;
   text: string;
+  /**
+   * 确定性报告骨架（B4）。lint_audit / daily_brief 由代码直接生成完整报告，
+   * LLM 只需在骨架上补总评与建议——没有工具能力的模型也能产出可用提案。
+   */
+  report?: DeterministicReport;
+}
+
+/** 报告骨架：可直接落成一条 new_doc 提案的结构化产物。 */
+export interface DeterministicReport {
+  title: string;
+  content: string;
+  tags: string[];
+  docKind: string;
+  sourceDocIds: string[];
+  rationale: string;
 }
 
 export async function precompute(
@@ -166,33 +181,17 @@ export async function precompute(
       docEmbedding: parseEmbedding(d.docEmbedding),
     }));
     const report = lintWiki(inputs, existingIds);
-    const count = (kindOf: string): number =>
-      report.issues.filter((i) => i.kind === kindOf).length;
-
+    // 确定性流水线（B4）：报告骨架在这里生成，模型只补总评与建议；
+    // 无工具模型则直接整份采用（runner 的 deterministic 分支）。
+    const deterministic = buildLintReport(report, currentDateLabel());
     const lines: string[] = [
-      `【体检问题清单】检查 ${report.checked} 篇（有写权限的文档），问题 ${report.issues.length} 项`,
-      `计数：孤儿 ${count("orphan")} ｜ 语义缺失 ${count("semantic")} ｜ 引用失效 ${count(
-        "dangling_source",
-      )} ｜ 幽灵双链 ${count("ghost_link")} ｜ 空壳主题 ${count("empty_topic")} ｜ 重复主题 ${count(
-        "duplicate_topic",
-      )}`,
+      `【体检报告骨架】检查 ${report.checked} 篇（有写权限的文档），问题 ${report.issues.length} 项`,
+      "（骨架由服务端确定性生成——统计与问题清单可直接采用；你补一句话总评与「建议下一步」，再用 propose_new_doc 落成《体检报告》。）",
+      "",
+      deterministic.content,
     ];
-    if (report.issues.length === 0) {
-      lines.push("没有问题。按提示词如实写「本次体检未发现问题」，不要编造问题。");
-    } else {
-      const SHOWN_LIMIT = 80;
-      const shown = report.issues.slice(0, SHOWN_LIMIT);
-      for (const issue of shown) {
-        lines.push(`[${issue.kind}] ${issue.docId}《${issue.title}》：${issue.reasons.join("；")}`);
-      }
-      if (report.issues.length > shown.length) {
-        lines.push(
-          `（另有 ${report.issues.length - shown.length} 项未列出——报告里注明"仅列前 ${SHOWN_LIMIT} 项"）`,
-        );
-      }
-    }
     lines.push("", ...folderLines(folderRows));
-    return { docs: docs.length, text: lines.join("\n") };
+    return { docs: docs.length, text: lines.join("\n"), report: deterministic };
   }
 
   if (kind === "daily_brief") {
@@ -235,52 +234,25 @@ export async function precompute(
     const pendingTotal = pendingByKind.reduce((sum, row) => sum + row._count._all, 0);
     // 日期由服务端注入：模型不知道"今天"是哪天，不注入就会把标题日期写错
     // （A3 冒烟实测：空库日模型把标题写成了昨天）。
-    const now = new Date();
-    const todayLabel = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-      now.getDate(),
-    ).padStart(2, "0")}`;
+    const todayLabel = currentDateLabel();
+    // 确定性流水线（B4）：简报骨架（含空态）在这里生成；LLM 只补总评与建议。
+    const deterministic = buildBriefReport({
+      date: todayLabel,
+      sinceDays,
+      changedDocs,
+      pendingTotal,
+      inboxCount,
+      conversations,
+    });
     const lines: string[] = [
-      `【今日简报素材】今天：${todayLabel}（标题日期就用它）；窗口：近 ${sinceDays} 天（自 ${since
+      `【今日简报骨架】今天：${todayLabel}（标题日期就用它）；窗口：近 ${sinceDays} 天（自 ${since
         .toISOString()
         .slice(0, 10)} 起）`,
-    ];
-    if (changedDocs.length === 0) {
-      lines.push(
-        "变更文档：0 篇——素材为空时正文如实写「今天没有新的上下文」，不要编造任何文档或问题。",
-      );
-    } else {
-      lines.push(
-        `变更文档：${changedDocs.length} 篇（按最近更新）`,
-        "docId | 标题 | 更新时间 | 类型 | 人工标签 | AI 标签 | 摘要",
-        ...changedDocs.map((d) => {
-          const tags = parseTags(d.tags).join(",") || "—";
-          const aiTags = parseTags(d.aiTags).join(",") || "—";
-          const summary = d.summary
-            ? d.summary.replace(/\s+/g, " ").slice(0, 120)
-            : "（暂无摘要）";
-          return `${d.id} | ${d.title} | ${d.updatedAt.toISOString().slice(0, 10)} | ${
-            d.docKind || "未分类"
-          }${d.inbox ? "（草稿）" : ""} | ${tags} | ${aiTags} | ${summary}`;
-        }),
-      );
-    }
-    lines.push(
+      "（骨架由服务端确定性生成——变更与待办清单可直接采用；你补总评与建议，再用 propose_new_doc 落成《今日上下文》。）",
       "",
-      pendingTotal === 0
-        ? "待签收提案：0 条"
-        : `待签收提案：${pendingTotal} 条（${pendingByKind
-            .map((row) => `${row.kind}=${row._count._all}`)
-            .join(" ")}）`,
-      `收件箱草稿：${inboxCount} 篇`,
-    );
-    if (conversations.length > 0) {
-      lines.push(
-        `最近对话：${conversations
-          .map((c) => `《${c.title}》（${c.updatedAt.toISOString().slice(0, 10)}）`)
-          .join(" / ")}`,
-      );
-    }
-    return { docs: changedDocs.length, text: lines.join("\n") };
+      deterministic.content,
+    ];
+    return { docs: changedDocs.length, text: lines.join("\n"), report: deterministic };
   }
 
   if (kind === "wiki_compile") {
@@ -372,6 +344,172 @@ export async function precompute(
   if (scope.tag) lines.push(`作用域标签：${scope.tag}`);
   if (scope.folderId) lines.push(`作用域目录：${scope.folderId}`);
   return { docs: total, text: lines.join("\n") };
+}
+
+/** 本地日期标签（服务端时区；报告标题用）。 */
+function currentDateLabel(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+    now.getDate(),
+  ).padStart(2, "0")}`;
+}
+
+const LINT_KIND_LABELS: Record<string, string> = {
+  orphan: "孤儿文档",
+  semantic: "语义缺失",
+  dangling_source: "引用失效",
+  ghost_link: "幽灵双链",
+  empty_topic: "空壳主题页",
+  duplicate_topic: "重复主题页",
+};
+
+/**
+ * 体检报告骨架（B4）：六类问题的统计表 + 按类型分组的问题清单。
+ * 纯确定性，不花 token；无工具模型直接采用，有工具模型在此基础上补总评/建议。
+ */
+function buildLintReport(report: LintReport, date: string): DeterministicReport {
+  const kinds = Object.keys(LINT_KIND_LABELS);
+  const countOf = (kind: string): number =>
+    report.issues.filter((issue) => issue.kind === kind).length;
+  const lines: string[] = [
+    `# 体检报告 ${date}`,
+    "",
+    `一句话总评：本次体检检查 ${report.checked} 篇文档，发现 ${report.issues.length} 项问题。`,
+    "",
+    "## 统计",
+    "",
+    "| 问题类型 | 数量 |",
+    "| --- | --- |",
+    ...kinds.map((kind) => `| ${LINT_KIND_LABELS[kind]} | ${countOf(kind)} |`),
+    "",
+  ];
+  if (report.issues.length === 0) {
+    lines.push("## 问题清单", "", "本次体检未发现问题。");
+  } else {
+    lines.push("## 问题清单", "");
+    // 总条数封顶 80（与旧素材同一上限），避免报告骨架把任务预算烧在清单上。
+    const SHOWN_LIMIT = 80;
+    let shown = 0;
+    for (const kind of kinds) {
+      const list = report.issues.filter((issue) => issue.kind === kind);
+      if (list.length === 0) continue;
+      lines.push(`### ${LINT_KIND_LABELS[kind]}（${list.length}）`, "");
+      const remaining = SHOWN_LIMIT - shown;
+      if (remaining <= 0) {
+        lines.push(`- …本类其余 ${list.length} 项未列出`);
+        lines.push("");
+        continue;
+      }
+      const take = list.slice(0, remaining);
+      for (const issue of take) {
+        lines.push(`- 《${issue.title}》（${issue.docId}）：${issue.reasons.join("；")}`);
+      }
+      shown += take.length;
+      if (list.length > take.length) {
+        lines.push(`- …另有 ${list.length - take.length} 项未列出`);
+      }
+      lines.push("");
+    }
+  }
+  lines.push(
+    "## 建议下一步",
+    "",
+    "- 先处理引用失效与幽灵双链：断链会影响检索与导航。",
+    "- 语义过期不归 Agent 修，重新生成即可。",
+    "- 其余问题可按问题类型分批处理。",
+  );
+  return {
+    title: `体检报告 ${date}`,
+    content: lines.join("\n"),
+    tags: ["体检"],
+    docKind: "analysis",
+    sourceDocIds: [...new Set(report.issues.map((issue) => issue.docId))].slice(0, 20),
+    rationale: "服务端确定性生成的体检报告骨架（统计与问题清单已就绪）",
+  };
+}
+
+interface BriefChangedDoc {
+  id: string;
+  title: string;
+  summary: string | null;
+  updatedAt: Date;
+}
+
+interface BriefConversation {
+  title: string;
+  updatedAt: Date;
+}
+
+/**
+ * 每日简报骨架（B4）：变更清单 / 待决问题 / 建议动作 / 相关文档。
+ * 空态也由代码写死（"今天没有新的上下文"），模型只补总评与建议。
+ */
+function buildBriefReport(input: {
+  date: string;
+  sinceDays: number;
+  changedDocs: readonly BriefChangedDoc[];
+  pendingTotal: number;
+  inboxCount: number;
+  conversations: readonly BriefConversation[];
+}): DeterministicReport {
+  const { date, sinceDays, changedDocs, pendingTotal, inboxCount, conversations } = input;
+  const lines: string[] = [`# 今日上下文 ${date}`, ""];
+  const empty = changedDocs.length === 0 && pendingTotal === 0 && inboxCount === 0;
+  if (empty) {
+    lines.push(
+      `今天没有新的上下文：近 ${sinceDays} 天没有文档变更，也没有待签收提案或收件箱草稿。`,
+    );
+  } else {
+    lines.push("## 今天值得关注", "");
+    if (changedDocs.length === 0) {
+      lines.push(`- 近 ${sinceDays} 天没有文档变更。`);
+    } else {
+      for (const doc of changedDocs.slice(0, 10)) {
+        const summary = doc.summary
+          ? doc.summary.replace(/\s+/g, " ").slice(0, 100)
+          : "（暂无摘要）";
+        lines.push(`- 《${doc.title}》（${doc.id}）：${summary}`);
+      }
+    }
+
+    lines.push("", "## 待决问题", "");
+    const pendingItems: string[] = [];
+    if (pendingTotal > 0) pendingItems.push(`${pendingTotal} 条 Agent 提案待签收。`);
+    if (inboxCount > 0) pendingItems.push(`收件箱还有 ${inboxCount} 篇草稿待整理。`);
+    if (pendingItems.length === 0) {
+      lines.push("- 暂无待决问题。");
+    } else {
+      for (const item of pendingItems) lines.push(`- ${item}`);
+    }
+
+    lines.push("", "## 建议动作", "");
+    const actions: string[] = [];
+    if (pendingTotal > 0) actions.push("去任务台签收提案（签收后才写进文档库）");
+    if (inboxCount > 0) actions.push("交给收件箱整理，为草稿建议标签与目录");
+    if (changedDocs.length > 0) actions.push("挑一篇变更文档精读，确认最新结论");
+    if (actions.length === 0) actions.push("保持现状，今天没有必须处理的项");
+    for (const action of actions.slice(0, 3)) lines.push(`- ${action}`);
+
+    lines.push("", "## 相关文档", "");
+    if (changedDocs.length === 0) {
+      lines.push("- 近窗口内没有变更文档。");
+    } else {
+      for (const doc of changedDocs.slice(0, 10)) lines.push(`- 《${doc.title}》（${doc.id}）`);
+    }
+  }
+  if (conversations.length > 0) {
+    lines.push("", "## 最近对话", "");
+    for (const conv of conversations) {
+      lines.push(`- 《${conv.title}》（${conv.updatedAt.toISOString().slice(0, 10)}）`);
+    }
+  }
+  return {
+    title: `今日上下文 ${date}`,
+    content: lines.join("\n"),
+    tags: ["简报"],
+    docKind: "brief",
+    sourceDocIds: [...new Set(changedDocs.map((doc) => doc.id))].slice(0, 20),
+    rationale: "服务端确定性生成的每日简报骨架（变更与待办已就绪）",
+  };
 }
 
 /** 目录清单（propose_move 的 folderId 只能从这里选；多条预计算路径共用）。 */

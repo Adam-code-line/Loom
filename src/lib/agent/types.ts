@@ -173,6 +173,17 @@ export function parseBudget(raw: string | null | undefined, kind: TaskKind): Tas
 /** 租约余量：任务超时之后，再等这么久才把"占着 running 的行"收回重排。 */
 export const LEASE_MARGIN_MS = 2 * 60_000;
 
+/** 最大尝试次数（含首次；B4）。瞬时故障失败后自动重排队一次，第二次失败即终态。 */
+export const MAX_ATTEMPTS = 2;
+
+/**
+ * 是否值得自动重试（B4）：只对基础设施抖动（超时 / provider 报错）重试，
+ * 任务内容类失败（预算耗尽、缺工具、空转）重跑也是同样结果，不重试。
+ */
+export function isRetriableFailure(reason: string): boolean {
+  return reason === "timeout" || reason.startsWith("provider_error");
+}
+
 /**
  * running 行的租约是否过期（worker 崩溃 / 被杀后回收的依据）。
  * startedAt 缺失视为过期（脏行收回，宁可重跑一次）。

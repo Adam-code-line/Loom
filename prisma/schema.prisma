@@ -205,6 +205,8 @@ model Message {
   /// 图片附件，JSON 字符串数组：[{ mimeType, dataUrl }]。用户贴图 / 画板「发给 AI」的 PNG 走这里。
   /// 与 content 分离存储：content 始终是纯文本原文，provider 组装请求时才合成多模态数组。
   attachments    String?
+  /// 附加状态（B2）：{ task?: { id, kind, label, goal } }。正文仍是唯一事实来源。
+  meta           String?
   inputTokens    Int?
   outputTokens   Int?
   done           Boolean      @default(true)

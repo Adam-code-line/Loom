@@ -33,7 +33,8 @@ import {
   type MergePayload,
   type NewDocPayload,
 } from "@/lib/agent/proposals";
-import { deriveSignals, lintAgeDays, loadAgentSignals } from "@/lib/agent/signals";
+import { deriveSignals, lintAgeDays } from "@/lib/agent/signals";
+import { loadWorkOverview, summarizeInboxDoc } from "@/lib/agent/work-overview";
 import { toPendingProposalView } from "@/lib/agent/views";
 
 /**
@@ -89,30 +90,22 @@ export default async function TasksPage() {
   }
 
   const [
-    pendingRows,
+    overview,
     tasks,
-    signals,
     folderRows,
     reviewedWeek,
-    pendingByTask,
     shellTopics,
     compileDocs,
-    staleRows,
     reviewedMonth,
     editedAccepted,
   ] = await Promise.all([
-      prisma.agentProposal.findMany({
-        where: { ownerId: user.id, status: "pending" },
-        orderBy: { createdAt: "asc" },
-        take: 100,
-      }),
+      // 待处理统一读模型（B2）：提案 / 草稿 / 失效 / 任务与信号一次查齐。
+      loadWorkOverview(user.id),
       prisma.agentTask.findMany({
         where: { ownerId: user.id },
         orderBy: { createdAt: "desc" },
         take: 30,
       }),
-      // 信号层（B4）：收件箱 / 提案积压 / 主题页过期 / 未读评论，与 /today 同一口径。
-      loadAgentSignals(user.id),
       prisma.folder.findMany({
         where: { ownerId: user.id },
         select: { id: true, name: true, parentId: true, order: true },
@@ -120,11 +113,6 @@ export default async function TasksPage() {
       prisma.agentProposal.groupBy({
         by: ["status"],
         where: { ownerId: user.id, reviewedAt: { gte: new Date(Date.now() - WEEK_MS) } },
-        _count: { _all: true },
-      }),
-      prisma.agentProposal.groupBy({
-        by: ["taskId"],
-        where: { ownerId: user.id, status: "pending" },
         _count: { _all: true },
       }),
       // 空壳主题页（synthesis 且来源 ≤1）——sourceDocIds 是 JSON
@@ -142,12 +130,6 @@ export default async function TasksPage() {
         select: { id: true, title: true, tags: true, aiTags: true, updatedAt: true },
         take: 500,
       }),
-      // 失效 / 被取代的提案（B2）：给"重跑 / 清理"两个出口。
-      prisma.agentProposal.findMany({
-        where: { ownerId: user.id, status: { in: ["stale", "superseded"] } },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-      }),
       // 质量指标（B2）：近 30 天签收结构。
       prisma.agentProposal.groupBy({
         by: ["status"],
@@ -163,6 +145,10 @@ export default async function TasksPage() {
         },
       }),
     ]);
+
+  const pendingRows = overview.pendingProposals;
+  const staleRows = overview.staleProposals;
+  const signals = overview.signals;
 
   // 目标文档标题：只查**当前仍可见**的（提案生成后被撤权的，标题也不该再露出来）。
   // content 给 edit 提案算 diff（典型待签收是几十条，正文只在需要时拼片段）。
@@ -220,9 +206,12 @@ export default async function TasksPage() {
     }),
   );
 
-  const pendingCountByTask = new Map(
-    pendingByTask.map((group) => [group.taskId, group._count._all]),
-  );
+  // 每个任务名下还有多少待签收：由统一读模型的提案行直接聚合，
+  // 不再单独跑一次 groupBy。
+  const pendingCountByTask = new Map<string, number>();
+  for (const row of pendingRows) {
+    pendingCountByTask.set(row.taskId, (pendingCountByTask.get(row.taskId) ?? 0) + 1);
+  }
 
   const taskViews: TaskView[] = tasks.map((task) => {
     const budget = parseBudget(task.budget, task.kind as TaskKind);
@@ -265,6 +254,10 @@ export default async function TasksPage() {
       timeLabel: formatRelativeTime(row.createdAt.getTime()),
     };
   });
+
+  // AI 整理草稿（对话 / wiki_upsert 的直接产物）：与提案同页分组，不再让用户
+  // 在收件箱与任务台之间猜"该去哪确认"（D2）。
+  const inboxItems = overview.inboxDocs.map(summarizeInboxDoc);
 
   // ── 质量指标（B2）：近 30 天接受率 / 失效率 / 接受时被编辑比例 ──
   const monthTotal = reviewedMonth.reduce((sum, row) => sum + row._count._all, 0);
@@ -401,13 +394,70 @@ export default async function TasksPage() {
         </section>
 
         <section id="review" className="mt-10">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">待签收</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">待处理</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            AI 的整理结果先落成提案，你点了接受才写进文档库——Agent 永远不直接改定稿。
-            new_doc / edit_doc 可以先改标题与正文再签收。
+            AI 产出的两种中间态都收在这里：对话里的轻整理进草稿，后台任务产提案。
+            草稿由你确认转正，提案由你签收落库——Agent 永远不直接改定稿。
           </p>
-          <div className="mt-4">
-            <ProposalReview proposals={pendingViews} />
+
+          {/* AI 整理草稿（D2）：先列对话直接产出的草稿，再去签收提案。 */}
+          <div className="mt-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-semibold tracking-tight text-foreground">AI 整理草稿</h3>
+              <span className="text-3xs text-muted-foreground">
+                {overview.counts.inbox} 份待确认
+              </span>
+            </div>
+            {inboxItems.length === 0 ? (
+              <p className="mt-3 rounded-xl border border-dashed border-foreground/15 px-3 py-5 text-center text-xs text-muted-foreground">
+                没有待确认的草稿。对话里说「整理成主题页」会先生成草稿。
+              </p>
+            ) : (
+              <ul className="mt-3 grid gap-2 md:grid-cols-2">
+                {inboxItems.map((item) => (
+                  <li
+                    key={item.id}
+                    className="rounded-xl border border-foreground/10 bg-card px-3 py-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Link
+                        href={item.href}
+                        className="truncate text-xs font-medium text-foreground hover:underline"
+                      >
+                        {item.title}
+                      </Link>
+                      <span className="shrink-0 rounded border border-foreground/12 px-1.5 py-0.5 text-3xs text-muted-foreground">
+                        {item.kindLabel}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
+                      {item.detail}
+                    </p>
+                    <div className="mt-1 flex items-center gap-2 text-3xs text-muted-foreground/70">
+                      <span>{item.timeLabel}</span>
+                      <Link href={item.href} className="text-brand hover:underline">
+                        去文档确认
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="mt-8">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-semibold tracking-tight text-foreground">待签收提案</h3>
+              <span className="text-3xs text-muted-foreground">
+                {overview.counts.pendingProposals} 条
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              后台任务的变更建议。new_doc / edit_doc 可以先改标题与正文再签收。
+            </p>
+            <div className="mt-4">
+              <ProposalReview proposals={pendingViews} />
+            </div>
           </div>
         </section>
 

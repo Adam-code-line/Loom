@@ -90,7 +90,9 @@ export function useConversationSync(options: {
   const signature = messages
     .map((m) => {
       const imageTail = (m.images ?? []).map((img) => img.dataUrl.slice(-64)).join("");
-      return `${m.id}:${m.content.length}:${hashText(m.content)}:${m.images?.length ?? 0}:${hashText(imageTail)}`;
+      // 任务卡是附加状态：只派发、没有正文变化时也要触发保存（B2）。
+      const taskTail = m.task ? `task:${m.task.id}:${m.task.kind}` : "";
+      return `${m.id}:${m.content.length}:${hashText(m.content)}:${m.images?.length ?? 0}:${hashText(imageTail)}:${taskTail}`;
     })
     .join("|");
   /** 最新签名的 ref：保存完成后要拿它比对"期间内容是否又变了"，闭包里的已过期。 */

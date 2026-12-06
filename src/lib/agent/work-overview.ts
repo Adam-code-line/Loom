@@ -1,0 +1,223 @@
+import { prisma } from "@/lib/db";
+import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
+
+import {
+  parseProposalPayload,
+  type EditPayload,
+  type LinkSuggestionsPayload,
+  type MovePayload,
+  type NewDocPayload,
+  type TagsPayload,
+} from "./proposals";
+import { loadAgentSignals, type SignalSnapshot } from "./signals";
+import { PROPOSAL_KIND_LABELS, type ProposalKind } from "./types";
+
+/**
+ * 统一「待处理」读模型（docs/对话与Agent边界收敛方案.md D2/B2）。
+ *
+ * 之前 `/today` 与 `/tasks` 各自查一遍待签收、失效、信号，口径靠人工对齐。
+ * 这里把四类**待处理**一次查齐：
+ *   - AI 整理草稿（inbox=true）
+ *   - 待签收提案（pending）
+ *   - 失效 / 被取代提案（stale / superseded）
+ *   - 进行中的任务（queued / running / awaiting_review）
+ *
+ * 只做读取与视图映射，不写库；页面仍然各自决定怎么展示。
+ * 纯映射函数（summarizeProposal / summarizeInboxDoc）不碰 prisma，verify 可直测。
+ */
+
+export interface WorkInboxDoc {
+  id: string;
+  title: string;
+  summary: string | null;
+  updatedAt: Date;
+  docKind: string | null;
+}
+
+export interface WorkProposal {
+  id: string;
+  taskId: string;
+  kind: string;
+  targetDocId: string | null;
+  payload: string;
+  rationale: string;
+  createdAt: Date;
+  status: string;
+}
+
+export interface WorkTask {
+  id: string;
+  kind: string;
+  status: string;
+  goal: string;
+  budget: string;
+  output: string;
+  error: string | null;
+  createdAt: Date;
+}
+
+export interface WorkOverview {
+  inboxDocs: WorkInboxDoc[];
+  pendingProposals: WorkProposal[];
+  staleProposals: WorkProposal[];
+  activeTasks: WorkTask[];
+  signals: SignalSnapshot;
+  counts: {
+    inbox: number;
+    pendingProposals: number;
+    staleProposals: number;
+    activeTasks: number;
+  };
+}
+
+export interface LoadWorkOverviewOptions {
+  inboxLimit?: number;
+  proposalLimit?: number;
+  staleLimit?: number;
+  taskLimit?: number;
+}
+
+const DEFAULT_LIMITS = {
+  inboxLimit: 20,
+  proposalLimit: 100,
+  staleLimit: 20,
+  taskLimit: 20,
+} as const;
+
+export async function loadWorkOverview(
+  ownerId: string,
+  options: LoadWorkOverviewOptions = {},
+): Promise<WorkOverview> {
+  const inboxLimit = options.inboxLimit ?? DEFAULT_LIMITS.inboxLimit;
+  const proposalLimit = options.proposalLimit ?? DEFAULT_LIMITS.proposalLimit;
+  const staleLimit = options.staleLimit ?? DEFAULT_LIMITS.staleLimit;
+  const taskLimit = options.taskLimit ?? DEFAULT_LIMITS.taskLimit;
+
+  const [inboxDocs, pendingProposals, staleProposals, activeTasks, signals] = await Promise.all([
+    prisma.document.findMany({
+      where: { ownerId, inbox: true },
+      orderBy: { updatedAt: "desc" },
+      take: inboxLimit,
+      select: { id: true, title: true, summary: true, updatedAt: true, docKind: true },
+    }),
+    prisma.agentProposal.findMany({
+      where: { ownerId, status: "pending" },
+      orderBy: { createdAt: "asc" },
+      take: proposalLimit,
+      select: {
+        id: true,
+        taskId: true,
+        kind: true,
+        targetDocId: true,
+        payload: true,
+        rationale: true,
+        createdAt: true,
+        status: true,
+      },
+    }),
+    prisma.agentProposal.findMany({
+      where: { ownerId, status: { in: ["stale", "superseded"] } },
+      orderBy: { createdAt: "desc" },
+      take: staleLimit,
+      select: {
+        id: true,
+        taskId: true,
+        kind: true,
+        targetDocId: true,
+        payload: true,
+        rationale: true,
+        createdAt: true,
+        status: true,
+      },
+    }),
+    prisma.agentTask.findMany({
+      where: { ownerId, status: { in: ["queued", "running", "awaiting_review"] } },
+      orderBy: { createdAt: "desc" },
+      take: taskLimit,
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        goal: true,
+        budget: true,
+        output: true,
+        error: true,
+        createdAt: true,
+      },
+    }),
+    loadAgentSignals(ownerId),
+  ]);
+
+  return {
+    inboxDocs,
+    pendingProposals,
+    staleProposals,
+    activeTasks,
+    signals,
+    counts: {
+      // 收件箱 / 待签收用信号层的全量计数（上面两个查询有 take 上限，不能当总数）。
+      inbox: signals.inboxCount,
+      pendingProposals: signals.pendingProposals,
+      staleProposals: staleProposals.length,
+      activeTasks: activeTasks.length,
+    },
+  };
+}
+
+/* ------------------------------ 纯视图映射（verify 直测） ------------------------------ */
+
+export interface WorkItemSummary {
+  id: string;
+  kindLabel: string;
+  title: string;
+  detail: string;
+  timeLabel: string;
+}
+
+/** 提案行 → 一句人话（/today 的待签收列表、任务卡摘要共用）。 */
+export function summarizeProposal(
+  row: WorkProposal,
+  docTitleOf: (docId: string) => string | undefined,
+): WorkItemSummary {
+  const kindLabel = PROPOSAL_KIND_LABELS[row.kind as ProposalKind] ?? row.kind;
+  const docTitle = row.targetDocId ? (docTitleOf(row.targetDocId) ?? "（文档不可见）") : "";
+  let title = docTitle || kindLabel;
+  let detail = row.rationale;
+  const payload = parseProposalPayload(row.kind, row.payload);
+  if (payload && row.kind === "new_doc") {
+    const p = payload as NewDocPayload;
+    title = p.title;
+    detail = markdownToPlainText(p.content, 80);
+  } else if (payload && row.kind === "tag_suggestions") {
+    const p = payload as TagsPayload;
+    detail = `+${p.add.length} / -${p.remove.length} 个标签 · ${row.rationale}`;
+  } else if (payload && row.kind === "move") {
+    const p = payload as MovePayload;
+    detail = `${p.folderId ? "移动到目录" : "移回根目录"} · ${row.rationale}`;
+  } else if (payload && row.kind === "edit_doc") {
+    const p = payload as EditPayload;
+    title = p.title || docTitle || kindLabel;
+  } else if (payload && row.kind === "link_suggestions") {
+    const p = payload as LinkSuggestionsPayload;
+    detail = `补 ${p.links.length} 个双链 · ${row.rationale}`;
+  }
+  return {
+    id: row.id,
+    kindLabel,
+    title,
+    detail,
+    timeLabel: formatRelativeTime(row.createdAt.getTime()),
+  };
+}
+
+/** 收件箱草稿 → 待处理条目（标题 / 摘要 / 去文档确认）。 */
+export function summarizeInboxDoc(doc: WorkInboxDoc): WorkItemSummary & { href: string } {
+  return {
+    id: `inbox:${doc.id}`,
+    kindLabel: doc.docKind ? `草稿 · ${doc.docKind}` : "AI 整理草稿",
+    title: doc.title,
+    detail: doc.summary ? markdownToPlainText(doc.summary, 100) : "（尚未生成摘要）",
+    timeLabel: formatRelativeTime(doc.updatedAt.getTime()),
+    href: `/docs/${doc.id}`,
+  };
+}

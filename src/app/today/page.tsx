@@ -10,19 +10,9 @@ import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
-import {
-  PROPOSAL_KIND_LABELS,
-  type ProposalKind,
-} from "@/lib/agent/types";
-import {
-  parseProposalPayload,
-  type EditPayload,
-  type LinkSuggestionsPayload,
-  type MovePayload,
-  type NewDocPayload,
-  type TagsPayload,
-} from "@/lib/agent/proposals";
-import { deriveSignals, lintAgeDays, loadAgentSignals } from "@/lib/agent/signals";
+import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
+import { deriveSignals, lintAgeDays } from "@/lib/agent/signals";
+import { loadWorkOverview, summarizeProposal } from "@/lib/agent/work-overview";
 
 /**
  * 「今天」登录后首页（docs/Agent编排优化建议.md §4.1，B1）。
@@ -52,19 +42,18 @@ export default async function TodayPage() {
   if (!user) redirect(`/login?next=${encodeURIComponent("/today")}`);
 
   const now = Date.now();
-  const [pendingRows, briefDoc, signals] = await Promise.all([
-    prisma.agentProposal.findMany({
-      where: { ownerId: user.id, status: "pending" },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
+  // 待处理统一读模型（B2）：提案 / 草稿 / 失效 / 任务与信号一次查齐，
+  // 与任务台同一口径，不再各查一套。
+  const [overview, briefDoc] = await Promise.all([
+    loadWorkOverview(user.id),
     prisma.document.findFirst({
       where: { ownerId: user.id, docKind: "brief" },
       orderBy: { updatedAt: "desc" },
       select: { id: true, title: true, summary: true, content: true, updatedAt: true },
     }),
-    loadAgentSignals(user.id),
   ]);
+  const pendingRows = overview.pendingProposals;
+  const signals = overview.signals;
 
   // ── 今日简报：优先待签收的简报提案（刚跑完还没签），否则最近一份正式简报文档 ──
   let brief: {
@@ -115,37 +104,9 @@ export default async function TodayPage() {
     : [];
   const titleById = new Map(targetDocs.map((doc) => [doc.id, doc.title]));
 
-  const pendingItems: PendingItem[] = otherRows.map((row) => {
-    const kindLabel = PROPOSAL_KIND_LABELS[row.kind as ProposalKind] ?? row.kind;
-    const docTitle = row.targetDocId ? (titleById.get(row.targetDocId) ?? "（文档不可见）") : "";
-    const payload = parseProposalPayload(row.kind, row.payload);
-    let title = docTitle || kindLabel;
-    let detail = row.rationale;
-    if (payload && row.kind === "new_doc") {
-      const p = payload as NewDocPayload;
-      title = p.title;
-      detail = markdownToPlainText(p.content, 80);
-    } else if (payload && row.kind === "tag_suggestions") {
-      const p = payload as TagsPayload;
-      detail = `+${p.add.length} / -${p.remove.length} 个标签 · ${row.rationale}`;
-    } else if (payload && row.kind === "move") {
-      const p = payload as MovePayload;
-      detail = `${p.folderId ? "移动到目录" : "移回根目录"} · ${row.rationale}`;
-    } else if (payload && row.kind === "edit_doc") {
-      const p = payload as EditPayload;
-      title = p.title || docTitle || kindLabel;
-    } else if (payload && row.kind === "link_suggestions") {
-      const p = payload as LinkSuggestionsPayload;
-      detail = `补 ${p.links.length} 个双链 · ${row.rationale}`;
-    }
-    return {
-      id: row.id,
-      kindLabel,
-      title,
-      detail,
-      timeLabel: formatRelativeTime(row.createdAt.getTime()),
-    };
-  });
+  const pendingItems: PendingItem[] = otherRows.map((row) =>
+    summarizeProposal(row, (id) => titleById.get(id)),
+  );
 
   // ── 建议动作（B4：收件箱 / 提案积压 / 主题页过期 / 未读评论信号统一由
   //    signals.ts 派生，与任务台同一口径）──

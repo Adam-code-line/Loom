@@ -25,6 +25,8 @@ export interface MessageRow {
   content: string;
   /** 图片附件：JSON 字符串数组 [{ mimeType, dataUrl }]，无图时为 null。 */
   attachments: string | null;
+  /** 附加状态（B2）：{ task?: ChatTaskRef }，旧行为 null。 */
+  meta?: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
   done: boolean;
@@ -51,6 +53,27 @@ export function parseAttachments(raw: string | null): ChatMessage["images"] {
   }
 }
 
+/** 解析 meta 列里的任务引用；损坏 / 旧数据一律退化为 undefined，不抛错。 */
+export function parseTaskMeta(raw: string | null | undefined): ChatMessage["task"] {
+  if (!raw) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const task = (parsed as Record<string, unknown>).task;
+    if (!task || typeof task !== "object") return undefined;
+    const row = task as Record<string, unknown>;
+    if (typeof row.id !== "string" || row.id.length === 0) return undefined;
+    return {
+      id: row.id,
+      kind: typeof row.kind === "string" ? row.kind : "",
+      label: typeof row.label === "string" ? row.label : undefined,
+      goal: typeof row.goal === "string" ? row.goal : "",
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export function toChatMessage(row: MessageRow): ChatMessage {
   const hasUsage = row.inputTokens !== null || row.outputTokens !== null;
   return {
@@ -64,6 +87,7 @@ export function toChatMessage(row: MessageRow): ChatMessage {
       : undefined,
     done: row.done,
     aborted: row.aborted || undefined,
+    task: parseTaskMeta(row.meta ?? null),
   };
 }
 
@@ -77,6 +101,8 @@ export function messageWriteData(conversationId: string, message: ChatMessage) {
       message.images && message.images.length > 0
         ? JSON.stringify(message.images)
         : null,
+    // 任务卡是附加状态，与正文分开存：正文照旧是唯一事实来源。
+    meta: message.task ? JSON.stringify({ task: message.task }) : null,
     inputTokens: message.usage?.inputTokens ?? null,
     outputTokens: message.usage?.outputTokens ?? null,
     done: message.done ?? true,

@@ -7,10 +7,12 @@ import { BlockScheduler } from "@/components/render/BlockScheduler";
 import { BlockEditPanel } from "@/components/render/BlockEditPanel";
 import { editableProps } from "@/lib/chat/block-patch";
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
+import type { CommentAnchorDraft } from "@/lib/documents/comment-anchor";
 import type { InsertableBlock } from "@/lib/documents/serialize";
 
+import { kindLabel } from "./DocComments";
+import { InlineCommentComposer } from "./InlineCommentComposer";
 import { InsertBlockMenu } from "./InsertBlockMenu";
-import { QuickCommentPopover } from "./QuickCommentPopover";
 
 /**
  * 文档里的一个块：渲染 + 悬浮操作条（编辑 / 在下方插入 / 拖拽 / 删除）。
@@ -72,17 +74,15 @@ export function DocBlock({
   onComment?: () => void;
   /**
    * 只读面就地评论：点块旁 💬 直接在块旁弹输入浮层，不用跳到评论栏底部。
-   * seq 用 span 序列（与锚点同源），hint 是块文本线索（可空）。
+   * draft 是块级锚点（kind + 块指纹 + hint），不再依赖 span 下标。
    */
   quickComment?: {
-    seq: number;
-    hint?: string;
+    draft: CommentAnchorDraft;
     mentionOptions: Array<{ id: string; label: string }>;
     onPost: (
       body: string,
       mentions: string[],
-      seq: number | null,
-      hint?: string,
+      draft: CommentAnchorDraft,
     ) => Promise<void>;
   };
   /**
@@ -266,12 +266,18 @@ export function DocBlock({
 
       {/* 就地评论浮层：贴着这一块的右侧弹出，发表后自动收起。 */}
       {quickComment && composerOpen ? (
-        <QuickCommentPopover
-          top={composerTop === null ? 32 : Math.max(32, composerTop + 18)}
-          seq={quickComment.seq}
-          hint={quickComment.hint}
+        <InlineCommentComposer
+          placement={{ mode: "absolute", top: composerTop === null ? 32 : Math.max(32, composerTop + 18) }}
+          anchor={{
+            label: quickComment.draft.blockKind
+              ? kindLabel(quickComment.draft.blockKind)
+              : null,
+            ...(quickComment.draft.quote ? { quote: quickComment.draft.quote } : {}),
+          }}
           mentionOptions={quickComment.mentionOptions}
-          onPost={quickComment.onPost}
+          onSubmit={(body, mentions) =>
+            quickComment.onPost(body, mentions, quickComment.draft)
+          }
           onClose={() => setComposerOpen(false)}
         />
       ) : null}

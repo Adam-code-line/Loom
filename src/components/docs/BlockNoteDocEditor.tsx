@@ -16,12 +16,14 @@ import {
 } from "@/lib/documents/comment-anchor";
 
 import { buildSlashItems, buildWikiLinkItems } from "./blocknote-menu";
-import { useBnAnnotations, type BnInlineItems } from "./useBnAnnotations";
+import { useBnAnnotations } from "./useBnAnnotations";
+import type { InlineCommentItem } from "./useDocCommentsController";
 import { useBnCodeLines } from "./useBnCodeLines";
 import { useBnFind } from "./useBnFind";
 import { useBnSync } from "./useBnSync";
 import { DocFindBar } from "./DocFindBar";
-import { QuickCommentPopover } from "./QuickCommentPopover";
+import { InlineCommentComposer } from "./InlineCommentComposer";
+import { kindLabel } from "./DocComments";
 import { SelectionCommentButton } from "./SelectionCommentButton";
 import { useDomSelectionComment, type DomSelectionTarget } from "./useDomSelectionComment";
 
@@ -54,14 +56,12 @@ export interface BlockNoteDocEditorProps {
   linkTargets?: Array<{ id: string; title: string }>;
   /** 块旁快捷评论（§5.1 飞书/语雀形态）：comment 档以上才挂。 */
   canComment?: boolean;
-  /** 当前内容逐块原文（scanBlockSpans），供悬停块对位出锚点 seq。 */
-  spanRaws?: string[];
   /** @ 候选人（协作成员，服务端下发）。 */
   mentionOptions?: Array<{ id: string; label: string }>;
   /** 块旁浮层的发表通路（DocEditor：POST 评论 + 刷新面板数据源）。 */
-  postComment?: (body: string, mentions: string[], seq: number | null) => Promise<void>;
-  /** 已发表评论的块旁淡显行（seq → 条目，与只读路径共用同一份 map）。 */
-  inlineComments?: Map<number, BnInlineItems>;
+  onPostDraft?: (body: string, mentions: string[], draft: CommentAnchorDraft) => Promise<void>;
+  /** 已发表评论的块旁淡显行（按块 hint 匹配，与只读路径共用同一份数据）。 */
+  inlineComments?: InlineCommentItem[];
   /** 点击块旁评论行 → 打开底部评论面板看全量。 */
   onOpenComments?: () => void;
   /** 选中一段正文后的评论入口（阶段 2）：草稿 + 选区视口矩形交给 DocEditor 弹就地浮层。 */
@@ -80,9 +80,8 @@ export function BlockNoteDocEditor({
   editable = true,
   linkTargets,
   canComment = false,
-  spanRaws,
   mentionOptions,
-  postComment,
+  onPostDraft,
   inlineComments,
   onOpenComments,
   onSelectionComment,
@@ -120,8 +119,7 @@ export function BlockNoteDocEditor({
     content,
     editor,
     canComment,
-    postComment,
-    spanRaws,
+    postDraft: onPostDraft,
     inlineComments,
   });
 
@@ -222,13 +220,18 @@ export function BlockNoteDocEditor({
       ) : null}
       {/* 快捷评论浮层：贴着块的右侧就地弹出（panel-pop 动画），发表后
           自动收起；位置只在打开那一刻定格，悬停别的块不会拖走它。 */}
-      {quickComposer && canComment && postComment ? (
-        <QuickCommentPopover
-          top={quickComposer.top}
-          seq={quickComposer.seq}
-          hint={quickComposer.hint}
+      {quickComposer && canComment && onPostDraft ? (
+        <InlineCommentComposer
+          placement={{ mode: "absolute", top: quickComposer.top }}
+          anchor={{
+            label: quickComposer.draft.blockKind
+              ? kindLabel(quickComposer.draft.blockKind)
+              : null,
+          }}
           mentionOptions={mentionOptions ?? []}
-          onPost={postComment}
+          onSubmit={(body, mentions) =>
+            onPostDraft(body, mentions, quickComposer.draft)
+          }
           onClose={() => setQuickComposer(null)}
         />
       ) : null}
@@ -266,7 +269,7 @@ export function BlockNoteDocEditor({
           hint 分挂，key 不能只用 seq（会同 seq 多行）。 */}
       {inlineRows.map((row) => (
         <div
-          key={`${row.seq}-${Math.round(row.top)}`}
+          key={`${row.blockId}-${Math.round(row.top)}`}
           style={{ top: row.top }}
           className="pointer-events-none absolute left-full z-10 ml-3 hidden w-60 xl:block print:hidden"
         >

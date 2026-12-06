@@ -15,21 +15,15 @@ import {
 } from "@/lib/documents/blocknote-serialize";
 import {
   blockHintFor,
+  blockSignature,
+  bnContentTypeToKind,
   hintMatches,
-  matchSpanSeqForBlock,
   normalizeAnchorText,
+  type CommentAnchorDraft,
 } from "@/lib/documents/comment-anchor";
 
 import type { LiveEditor } from "./blocknote-schema";
-
-/** 块旁淡显行的条目（与 useDocCommentsController 的 InlineCommentItem 同构）。 */
-export type BnInlineItems = Array<{
-  id: string;
-  author: string;
-  body: string;
-  moved: boolean;
-  hint?: string;
-}>;
+import type { InlineCommentItem } from "./useDocCommentsController";
 
 export interface BnQuickComment {
   blockId: string;
@@ -40,35 +34,33 @@ export interface BnQuickComment {
 }
 
 export interface BnQuickComposer {
-  seq: number | null;
+  /** 块级锚点草稿（kind + 块指纹 + hint），发表时不再换算 span 下标。 */
+  draft: CommentAnchorDraft;
   top: number;
-  hint?: string;
 }
 
 /**
- * 块旁批注（从 BlockNoteDocEditor 抽出，行为不变）。
+ * 块旁批注（从 BlockNoteDocEditor 抽出）。
  *
  *  - **悬停快捷评论**（§5.1，飞书/语雀形态）：悬停任意块，页边浮出 💬；
- *    点击在该块旁弹出输入浮层就地评论，seq 由该块还原出的 markdown 对位回
- *    span 序列得到。对位是尽力而为：对不上传 null（整篇评论），不会错挂。
+ *    点击在该块旁弹出输入浮层就地评论。锚点是**块级**的（kind + 块指纹 +
+ *    hint），不再把块换算成 span 下标——纯文本文档里那样会全部塌成第 0 块。
  *  - **代码块复制**：悬停代码块时在右上角给复制按钮。
- *  - **淡显批注行**（§5.1 旁注形态）：已发表评论按 hint 精确挂回原块，
- *    旧评论/对不上的降级挂 span 首块；布局变化时重测。
+ *  - **淡显批注行**（§5.1 旁注形态）：按评论的 hint（发表块归一化文本）
+ *    逐块匹配挂回，不再依赖 seq；布局变化时重测。
  */
 export function useBnAnnotations({
   content,
   editor,
   canComment,
-  postComment,
-  spanRaws,
+  postDraft,
   inlineComments,
 }: {
   content: string;
   editor: LiveEditor;
   canComment: boolean;
-  postComment?: (body: string, mentions: string[], seq: number | null) => Promise<void>;
-  spanRaws?: string[];
-  inlineComments?: Map<number, BnInlineItems>;
+  postDraft?: (body: string, mentions: string[], draft: CommentAnchorDraft) => Promise<void>;
+  inlineComments?: InlineCommentItem[];
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -82,13 +74,13 @@ export function useBnAnnotations({
     },
     [],
   );
-  /** 已点开的浮层：锚定 seq + 展示位置线索 + 位置。悬停按钮在浮层开着时让位。 */
+  /** 已点开的浮层：块级锚点草稿 + 位置。悬停按钮在浮层开着时让位。 */
   const [quickComposer, setQuickComposer] = useState<BnQuickComposer | null>(null);
   const rafRef = useRef<number | null>(null);
 
   const handleMouseMove = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (!canComment || !postComment) return;
+      if (!canComment || !postDraft) return;
       const { target } = event;
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       rafRef.current = requestAnimationFrame(() => {
@@ -129,7 +121,7 @@ export function useBnAnnotations({
         );
       });
     },
-    [canComment, postComment],
+    [canComment, postDraft],
   );
 
   const handleMouseLeave = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
@@ -158,33 +150,35 @@ export function useBnAnnotations({
   }, [quickComment]);
 
   const openQuickComposer = useCallback(() => {
-    if (!quickComment || !postComment) return;
+    if (!quickComment || !postDraft) return;
     const block = editor.getBlock(quickComment.blockId) as unknown as
-      | DocBlockNode
+      | (DocBlockNode & { type?: string })
       | undefined;
-    let seq: number | null = null;
-    let hint: string | undefined;
+    let draft: CommentAnchorDraft = { seq: null };
     if (block) {
       const blockMarkdown = bnBlocksToDoc(getDocEditor(), [block]);
-      if (spanRaws) {
-        seq = matchSpanSeqForBlock(blockMarkdown, spanRaws);
-      }
-      // 展示位置线索：旁注行要挂回这一块（三元组只精确到 span，纯文本
-      // 文档的所有段落同属一个 span，没有 hint 旁注行会全挂到首块）。
-      hint = seq !== null ? blockHintFor(blockMarkdown) : undefined;
+      const kind = bnContentTypeToKind(block.type ?? "");
+      const hint = blockHintFor(blockMarkdown);
+      // 块级锚点：kind + 块指纹 + hint。定位靠引文/hint 全文搜索，
+      // 旁注行靠 hint 挂回这一块——都不再依赖 span 下标。
+      draft = {
+        seq: null,
+        blockKind: kind,
+        blockSig: blockSignature(blockMarkdown),
+        ...(hint ? { hint } : {}),
+      };
     }
-    setQuickComposer({ seq, top: quickComment.top, hint });
+    setQuickComposer({ draft, top: quickComment.top });
     setQuickComment(null);
-  }, [quickComment, postComment, editor, spanRaws]);
+  }, [quickComment, postDraft, editor]);
 
-  // ---- 块旁淡显评论行（§5.1 旁注形态，BlockNote 主路径补齐）----
+  // ---- 块旁淡显评论行（§5.1 旁注形态，BlockNote 主路径）----
   // 只读路径的 DocBlock 有 inlineComments 淡显行，主编辑路径之前没有——
-  // 发表过的评论只进底部面板，正文旁边看不到。两遍走：
-  //   第一遍：每个顶层块还原 markdown → 对位 seq + 归一化文本；
-  //   第二遍：评论带 hint（发表时的块文本）就精确挂回那一块；没有 hint
-  //   （旧评论）或块编辑后对不上的降级挂 span 首块。点击行打开面板。
+  // 发表过的评论只进底部面板，正文旁边看不到。现在按评论的 hint（发表块
+  // 归一化文本）与每个顶层块的归一化 markdown 逐块比对挂回；对不上的
+  // （旧评论/无 hint）不上块旁，面板里仍有全量。
   const [inlineRows, setInlineRows] = useState<
-    Array<{ blockId: string; top: number; seq: number; items: BnInlineItems }>
+    Array<{ blockId: string; top: number; items: InlineCommentItem[] }>
   >([]);
   /**
    * 布局版本：wrapper 尺寸变化（窗口缩放 / 图片加载 / 侧栏开合）时 +1，
@@ -210,16 +204,16 @@ export function useBnAnnotations({
   }, []);
 
   useEffect(() => {
-    const map = inlineComments;
-    if (!map || map.size === 0) {
+    const list = inlineComments;
+    if (!list || list.length === 0) {
       setInlineRows([]);
       return;
     }
     const wrap = wrapRef.current;
     if (!wrap) return;
     const wrapRect = wrap.getBoundingClientRect();
-    // 第一遍（data-id 同时存在于 bn-block-outer 与内部块上，只取顶层）。
-    type Info = { blockId: string; top: number; seq: number; norm: string };
+    // 每个顶层块：blockId + 顶坐标 + 归一化 markdown（与 hint 同口径）。
+    type Info = { blockId: string; top: number; norm: string };
     const infos: Info[] = [];
     for (const el of wrap.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]")) {
       const blockId = el.getAttribute("data-id");
@@ -227,46 +221,28 @@ export function useBnAnnotations({
       const block = editor.getBlock(blockId) as unknown as DocBlockNode | undefined;
       if (!block) continue;
       const md = bnBlocksToDoc(getDocEditor(), [block]);
-      const seq = matchSpanSeqForBlock(md, spanRaws ?? []);
-      if (seq === null || !map.has(seq)) continue;
       infos.push({
         blockId,
         // 页边批注与块**顶**对齐（与只读路径 DocBlock 的 aside top-0 一致）。
         top: el.getBoundingClientRect().top - wrapRect.top,
-        seq,
         norm: normalizeAnchorText(md),
       });
     }
-    // 第二遍：hint 精确挂块，落不下的进 leftovers。
-    const byBlock = new Map<Info, BnInlineItems>();
-    const leftovers = new Map<number, BnInlineItems>();
-    for (const [seq, items] of map) {
-      for (const item of items) {
-        const hint = item.hint;
-        const target = hint
-          ? infos.find((i) => i.seq === seq && hintMatches(hint, i.norm))
-          : undefined;
-        const bucket = target ?? undefined;
-        if (bucket) {
-          byBlock.set(bucket, [...(byBlock.get(bucket) ?? []), item]);
-        } else {
-          leftovers.set(seq, [...(leftovers.get(seq) ?? []), item]);
-        }
-      }
+    const byBlock = new Map<Info, InlineCommentItem[]>();
+    for (const item of list) {
+      if (!item.hint) continue;
+      const target = infos.find((i) => hintMatches(item.hint!, i.norm));
+      if (!target) continue;
+      byBlock.set(target, [...(byBlock.get(target) ?? []), item]);
     }
-    // 无 hint（旧评论）/对不上：挂该 span 的第一个块。
-    for (const [seq, items] of leftovers) {
-      const first = infos.find((i) => i.seq === seq);
-      if (!first) continue;
-      byBlock.set(first, [...(byBlock.get(first) ?? []), ...items]);
-    }
-    const rows: Array<{ blockId: string; top: number; seq: number; items: BnInlineItems }> = [];
-    for (const [info, items] of byBlock) {
-      rows.push({ blockId: info.blockId, top: info.top, seq: info.seq, items });
-    }
+    const rows = [...byBlock].map(([info, items]) => ({
+      blockId: info.blockId,
+      top: info.top,
+      items,
+    }));
     rows.sort((a, b) => a.top - b.top);
     setInlineRows(rows);
-  }, [content, inlineComments, spanRaws, editor, layoutTick]);
+  }, [content, inlineComments, editor, layoutTick]);
 
   return {
     wrapRef,

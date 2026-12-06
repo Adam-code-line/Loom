@@ -20,7 +20,12 @@ export interface InlineCommentItem {
   author: string;
   body: string;
   moved: boolean;
+  /** 展示位置线索（发表块归一化文本）：旁注行挂回这一块用。 */
   hint?: string;
+  /** 旧锚点的 span 下标：只读面按块序号挂回；新块级锚点没有。 */
+  seq?: number;
+  /** 语义块类型（新锚点）/ span kind（旧锚点），只做兜底展示。 */
+  kind?: string;
 }
 
 /**
@@ -151,38 +156,41 @@ export function useDocCommentsController({
     [docId, spanKinds, spanHashes, spanRaws, commentsData.reload],
   );
 
-  /** 块旁快捷评论的旧签名（seq + hint），内部走统一的 postComment。 */
-  const postQuickComment = useCallback(
-    (body: string, mentionIds: string[], seq: number | null, hint?: string) =>
-      postComment(body, mentionIds, { seq, hint }),
-    [postComment],
-  );
-
   /**
-   * 块旁淡显行（§5.1 的"旁注"形态）：未解决、锚定到块、且对位成功（located /
-   * moved）的评论按 seq 分组，附带锚点的 hint（挂对段落用的线索，可空）；
-   * 失配的与已解决的不上块旁（面板里有全量）。
+   * 块旁淡显行的数据源：未解决、且能对位的评论拍平成一条列表，交给两套
+   * 渲染面各自按 `hint`（块归一化文本）挂回具体块——不再依赖 span 下标，
+   * 新块级锚点与旧锚点走同一条通路（旧锚点多带 seq，只读面回退按序号挂）。
    */
-  const inlineBySeq = useMemo(() => {
-    const map = new Map<number, InlineCommentItem[]>();
-    if (!canViewComments) return map;
+  const inlineComments = useMemo(() => {
+    const list: InlineCommentItem[] = [];
+    if (!canViewComments) return list;
     for (const item of commentsData.items) {
       if (item.resolved || !item.anchor) continue;
-      const ra = resolveAnchor(item.anchor, spanHashes, spanRaws);
-      if (ra.status === "lost") continue;
-      const list = map.get(ra.seq) ?? [];
-      list.push({
-        id: item.id,
-        author: item.author,
-        body: item.body,
-        moved: ra.status === "moved",
-        hint: item.anchor.hint,
-      });
-      // list 组装完必须写回 map——之前漏了这行，淡显行永远是空的
-      // （面板能看到评论、块旁永远没有，就是这里断的）。
-      map.set(ra.seq, list);
+      const anchor = item.anchor;
+      if (typeof anchor.seq === "number") {
+        const ra = resolveAnchor(anchor, spanHashes, spanRaws);
+        if (ra.status === "lost") continue;
+        list.push({
+          id: item.id,
+          author: item.author,
+          body: item.body,
+          moved: ra.status === "moved",
+          hint: anchor.hint,
+          seq: ra.seq,
+          kind: anchor.kind,
+        });
+      } else {
+        list.push({
+          id: item.id,
+          author: item.author,
+          body: item.body,
+          moved: false,
+          hint: anchor.hint,
+          kind: anchor.kind,
+        });
+      }
     }
-    return map;
+    return list;
   }, [canViewComments, commentsData.items, spanHashes, spanRaws]);
 
   return {
@@ -197,7 +205,6 @@ export function useDocCommentsController({
     unresolvedCount,
     unreadCount,
     postComment,
-    postQuickComment,
-    inlineBySeq,
+    inlineComments,
   };
 }

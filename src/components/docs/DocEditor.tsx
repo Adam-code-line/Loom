@@ -19,7 +19,9 @@ import {
   anchorFieldsForSelection,
   blockHash,
   blockHintFor,
-  matchSpanSeqForBlock,
+  blockSignature,
+  hintMatches,
+  normalizeAnchorText,
   type CommentAnchorDraft,
 } from "@/lib/documents/comment-anchor";
 import { DocHistory } from "@/lib/documents/doc-history";
@@ -280,8 +282,7 @@ export function DocEditor({
     unresolvedCount,
     unreadCount,
     postComment,
-    postQuickComment,
-    inlineBySeq,
+    inlineComments,
   } = useDocCommentsController({ docId, canViewComments, spanKinds, spanHashes, spanRaws });
 
   // 评论引文高亮（C1）：CSS Custom Highlight 不碰 DOM，编辑/只读两面共用。
@@ -633,10 +634,9 @@ export function DocEditor({
           docId={docId}
           linkTargets={linkTargets?.filter((t) => t.id !== docId)}
           canComment={canComment}
-          spanRaws={spanRaws}
           mentionOptions={commentsData.mentionOptions}
-          postComment={postQuickComment}
-          inlineComments={hideMarginComments ? undefined : inlineBySeq}
+          onPostDraft={postComment}
+          inlineComments={hideMarginComments ? undefined : inlineComments}
           // 评论栏开着时仍保留悬停 💬：用户要的是"在旁边就能评论"，
           // 不能因为打开了全量列表就只剩栏底那个整篇输入框。淡显行才该收起。
           showMarginActions={canComment}
@@ -650,7 +650,30 @@ export function DocEditor({
       ) : (
         <BlockContextProvider value={context}>
           <div ref={readonlyRootRef} className="mt-4 space-y-3">
-            {blocks.map((block, index) => (
+            {blocks.map((block, index) => {
+              // markdown 块有原文；富块用同序 span 原文（含围栏），退而用 id。
+              const blockSource =
+                block.kind === "markdown" ? block.source : (spanRaws[index] ?? block.id);
+              const blockNorm = normalizeAnchorText(blockSource);
+              const marginItems = hideMarginComments
+                ? undefined
+                : inlineComments
+                    .filter((c) =>
+                      c.seq !== undefined
+                        ? c.seq === index
+                        : c.hint
+                          ? hintMatches(c.hint, blockNorm)
+                          : false,
+                    )
+                    .map(({ id, author, body, moved }) => ({ id, author, body, moved }));
+              const hint = blockHintFor(blockSource);
+              const quickAnchor: CommentAnchorDraft = {
+                seq: null,
+                blockKind: block.kind,
+                blockSig: blockSignature(blockSource),
+                ...(hint ? { hint } : {}),
+              };
+              return (
               <DocBlock
                 key={block.id}
                 block={block}
@@ -660,18 +683,13 @@ export function DocEditor({
                 quickComment={
                   canComment
                     ? {
-                        seq:
-                          block.kind === "markdown"
-                            ? (matchSpanSeqForBlock(block.source, spanRaws) ?? index)
-                            : index,
-                        hint:
-                          block.kind === "markdown" ? blockHintFor(block.source) : undefined,
+                        draft: quickAnchor,
                         mentionOptions: commentsData.mentionOptions,
-                        onPost: postQuickComment,
+                        onPost: postComment,
                       }
                     : undefined
                 }
-                inlineComments={hideMarginComments ? undefined : inlineBySeq.get(index)}
+                inlineComments={marginItems && marginItems.length > 0 ? marginItems : undefined}
                 onOpenComments={canComment ? () => openComments(index) : undefined}
                 onDelete={() => removeBlock(block.id)}
                 onPatch={(blockId, props) => {
@@ -696,7 +714,8 @@ export function DocEditor({
                 onDragOverBlock={readOnly ? undefined : (event) => handleDragOver(event, index)}
                 onDropOnBlock={readOnly ? undefined : () => handleDrop(index)}
               />
-            ))}
+              );
+            })}
             <SelectionCommentButton
               target={readonlySelectionTarget}
               onPick={pickReadonlySelection}

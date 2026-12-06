@@ -56,6 +56,17 @@ const STATUS_LABELS: Record<string, string> = {
 /** 失败也留在活跃区：它需要用户看到原因并决定是否重试。 */
 const ACTIVE_STATUSES = new Set(["queued", "running", "awaiting_review", "failed"]);
 
+/** 列表左侧状态点：一眼分辨"要你动手 / 在跑 / 已收尾"，比文字徽标更安静。 */
+const STATUS_DOT: Record<string, string> = {
+  running: "bg-brand",
+  queued: "bg-muted-foreground/40",
+  awaiting_review: "bg-amber-500",
+  failed: "bg-destructive",
+  done: "bg-emerald-500",
+  canceled: "bg-muted-foreground/30",
+  expired: "bg-muted-foreground/30",
+};
+
 interface TaskView {
   id: string;
   kindLabel: string;
@@ -217,6 +228,13 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
 
   const activeTasks = taskViews.filter((task) => ACTIVE_STATUSES.has(task.status));
   const archivedTasks = taskViews.filter((task) => !ACTIVE_STATUSES.has(task.status));
+  // 活跃区再分两档：需要你动手的（待签收 / 失败）排最前，纯在跑的其次。
+  const actionTasks = taskViews.filter(
+    (task) => task.status === "awaiting_review" || task.status === "failed",
+  );
+  const progressTasks = taskViews.filter(
+    (task) => task.status === "queued" || task.status === "running",
+  );
   const hasRunning = taskViews.some((task) => task.status === "running" || task.status === "queued");
 
   const reviewedTotal = reviewedWeek.reduce((sum, row) => sum + row._count._all, 0);
@@ -306,26 +324,22 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
             </p>
           ) : (
             <>
-              {activeTasks.length > 0 ? (
-                <ul className="mt-3 grid gap-2 md:grid-cols-2">
-                  {activeTasks.map((task) => (
-                    <TaskCard key={task.id} task={task} />
-                  ))}
-                </ul>
-              ) : (
+              <TaskGroup title="待你处理" tasks={actionTasks} />
+              <TaskGroup title="进行中" tasks={progressTasks} />
+              {actionTasks.length === 0 && progressTasks.length === 0 ? (
                 <p className="mt-3 text-xs text-muted-foreground">没有进行中的任务。</p>
-              )}
+              ) : null}
 
               {archivedTasks.length > 0 ? (
-                <details className="group mt-4 rounded-xl border border-foreground/10">
+                <details className="group mt-5 rounded-xl border border-foreground/10">
                   <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-2xs text-muted-foreground transition [&::-webkit-details-marker]:hidden">
                     历史任务（{archivedTasks.length}）
                     <span className="group-open:hidden">展开</span>
                     <span className="hidden group-open:inline">收起</span>
                   </summary>
-                  <ul className="grid gap-2 px-3 pb-3 md:grid-cols-2">
+                  <ul className="divide-y divide-foreground/[0.06] border-t border-foreground/[0.06]">
                     {archivedTasks.map((task) => (
-                      <TaskCard key={task.id} task={task} />
+                      <TaskRow key={task.id} task={task} />
                     ))}
                   </ul>
                 </details>
@@ -498,40 +512,58 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint: 
   );
 }
 
-function TaskCard({ task }: { task: TaskView }) {
-  const badgeClass =
-    task.status === "running"
-      ? "border-brand/40 bg-brand/10 text-brand"
-      : task.status === "awaiting_review"
-        ? "border-foreground/20 bg-muted/40 text-foreground"
-        : task.status === "failed"
-          ? "border-destructive/30 bg-destructive/[0.04] text-destructive"
-          : "border-foreground/12 bg-card text-muted-foreground";
-
+function TaskGroup({ title, tasks }: { title: string; tasks: TaskView[] }) {
+  if (tasks.length === 0) return null;
   return (
-    <li className="rounded-xl border border-foreground/10 bg-card px-3 py-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-xs font-medium text-foreground">{task.kindLabel}</span>
-        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-3xs ${badgeClass}`}>
-          {STATUS_LABELS[task.status] ?? task.status}
+    <div className="mt-5">
+      <h3 className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+        {title}
+      </h3>
+      <ul className="mt-1.5 divide-y divide-foreground/[0.06] overflow-hidden rounded-xl border border-foreground/10 bg-card">
+        {tasks.map((task) => (
+          <TaskRow key={task.id} task={task} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * 单行任务：状态点 + 类型/状态 + 一句话目标 + 右侧动作。
+ * 摘要、步骤、token 不再进列表——需要时点进详情看，列表只回答"这条要不要我管"。
+ */
+function TaskRow({ task }: { task: TaskView }) {
+  const isFailed = task.status === "failed";
+  const detail = isFailed && task.error ? task.error : task.goal;
+  return (
+    <li className="flex items-center gap-3 px-3 py-2.5">
+      <span
+        className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[task.status] ?? "bg-muted-foreground/40"}`}
+        aria-hidden
+      />
+      <Link href={`/tasks/${task.id}`} className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="truncate text-xs font-medium text-foreground">{task.kindLabel}</span>
+          <span className="shrink-0 text-3xs text-muted-foreground">
+            {STATUS_LABELS[task.status] ?? task.status}
+          </span>
         </span>
-      </div>
-      <p
-        className="mt-1 line-clamp-1 text-2xs leading-relaxed text-muted-foreground"
-        title={task.goal}
-      >
-        {task.goal}
-      </p>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-3xs text-muted-foreground/80">
-        <span>{task.createdLabel}</span>
+        <span
+          className={`mt-0.5 block truncate text-2xs ${
+            isFailed ? "text-destructive" : "text-muted-foreground"
+          }`}
+          title={detail}
+        >
+          {detail}
+        </span>
+      </Link>
+      <div className="flex shrink-0 items-center gap-2 text-3xs text-muted-foreground">
         {task.pendingProposals > 0 ? (
           <Link href={`/tasks/${task.id}#review`} className="text-brand hover:underline">
-            {task.pendingProposals} 条提案待签收
+            {task.pendingProposals} 条待签收
           </Link>
         ) : null}
-        <Link href={`/tasks/${task.id}`} className="text-muted-foreground hover:underline">
-          详情
-        </Link>
+        <span className="hidden tabular-nums sm:inline">{task.createdLabel}</span>
         {task.status === "queued" ? <TaskCancelButton taskId={task.id} /> : null}
         {task.status === "failed" || task.status === "expired" ? (
           <TaskRerunButton
@@ -540,12 +572,6 @@ function TaskCard({ task }: { task: TaskView }) {
           />
         ) : null}
       </div>
-      {task.status === "failed" && task.error ? (
-        <p className="mt-1 line-clamp-2 text-3xs text-destructive">{task.error}</p>
-      ) : null}
-      {task.status === "done" && task.summary ? (
-        <p className="mt-1 line-clamp-2 text-3xs text-muted-foreground">{task.summary}</p>
-      ) : null}
     </li>
   );
 }

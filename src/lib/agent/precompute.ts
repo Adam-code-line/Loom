@@ -11,7 +11,7 @@ import type { TaskBudget, TaskKind, TaskScope } from "./types";
  * 任务预计算（确定性、不花 token，B0 从 runner.ts 抽出）。
  *
  * 每个 kind 一段确定性查询，把"模型需要的事实"整理成提示词素材：
- * 收件箱清单 / 体检问题清单 / 简报素材 / 主题簇。规则能在代码里跑完的，
+ * 收件箱清单 / 体检报告骨架 / 简报骨架 / 主题簇。规则能在代码里跑完的，
  * 绝不交给模型重算——这是控制成本与失败面的地基（优化建议 §5.2）。
  *
  * 作用域统一走 scope.ts 的 scopeFilters：tag / folderId / docIds / sinceDays

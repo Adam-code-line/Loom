@@ -117,7 +117,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "   - 空壳主题页 / 重复主题页 → propose_links（相关主题互链）或 propose_edit（合并要点）；",
       "   - 语义过期不归你修（内容是好的，重生成即可）——只在报告里建议。",
       "写 propose_edit 之前必须先 read_doc mode=full 拿到完整正文：newContent 是**全文**，不是片段；",
-      "每篇文档最多 1 条 edit 提案。修复提案只针对【体检问题清单】里列出的文档。",
+      "每篇文档最多 1 条 edit 提案。修复提案只针对【体检报告骨架】里列出的文档。",
       "最后必须 finish_task，proposalIds 填本次创建的全部提案 id。",
     ].join("\n"),
   },

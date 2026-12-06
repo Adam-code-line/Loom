@@ -154,12 +154,24 @@ export function useDocCommentHighlights({
 
       // 没有引文（或引文已删）：按 hint / 块指纹退化为"滚到这块"，不猜句子。
       const needle = anchor.hint ? normalizeAnchorText(anchor.hint) : "";
-      if (!needle) continue;
-      for (const element of blocks) {
-        if (normalizeAnchorText(textIndexOf(element).text).includes(needle)) {
-          elements.set(item.id, element);
-          break;
+      let placed = false;
+      if (needle) {
+        for (const element of blocks) {
+          if (normalizeAnchorText(textIndexOf(element).text).includes(needle)) {
+            elements.set(item.id, element);
+            placed = true;
+            break;
+          }
         }
+      }
+      // 纯图片块没有文字：按 kind 找同类块兜底，至少能滚到那张图。
+      if (!placed && anchor.kind === "image") {
+        const imageBlock = blocks.find(
+          (element) =>
+            element.matches('[data-content-type="image"]') ||
+            Boolean(element.querySelector('[data-content-type="image"], img')),
+        );
+        if (imageBlock) elements.set(item.id, imageBlock);
       }
     }
 

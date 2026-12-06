@@ -652,7 +652,7 @@ model AgentTask {
   scope       String   @default("{}")
   /// 预算：{ maxDocs, maxSteps, maxTokens, timeoutMs } 的 JSON
   budget      String   @default("{}")
-  /// queued | running | awaiting_review | done | failed | canceled
+  /// queued | running | awaiting_review | done | failed | canceled | expired
   status      String   @default("queued")
   /// manual | schedule | signal
   trigger     String   @default("manual")

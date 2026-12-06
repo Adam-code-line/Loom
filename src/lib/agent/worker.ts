@@ -1,6 +1,6 @@
 import { ensureExtensions } from "@/lib/extensions/loader";
 
-import { cleanupAgentProposals } from "./cleanup";
+import { cleanupAgentProposals, reconcileStuckTasks } from "./cleanup";
 import { claimNextTask, requeueStaleTasks } from "./queue";
 import { runAgentTask } from "./runner";
 import { startScheduler, stopScheduler } from "./scheduler";
@@ -74,6 +74,12 @@ async function loop(state: WorkerState): Promise<void> {
           await cleanupAgentProposals(now);
         } catch {
           // 清理是旁路：失败不阻塞抢占（下个周期再试）。
+        }
+        try {
+          // 卡在待签收、但提案已全部处理/超期的任务，收敛到 done / expired。
+          await reconcileStuckTasks(now);
+        } catch {
+          // 同上：收敛失败不影响任务抢占。
         }
       }
       // 单循环没有并发，忙集恒空；参数保留给将来"单进程多协程"。

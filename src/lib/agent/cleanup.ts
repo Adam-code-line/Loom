@@ -3,7 +3,7 @@ import { logEvent } from "@/lib/observability";
 
 import { isBriefPayload } from "./brief";
 import { parseProposalPayload, type NewDocPayload } from "./proposals";
-import type { TaskKind } from "./types";
+import { classifyStuckTasks, type StuckTaskInput, type TaskKind } from "./types";
 
 /**
  * 提案留存清理（docs/Agent编排优化建议.md §3.7，B0）。
@@ -193,4 +193,82 @@ export async function dedupeBriefArtifacts(
     });
   }
   return { canceledTasks: canceled.count, supersededProposals: superseded.count };
+}
+
+/* ------------------------ 卡住的待签收任务：收敛与过期 ------------------------ */
+
+export interface ReconcileResult {
+  done: number;
+  expired: number;
+  proposalsExpired: number;
+}
+
+/**
+ * 把卡在 awaiting_review 的任务收敛到终态（worker 巡检 + 用户手动清理共用）。
+ *
+ * 背景：提案被接受/拒绝/失效后，任务行原本没有任何机制跟着收尾，于是
+ * "无法签收"的任务会永远挂在待签收；提案 TTL 只清提案、不动任务。这里按
+ * classifyStuckTasks 的口径补一条终态路径，不删除任何行（保留审计痕迹）。
+ */
+export async function reconcileStuckTasks(
+  now: number = Date.now(),
+  options: { ownerId?: string } = {},
+): Promise<ReconcileResult> {
+  const ownerWhere = options.ownerId ? { ownerId: options.ownerId } : {};
+  const stuck = await prisma.agentTask.findMany({
+    where: { ...ownerWhere, status: "awaiting_review" },
+    select: { id: true, finishedAt: true },
+  });
+  if (stuck.length === 0) return { done: 0, expired: 0, proposalsExpired: 0 };
+
+  const tally = new Map<string, { pending: number; accepted: number; rejected: number }>();
+  const grouped = await prisma.agentProposal.groupBy({
+    by: ["taskId", "status"],
+    where: { taskId: { in: stuck.map((row) => row.id) } },
+    _count: { _all: true },
+  });
+  for (const row of grouped) {
+    const entry = tally.get(row.taskId) ?? { pending: 0, accepted: 0, rejected: 0 };
+    if (row.status === "pending") entry.pending += row._count._all;
+    else if (row.status === "accepted") entry.accepted += row._count._all;
+    else if (row.status === "rejected") entry.rejected += row._count._all;
+    tally.set(row.taskId, entry);
+  }
+
+  const rows: StuckTaskInput[] = stuck.map((row) => ({
+    id: row.id,
+    finishedAt: row.finishedAt,
+    ...(tally.get(row.id) ?? { pending: 0, accepted: 0, rejected: 0 }),
+  }));
+  const plan = classifyStuckTasks(rows, now);
+
+  const done = plan.doneIds.length
+    ? (
+        await prisma.agentTask.updateMany({
+          where: { id: { in: plan.doneIds }, status: "awaiting_review" },
+          data: { status: "done" },
+        })
+      ).count
+    : 0;
+  const proposalsExpired = plan.expireProposalTaskIds.length
+    ? (
+        await prisma.agentProposal.updateMany({
+          where: { taskId: { in: plan.expireProposalTaskIds }, status: "pending" },
+          data: { status: "stale", reviewedAt: new Date(now) },
+        })
+      ).count
+    : 0;
+  const expired = plan.expiredIds.length
+    ? (
+        await prisma.agentTask.updateMany({
+          where: { id: { in: plan.expiredIds }, status: "awaiting_review" },
+          data: { status: "expired", finishedAt: new Date(now) },
+        })
+      ).count
+    : 0;
+
+  if (done > 0 || expired > 0 || proposalsExpired > 0) {
+    logEvent("agent.task.reconciled", { done, expired, proposalsExpired });
+  }
+  return { done, expired, proposalsExpired };
 }

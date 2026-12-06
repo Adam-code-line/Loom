@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 
 import { createAgentTask } from "./queue";
 import { ReviewError } from "./review";
-import { parseBudget, parseTaskScope, type TaskKind } from "./types";
+import { parseBudget, parseTaskScope, type TaskKind, type TaskSource } from "./types";
 
 /**
  * 基于一条提案「重跑」它的来源任务（docs/Agent编排优化建议.md §3.4，B2）。
@@ -38,6 +38,42 @@ export async function rerunTaskFromProposal(
     budget: parseBudget(task.budget, kind),
     trigger: "manual",
     source: "tasks",
+    providerId: task.providerId,
+    modelId: task.modelId,
+  });
+  return { taskId: created.id, kind };
+}
+
+/** 可重跑的任务终态：失败 / 被取消 / 已过期（成功后不允许重复跑）。 */
+const RERUNNABLE_STATUSES = new Set(["failed", "canceled", "expired"]);
+
+/**
+ * 直接重跑一条任务（不依赖残留提案）。
+ *
+ * 场景：任务失败或超时过期，用户想"按原样再来一次"。复用同 kind / 目标 /
+ * 作用域 / 预算 / 模型建一条新任务；旧任务保持原终态，审计链不断。
+ */
+export async function rerunTask(
+  taskId: string,
+  ownerId: string,
+): Promise<{ taskId: string; kind: TaskKind }> {
+  const task = await prisma.agentTask.findFirst({
+    where: { id: taskId, ownerId },
+  });
+  if (!task) throw new ReviewError(404, "任务不存在");
+  if (!RERUNNABLE_STATUSES.has(task.status)) {
+    throw new ReviewError(409, "只有失败、已取消或已过期的任务可以重跑");
+  }
+
+  const kind = task.kind as TaskKind;
+  const created = await createAgentTask({
+    ownerId,
+    kind,
+    goal: task.goal,
+    scope: parseTaskScope(task.scope),
+    budget: parseBudget(task.budget, kind),
+    trigger: "manual",
+    source: (task.source as TaskSource) || "tasks",
     providerId: task.providerId,
     modelId: task.modelId,
   });

@@ -5,6 +5,7 @@ import { StaleProposalList, type StaleProposalItem } from "@/components/tasks/St
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
 import { TaskComposer } from "@/components/tasks/TaskComposer";
+import { TaskRerunButton } from "@/components/tasks/TaskRerunButton";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { folderPath } from "@/lib/documents/folders";
@@ -49,9 +50,11 @@ const STATUS_LABELS: Record<string, string> = {
   done: "已完成",
   failed: "失败",
   canceled: "已取消",
+  expired: "已过期",
 };
 
-const ACTIVE_STATUSES = new Set(["queued", "running", "awaiting_review"]);
+/** 失败也留在活跃区：它需要用户看到原因并决定是否重试。 */
+const ACTIVE_STATUSES = new Set(["queued", "running", "awaiting_review", "failed"]);
 
 interface TaskView {
   id: string;
@@ -294,7 +297,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-sm font-semibold tracking-tight text-foreground">任务</h2>
             <span className="text-3xs text-muted-foreground">
-              {activeTasks.length} 进行中 · {archivedTasks.length} 历史
+              {activeTasks.length} 活跃 · {archivedTasks.length} 历史
             </span>
           </div>
           {taskViews.length === 0 ? (
@@ -302,11 +305,32 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
               还没有任务记录。用上面的模板或一句话让 Agent 开始整理。
             </p>
           ) : (
-            <ul className="mt-3 grid gap-2 md:grid-cols-2">
-              {[...activeTasks, ...archivedTasks].map((task) => (
-                <TaskCard key={task.id} task={task} />
-              ))}
-            </ul>
+            <>
+              {activeTasks.length > 0 ? (
+                <ul className="mt-3 grid gap-2 md:grid-cols-2">
+                  {activeTasks.map((task) => (
+                    <TaskCard key={task.id} task={task} />
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-3 text-xs text-muted-foreground">没有进行中的任务。</p>
+              )}
+
+              {archivedTasks.length > 0 ? (
+                <details className="group mt-4 rounded-xl border border-foreground/10">
+                  <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-2xs text-muted-foreground transition [&::-webkit-details-marker]:hidden">
+                    历史任务（{archivedTasks.length}）
+                    <span className="group-open:hidden">展开</span>
+                    <span className="hidden group-open:inline">收起</span>
+                  </summary>
+                  <ul className="grid gap-2 px-3 pb-3 md:grid-cols-2">
+                    {archivedTasks.map((task) => (
+                      <TaskCard key={task.id} task={task} />
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </>
           )}
         </section>
 
@@ -509,6 +533,12 @@ function TaskCard({ task }: { task: TaskView }) {
           详情
         </Link>
         {task.status === "queued" ? <TaskCancelButton taskId={task.id} /> : null}
+        {task.status === "failed" || task.status === "expired" ? (
+          <TaskRerunButton
+            taskId={task.id}
+            label={task.status === "expired" ? "重新生成" : "重试"}
+          />
+        ) : null}
       </div>
       {task.status === "failed" && task.error ? (
         <p className="mt-1 line-clamp-2 text-3xs text-destructive">{task.error}</p>

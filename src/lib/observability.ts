@@ -131,6 +131,8 @@ export type LoomEvent =
   | "agent.task.partial"
   /** 提案全部签收、任务收进 done（A4 补）：任务生命周期闭环的一条证据。 */
   | "agent.task.reviewed"
+  /** 待签收任务收敛（第 2 步）：提案处理完或超期后补写 done / expired 的条数。 */
+  | "agent.task.reconciled"
   /**
    * MCP 只读出口（docs/MCP服务端方案.md §7.1）：身份绑定 / 工具调用 / 检索降级。
    * 只记结构与原因——query 截断记前 40 字符，正文一概不进事件。
@@ -345,6 +347,7 @@ function defaultLevel(
     case "agent.task.started":
     case "agent.task.finished":
     case "agent.task.reviewed":
+    case "agent.task.reconciled":
     case "agent.proposal.created":
     case "agent.proposal.accepted":
     case "agent.proposal.rejected":

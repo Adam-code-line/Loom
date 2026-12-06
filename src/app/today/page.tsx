@@ -15,7 +15,7 @@ import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
 import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
 import { BRIEF_TITLE_PREFIX, isBriefPayload } from "@/lib/agent/brief";
-import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
+import { pickDuplicateBriefProposalIds, reconcileStuckTasks } from "@/lib/agent/cleanup";
 import { deriveSignals, lintAgeDays } from "@/lib/agent/signals";
 import { loadWorkOverview, summarizeProposal } from "@/lib/agent/work-overview";
 
@@ -57,6 +57,10 @@ export default async function TodayPage({
 
   const params = await searchParams;
   const view = params?.view === "all" ? "all" : "today";
+
+  // 查看即收敛：worker 没在跑时，也能把"提案已处理完 / 超期"的待签收任务收口。
+  // 幂等且只在真有卡住任务时写库，成本是一条按 (ownerId,status) 索引的查询。
+  await reconcileStuckTasks(Date.now(), { ownerId: user.id });
 
   if (view === "all") {
     return (

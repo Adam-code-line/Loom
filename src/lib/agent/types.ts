@@ -55,6 +55,7 @@ export const TASK_STATUSES = [
   "done",
   "failed",
   "canceled",
+  "expired",
 ] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
@@ -224,6 +225,59 @@ export function isLeaseExpired(
 ): boolean {
   if (!startedAt) return true;
   return now - startedAt.getTime() > budget.timeoutMs + marginMs;
+}
+
+/* ------------------------------ 复核收敛 ------------------------------ */
+
+/** 待签收任务的复核保留期（天）：超过仍未处理，进入过期收敛。 */
+export const REVIEW_TTL_DAYS = 7;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface StuckTaskInput {
+  id: string;
+  finishedAt: Date | null;
+  pending: number;
+  accepted: number;
+  rejected: number;
+}
+
+export interface StuckTaskPlan {
+  /** 提案都处理完、有人工动作 → 复核结束。 */
+  doneIds: string[];
+  /** 需要置 expired 的任务。 */
+  expiredIds: string[];
+  /** 需要把 pending 提案一并置 stale 的任务。 */
+  expireProposalTaskIds: string[];
+}
+
+/**
+ * 纯函数：给卡在 awaiting_review 的任务分派终态。
+ *
+ * - pending=0 且有人工动作（接受/拒绝）→ done（复核结束，不再打扰）；
+ * - pending=0 但只剩失效/被取代 → expired；
+ * - 仍有 pending 且 finishedAt 超过保留期 → 过期提案 + 任务 expired；
+ * - 其余（仍在保留期内）原样等待，不在返回值里出现。
+ */
+export function classifyStuckTasks(
+  rows: readonly StuckTaskInput[],
+  now: number,
+  ttlDays: number = REVIEW_TTL_DAYS,
+): StuckTaskPlan {
+  const cutoff = now - ttlDays * DAY_MS;
+  const plan: StuckTaskPlan = { doneIds: [], expiredIds: [], expireProposalTaskIds: [] };
+  for (const row of rows) {
+    if (row.pending === 0) {
+      if (row.accepted + row.rejected > 0) plan.doneIds.push(row.id);
+      else plan.expiredIds.push(row.id);
+      continue;
+    }
+    if (!row.finishedAt || row.finishedAt.getTime() < cutoff) {
+      plan.expiredIds.push(row.id);
+      plan.expireProposalTaskIds.push(row.id);
+    }
+  }
+  return plan;
 }
 
 /* ------------------------------ 输出 ------------------------------ */

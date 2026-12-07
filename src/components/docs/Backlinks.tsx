@@ -26,6 +26,7 @@ export async function Backlinks({
 
   // 两步查：先取出链到本文档的行，再用可见性谓词收口来源文档
   // （链接我的文档可能已被删/不再共享给我——那时这条反链对观看者不存在）。
+  // 草稿不出站：反链只列正式文档（与 MCP read_doc 同一口径）。
   const links = await prisma.documentLink.findMany({
     where: { targetId: id },
     select: { sourceId: true },
@@ -35,7 +36,7 @@ export async function Backlinks({
   if (sourceIds.length === 0) return null;
 
   const rows = await prisma.document.findMany({
-    where: { id: { in: sourceIds }, ...docVisibleWhere(vis) },
+    where: { id: { in: sourceIds }, inbox: false, ...docVisibleWhere(vis) },
     orderBy: { updatedAt: "desc" },
     take: 50,
   });

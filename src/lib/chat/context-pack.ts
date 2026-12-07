@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { COMPILED_DOC_KINDS } from "@/lib/documents/constants";
 import { searchDocumentIds } from "@/lib/documents/search";
 
 import { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
@@ -52,7 +53,7 @@ export async function buildContextPack(
   // ---- ① 编译知识层：docKind IN (index, synthesis) 里的混合检索 ----
   const wikiSearch = await searchDocumentIds(
     query,
-    { visibility: vis, inbox: false, docKindIn: ["index", "synthesis"] },
+    { visibility: vis, inbox: false, docKindIn: [...COMPILED_DOC_KINDS] },
     { skip: 0, take: WIKI_MAX_DOCS, sort: "relevance" },
   );
   const wikiIds = wikiSearch.ids.slice(0, WIKI_MAX_DOCS);

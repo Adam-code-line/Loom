@@ -39,6 +39,8 @@ export interface DocSearchFilters {
   docKind?: string;
   /** 多类型过滤（智库实施方案 任务 0.2）：编译知识两级一起查时用，空数组/缺省不限。 */
   docKindIn?: string[];
+  /** 只保留该时刻之后更新的文档（MCP 外部的增量拉取用；调用方负责把日期解析成 Date）。 */
+  updatedAfter?: Date;
 }
 
 export interface DocSearchOptions {
@@ -158,6 +160,9 @@ export async function searchDocumentIds(
   if (filters.docKindIn && filters.docKindIn.length > 0) {
     conditions.push(Prisma.sql`"docKind" IN (${Prisma.join(filters.docKindIn)})`);
   }
+  if (filters.updatedAfter) {
+    conditions.push(Prisma.sql`"updatedAt" >= ${filters.updatedAfter}`);
+  }
 
   const where = Prisma.join(conditions, " AND ");
   const order =
@@ -203,6 +208,18 @@ export async function searchDocumentIds(
       stage: "search",
       reason: (e as Error).message.slice(0, 160),
     });
+  }
+
+  // 向量路只按可见性 + 非草稿过滤；folder/tag/docKind/updatedAfter 这些
+  // 词法侧条件必须在这里再收口一次——否则融合会把不符合筛选条件的文档
+  // 拉回结果（例如 scope=topic 却混进普通文档，或 updatedAfter 之后明明
+  // 没有更新却返回了旧文档）。向量候选 ≤ VECTOR_K，按 id 回查一次足够便宜。
+  if (vectorDocIds.length > 0) {
+    const allowedRows = await prisma.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`SELECT "id" FROM "Document" WHERE ${where} AND "id" IN (${Prisma.join(vectorDocIds)})`,
+    );
+    const allowed = new Set(allowedRows.map((row) => row.id));
+    vectorDocIds = vectorDocIds.filter((id) => allowed.has(id));
   }
 
   // 向量路没结果（未配置 / 失败 / 空库）→ 保持纯词法序，前端零感知。

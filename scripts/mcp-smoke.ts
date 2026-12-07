@@ -121,6 +121,11 @@ async function main(): Promise<void> {
     where: { ownerId: user.id, inbox: true },
     select: { id: true },
   });
+  // 草稿反链样本：有一篇草稿链到了样本文档时，验证反链不出现它。
+  const draftBacklink = await prisma.documentLink.findFirst({
+    where: { targetId: doc?.id ?? "", source: { inbox: true } },
+    select: { source: { select: { id: true } } },
+  });
 
   const srv = startServer({ LOOM_MCP_USER: user.email });
   try {
@@ -131,15 +136,26 @@ async function main(): Promise<void> {
       clientInfo: { name: "mcp-smoke", version: "0.0.0" },
     });
     check("initialize 握手成功", Boolean(init.result), JSON.stringify(init.error ?? {}));
+    check("initialize 返回服务端 instructions", typeof init.result?.instructions === "string");
     srv.notify("notifications/initialized");
 
     const list = await srv.request("tools/list");
-    const tools = (list.result?.tools ?? []) as Array<{ name: string; inputSchema: { type: string } }>;
+    const tools = (list.result?.tools ?? []) as Array<{
+      name: string;
+      inputSchema: { type: string };
+      outputSchema?: { type: string };
+      annotations?: { readOnlyHint?: boolean };
+    }>;
     check(
-      "tools/list 返回三件套且 schema 是 object",
+      "tools/list 返回三件套且 input/output schema 都是 object",
       JSON.stringify(tools.map((t) => t.name).sort()) ===
         JSON.stringify(["list_topics", "read_doc", "search_docs"]) &&
-        tools.every((t) => t.inputSchema.type === "object"),
+        tools.every((t) => t.inputSchema.type === "object") &&
+        tools.every((t) => t.outputSchema?.type === "object"),
+    );
+    check(
+      "只读工具带 readOnlyHint 注解",
+      tools.every((t) => t.annotations?.readOnlyHint === true),
     );
 
     const call = async (name: string, args: unknown) => {
@@ -154,7 +170,17 @@ async function main(): Promise<void> {
 
     // ---- 2. list_topics ----
     const topics = await call("list_topics", {});
+    const topicsJson = JSON.parse(topics.text) as {
+      offset: number;
+      limit: number;
+      hasMore: boolean;
+      topics: unknown[];
+    };
     check("list_topics 成功且出参是 JSON", !topics.isError && topics.text.startsWith("{"));
+    check(
+      "list_topics 带 offset/limit/hasMore 分页字段",
+      topicsJson.offset === 0 && topicsJson.limit === 50 && typeof topicsJson.hasMore === "boolean",
+    );
 
     // ---- 3. search_docs ----
     const query = doc!.title.slice(0, 8);
@@ -163,17 +189,68 @@ async function main(): Promise<void> {
     check("search_docs 成功（hybrid 或 lexical 降级都算通）", !search.isError && ["hybrid", "lexical"].includes(searchJson.mode));
     check("search_docs 命中样本文档", searchJson.results.some((r) => r.docId === doc!.id), `query=${query}`);
 
-    // ---- 4. read_doc：outline / full / 拒绝路径 ----
+    const paged = await call("search_docs", { query, offset: 100, limit: 5 });
+    const pagedJson = JSON.parse(paged.text) as { results: unknown[]; total: number };
+    check("search_docs offset 翻页（越界返回空）", !paged.isError && pagedJson.results.length === 0 && pagedJson.total >= 1);
+
+    const topicSearch = await call("search_docs", { query, scope: "topic", limit: 5 });
+    const topicJson = JSON.parse(topicSearch.text) as { results: Array<{ docKind: string }> };
+    check(
+      "search_docs scope=topic 只返回编译知识",
+      !topicSearch.isError && topicJson.results.every((r) => ["index", "synthesis"].includes(r.docKind)),
+      topicSearch.text.slice(0, 200) + JSON.stringify(topicSearch.rpcError ?? {}),
+    );
+
+    const future = await call("search_docs", { query, updatedAfter: "2999-01-01" });
+    check(
+      "search_docs updatedAfter 未来日期 → 空结果",
+      !future.isError && JSON.parse(future.text).results.length === 0,
+      future.text.slice(0, 200) + JSON.stringify(future.rpcError ?? {}),
+    );
+
+    // ---- 4. read_doc：outline / summary / full / 续读 / 拒绝路径 ----
     const outline = await call("read_doc", { docId: doc!.id });
-    const outlineJson = JSON.parse(outline.text) as { mode: string; outline: string };
+    const outlineJson = JSON.parse(outline.text) as { mode: string; outline: string; tags?: string[] };
     check("read_doc 默认 outline", !outline.isError && outlineJson.mode === "outline" && typeof outlineJson.outline === "string");
+    check("read_doc 出参带 tags（人工标签）", Array.isArray(outlineJson.tags));
+
+    const summary = await call("read_doc", { docId: doc!.id, mode: "summary" });
+    const summaryJson = JSON.parse(summary.text) as { summary: string | null; outline: string };
+    check(
+      "read_doc summary 返回摘要 + 标题结构",
+      !summary.isError && "summary" in summaryJson && typeof summaryJson.outline === "string",
+    );
 
     const full = await call("read_doc", { docId: doc!.id, mode: "full" });
-    const fullJson = JSON.parse(full.text) as { content: string; truncated?: boolean; backlinks: unknown[] };
+    const fullJson = JSON.parse(full.text) as {
+      content: string;
+      truncated?: boolean;
+      remaining?: number;
+      backlinks: Array<{ docId: string }>;
+    };
     check("read_doc full 拿到正文", !full.isError && fullJson.content.length > 0);
     check("full 正文不超 20k", fullJson.content.length <= 20_000);
     check("full 出参带反链字段", Array.isArray(fullJson.backlinks));
     check("full 正文不含 base64 图", !fullJson.content.includes("data:image"));
+    if (draftBacklink) {
+      check(
+        "反链不出现草稿（草稿不出站）",
+        !fullJson.backlinks.some((b) => b.docId === draftBacklink.source.id),
+      );
+    } else {
+      console.log("- 没有草稿链到样本文档，跳过反链草稿实测（静态回归已锁 inbox 过滤）");
+    }
+
+    const continued = await call("read_doc", {
+      docId: doc!.id,
+      mode: "full",
+      offset: fullJson.content.length,
+    });
+    const continuedJson = JSON.parse(continued.text) as { content: string; truncated?: boolean };
+    check(
+      "offset 可续读（越界返回空正文）",
+      !continued.isError && continuedJson.content.length === 0 && !continuedJson.truncated,
+    );
 
     const ghost = await call("read_doc", { docId: "no-such-doc-id" });
     check("不存在的 docId → isError（not_found 口径）", ghost.isError);

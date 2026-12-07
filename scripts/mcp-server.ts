@@ -24,7 +24,7 @@ for (const file of [".env", ".env.local"]) {
 async function main(): Promise<void> {
   const { prisma } = await import("../src/lib/db");
   const { installSink, logEvent } = await import("../src/lib/observability");
-  const { MCP_TOOLS } = await import("../src/lib/mcp/tools");
+  const { MCP_TOOLS, MCP_INSTRUCTIONS } = await import("../src/lib/mcp/tools");
   const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
   const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");
 
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
 
   const server = new McpServer(
     { name: "loom", version: "0.1.0" },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS },
   );
 
   // 参数校验由 SDK 的 inputSchema 层挡回（invalid_args 不进 mcp.tool 事件，
@@ -60,13 +60,22 @@ async function main(): Promise<void> {
   for (const def of MCP_TOOLS) {
     server.registerTool(
       def.name,
-      { description: def.description, inputSchema: def.shape },
+      {
+        description: def.description,
+        inputSchema: def.shape,
+        outputSchema: def.outputShape,
+        annotations: def.annotations,
+      },
       async (args) => {
         const started = Date.now();
         try {
           const out = await def.execute(userId, args);
           logEvent("mcp.tool", { tool: def.name, outcome: out.outcome, ms: Date.now() - started });
-          return { content: [{ type: "text", text: out.text }], isError: out.outcome !== "ok" };
+          return {
+            content: [{ type: "text" as const, text: out.text }],
+            ...(out.data ? { structuredContent: out.data } : {}),
+            isError: out.outcome !== "ok",
+          };
         } catch (e) {
           logEvent("mcp.tool", {
             tool: def.name,
@@ -74,7 +83,7 @@ async function main(): Promise<void> {
             ms: Date.now() - started,
             reason: (e as Error).message.slice(0, 160),
           });
-          return { content: [{ type: "text", text: "工具执行失败，请稍后重试。" }], isError: true };
+          return { content: [{ type: "text" as const, text: "工具执行失败，请稍后重试。" }], isError: true };
         }
       },
     );

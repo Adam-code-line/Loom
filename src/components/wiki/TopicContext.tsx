@@ -49,12 +49,12 @@ export async function TopicSources({
       <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
         主题页的每条结论都应能追溯到这些文档；点开是详细层。
       </p>
-      <ul className="mt-3 space-y-2">
+      <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
         {ordered.map((row) => (
-          <li key={row.id}>
+          <li key={row.id} className="min-w-0">
             <Link
               href={`/docs/${row.id}`}
-              className="group flex items-start justify-between gap-3 rounded-lg px-2 py-1.5 transition hover:bg-secondary/40"
+              className="group flex items-start justify-between gap-3 rounded-lg border border-foreground/[0.08] px-2.5 py-2 transition hover:border-brand/30 hover:bg-secondary/40"
             >
               <span className="flex min-w-0 items-start gap-2">
                 <FileText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />

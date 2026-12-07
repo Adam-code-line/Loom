@@ -7,6 +7,7 @@ import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { DocAgentActions } from "@/components/docs/DocAgentActions";
 import { DocEditor } from "@/components/docs/DocEditor";
+import { DocMetaCard } from "@/components/docs/DocMetaCard";
 import { DocMoreMenu } from "@/components/docs/DocMoreMenu";
 import { DocProposalStrip } from "@/components/docs/DocProposalStrip";
 import { DocSemanticsPanel } from "@/components/docs/DocSemanticsPanel";
@@ -16,13 +17,11 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { Backlinks } from "@/components/docs/Backlinks";
 import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
-import { DocTopics, TopicSources } from "@/components/wiki/TopicContext";
-import { TagEditor } from "@/components/docs/TagEditor";
+import { TopicSources } from "@/components/wiki/TopicContext";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
-import { formatRelativeTime } from "@/lib/format";
 
 /**
  * 文档页 /docs/[id]（P1：可写）
@@ -116,6 +115,35 @@ export default async function DocPage({
     select: { id: true, kind: true, rationale: true },
   });
 
+  // 元信息带的内容（标题下方一次给全）：类型、来源、标签与所属主题。
+  const kindLabel = doc.inbox
+    ? "草稿"
+    : row.docKind === "synthesis"
+      ? "主题页"
+      : row.docKind === "index"
+        ? "索引页"
+        : doc.sourceType === "rss"
+          ? "RSS 订阅"
+          : doc.sourceType === "clip"
+            ? "网页剪藏"
+            : "文档";
+  const sourceMeta =
+    doc.sourceConversationId && isOwner
+      ? {
+          label: source?.title ?? "一段对话",
+          href: `/c/${doc.sourceConversationId}`,
+          title: "回到来源对话（内容已断开，之后的改动不会同步）",
+          external: false,
+        }
+      : doc.sourceType && doc.sourceUrl
+        ? {
+            label: doc.sourceType === "rss" ? "RSS 原文" : "外部原文",
+            href: doc.sourceUrl,
+            title: "打开原文（外部内容，结论以原文为准）",
+            external: true,
+          }
+        : null;
+
   return (
     <AppShell>
       <AppHeader
@@ -192,51 +220,19 @@ export default async function DocPage({
           />
         ) : null}
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground">
-          <span>更新于 {formatRelativeTime(doc.updatedAt)}</span>
-          <span aria-hidden>·</span>
-          <TagEditor id={doc.id} tags={doc.tags} readOnly={!canEdit} />
-          {doc.sourceConversationId && isOwner ? (
-            <>
-              <span aria-hidden>·</span>
-              <span>
-                来源：
-                <Link
-                  href={`/c/${doc.sourceConversationId}`}
-                  className="underline decoration-foreground/25 underline-offset-4 transition hover:text-foreground"
-                  title="回到来源对话（内容已断开，之后的改动不会同步）"
-                >
-                  {source?.title ?? "一段对话"}
-                </Link>
-              </span>
-            </>
-          ) : null}
-          {/* 外部来源（剪藏/RSS）：出处链接对全部可见者渲染——
-              原文链接不是私有上下文，接收者同样需要知道"这是外来的"。 */}
-          {doc.sourceType && doc.sourceUrl ? (
-            <>
-              <span aria-hidden>·</span>
-              <span>
-                {doc.sourceType === "rss" ? "RSS 订阅" : "外部剪藏"}：
-                <a
-                  href={doc.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-foreground/25 underline-offset-4 transition hover:text-foreground"
-                  title="打开原文（外部内容，结论以原文为准）"
-                >
-                  原文
-                </a>
-              </span>
-            </>
-          ) : null}
-        </div>
+        <DocMetaCard
+          docId={doc.id}
+          updatedAt={doc.updatedAt}
+          tags={doc.tags}
+          canEdit={canEdit}
+          viewer={vis}
+          kindLabel={kindLabel}
+          source={sourceMeta}
+          showTopics={!doc.inbox}
+        />
 
         {/* 待签收提案（A2）：AI 想改这篇哪里，就地签收；diff 预览在任务台。 */}
         <DocProposalStrip proposals={docProposals} />
-
-        {/* 所属主题（P2 深链）：从证据文档回到浓缩结论。草稿不显示。 */}
-        {!doc.inbox ? <DocTopics docId={doc.id} viewer={vis} /> : null}
 
         {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
         {canEdit ? <DocAgentActions docId={doc.id} /> : null}

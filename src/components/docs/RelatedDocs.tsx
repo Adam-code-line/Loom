@@ -50,23 +50,26 @@ export function RelatedDocs({ id }: { id: string }) {
         <GitBranch className="size-3.5" />
         相关文档
       </div>
-      <ul className="mt-3 space-y-2.5">
-        {related.map((doc) => (
-          <li key={doc.id}>
-            <Link href={`/docs/${doc.id}`} className="group block">
-              <div className="flex items-center gap-1.5">
+      <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+        {related.slice(0, 3).map((doc) => (
+          <li key={doc.id} className="min-w-0">
+            <Link
+              href={`/docs/${doc.id}`}
+              className="group flex h-full min-h-24 flex-col rounded-lg border border-foreground/[0.08] px-2.5 py-2 transition hover:border-brand/30 hover:bg-secondary/40"
+            >
+              <div className="flex flex-wrap items-center gap-1">
                 {isWikiKind(doc.docKind) ? (
                   <span className="shrink-0 rounded border border-brand/40 bg-brand/10 px-1 py-px text-3xs text-brand">
                     {doc.docKind === "index" ? "索引页" : "主题页"}
                   </span>
                 ) : null}
-                <div className="truncate text-sm font-medium text-foreground transition group-hover:text-brand">
+                <span className="line-clamp-2 min-w-0 text-xs font-medium leading-snug text-foreground transition group-hover:text-brand">
                   {doc.title}
-                </div>
+                </span>
               </div>
-              <div className="mt-0.5 truncate text-xs text-muted-foreground">
+              <span className="mt-1 line-clamp-2 text-3xs leading-relaxed text-muted-foreground">
                 {doc.excerpt || "（空白文档）"}
-              </div>
+              </span>
             </Link>
           </li>
         ))}

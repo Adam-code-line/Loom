@@ -24,8 +24,7 @@ for (const file of [".env", ".env.local"]) {
 async function main(): Promise<void> {
   const { prisma } = await import("../src/lib/db");
   const { installSink, logEvent } = await import("../src/lib/observability");
-  const { MCP_TOOLS, MCP_INSTRUCTIONS } = await import("../src/lib/mcp/tools");
-  const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
+  const { buildMcpServer, mcpToolDefs } = await import("../src/lib/mcp/server");
   const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");
 
   // 日志一律 stderr；console.log 兜底重定向（依赖库往 stdout 打印会断协议）。
@@ -50,47 +49,13 @@ async function main(): Promise<void> {
   const userId = user.id;
   logEvent("mcp.start", { outcome: "ok" });
 
-  const server = new McpServer(
-    { name: "loom", version: "0.1.0" },
-    { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS },
-  );
-
-  // 参数校验由 SDK 的 inputSchema 层挡回（invalid_args 不进 mcp.tool 事件，
-  // 偏差记录见方案 §十一）；handler 里只管执行与留痕。
-  for (const def of MCP_TOOLS) {
-    server.registerTool(
-      def.name,
-      {
-        description: def.description,
-        inputSchema: def.shape,
-        outputSchema: def.outputShape,
-        annotations: def.annotations,
-      },
-      async (args) => {
-        const started = Date.now();
-        try {
-          const out = await def.execute(userId, args);
-          logEvent("mcp.tool", { tool: def.name, outcome: out.outcome, ms: Date.now() - started });
-          return {
-            content: [{ type: "text" as const, text: out.text }],
-            ...(out.data ? { structuredContent: out.data } : {}),
-            isError: out.outcome !== "ok",
-          };
-        } catch (e) {
-          logEvent("mcp.tool", {
-            tool: def.name,
-            outcome: "error",
-            ms: Date.now() - started,
-            reason: (e as Error).message.slice(0, 160),
-          });
-          return { content: [{ type: "text" as const, text: "工具执行失败，请稍后重试。" }], isError: true };
-        }
-      },
-    );
-  }
+  // 工具注册与日志留痕在 lib/mcp/server.ts（与 HTTP 传输壳共用）；
+  // 本机身份即所有者，写工具只受 LOOM_MCP_WRITE 总开关约束。
+  const server = buildMcpServer(userId, { allowWrite: true });
+  const toolCount = mcpToolDefs({ allowWrite: true }).length;
 
   await server.connect(new StdioServerTransport());
-  console.error(`[loom][mcp] 已启动（stdio，身份=${email}，工具 ${MCP_TOOLS.length} 个）。`);
+  console.error(`[loom][mcp] 已启动（stdio，身份=${email}，工具 ${toolCount} 个）。`);
 
   const shutdown = () => {
     void server.close().finally(() => process.exit(0));

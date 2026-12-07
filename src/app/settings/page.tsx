@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Puzzle, User } from "lucide-react";
+import { ArrowLeft, KeyRound, Puzzle, User } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
@@ -21,6 +21,13 @@ export default async function SettingsPage() {
   if (!user) redirect("/login");
 
   const sections = [
+    {
+      href: "/settings/tokens",
+      icon: KeyRound,
+      title: "访问令牌",
+      desc: "给 MCP 客户端或外部脚本签发个人访问令牌（只读 / 收件箱写入）",
+      ready: true,
+    },
     {
       href: "/settings/extensions",
       icon: Puzzle,

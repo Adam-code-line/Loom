@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 
-import { buildTopicIndex, type TopicDocInput, type TopicIndex, type TopicPageInput } from "./topics";
+import { buildTopicIndex, type TopicCard, type TopicDocInput, type TopicIndex, type TopicPageInput } from "./topics";
 
 /**
  * 主题数据的取数入口（Wiki 首页与图谱 API 共用）。
@@ -37,6 +37,21 @@ const SYNTHESIS_SELECT = {
 } as const;
 
 const DOC_SELECT = {
+  id: true,
+  title: true,
+  summary: true,
+  docKind: true,
+  inbox: true,
+  folderId: true,
+  pinned: true,
+  tags: true,
+  aiTags: true,
+  sourceDocIds: true,
+  updatedAt: true,
+} as const;
+
+/** 列表取数不拉正文：get_topic 只需要导语（摘要，缺失时才回退目标主题正文）。 */
+const SYNTHESIS_META_SELECT = {
   id: true,
   title: true,
   summary: true,
@@ -133,4 +148,155 @@ export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle>
   });
 
   return { index, docs, syntheses, indexes, topicLinks };
+}
+
+/* ------------------------------ 单张主题卡（MCP get_topic） ------------------------------ */
+
+export interface TopicLookup {
+  /** 优先按 id；缺省时按标题精确匹配（唯一前缀兜底）。 */
+  docId?: string;
+  title?: string;
+}
+
+export interface TopicCardBundle {
+  card: TopicCard;
+  /** 来源文档标题（已剔除孤儿引用与草稿来源）。 */
+  sourceDocs: Array<{ docId: string; title: string; updatedAt: number }>;
+  relatedTopics: Array<{ docId: string; title: string }>;
+}
+
+/** 入口只认正式主题页：草稿主题不可作为 get_topic 的入口（方案 §3.2.2）。 */
+async function findTopicTarget(ownerId: string, lookup: TopicLookup) {
+  const base = { ownerId, docKind: "synthesis", inbox: false };
+  if (lookup.docId) {
+    return prisma.document.findFirst({
+      where: { ...base, id: lookup.docId },
+      select: SYNTHESIS_SELECT,
+    });
+  }
+  const title = lookup.title?.trim();
+  if (!title) return null;
+  const exact = await prisma.document.findFirst({
+    where: { ...base, title: { equals: title, mode: "insensitive" as const } },
+    select: SYNTHESIS_SELECT,
+  });
+  if (exact) return exact;
+  // 唯一前缀兜底：命中多篇时宁可返回 not_found，也不猜。
+  const prefix = await prisma.document.findMany({
+    where: { ...base, title: { startsWith: title, mode: "insensitive" as const } },
+    take: 2,
+    select: { id: true },
+  });
+  if (prefix.length !== 1) return null;
+  return prisma.document.findFirst({
+    where: { ...base, id: prefix[0].id },
+    select: SYNTHESIS_SELECT,
+  });
+}
+
+/**
+ * 取一张主题卡（get_topic 用）。
+ *
+ * 派生仍走 `buildTopicIndex`（与 Wiki 首页/图谱同一口径），但取数做了裁剪：
+ * 主题页列表不拉正文，只给目标主题带上 content，用于"摘要为空时回退导语"。
+ * 视图口径与 /docs/wiki 一致（ownerId），共享文档不进入他人的主题卡。
+ */
+export async function loadTopicCard(
+  ownerId: string,
+  lookup: TopicLookup,
+): Promise<TopicCardBundle | null> {
+  const target = await findTopicTarget(ownerId, lookup);
+  if (!target) return null;
+
+  const [synthesisRows, docRows, indexRows, folderRows] = await Promise.all([
+    prisma.document.findMany({
+      where: { ownerId, docKind: "synthesis" },
+      orderBy: { updatedAt: "desc" },
+      take: 500,
+      select: SYNTHESIS_META_SELECT,
+    }),
+    prisma.document.findMany({
+      where: { ownerId, inbox: false, docKind: { notIn: ["synthesis", "index"] } },
+      orderBy: { updatedAt: "desc" },
+      take: 1000,
+      select: DOC_SELECT,
+    }),
+    prisma.document.findMany({
+      where: { ownerId, inbox: false, docKind: "index" },
+      orderBy: { updatedAt: "desc" },
+      take: 200,
+      select: DOC_SELECT,
+    }),
+    prisma.folder.findMany({
+      where: { ownerId },
+      orderBy: [{ order: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, parentId: true },
+    }),
+  ]);
+
+  // 目标可能不在最近 500 篇里：显式补进来，保证卡片一定能被找到。
+  const allSynthesisRows = synthesisRows.some((row) => row.id === target.id)
+    ? synthesisRows
+    : [target, ...synthesisRows];
+  const syntheses: TopicPageInput[] = allSynthesisRows.map((row) => ({
+    ...row,
+    content: row.id === target.id ? target.content : undefined,
+    updatedAt: row.updatedAt.getTime(),
+  }));
+
+  const synthesisIds = allSynthesisRows.map((row) => row.id);
+  const explicitLinks =
+    synthesisIds.length > 0
+      ? await prisma.documentLink.findMany({
+          where: {
+            resolved: true,
+            sourceId: { in: synthesisIds },
+            targetId: { in: synthesisIds },
+          },
+          select: { sourceId: true, targetId: true },
+          take: 2000,
+        })
+      : [];
+
+  const docs = docRows.map(toInput);
+  const indexes = indexRows.map(toInput);
+  const index = buildTopicIndex({
+    docs,
+    syntheses,
+    indexes,
+    folders: folderRows,
+    existingDocIds: new Set([
+      ...synthesisIds,
+      ...docRows.map((row) => row.id),
+      ...indexRows.map((row) => row.id),
+    ]),
+    explicitLinks: explicitLinks
+      .filter((link): link is { sourceId: string; targetId: string } => link.targetId !== null)
+      .map((link) => ({ sourceId: link.sourceId, targetId: link.targetId })),
+  });
+
+  const card = index.topics.find((item) => item.id === target.id);
+  if (!card) return null;
+
+  const titleById = new Map<string, { title: string; updatedAt: number }>();
+  for (const row of [...docRows, ...indexRows]) {
+    titleById.set(row.id, { title: row.title, updatedAt: row.updatedAt.getTime() });
+  }
+  for (const row of syntheses) {
+    // 草稿来源不对外（方案 §3.2.2：来源中的草稿文档不返回）。
+    if (row.inbox) continue;
+    if (!titleById.has(row.id)) titleById.set(row.id, { title: row.title, updatedAt: row.updatedAt });
+  }
+
+  return {
+    card,
+    sourceDocs: card.sourceDocIds.flatMap((id) => {
+      const row = titleById.get(id);
+      return row ? [{ docId: id, title: row.title, updatedAt: row.updatedAt }] : [];
+    }),
+    relatedTopics: card.relatedTopicIds.flatMap((id) => {
+      const row = titleById.get(id);
+      return row ? [{ docId: id, title: row.title }] : [];
+    }),
+  };
 }

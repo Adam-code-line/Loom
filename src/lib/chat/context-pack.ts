@@ -23,7 +23,7 @@ import { renderContextPack, contextPackBudgetChars } from "./context-pack-render
  */
 
 export { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
-export type { ContextPack, PackSource } from "./context-pack-render";
+export type { ContextPack, ContextPackCitation, PackSource } from "./context-pack-render";
 
 /** 最多注入几篇文档：单人规模下前三篇几乎总是全部相关性的来源。 */
 const MAX_DOCS = 3;
@@ -47,6 +47,7 @@ const WIKI_MAX_DOCS = 2;
 export async function buildContextPack(
   query: string,
   ownerId: string,
+  options?: { maxChars?: number },
 ): Promise<import("./context-pack-render").ContextPack> {
   const vis = await loadVisibility(ownerId);
 
@@ -65,8 +66,12 @@ export async function buildContextPack(
     { skip: 0, take: 10, sort: "relevance" },
   );
   const rawIds = search.ids.filter((id) => !wikiIds.includes(id)).slice(0, MAX_DOCS);
+  const mode: "hybrid" | "lexical" =
+    Object.keys(wikiSearch.chunks ?? {}).length > 0 || Object.keys(search.chunks ?? {}).length > 0
+      ? "hybrid"
+      : "lexical";
   if (wikiIds.length === 0 && rawIds.length === 0) {
-    return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0 };
+    return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0, mode, citations: [] };
   }
 
   const docIds = [...wikiIds, ...rawIds];
@@ -75,7 +80,7 @@ export async function buildContextPack(
     select: { id: true, title: true, docKind: true, aiTags: true, summary: true },
   });
   if (docs.length === 0) {
-    return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0 };
+    return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0, mode, citations: [] };
   }
 
   // 保持检索给出的相关度顺序（findMany 不保证顺序）；编译知识层置顶。
@@ -98,5 +103,16 @@ export async function buildContextPack(
       };
     });
 
-  return renderContextPack(sources, contextPackBudgetChars());
+  const pack = renderContextPack(sources, options?.maxChars ?? contextPackBudgetChars());
+  const bySource = new Map(sources.map((source) => [source.docId, source]));
+  return {
+    ...pack,
+    mode,
+    citations: pack.docIds.flatMap((id) => {
+      const source = bySource.get(id);
+      return source
+        ? [{ docId: id, title: source.title, wiki: Boolean(source.wiki), chunks: source.chunks.length }]
+        : [];
+    }),
+  };
 }

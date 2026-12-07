@@ -21,6 +21,15 @@ export interface PackSource {
 }
 
 /** 组包结果：text 为 null 表示什么都不注（L0 空 / 预算挤不出）。 */
+export interface ContextPackCitation {
+  docId: string;
+  title: string;
+  /** 是否编译知识（主题页/索引页）。 */
+  wiki: boolean;
+  /** 该篇实际带入的命中片段数（被预算裁掉后为 0）。 */
+  chunks: number;
+}
+
 export interface ContextPack {
   text: string | null;
   docIds: string[];
@@ -28,6 +37,10 @@ export interface ContextPack {
   chars: number;
   droppedChunks: number;
   droppedDocs: number;
+  /** 本次检索走的是混合还是纯词法（站外 get_context 如实标注）。 */
+  mode?: "hybrid" | "lexical";
+  /** 实际进入包内的来源清单（按渲染顺序，已剔除被预算丢掉的文档）。 */
+  citations?: ContextPackCitation[];
 }
 
 /** 文档级行（标题+类型+标签+摘要）的字符预算：超了也至少保骨架行。 */

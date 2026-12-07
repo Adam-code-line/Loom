@@ -139,7 +139,13 @@ export type LoomEvent =
    */
   | "mcp.start"
   | "mcp.tool"
-  | "mcp.search_mode";
+  | "mcp.search_mode"
+  /** 令牌鉴权（HTTP / REST）：只记结果与 tokenId，不落令牌。 */
+  | "mcp.auth"
+  /** 写工具（save_to_inbox）：ok / duplicate / error。 */
+  | "mcp.write"
+  /** REST 上下文端点：ok / empty + 字符数。 */
+  | "mcp.context";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -367,6 +373,12 @@ function defaultLevel(
     case "mcp.search_mode":
       // 向量路降级成纯词法：召回变窄的信号，与 context.vector_fallback 同口径留痕。
       return outcome === "lexical" ? "warn" : "debug";
+    case "mcp.auth":
+      return outcome === "ok" ? "debug" : "warn";
+    case "mcp.write":
+      return outcome === "error" ? "error" : outcome === "duplicate" ? "debug" : "info";
+    case "mcp.context":
+      return outcome === "empty" ? "warn" : "debug";
     default:
       return "info";
   }

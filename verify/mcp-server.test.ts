@@ -24,19 +24,47 @@ import {
   MCP_TOPICS_LIMIT,
 } from "../src/lib/mcp/tools";
 import { MAX_READ_CHARS } from "../src/lib/agent/tools";
+import { mcpToolDefs } from "../src/lib/mcp/server";
+import {
+  MCP_TOKEN_PREFIX,
+  generateToken,
+  hashToken,
+  normalizeScopes,
+  parseScopes,
+  tokenPrefix,
+  type McpScope,
+} from "../src/lib/mcp/tokens";
+import {
+  MCP_WRITE_ENV,
+  MCP_WRITE_TOOLS,
+  externalIdForUrl,
+  mcpWriteEnabled,
+} from "../src/lib/mcp/write-tools";
 
 /* ── 1. 工具面与 schema ───────────────────────────────────── */
 
 check(
-  "只读三件套，名字与方案一致",
+  "只读工具面与方案一致（三件套 + P1 四个读工具）",
   JSON.stringify(MCP_TOOLS.map((t) => t.name)) ===
-    JSON.stringify(["search_docs", "read_doc", "list_topics"]),
+    JSON.stringify([
+      "search_docs",
+      "read_doc",
+      "list_topics",
+      "get_context",
+      "get_topic",
+      "get_related",
+      "list_docs",
+    ]),
 );
 check("每个工具都有写给对方模型的 description", MCP_TOOLS.every((t) => t.description.length > 20));
 
 const search = MCP_TOOLS.find((t) => t.name === "search_docs")!;
 const read = MCP_TOOLS.find((t) => t.name === "read_doc")!;
 const topics = MCP_TOOLS.find((t) => t.name === "list_topics")!;
+const context = MCP_TOOLS.find((t) => t.name === "get_context")!;
+const topic = MCP_TOOLS.find((t) => t.name === "get_topic")!;
+const related = MCP_TOOLS.find((t) => t.name === "get_related")!;
+const docs = MCP_TOOLS.find((t) => t.name === "list_docs")!;
 
 const searchDefault = search.schema.safeParse({ query: "测试" });
 check("search_docs limit 默认 8", searchDefault.success && (searchDefault.data as { limit: number }).limit === 8);
@@ -87,6 +115,32 @@ check(
     (topicsDefault.data as { offset: number; limit: number }).offset === 0 &&
     (topicsDefault.data as { offset: number; limit: number }).limit === MCP_TOPICS_LIMIT &&
     !topics.schema.safeParse({ limit: MCP_TOPICS_LIMIT + 1 }).success,
+);
+
+check("get_context query 必填、maxChars 限 2000–12000", !context.schema.safeParse({}).success &&
+  context.schema.safeParse({ query: "x", maxChars: 2_000 }).success &&
+  context.schema.safeParse({ query: "x", maxChars: 12_000 }).success &&
+  !context.schema.safeParse({ query: "x", maxChars: 1_999 }).success &&
+  !context.schema.safeParse({ query: "x", maxChars: 12_001 }).success);
+check("get_context maxChars 可省略（用默认预算）", context.schema.safeParse({ query: "x" }).success);
+
+check(
+  "get_topic docId/title 二选一",
+  topic.schema.safeParse({ docId: "d1" }).success &&
+    topic.schema.safeParse({ title: "主题" }).success &&
+    !topic.schema.safeParse({}).success,
+);
+check(
+  "get_related limit 默认 5、上限 10",
+  (related.schema.safeParse({ docId: "d1" }).data as { limit: number }).limit === 5 &&
+    related.schema.safeParse({ docId: "d1", limit: 10 }).success &&
+    !related.schema.safeParse({ docId: "d1", limit: 11 }).success,
+);
+check(
+  "list_docs limit 默认 10、上限 20",
+  (docs.schema.safeParse({}).data as { limit: number }).limit === 10 &&
+    docs.schema.safeParse({ limit: 20 }).success &&
+    !docs.schema.safeParse({ limit: 21 }).success,
 );
 
 // JSON Schema 出口（schema 派生能力守卫）：io=input 时带 default 的字段不必填。
@@ -158,6 +212,19 @@ check(
 );
 check("not_found 统一口径（不泄露存在性）", toolsSrc.includes('outcome: "not_found"'));
 
+/* ── 3b. 派生口径单一（P1 读工具复用既有 lib） ───────────── */
+
+check("get_context 复用 buildContextPack（不另写组包）", toolsSrc.includes("buildContextPack"));
+check("get_related 复用 findRelatedDocHits（与 Agent 工具面一致）", toolsSrc.includes("findRelatedDocHits"));
+check("get_topic 复用 loadTopicCard（内部走 buildTopicIndex）", toolsSrc.includes("loadTopicCard"));
+const loadSrc = readFileSync("src/lib/wiki/load.ts", "utf8");
+check(
+  "get_topic 派生与 Wiki 首页同源，且入口/来源都排除草稿",
+  loadSrc.includes("buildTopicIndex") &&
+    loadSrc.includes('docKind: "synthesis", inbox: false') &&
+    loadSrc.includes("if (row.inbox) continue;"),
+);
+
 /* ── 4. stdout 纯净 + 脚本接线（静态扫描） ────────────────── */
 
 const scriptSrc = readFileSync("scripts/mcp-server.ts", "utf8");
@@ -167,18 +234,88 @@ check("脚本把 console.log 兜底重定向到 stderr", scriptSrc.includes("con
 check("日志 sink 装到 stderr", scriptSrc.includes("process.stderr.write"));
 check("身份 fail fast：LOOM_MCP_USER 缺失/查无此人 → exit(1)", scriptSrc.includes("LOOM_MCP_USER") && (scriptSrc.match(/process\.exit\(1\)/g) ?? []).length >= 2);
 check("env 加载先于应用模块 import（动态 import）", scriptSrc.indexOf("loadEnvFile") < scriptSrc.indexOf('await import("../src/lib/db")'));
-check("工具调用打 mcp.tool 事件（含耗时）", scriptSrc.includes('"mcp.tool"') && scriptSrc.includes("ms:"));
 check("身份绑定打 mcp.start 事件", scriptSrc.includes('"mcp.start"'));
-check(
-  "脚本注册 outputSchema / annotations / instructions",
-  scriptSrc.includes("outputSchema") &&
-    scriptSrc.includes("annotations") &&
-    scriptSrc.includes("instructions: MCP_INSTRUCTIONS"),
-);
-check("成功结果回填 structuredContent", scriptSrc.includes("structuredContent"));
 check("package.json 有 mcp:server 入口", readFileSync("package.json", "utf8").includes('"mcp:server"'));
 check(
-  "脚本用 McpServer.registerTool（低层 Server 在 SDK 1.32 已弃用）",
-  scriptSrc.includes("McpServer") && scriptSrc.includes("registerTool") && !scriptSrc.includes("sdk/server/index.js"),
+  "stdio 壳复用 lib/mcp/server.ts（工具注册只有一份）",
+  scriptSrc.includes("buildMcpServer") && !scriptSrc.includes("registerTool"),
 );
 check("每个工具 def 带 shape（registerTool 的 inputSchema 形状）", MCP_TOOLS.every((t) => typeof t.shape === "object"));
+
+/* ── 5. P2：HTTP 传输 / 令牌 / REST 上下文（静态扫描） ─────── */
+
+const serverSrc = readFileSync("src/lib/mcp/server.ts", "utf8");
+check(
+  "共用 server 构建：outputSchema / annotations / instructions / structuredContent",
+  serverSrc.includes("outputSchema") &&
+    serverSrc.includes("annotations") &&
+    serverSrc.includes("instructions: MCP_INSTRUCTIONS") &&
+    serverSrc.includes("structuredContent"),
+);
+check("工具调用打 mcp.tool 事件（含耗时）", serverSrc.includes('"mcp.tool"') && serverSrc.includes("ms:"));
+check(
+  "写工具默认关（LOOM_MCP_WRITE=1 才注册）",
+  serverSrc.includes("mcpWriteEnabled") &&
+    readFileSync("src/lib/mcp/write-tools.ts", "utf8").includes('process.env[MCP_WRITE_ENV] === "1"'),
+);
+
+const httpSrc = readFileSync("src/app/api/mcp/route.ts", "utf8");
+check(
+  "HTTP 传输无状态 + Bearer 鉴权 + 限流",
+  httpSrc.includes("sessionIdGenerator: undefined") &&
+    httpSrc.includes("requireMcpToken") &&
+    httpSrc.includes("requireMcpRateLimit"),
+);
+check("read 作用域是 HTTP 入口的硬要求", httpSrc.includes('requireMcpToken(req, "read"'));
+check("HTTP 侧写工具受令牌 inbox-write 控制", httpSrc.includes("inbox-write"));
+
+const restSrc = readFileSync("src/app/api/external/context/route.ts", "utf8");
+check("REST 上下文端点复用 buildContextPack", restSrc.includes("buildContextPack"));
+check("REST 端点同样走 Bearer 鉴权", restSrc.includes("requireMcpToken"));
+
+const tokenLibSrc = readFileSync("src/lib/mcp/tokens.ts", "utf8");
+check(
+  "令牌只存哈希（generate/hash/verify 同源）",
+  tokenLibSrc.includes("createHash(\"sha256\")") &&
+    tokenLibSrc.includes("tokenHash: hashToken(token)") &&
+    !tokenLibSrc.includes("token: token,"),
+);
+const schemaSrc = readFileSync("prisma/schema.prisma", "utf8");
+check(
+  "McpToken 表存 tokenHash 而非明文，且支持撤销",
+  schemaSrc.includes("model McpToken") &&
+    schemaSrc.includes("tokenHash") &&
+    !/model McpToken[\s\S]*?\bpassword\b/.test(schemaSrc) &&
+    schemaSrc.includes("revokedAt"),
+);
+check(
+  "令牌接口需要登录会话（设置页管理）",
+  readFileSync("src/app/api/mcp/tokens/route.ts", "utf8").includes("requireUser") &&
+    readFileSync("src/app/api/mcp/tokens/[id]/route.ts", "utf8").includes("requireUser"),
+);
+
+/* ── 6. 令牌纯函数与写工具边界 ───────────────────────────── */
+
+const tokenA = generateToken();
+const tokenB = generateToken();
+check("令牌有固定前缀且足够长", tokenA.startsWith(MCP_TOKEN_PREFIX) && tokenA.length > 40);
+check("两次生成不重复", tokenA !== tokenB);
+check("哈希稳定且不可逆推（sha256 hex）", hashToken(tokenA) === hashToken(tokenA) && /^[0-9a-f]{64}$/.test(hashToken(tokenA)) && hashToken(tokenA) !== tokenA);
+check("展示前缀不泄露完整令牌", tokenPrefix(tokenA).startsWith(MCP_TOKEN_PREFIX) && tokenPrefix(tokenA).length < tokenA.length);
+
+const scopes = normalizeScopes(["inbox-write", "inbox-write", "admin"]);
+check("作用域：read 必在、非法值被丢弃、去重", scopes.includes("read") && scopes.includes("inbox-write") && scopes.length === 2 && !scopes.includes("admin" as McpScope));
+check("作用域可以序列化回读", parseScopes(scopes.join(" ")).sort().join(",") === "inbox-write,read");
+
+check("URL 幂等键稳定且区分不同来源", externalIdForUrl("https://a.test/x") === externalIdForUrl(" https://a.test/x ") && externalIdForUrl("https://a.test/x") !== externalIdForUrl("https://a.test/y"));
+check("写工具只有一个且默认不可读语义", MCP_WRITE_TOOLS.length === 1 && MCP_WRITE_TOOLS[0].name === "save_to_inbox" && MCP_WRITE_TOOLS[0].annotations.readOnlyHint === false);
+check("只读工具层不包含写工具（默认出口为零写入）", !toolsSrc.includes("save_to_inbox"));
+
+const prevWriteEnv = process.env[MCP_WRITE_ENV];
+delete process.env[MCP_WRITE_ENV];
+check("写工具默认关闭（env 未设）", !mcpWriteEnabled() && !mcpToolDefs({ allowWrite: true }).some((t) => t.name === "save_to_inbox"));
+process.env[MCP_WRITE_ENV] = "1";
+check("env=1 且允许时才注册写工具", mcpWriteEnabled() && mcpToolDefs({ allowWrite: true }).some((t) => t.name === "save_to_inbox"));
+check("HTTP 未授予 inbox-write 时仍不注册写工具", !mcpToolDefs({ allowWrite: false }).some((t) => t.name === "save_to_inbox"));
+if (prevWriteEnv === undefined) delete process.env[MCP_WRITE_ENV];
+else process.env[MCP_WRITE_ENV] = prevWriteEnv;

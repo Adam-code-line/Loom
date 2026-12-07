@@ -126,6 +126,11 @@ async function main(): Promise<void> {
     where: { targetId: doc?.id ?? "", source: { inbox: true } },
     select: { source: { select: { id: true } } },
   });
+  const topicDoc = await prisma.document.findFirst({
+    where: { ownerId: user.id, inbox: false, docKind: "synthesis" },
+    orderBy: { updatedAt: "desc" },
+    select: { id: true, title: true },
+  });
 
   const srv = startServer({ LOOM_MCP_USER: user.email });
   try {
@@ -147,9 +152,17 @@ async function main(): Promise<void> {
       annotations?: { readOnlyHint?: boolean };
     }>;
     check(
-      "tools/list 返回三件套且 input/output schema 都是 object",
+      "tools/list 返回 P1 七个读工具且 input/output schema 都是 object",
       JSON.stringify(tools.map((t) => t.name).sort()) ===
-        JSON.stringify(["list_topics", "read_doc", "search_docs"]) &&
+        JSON.stringify([
+          "get_context",
+          "get_related",
+          "get_topic",
+          "list_docs",
+          "list_topics",
+          "read_doc",
+          "search_docs",
+        ]) &&
         tools.every((t) => t.inputSchema.type === "object") &&
         tools.every((t) => t.outputSchema?.type === "object"),
     );
@@ -264,6 +277,49 @@ async function main(): Promise<void> {
     const badArgs = await call("search_docs", {});
     check("缺 query → 参数错误挡回", badArgs.isError || Boolean(badArgs.rpcError));
 
+    // ---- 5. P1 读工具：get_context / get_topic / get_related / list_docs ----
+    const ctx = await call("get_context", { query, maxChars: 2000 });
+    const ctxJson = JSON.parse(ctx.text) as {
+      text: string;
+      citations: unknown[];
+      mode: string;
+      chars: number;
+    };
+    check(
+      "get_context 返回上下文包与 citations",
+      !ctx.isError && typeof ctxJson.text === "string" &&
+        Array.isArray(ctxJson.citations) && ["hybrid", "lexical"].includes(ctxJson.mode),
+      ctx.text.slice(0, 200),
+    );
+    check("get_context 不超字符预算", ctxJson.chars <= 2000);
+
+    if (topicDoc) {
+      const topic = await call("get_topic", { docId: topicDoc.id });
+      const topicJson = JSON.parse(topic.text) as {
+        docId: string;
+        sourceDocs: unknown[];
+        relatedTopics: unknown[];
+        status: string;
+      };
+      check(
+        "get_topic 返回主题派生信息",
+        !topic.isError && topicJson.docId === topicDoc.id &&
+          Array.isArray(topicJson.sourceDocs) && Array.isArray(topicJson.relatedTopics),
+        topic.text.slice(0, 200),
+      );
+      const topicByTitle = await call("get_topic", { title: topicDoc.title });
+      check("get_topic 支持标题入口", !topicByTitle.isError, topicByTitle.text.slice(0, 200));
+    } else {
+      console.log("- 库里没有编译主题页，跳过 get_topic 实测");
+    }
+
+    const rel = await call("get_related", { docId: doc!.id, limit: 3 });
+    check("get_related 返回相关文档数组", !rel.isError && Array.isArray(JSON.parse(rel.text).related));
+
+    const listed = await call("list_docs", { limit: 5 });
+    const listedJson = JSON.parse(listed.text) as { docs: unknown[] };
+    check("list_docs 返回文档清单（≤5 条）", !listed.isError && Array.isArray(listedJson.docs) && listedJson.docs.length <= 5);
+
     // ---- 5. stdout 纯净 ----
     const dirty = srv.stdoutLines.filter((l) => {
       try {
@@ -276,6 +332,62 @@ async function main(): Promise<void> {
     check("stdout 每一行都是合法 JSON（协议信道无杂音）", dirty.length === 0, dirty.slice(0, 3).join(" | "));
   } finally {
     srv.child.kill();
+  }
+
+  // ---- 6. 写工具（LOOM_MCP_WRITE=1）：只进 Inbox + sourceUrl 幂等 ----
+  const writeSrv = startServer({ LOOM_MCP_USER: user.email, LOOM_MCP_WRITE: "1" });
+  let createdDocId: string | undefined;
+  try {
+    await writeSrv.request("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "mcp-smoke-write", version: "0.0.0" },
+    });
+    writeSrv.notify("notifications/initialized");
+    const writeList = await writeSrv.request("tools/list");
+    const writeTools = (writeList.result?.tools ?? []) as Array<{ name: string }>;
+    check(
+      "LOOM_MCP_WRITE=1 才暴露 save_to_inbox",
+      writeTools.some((tool) => tool.name === "save_to_inbox"),
+    );
+
+    const callWrite = async (args: Record<string, unknown>) => {
+      const r = await writeSrv.request("tools/call", { name: "save_to_inbox", arguments: args });
+      const content = (r.result?.content ?? []) as Array<{ text: string }>;
+      return { isError: Boolean(r.result?.isError), text: content.map((c) => c.text).join("") };
+    };
+
+    const sourceUrl = `https://example.com/mcp-smoke-${Date.now()}`;
+    const first = await callWrite({
+      title: "MCP 冒烟草稿",
+      content: "# 冒烟\n\n这是一条只用于验证写链路的草稿。",
+      sourceUrl,
+    });
+    const firstJson = JSON.parse(first.text) as { docId: string; duplicated: boolean };
+    createdDocId = firstJson.docId;
+    check("save_to_inbox 新建草稿", !first.isError && firstJson.duplicated === false, first.text);
+
+    const row = await prisma.document.findUnique({
+      where: { id: firstJson.docId },
+      select: { inbox: true, sourceType: true, externalId: true },
+    });
+    check(
+      "写工具只进 Inbox，并落 mcp 出处",
+      row?.inbox === true && row.sourceType === "mcp" && Boolean(row.externalId),
+    );
+
+    const second = await callWrite({ content: "同一来源的不同正文", sourceUrl });
+    const secondJson = JSON.parse(second.text) as { docId: string; duplicated: boolean };
+    check(
+      "同一 sourceUrl 幂等（duplicated=true，不新建第二份）",
+      !second.isError && secondJson.duplicated === true && secondJson.docId === firstJson.docId,
+    );
+  } finally {
+    writeSrv.child.kill();
+    // 冒烟不留脏数据：删掉这次写入的草稿（版本/链接随文档级联删除）。
+    if (createdDocId) {
+      await prisma.document.delete({ where: { id: createdDocId } }).catch(() => undefined);
+    }
   }
 
   console.log(failed === 0 ? "\nMCP 冒烟全部通过。" : `\n${failed} 条失败。`);

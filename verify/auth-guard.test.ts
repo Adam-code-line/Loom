@@ -44,6 +44,10 @@ const PUBLIC_API = new Set([
   // D3 附件读取：公开分享页的图片要能匿名显示，所以不能强制 requireUser；
   // 路由内部自己做 owner → 文档可见性 → shareId 三级校验，无权一律 404。
   "src/app/api/attachments/[id]/route.ts",
+  // MCP / REST 外部接入：身份来自个人访问令牌（Bearer），不是浏览器会话；
+  // 路由内部 requireMcpToken 现查令牌哈希 + 作用域，越权 401/403。
+  "src/app/api/mcp/route.ts",
+  "src/app/api/external/context/route.ts",
 ]);
 
 const unguardedApis = API_ROUTES.filter((file) => {
@@ -63,6 +67,20 @@ check(
   "公开端点白名单没有僵尸条目",
   missingPublic.length === 0,
   `白名单里不存在的路由：${missingPublic.join("、")}`,
+);
+
+// 令牌型白名单不能变成"忘了鉴权"的后门：必须真的走 requireMcpToken。
+const TOKEN_APIS = [
+  "src/app/api/mcp/route.ts",
+  "src/app/api/external/context/route.ts",
+];
+const missingTokenGuard = TOKEN_APIS.filter(
+  (file) => !readFileSync(file, "utf8").includes("requireMcpToken"),
+);
+check(
+  "令牌型端点都走 Bearer 鉴权（不是公开端点）",
+  missingTokenGuard.length === 0,
+  `缺 Bearer 鉴权：${missingTokenGuard.join("、")}`,
 );
 
 // ── 2. 受保护页面过闸 ────────────────────────────────────────────────

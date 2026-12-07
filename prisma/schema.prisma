@@ -61,6 +61,8 @@ model User {
   attachments   DocumentAttachment[]
   /// 评论已读游标（C2）：每人每文档一行，记录"看到哪一刻"。
   documentReadStates DocumentReadState[]
+  /// MCP 个人访问令牌（docs/外部使用与集成优化方案.md §3.3.2）。
+  mcpTokens McpToken[]
 }
 
 model Session {
@@ -743,4 +745,25 @@ model DocumentAttachment {
 
   @@index([ownerId, createdAt])
   @@index([documentId])
+}
+
+/// MCP 个人访问令牌（docs/外部使用与集成优化方案.md §3.3.2）。
+///
+/// 只存 sha256 哈希：明文只在创建响应里出现一次，之后任何地方都取不回。
+/// scopes 用空格分隔（read / inbox-write），与工具面一一对应；
+/// lastUsedAt 给设置页展示"最近使用"，revokedAt 是软撤销（审计可查）。
+model McpToken {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  tokenHash   String    @unique
+  tokenPrefix String
+  /// 空格分隔的作用域：read / inbox-write。
+  scopes      String    @default("read")
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }

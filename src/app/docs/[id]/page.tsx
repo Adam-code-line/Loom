@@ -16,6 +16,7 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { Backlinks } from "@/components/docs/Backlinks";
 import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
+import { DocTopics, TopicSources } from "@/components/wiki/TopicContext";
 import { TagEditor } from "@/components/docs/TagEditor";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
@@ -128,6 +129,14 @@ export default async function DocPage({
               </span>
             ) : null}
             {doc.pinned ? <span className="shrink-0 text-3xs text-brand">置顶</span> : null}
+            {row.docKind === "synthesis" && !doc.inbox ? (
+              <Link
+                href="/docs/wiki"
+                className="shrink-0 text-3xs text-brand transition hover:underline"
+              >
+                Wiki
+              </Link>
+            ) : null}
           </>
         }
         actions={
@@ -226,6 +235,9 @@ export default async function DocPage({
         {/* 待签收提案（A2）：AI 想改这篇哪里，就地签收；diff 预览在任务台。 */}
         <DocProposalStrip proposals={docProposals} />
 
+        {/* 所属主题（P2 深链）：从证据文档回到浓缩结论。草稿不显示。 */}
+        {!doc.inbox ? <DocTopics docId={doc.id} viewer={vis} /> : null}
+
         {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
         {canEdit ? <DocAgentActions docId={doc.id} /> : null}
 
@@ -242,6 +254,11 @@ export default async function DocPage({
             />
           </WikiLinkProvider>
         </div>
+
+        {/* 主题页来源区（P2）：浓缩结论下钻到依据。 */}
+        {!doc.inbox && row.docKind === "synthesis" ? (
+          <TopicSources docId={doc.id} sourceDocIds={row.sourceDocIds} viewer={vis} />
+        ) : null}
 
         {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。 */}
         {!doc.inbox ? (

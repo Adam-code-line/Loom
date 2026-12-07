@@ -725,7 +725,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/智库理念与LLM-Wiki融合.md` | **三条产品理念的权威出处 + LLM Wiki 方向**（前置编译/长效沉淀/动态迭代/零检索查询，与现有 RAG 互补：RAG 管长尾、Wiki 管高频，§五 五操作与 Loom 对位、§七 落地路径、§八 已拍板决策）。做 AI 整理归档/主题页/文档相关联功能前必读 |
 | `docs/智库实施方案.md` | **智库能力层 P0–P3（已实施）**：主题页/索引页 docKind、QUERY 三级注入、`wiki_upsert` 整理进 Inbox、SAVE 段落去重并入、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱。动 `src/lib/wiki/*`、source 块、docKind 前必读 |
 | `docs/智库可感知方案.md` | **感知层四阶段（已实施）**：模板卡/状态行/演示种子、知识图谱 2D/3D、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入。动 `/docs/graph`、整理状态帧、导入管线前必读 |
-| `docs/主题视图与分层知识图谱方案.md` | **wiki 可视化方案（未实施）**：`/docs/wiki` 统一主题页（今日上下文从工作台迁入、重要主题、分类导航、主题卡/待编译红链/未归档/派生目录；形式参考 Minecraft Wiki 的信息层级）+ 知识图谱改"主题外层 + 文档内层"（默认主题概览、文档弱化、文档间边默认隐藏）。动 `/docs` 视图、`/today` 简报块、`/api/wiki/graph`、`src/lib/wiki/graph.ts`、`src/lib/agent/clusters.ts` 前必读 |
+| `docs/主题视图与分层知识图谱方案.md` | **wiki 可视化（P0–P2 已实施 2026-12-07）**：`/docs/wiki` 统一主题页（今日上下文从工作台迁入、重要主题、分类导航、主题卡/待编译红链/未归档/派生目录）+ 知识图谱改"主题外层 + 文档内层"（默认主题概览、文档弱化、文档间边默认隐藏）。动 `/docs` 视图、`/today` 简报块、`/api/wiki/graph`、`src/lib/wiki/{topics,topic-graph,load}.ts`、`src/lib/agent/clusters.ts` 前必读 |
 | `docs/Agent编排方案.md` | **阶段六方案（A0–A4 已实施 2026-12-03）**：Agent 任务（指令）/ 提案 / 签收三层；`AgentTask`+`AgentProposal` 数据模型、worker 运行时、KB 工具面、四类任务（收件箱整理/体检/简报/主题页编译）、调度与预算、开源参考。**Agent 永不直接改定稿文档，只产提案**；§十三有 A0–A4 实施记录、验收数据与偏差清单 |
 | `docs/对话与Agent边界收敛方案.md` | **对话与 Agent 是否重复、怎么收敛（评审稿，未实施）**：一个工作请求三种执行档位、唯一信任口径、对话任务卡状态回流、统一待处理读模型、今天=驾驶舱/任务台=工作台；动对话派发、待处理入口、`/today` 与 `/tasks` 分工前必读 |
 | `docs/MCP服务端方案.md` | **MCP 只读出口（已实施 2026-12-03）**：stdio + 直连库 + SDK、三件套 search_docs/read_doc/list_topics、`LOOM_MCP_USER` 绑身份、stdout 只走协议。动 `src/lib/mcp/*` / `scripts/mcp-server.ts` 前必读；§十一有实施记录与偏差 |

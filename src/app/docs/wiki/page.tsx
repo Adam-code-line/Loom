@@ -149,6 +149,7 @@ export default async function WikiPage({
         brief={brief}
         duplicateBriefCount={duplicateBriefCount}
         activeCategory={activeCategory}
+        indexPages={bundle.indexes.map((page) => ({ id: page.id, title: page.title }))}
       />
     </AppShell>
   );

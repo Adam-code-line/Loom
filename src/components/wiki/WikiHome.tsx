@@ -36,6 +36,11 @@ export interface WikiBriefView {
   docId?: string;
 }
 
+export interface WikiCatalogPage {
+  id: string;
+  title: string;
+}
+
 const STATUS_LABEL: Record<TopicStatus, string> = {
   ok: "",
   partial: "部分完成",
@@ -52,10 +57,21 @@ const STATUS_CLASS: Record<TopicStatus, string> = {
   empty: "border-foreground/15 bg-secondary/60 text-muted-foreground",
 };
 
+const STATUS_HINT: Record<TopicStatus, string> = {
+  ok: "",
+  partial: "标题或摘要标了「部分完成」",
+  stale: "有来源文档的更新时间晚于主题页（启发式，不自动重编译）",
+  broken: "sourceDocIds 里有已删除的文档",
+  empty: "有效来源不足 2 篇",
+};
+
 function StatusChip({ status }: { status: TopicStatus }) {
   if (status === "ok") return null;
   return (
-    <span className={`rounded border px-1 py-0.5 text-3xs ${STATUS_CLASS[status]}`}>
+    <span
+      title={STATUS_HINT[status]}
+      className={`rounded border px-1 py-0.5 text-3xs ${STATUS_CLASS[status]}`}
+    >
       {STATUS_LABEL[status]}
     </span>
   );
@@ -207,11 +223,13 @@ export function WikiHome({
   brief,
   duplicateBriefCount,
   activeCategory,
+  indexPages,
 }: {
   index: TopicIndex;
   brief: WikiBriefView;
   duplicateBriefCount: number;
   activeCategory?: string;
+  indexPages?: WikiCatalogPage[];
 }) {
   const { stats } = index;
   const important = index.importantTopicIds
@@ -226,6 +244,8 @@ export function WikiHome({
     : index.topics;
   const recent = index.topics.slice(0, 5);
   const unfiled = index.unfiled.slice(0, 10);
+  const topicById = new Map(index.topics.map((card) => [card.id, card]));
+  const catalogPages = indexPages ?? [];
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4">
@@ -433,6 +453,61 @@ export function WikiHome({
               </li>
             ))}
           </ul>
+        </section>
+      ) : null}
+
+      {/* 目录：有索引页时先列索引页；再给按分类派生的两列目录。
+          索引页是「人的入口」，v1 不自动写，只展示已存在的。 */}
+      {catalogPages.length > 0 || index.categories.length > 0 ? (
+        <section className="mt-8">
+          <SectionTitle
+            title={catalogPages.length > 0 ? "目录" : "目录（自动整理）"}
+            hint={
+              catalogPages.length > 0
+                ? "索引页是人工维护的知识入口；下面是按分类派生的主题目录。"
+                : "按分类派生，点主题直接进入；不会自动写索引页。"
+            }
+          />
+          {catalogPages.length > 0 ? (
+            <ul className="mt-3 flex flex-wrap gap-1.5">
+              {catalogPages.map((page) => (
+                <li key={page.id}>
+                  <Link
+                    href={`/docs/${page.id}`}
+                    className="inline-flex items-center gap-1 rounded border border-brand/30 bg-brand/5 px-2 py-1 text-2xs text-brand transition hover:bg-brand/10"
+                  >
+                    {page.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="mt-3 grid gap-4 rounded-xl border border-foreground/10 bg-card px-4 py-3 sm:grid-cols-2">
+            {index.categories.map((item) => (
+              <div key={item.key}>
+                <p className="text-3xs font-medium text-muted-foreground">{item.name}</p>
+                <ul className="mt-1.5 space-y-1">
+                  {item.topicIds.map((id) => {
+                    const card = topicById.get(id);
+                    if (!card) return null;
+                    return (
+                      <li key={id}>
+                        <Link
+                          href={`/docs/${id}`}
+                          className="flex items-center justify-between gap-2 rounded px-1 py-0.5 text-2xs text-foreground transition hover:bg-secondary/50"
+                        >
+                          <span className="truncate">{card.title}</span>
+                          <span className="shrink-0 text-3xs text-muted-foreground">
+                            {card.sourceCount} 篇
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
         </section>
       ) : null}
 

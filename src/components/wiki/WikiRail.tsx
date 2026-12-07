@@ -102,8 +102,8 @@ export function WikiRail({
               <Network className="size-3.5" aria-hidden />
               图谱
             </Link>
-            <WikiImportButton className="w-full justify-center" />
-            <WikiClipButton className="w-full justify-center" />
+            <WikiImportButton className="w-full justify-center px-2 py-2 text-2xs" />
+            <WikiClipButton className="w-full justify-center px-2 py-2 text-2xs" />
           </div>
         </RailSection>
 

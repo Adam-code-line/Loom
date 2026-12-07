@@ -338,6 +338,11 @@ export const APP_TOKENS: {
 
     "--destructive": "0 72% 51%",
     "--destructive-foreground": "0 0% 100%",
+    /* 功能色在深色下同样要有值：成功/警告的状态点、提示条都依赖它们；
+       缺失时 hsl(var(--success)) 会解析失败，状态点在夜色里直接消失。 */
+    "--success": "142 62% 48%",
+    "--warning": "38 88% 58%",
+    "--info": BRAND_HSL[600],
 
     /* 织机三色（深色档）：金线提亮成"发光的梭"，经线压暗成夜里的赭金线。 */
     "--thread": "42 92% 62%",

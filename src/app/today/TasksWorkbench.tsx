@@ -61,9 +61,9 @@ const ACTIVE_STATUSES = new Set(["queued", "running", "awaiting_review", "failed
 const STATUS_DOT: Record<string, string> = {
   running: "bg-brand",
   queued: "bg-muted-foreground/40",
-  awaiting_review: "bg-amber-500",
+  awaiting_review: "bg-warning",
   failed: "bg-destructive",
-  done: "bg-emerald-500",
+  done: "bg-success",
   canceled: "bg-muted-foreground/30",
   expired: "bg-muted-foreground/30",
 };

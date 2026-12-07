@@ -174,11 +174,11 @@ export default async function TodayPage({
                 没有待签收的提案。Agent 的整理结果会先落到这里。
               </p>
             ) : (
-              <ul className="mt-3 space-y-2">
+              <ul className="mt-3 grid gap-2 sm:grid-cols-2">
                 {pendingItems.map((item) => (
                   <li
                     key={item.id}
-                    className="rounded-xl border border-foreground/10 bg-card px-3 py-2.5"
+                    className="min-w-0 rounded-xl border border-foreground/10 bg-card px-3 py-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-xs font-medium text-foreground">

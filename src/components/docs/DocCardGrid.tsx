@@ -99,7 +99,7 @@ function DocCard({
         <span className="ml-auto shrink-0">{formatRelativeTime(doc.updatedAt)}</span>
       </div>
       {actions ? (
-        <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+        <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1 opacity-70 transition group-hover:opacity-100 group-focus-within:opacity-100">
           {actions(doc)}
         </div>
       ) : null}

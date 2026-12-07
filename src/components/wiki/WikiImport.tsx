@@ -7,6 +7,7 @@ import { CheckCircle2, FileUp, Loader2, Network, X } from "lucide-react";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { mascotSend } from "@/lib/mascot/store";
+import { cn } from "@/lib/utils";
 import {
   IMPORT_BATCH_SIZE,
   IMPORT_FILE_MAX,
@@ -83,7 +84,7 @@ async function toCandidate(file: File): Promise<{ name: string; content: string 
 
 type Phase = "pick" | "uploading" | "done" | "failed";
 
-export function WikiImportButton() {
+export function WikiImportButton({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -91,7 +92,10 @@ export function WikiImportButton() {
         type="button"
         onClick={() => setOpen(true)}
         title="批量导入 Markdown 笔记（支持拖入文件夹）"
-        className="inline-flex items-center gap-1 rounded-lg border border-foreground/12 bg-background/60 px-2 py-1.5 text-xs text-foreground transition hover:border-foreground/25"
+        className={cn(
+          "inline-flex items-center gap-1 rounded-lg border border-foreground/12 bg-background/60 px-2 py-1.5 text-xs text-foreground transition hover:border-foreground/25",
+          className,
+        )}
       >
         <FileUp className="size-3.5" aria-hidden />
         导入

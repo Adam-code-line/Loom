@@ -5,7 +5,8 @@ import { DocsViewTabs } from "@/components/docs/DocsViewTabs";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
-import { WikiHome, type WikiBriefView } from "@/components/wiki/WikiHome";
+import { WikiHome } from "@/components/wiki/WikiHome";
+import type { WikiBriefView } from "@/components/wiki/types";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { prisma } from "@/lib/db";
 import { sessionUser } from "@/lib/session";
@@ -128,6 +129,7 @@ export default async function WikiPage({
       <AppHeader
         back={{ href: "/", title: "回到首页" }}
         title="Wiki"
+        maxWidth="max-w-7xl"
         titleExtra={
           <span className="shrink-0 text-xs text-muted-foreground">
             {index.stats.topicCount} 个主题
@@ -141,7 +143,7 @@ export default async function WikiPage({
           </>
         }
       />
-      <div className="mx-auto w-full max-w-6xl px-4 pt-5">
+      <div className="mx-auto w-full max-w-7xl px-4 pt-5">
         <DocsViewTabs active="wiki" topicCount={index.stats.topicCount} />
       </div>
       <WikiHome

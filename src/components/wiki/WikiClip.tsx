@@ -6,6 +6,7 @@ import { CheckCircle2, Link2, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 
 /**
  * 「剪藏」入口 + 弹窗（docs/外部上下文源方案.md P0）。
@@ -21,7 +22,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
  */
 type Phase = "idle" | "clipping" | "done";
 
-export function WikiClipButton() {
+export function WikiClipButton({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -29,7 +30,10 @@ export function WikiClipButton() {
         type="button"
         onClick={() => setOpen(true)}
         title="剪藏网页进收件箱（签收后才进主列表）"
-        className="inline-flex items-center gap-1 rounded-lg border border-foreground/12 bg-background/60 px-2 py-1.5 text-xs text-foreground transition hover:border-foreground/25"
+        className={cn(
+          "inline-flex items-center gap-1 rounded-lg border border-foreground/12 bg-background/60 px-2 py-1.5 text-xs text-foreground transition hover:border-foreground/25",
+          className,
+        )}
       >
         <Link2 className="size-3.5" aria-hidden />
         剪藏

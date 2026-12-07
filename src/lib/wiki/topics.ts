@@ -144,8 +144,8 @@ export function normalizeTag(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
-/** 文档的全部标签（人工 ∪ AI，归一、去空、去伪标签）。 */
-function docTopicTags(doc: TopicDocInput): string[] {
+/** 文档的全部主题标签（人工 ∪ AI，归一、去空、去伪标签）。 */
+export function documentTopicTags(doc: TopicDocInput): string[] {
   const set = new Set<string>();
   for (const raw of [...parseStringList(doc.tags), ...parseStringList(doc.aiTags)]) {
     const tag = normalizeTag(raw);
@@ -156,7 +156,7 @@ function docTopicTags(doc: TopicDocInput): string[] {
 
 /** 主题页自己的主题标签（去伪标签）。 */
 function topicTags(doc: TopicDocInput): string[] {
-  return docTopicTags(doc);
+  return documentTopicTags(doc);
 }
 
 /** 文档的有效来源（去自引、去孤儿，保持声明顺序）。 */
@@ -246,7 +246,7 @@ function deriveCategory(
 
   const frequency = new Map<string, number>();
   for (const source of sources) {
-    for (const tag of docTopicTags(source)) {
+    for (const tag of documentTopicTags(source)) {
       frequency.set(tag, (frequency.get(tag) ?? 0) + 1);
     }
   }
@@ -379,7 +379,7 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
   const weakCovered = new Set<string>();
   for (const doc of docs) {
     if (strongCovered.has(doc.id)) continue;
-    if (docTopicTags(doc).some((tag) => topicTagUnion.has(tag))) weakCovered.add(doc.id);
+    if (documentTopicTags(doc).some((tag) => topicTagUnion.has(tag))) weakCovered.add(doc.id);
   }
   const coveredIds = new Set([...strongCovered, ...weakCovered]);
 

@@ -16,17 +16,49 @@ import { cosineSimilarity } from "@/lib/context/embedding";
 export interface GraphNode {
   id: string;
   title: string;
-  /** 节点形态：编译知识两类醒目，普通文档小，草稿半透明。 */
-  kind: "synthesis" | "index" | "doc" | "draft";
+  /**
+   * 节点形态：主题层（主题/索引/待编译/未归档）与文档层（编译知识/普通文档/草稿）。
+   * 主题层的四种形态由 `lib/wiki/topic-graph.ts` 产出，文档层的四种由
+   * `buildWikiGraph` 产出——同一份客户端渲染逻辑两处共用。
+   */
+  kind: "synthesis" | "index" | "doc" | "draft" | "topic" | "pending" | "unfiled";
   summary: string;
+  /** 分层图谱：节点属于主题层还是文档层（文档平铺视图不填）。 */
+  layer?: "topic" | "doc";
+  /** 主题/待编译/未归档：来源数或文档数。 */
+  docCount?: number;
+  /** 文档节点：所属主题 id（主主题在前）。 */
+  topicIds?: string[];
+  /** 待编译节点：簇标签（下发 wiki_compile 用）。 */
+  tag?: string;
+  /** 待编译/未归档节点：抽屉里列出的文档 id。 */
+  docIds?: string[];
 }
 
-export type GraphLinkType = "cite" | "tag" | "similar" | "link";
+export type GraphLinkType =
+  | "cite"
+  | "tag"
+  | "similar"
+  | "link"
+  /** 分层图谱：主题 → 来源文档（强归属）。 */
+  | "member-strong"
+  /** 分层图谱：主题 → 同标签文档（弱归属）。 */
+  | "member-weak"
+  /** 分层图谱：主题页之间的 [[双链]]。 */
+  | "topic-link"
+  /** 分层图谱：两个主题共享来源比例 ≥ 0.2。 */
+  | "topic-shared-source"
+  /** 分层图谱：两个主题共享主题标签。 */
+  | "topic-shared-tag"
+  /** 分层图谱：未归档虚拟节点 → 文档。 */
+  | "unfiled-member";
 
 export interface GraphLink {
   source: string;
   target: string;
   type: GraphLinkType;
+  /** 分层图谱的边层级；文档平铺视图不填。 */
+  layer?: "topic" | "cross" | "doc";
 }
 
 export interface WikiGraph {

@@ -5,26 +5,24 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Boxes, Loader2 } from "lucide-react";
 
+import { CompileTopicButton } from "@/components/wiki/CompileTopicButton";
 import type { GraphLink, GraphNode, WikiGraph as GraphData } from "@/lib/wiki/graph";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { LABEL_ALL_MAX } from "./graph-constants";
 
 /**
- * 知识图谱视图（智库可感知方案 阶段二）：星系视角看自己的库。
+ * 知识图谱视图（智库可感知方案 阶段二 + 主题视图与分层知识图谱方案 §五）。
  *
- * 数据来自 /api/wiki/graph——三种**真实派生**的边（引用 / 标签共现 / 语义相似），
- * 组件不造任何假数据。交互口径（方案 §四 D）：
- *   - 悬停：邻居高亮、其余降到 10% 透明度（"这份知识连着谁"一眼看懂——理念①）；
- *   - 点击：右侧抽屉打开文档卡（标题 / 形态 / 摘要 / 打开），**不跳页**（理念③）；
- *   - 星系模式：3D 分包惰性加载（three 不进首屏 bundle）。
+ * 两种视图：
+ *   - **主题**（默认）：主题外层 + 文档内层，文档间边默认隐藏；
+ *   - **文档层**：旧的文档平铺图，四类真实边全量显示。
+ *
+ * 数据来自 /api/wiki/graph，两种视图共用同一份派生口径；组件不造任何假数据。
+ * 交互：悬停/点击主题只改透明度与标签，不重启力模拟；点击节点开抽屉，不跳页。
  *
  * 颜色规范：节点色全部读 `--chart-*` 主题变量（theme/tokens.ts 是唯一来源）。
  * Canvas/WebGL 吃不了 CSS var，运行时读 computed style，明暗切换靠 MutationObserver。
- *
- * 小库观感（2026-12-01 排障）：库里只有两三篇时图谱天然"空"——边是真实派生的，
- * 没有关联就没连线。应对：小库全量标注 + 零连线提示条（告诉用户边从哪来、
- * 怎么长出来），而不是造假数据。
  */
 
 const Graph2D = dynamic(() => import("./WikiGraph2D"), {
@@ -37,27 +35,51 @@ const Graph2D = dynamic(() => import("./WikiGraph2D"), {
 });
 const Graph3D = dynamic(() => import("./WikiGraph3D"), { ssr: false });
 
+type ViewMode = "topics" | "docs";
+
+interface GraphResponse extends GraphData {
+  view?: "topics";
+  stats?: {
+    topics: number;
+    docs: number;
+    pending: number;
+    unfiled: number;
+    links: number;
+  };
+}
+
 /** 节点形态 → 主题变量（图表灰阶里取，深浅模式自动翻转）。 */
 const KIND_VAR: Record<GraphNode["kind"], string> = {
+  topic: "--chart-1",
   synthesis: "--chart-1",
   index: "--chart-3",
   doc: "--chart-4",
   draft: "--chart-5",
+  pending: "--chart-axis",
+  unfiled: "--chart-grid",
 };
 
 export const KIND_LABEL: Record<GraphNode["kind"], string> = {
+  topic: "主题",
   synthesis: "主题页",
   index: "索引页",
   doc: "文档",
   draft: "草稿",
+  pending: "待编译",
+  unfiled: "未归档",
 };
 
 const LINK_VAR: Record<GraphLink["type"], string> = {
-  // 双链（P3）：用户亲手写的关联，用最醒目的一档颜色（第一类边）。
   cite: "--chart-2",
   tag: "--chart-axis",
   similar: "--chart-grid",
   link: "--chart-1",
+  "member-strong": "--chart-2",
+  "member-weak": "--chart-axis",
+  "topic-link": "--chart-1",
+  "topic-shared-source": "--chart-4",
+  "topic-shared-tag": "--chart-grid",
+  "unfiled-member": "--chart-grid",
 };
 
 type GraphColors = Record<string, string>;
@@ -80,6 +102,12 @@ function readColors(): GraphColors {
     tag: read(LINK_VAR.tag),
     similar: read(LINK_VAR.similar),
     link: read(LINK_VAR.link),
+    "member-strong": read(LINK_VAR["member-strong"]),
+    "member-weak": read(LINK_VAR["member-weak"]),
+    "topic-link": read(LINK_VAR["topic-link"]),
+    "topic-shared-source": read(LINK_VAR["topic-shared-source"]),
+    "topic-shared-tag": read(LINK_VAR["topic-shared-tag"]),
+    "unfiled-member": read(LINK_VAR["unfiled-member"]),
     text: read("--chart-axis"),
   };
 }
@@ -88,10 +116,16 @@ interface MutNode extends GraphNode {
   x?: number;
   y?: number;
   z?: number;
+  fx?: number;
+  fy?: number;
+  fz?: number;
 }
 
 export function WikiGraph() {
-  const [data, setData] = useState<GraphData | null>(null);
+  const [view, setView] = useState<ViewMode>("topics");
+  const [includeDocLinks, setIncludeDocLinks] = useState(false);
+  const [data, setData] = useState<GraphResponse | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<GraphNode | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -102,21 +136,34 @@ export function WikiGraph() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const fgRef = useRef<{ zoomToFit: (ms?: number, px?: number) => void } | null>(null);
 
-  // 取数：一次就够（图谱无实时性要求；整理完成后重新进入即刷新）。
+  // 取数：视图或「文档间关联」开关变化时重取（图谱无实时性要求）。
   useEffect(() => {
     let alive = true;
-    fetch("/api/wiki/graph")
+    const controller = new AbortController();
+    const query =
+      view === "topics"
+        ? `/api/wiki/graph?view=topics${includeDocLinks ? "&include=doc-links" : ""}`
+        : "/api/wiki/graph?view=docs";
+    setLoading(true);
+    setError(null);
+    setSelected(null);
+    fetch(query, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(res.statusText))))
-      .then((graph: GraphData) => {
-        if (alive) setData(graph);
+      .then((graph: GraphResponse) => {
+        if (!alive) return;
+        setData(graph);
+        setLoading(false);
       })
       .catch((e: unknown) => {
-        if (alive) setError(e instanceof Error ? e.message : "加载失败");
+        if (!alive || (e instanceof DOMException && e.name === "AbortError")) return;
+        setError(e instanceof Error ? e.message : "加载失败");
+        setLoading(false);
       });
     return () => {
       alive = false;
+      controller.abort();
     };
-  }, []);
+  }, [view, includeDocLinks]);
 
   // 颜色随主题翻转：监听 <html> class（next-themes 的 class 策略）。
   useEffect(() => {
@@ -127,7 +174,7 @@ export function WikiGraph() {
     return () => observer.disconnect();
   }, []);
 
-  // 画布尺寸跟随容器（容器 flex-1，窗口/侧栏变化都要跟）。
+  // 画布尺寸跟随容器。
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -141,7 +188,7 @@ export function WikiGraph() {
     return () => observer.disconnect();
   }, []);
 
-  // 数据就绪后收敛一帧视野；首屏"绽放"来自力模拟的 alpha 衰减，不用额外做。
+  // 数据就绪后收敛一帧视野。
   useEffect(() => {
     if (data && data.nodes.length > 0 && size.w > 0) {
       const t = setTimeout(() => fgRef.current?.zoomToFit(400, 40), 600);
@@ -149,7 +196,6 @@ export function WikiGraph() {
     }
   }, [data, size]);
 
-  // reduced-motion：不做力模拟动画，节点摆上圆环静态呈现（可读性优先）。
   const reducedMotion = useMemo(
     () =>
       typeof window !== "undefined" &&
@@ -157,45 +203,93 @@ export function WikiGraph() {
     [],
   );
 
-  // 力导向要可变节点对象：深拷贝一份；reduced-motion 时预摆圆环位置。
+  // 力导向要可变节点对象：深拷贝一份。
+  // 主题视图把主题层钉在环（2D）或球壳（3D）上，文档自由受力聚在周围；
+  // 只改位置与透明度、不改节点集合，避免力模拟反复重启。
   const graphData = useMemo(() => {
     if (!data) return null;
     const clone = JSON.parse(JSON.stringify(data)) as {
       nodes: MutNode[];
       links: Array<GraphLink & Record<string, unknown>>;
     };
+    const topicLayer = clone.nodes.filter((node) => node.layer === "topic");
+    const radius = Math.min(size.w, size.h) / 3 || 240;
+
+    if (topicLayer.length > 0) {
+      topicLayer.forEach((node, i) => {
+        if (mode === "3d") {
+          // Fibonacci 球面：主题数不同时也能均匀铺开。
+          const n = Math.max(topicLayer.length, 1);
+          const y = 1 - (i / Math.max(n - 1, 1)) * 2;
+          const ring = Math.sqrt(Math.max(0, 1 - y * y));
+          const phi = i * Math.PI * (3 - Math.sqrt(5));
+          node.x = Math.cos(phi) * ring * radius;
+          node.z = Math.sin(phi) * ring * radius;
+          node.y = y * radius;
+        } else {
+          const angle = (i / Math.max(topicLayer.length, 1)) * Math.PI * 2;
+          node.x = Math.cos(angle) * radius;
+          node.y = Math.sin(angle) * radius;
+          node.z = 0;
+        }
+        node.fx = node.x;
+        node.fy = node.y;
+        node.fz = node.z ?? 0;
+      });
+    }
+
     if (reducedMotion) {
-      const r = Math.min(size.w, size.h) / 3 || 200;
       clone.nodes.forEach((node, i) => {
+        if (node.fx !== undefined) return;
+        // 主题视图的文档节点摆在内圈；文档层视图沿用原来的圆环。
+        const base = topicLayer.length > 0 ? radius * 0.55 : Math.min(size.w, size.h) / 3 || 200;
         const angle = (i / Math.max(clone.nodes.length, 1)) * Math.PI * 2;
-        node.x = Math.cos(angle) * r;
-        node.y = Math.sin(angle) * r;
+        node.x = Math.cos(angle) * base;
+        node.y = Math.sin(angle) * base;
         node.z = 0;
       });
     }
     return clone;
-  }, [data, reducedMotion, size.w, size.h]);
+  }, [data, reducedMotion, size.w, size.h, mode]);
 
-  // 悬停节点的邻居集合（只随悬停与数据变，不随画布帧重算）。
+  // 点击主题进入聚焦：只点亮它的文档与相关主题（悬停优先）。
+  const focused = view === "topics" && selected?.layer === "topic" ? selected.id : null;
+  const focusId = hovered ?? focused;
+
   const neighbors = useMemo(() => {
-    if (!hovered || !data) return null;
-    const set = new Set<string>([hovered]);
+    if (!focusId || !data) return null;
+    const set = new Set<string>([focusId]);
     for (const link of data.links) {
-      if (link.source === hovered) set.add(link.target);
-      if (link.target === hovered) set.add(link.source);
+      if (link.source === focusId) set.add(link.target);
+      if (link.target === focusId) set.add(link.source);
     }
     return set;
-  }, [hovered, data]);
+  }, [focusId, data]);
 
   const onSelect = useCallback(
     (node: { id?: string }) => {
-      setSelected(data?.nodes.find((n) => n.id === node.id) ?? null);
+      const next = data?.nodes.find((n) => n.id === node.id) ?? null;
+      // 再点一次同一个主题 = 退出聚焦。
+      if (next && selected?.id === next.id && next.layer === "topic") {
+        setSelected(null);
+        return;
+      }
+      setSelected(next);
     },
-    [data],
+    [data, selected],
   );
 
   const empty = data !== null && data.nodes.length === 0;
   const canRender = data !== null && !error && !empty && graphData && colors && size.w > 0;
+  const topicTitles = useMemo(
+    () => new Map((data?.nodes ?? []).map((node) => [node.id, node.title])),
+    [data],
+  );
+
+  const legendKinds: GraphNode["kind"][] =
+    view === "topics"
+      ? ["topic", "index", "pending", "unfiled", "doc"]
+      : ["synthesis", "index", "doc", "draft"];
 
   return (
     <div className="flex h-full flex-col">
@@ -205,26 +299,68 @@ export function WikiGraph() {
         titleExtra={
           data ? (
             <span className="shrink-0 text-2xs text-muted-foreground">
-              {data.nodes.length} 篇 · {data.links.length} 条关联
+              {view === "topics" && data.stats
+                ? `${data.stats.topics} 个主题 · ${data.stats.docs} 篇文档 · ${data.links.length} 条关联`
+                : `${data.nodes.length} 篇 · ${data.links.length} 条关联`}
             </span>
           ) : null
         }
         actions={
-          <button
-            type="button"
-            onClick={() => setMode(mode === "2d" ? "3d" : "2d")}
-            disabled={!data || data.nodes.length === 0}
-            title="切换星系模式（WebGL 3D，首次切换才加载分包）"
-            className="inline-flex items-center gap-1.5 rounded-md border border-foreground/12 bg-card px-2.5 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Boxes className="size-3.5" />
-            {mode === "2d" ? "星系模式" : "回到平面"}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <div className="inline-flex rounded-md border border-foreground/12 bg-card p-0.5 text-2xs">
+              <button
+                type="button"
+                onClick={() => setView("topics")}
+                className={`rounded px-2 py-0.5 transition ${
+                  view === "topics"
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                主题
+              </button>
+              <button
+                type="button"
+                onClick={() => setView("docs")}
+                className={`rounded px-2 py-0.5 transition ${
+                  view === "docs"
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                文档层
+              </button>
+            </div>
+            {view === "topics" ? (
+              <button
+                type="button"
+                onClick={() => setIncludeDocLinks((value) => !value)}
+                aria-pressed={includeDocLinks}
+                title="为聚焦主题补上文档之间的引用 / 标签 / 相似 / 双链边"
+                className={`hidden rounded-md border px-2 py-1 text-2xs transition sm:inline-flex ${
+                  includeDocLinks
+                    ? "border-brand/40 bg-brand/10 text-brand"
+                    : "border-foreground/12 bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                文档间关联
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setMode(mode === "2d" ? "3d" : "2d")}
+              disabled={!data || data.nodes.length === 0}
+              title="切换星系模式（WebGL 3D，首次切换才加载分包）"
+              className="inline-flex items-center gap-1.5 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Boxes className="size-3.5" />
+              {mode === "2d" ? "星系模式" : "回到平面"}
+            </button>
+          </div>
         }
       />
 
       <div ref={wrapRef} className="relative min-h-0 flex-1">
-        {/* 加载 / 出错 / 空库三态 */}
         {error ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
             图谱没能载入：{error}
@@ -233,7 +369,7 @@ export function WikiGraph() {
           <div className="mx-auto flex h-full max-w-md flex-col items-center justify-center px-6 text-center">
             <Boxes className="size-6 text-muted-foreground" />
             <p className="mt-3 text-sm text-muted-foreground">
-              库还是空的——整理第一篇主题页，星系就亮起来。
+              库里还没有可展示的主题。整理几篇同主题文档，主题层就会长出来。
             </p>
             <div className="mt-5 grid w-full grid-cols-1 gap-2">
               {WIKI_SEED_PROMPTS.map((seed) => (
@@ -247,12 +383,17 @@ export function WikiGraph() {
               ))}
             </div>
           </div>
+        ) : loading && !canRender ? (
+          <div className="flex h-full items-center justify-center text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+          </div>
         ) : mode === "3d" && canRender ? (
           <Graph3D
             width={size.w}
             height={size.h}
             graphData={graphData}
             colors={colors}
+            weakDocs={view === "topics"}
             onNodeClick={onSelect}
             onBackgroundClick={() => setSelected(null)}
             bindRef={(ref) => {
@@ -267,6 +408,7 @@ export function WikiGraph() {
             graphData={graphData}
             colors={colors}
             neighbors={neighbors}
+            weakDocs={view === "topics"}
             showAllLabels={(data?.nodes.length ?? 0) <= LABEL_ALL_MAX}
             hovered={hovered}
             reducedMotion={reducedMotion}
@@ -280,26 +422,32 @@ export function WikiGraph() {
           </div>
         )}
 
-        {/* 零连线提示条：边是真实派生的，小库没有关联是常态——但不说清楚
-            "边从哪来"，用户只会觉得"图谱什么都没有"。 */}
+        {/* 零连线提示条：边是真实派生的，小库没有关联是常态。 */}
         {canRender && data?.links.length === 0 ? (
           <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-lg border border-foreground/10 bg-background/85 px-3 py-2 text-center text-2xs leading-relaxed text-muted-foreground backdrop-blur">
-            这几篇之间还没有连线。图谱的边来自三种真实关联：
-            <br />
-            整理时<b className="text-foreground">引用</b>其它文档 · 给文档打
-            <b className="text-foreground">共同标签</b> · 摘要
-            <b className="text-foreground">语义相似</b>
-            <br />
-            <span className="opacity-70">
-              随便做其中一件，回到这里就能看见边长出来。
-            </span>
+            {view === "topics" ? (
+              <>
+                主题之间还没有连线。图谱的边来自真实关联：主题的
+                <b className="text-foreground">来源文档</b> · 主题页之间的
+                <b className="text-foreground">双链</b> · 共享
+                <b className="text-foreground">来源或标签</b>。
+              </>
+            ) : (
+              <>
+                这几篇之间还没有连线。图谱的边来自三种真实关联：
+                <br />
+                整理时<b className="text-foreground">引用</b>其它文档 · 给文档打
+                <b className="text-foreground">共同标签</b> · 摘要
+                <b className="text-foreground">语义相似</b>
+              </>
+            )}
           </div>
         ) : null}
 
         {/* 图例：左下角常驻（看懂颜色映射是理念①的底线） */}
         {colors && canRender ? (
-          <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-foreground/10 bg-background/80 px-3 py-1.5 text-3xs text-muted-foreground backdrop-blur">
-            {(Object.keys(KIND_LABEL) as Array<GraphNode["kind"]>).map((kind) => (
+          <div className="pointer-events-none absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-foreground/10 bg-background/80 px-3 py-1.5 text-3xs text-muted-foreground backdrop-blur">
+            {legendKinds.map((kind) => (
               <span key={kind} className="inline-flex items-center gap-1">
                 <span
                   className="inline-block size-2 rounded-full"
@@ -308,14 +456,25 @@ export function WikiGraph() {
                 {KIND_LABEL[kind]}
               </span>
             ))}
-            <span>— 引用</span>
-            <span>- - 标签</span>
-            <span>··· 相似</span>
-            <span className="text-foreground/80">⇢ 双链</span>
+            {view === "topics" ? (
+              <>
+                <span>— 来源</span>
+                <span>- - 同主题</span>
+                <span>⇢ 主题关联</span>
+                {includeDocLinks ? <span>··· 文档关联</span> : null}
+              </>
+            ) : (
+              <>
+                <span>— 引用</span>
+                <span>- - 标签</span>
+                <span>··· 相似</span>
+                <span className="text-foreground/80">⇢ 双链</span>
+              </>
+            )}
           </div>
         ) : null}
 
-        {/* 文档抽屉：点击节点滑出，不跳页（理念③） */}
+        {/* 节点抽屉：点击滑出，不跳页（理念③） */}
         {selected ? (
           <aside className="absolute right-3 top-3 z-20 w-72 rounded-xl border border-foreground/10 bg-card p-4 shadow-panel-lg">
             <div className="flex items-center justify-between gap-2">
@@ -338,12 +497,54 @@ export function WikiGraph() {
                 {selected.summary}
               </p>
             ) : null}
-            <Link
-              href={`/docs/${selected.id}`}
-              className="mt-3 inline-flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90"
-            >
-              打开文档
-            </Link>
+            {typeof selected.docCount === "number" ? (
+              <p className="mt-2 text-2xs text-muted-foreground">
+                {selected.kind === "topic" ? "来源" : "文档"} {selected.docCount} 篇
+              </p>
+            ) : null}
+            {selected.kind === "doc" && (selected.topicIds?.length ?? 0) > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {selected.topicIds?.map((id) => (
+                  <Link
+                    key={id}
+                    href={`/docs/${id}`}
+                    className="rounded border border-foreground/12 bg-secondary/40 px-1.5 py-0.5 text-3xs text-muted-foreground transition hover:text-foreground"
+                  >
+                    {topicTitles.get(id) ?? "主题"}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {selected.kind === "pending" && selected.tag ? (
+                <CompileTopicButton tag={selected.tag} />
+              ) : selected.kind === "topic" && selected.tag ? (
+                <>
+                  <Link
+                    href={`/docs/${selected.id}`}
+                    className="inline-flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90"
+                  >
+                    打开主题页
+                  </Link>
+                  <CompileTopicButton tag={selected.tag} />
+                </>
+              ) : selected.kind === "unfiled" ? (
+                <Link
+                  href="/docs"
+                  className="inline-flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90"
+                >
+                  去文档列表
+                </Link>
+              ) : selected.kind === "index" || selected.kind === "synthesis" || selected.kind === "doc" || selected.kind === "draft" ? (
+                <Link
+                  href={`/docs/${selected.id}`}
+                  className="inline-flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90"
+                >
+                  打开文档
+                </Link>
+              ) : null}
+            </div>
           </aside>
         ) : null}
       </div>

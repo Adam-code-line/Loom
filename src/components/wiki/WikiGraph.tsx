@@ -189,12 +189,15 @@ export function WikiGraph() {
   }, []);
 
   // 数据就绪后收敛一帧视野。
+  // 3D 必须用 0 时长：three-render-objects@1.46 的相机补间在 tween.js 23 下
+  // 调用了已不存在的 `Tween.remove()`，一旦创建过相机补间，用户拖动旋转就会
+  // 抛 `t.remove is not a function`。不创建补间即可绕开，视觉上也无需飞行动画。
   useEffect(() => {
     if (data && data.nodes.length > 0 && size.w > 0) {
-      const t = setTimeout(() => fgRef.current?.zoomToFit(400, 40), 600);
+      const t = setTimeout(() => fgRef.current?.zoomToFit(mode === "3d" ? 0 : 400, 40), 600);
       return () => clearTimeout(t);
     }
-  }, [data, size]);
+  }, [data, size, mode]);
 
   const reducedMotion = useMemo(
     () =>

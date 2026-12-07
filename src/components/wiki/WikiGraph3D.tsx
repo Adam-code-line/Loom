@@ -64,7 +64,10 @@ const WikiGraph3D = forwardRef<never, WikiGraph3DProps>(function WikiGraph3D(pro
   const fgRef = useRef<ForceGraphMethods | undefined>(undefined);
 
   useEffect(() => {
-    props.bindRef(fgRef.current ? { zoomToFit: (ms, px) => fgRef.current?.zoomToFit(ms, px) } : null);
+    props.bindRef(
+      fgRef.current ? { zoomToFit: (ms, px) => fgRef.current?.zoomToFit(ms, px) } : null,
+    );
+    return () => props.bindRef(null);
   }, [props]);
 
   return (

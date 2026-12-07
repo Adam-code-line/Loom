@@ -767,6 +767,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/Agent编排方案.md` | **阶段六方案（A0–A4 已实施 2026-12-03）**：Agent 任务（指令）/ 提案 / 签收三层；`AgentTask`+`AgentProposal` 数据模型、worker 运行时、KB 工具面、四类任务（收件箱整理/体检/简报/主题页编译）、调度与预算、开源参考。**Agent 永不直接改定稿文档，只产提案**；§十三有 A0–A4 实施记录、验收数据与偏差清单 |
 | `docs/对话与Agent边界收敛方案.md` | **对话与 Agent 是否重复、怎么收敛（评审稿，未实施）**：一个工作请求三种执行档位、唯一信任口径、对话任务卡状态回流、统一待处理读模型、今天=驾驶舱/任务台=工作台；动对话派发、待处理入口、`/today` 与 `/tasks` 分工前必读 |
 | `docs/MCP服务端方案.md` | **MCP 只读出口（已实施 2026-12-03）**：stdio + 直连库 + SDK、三件套 search_docs/read_doc/list_topics、`LOOM_MCP_USER` 绑身份、stdout 只走协议。动 `src/lib/mcp/*` / `scripts/mcp-server.ts` 前必读；§十一有实施记录与偏差 |
+| `docs/外部使用与集成优化方案.md` | **外部使用与集成方向（方案未实施 2026-12-07）**：P0 修补三件套（反链 inbox、read_doc summary/offset、检索作用域与分页、structuredContent/instructions）、P1 新增 get_context/get_topic/get_related/list_docs、P2 save_to_inbox + HTTP/令牌 + REST 上下文端点、P3 飞书入口/出口。动 `src/lib/mcp/*` 或规划外部接入前必读 |
 | `docs/文档编辑器升级方案.md` | **动文档编辑面（DocEditor/源码模式/保存撤销）前必读**：P0 撤销与保存体感、P1 slash/拖拽、P2 BlockNote 换编辑面（markdown 单一事实来源不动，拍板记录与往返无损验收在内）；**方案未实施** |
 | `docs/文档编辑器优化方案.md` | **文档编辑面 P0–P2 已实施记录**：代码块皮肤/高亮、评论入口与右栏、历史快照与 diff、DocEditor/BlockNote 解耦；§十五 已拆成下面两份方向文档 |
 | `docs/文档功能体验与扩展方案.md` | **单人面对文档的体验方向**：大纲、查找替换、图片/附件上传、移动端格式条、行号/换行、长文性能、导出打印、快捷键；做这些需求前先看 |

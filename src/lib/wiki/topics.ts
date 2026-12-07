@@ -1,0 +1,451 @@
+/**
+ * 主题派生层（docs/主题视图与分层知识图谱方案.md §4.10）。
+ *
+ * Wiki 首页与分层图谱的**唯一口径**：主题卡、分类、重要主题、待编译、
+ * 未归档、相关主题全部从真实文档行现算，不新增 wiki 存储、不造假节点。
+ *
+ * 纯函数不碰 prisma——页面 RSC 与图谱 API 负责取数，这里只管派生。
+ * 字段口径：
+ *   - 强归属 = 主题页 `sourceDocIds` 指向的、仍存在的文档；
+ *   - 弱归属 = 与主题页主题标签（排除伪标签「主题页」）有交集的正式文档；
+ *   - 未归档 = 强/弱归属都不命中的正式文档；
+ *   - 待编译 = 既有标签聚类（`lib/agent/clusters.ts`）里还没有主题页覆盖的簇。
+ *
+ * JSON 列（tags / aiTags / sourceDocIds）可能还是原始字符串，也允许调用方
+ * 直接传数组——与 `lib/wiki/graph.ts` 的读法保持一致。
+ */
+
+import {
+  uncoveredClusters,
+  type ClusterDoc,
+} from "@/lib/agent/clusters";
+import { markdownToPlainText } from "@/lib/format";
+
+/** wiki_compile 产出主题页时固定追加的伪标签；它不参与分类与主题标签判断。 */
+export const TOPIC_PSEUDO_TAG = "主题页";
+/** 目录与标签都派生不出分类时的兜底分类。 */
+export const UNCATEGORIZED_KEY = "uncategorized";
+export const UNCATEGORIZED_NAME = "未分类";
+/** 重要主题最多取几个（首页只展示前 3 个）。 */
+export const IMPORTANT_TOPIC_LIMIT = 6;
+/** 每张主题卡最多关联几个相关主题。 */
+export const RELATED_TOPIC_LIMIT = 3;
+
+export type TopicStatus = "ok" | "partial" | "stale" | "broken" | "empty";
+
+export interface TopicDocInput {
+  id: string;
+  title: string;
+  summary: string;
+  docKind: string;
+  inbox: boolean;
+  folderId: string | null;
+  pinned: boolean;
+  tags: string | readonly string[];
+  aiTags: string | readonly string[];
+  sourceDocIds: string | readonly string[];
+  updatedAt: number;
+}
+
+export interface TopicPageInput extends TopicDocInput {
+  /** 只为主题页查询；导语回退用，列表页不必全量取正文。 */
+  content?: string;
+}
+
+export interface TopicCard {
+  id: string;
+  title: string;
+  lead: string;
+  status: TopicStatus;
+  /** 仍然存在的来源文档 id（孤儿引用已剔除）。 */
+  sourceDocIds: string[];
+  sourceCount: number;
+  categoryKey: string;
+  categoryName: string;
+  pinned: boolean;
+  relatedTopicIds: string[];
+  updatedAt: number;
+  /** 主题标签（人工 ∪ AI，已去伪标签、归一）。 */
+  tags: string[];
+}
+
+export interface TopicCategory {
+  key: string;
+  name: string;
+  topicIds: string[];
+  /** 该分类下的主题数。 */
+  docCount: number;
+}
+
+export interface PendingTopic {
+  tag: string;
+  docIds: string[];
+  docCount: number;
+}
+
+export interface UnfiledDoc {
+  id: string;
+  title: string;
+  summary: string;
+  updatedAt: number;
+}
+
+export interface TopicIndex {
+  topics: TopicCard[];
+  draftTopics: TopicCard[];
+  pending: PendingTopic[];
+  unfiled: UnfiledDoc[];
+  categories: TopicCategory[];
+  /** 重要主题：pinned 优先，其次来源数，最多 6 个。 */
+  importantTopicIds: string[];
+  stats: {
+    topicCount: number;
+    draftCount: number;
+    coveredDocs: number;
+    totalDocs: number;
+    pendingCount: number;
+    unfiledCount: number;
+    lastCompiledAt: number | null;
+  };
+}
+
+export interface TopicIndexInput {
+  /** 正式普通文档（不含主题页与索引页），用于覆盖、未归档、待编译。 */
+  docs: TopicDocInput[];
+  /** 全部主题页（含 inbox 草稿），用于主题卡与标签覆盖判定。 */
+  syntheses: TopicPageInput[];
+  /** 正式索引页（v1 只用于目录占位与统计，不参与主题派生）。 */
+  indexes: TopicDocInput[];
+  folders: Array<{ id: string; name: string; parentId: string | null }>;
+  /** 库里仍然存在的文档 id（孤儿引用据此剔除）。 */
+  existingDocIds: Set<string>;
+  /** 主题页之间的 [[双链]]（DocumentLink 的 resolved 行，方向 source→target）。 */
+  explicitLinks?: Array<{ sourceId: string; targetId: string }>;
+}
+
+/* ------------------------------ 基础解析 ------------------------------ */
+
+/** 安全解析 JSON 字符串数组；已是数组时原样过滤。 */
+export function parseStringList(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.filter((x): x is string => typeof x === "string");
+  if (typeof raw !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 标签归一：trim + 小写（与 mergeTags / clusterByTags 同口径）。 */
+export function normalizeTag(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+/** 文档的全部标签（人工 ∪ AI，归一、去空、去伪标签）。 */
+function docTopicTags(doc: TopicDocInput): string[] {
+  const set = new Set<string>();
+  for (const raw of [...parseStringList(doc.tags), ...parseStringList(doc.aiTags)]) {
+    const tag = normalizeTag(raw);
+    if (tag && tag !== TOPIC_PSEUDO_TAG) set.add(tag);
+  }
+  return [...set];
+}
+
+/** 主题页自己的主题标签（去伪标签）。 */
+function topicTags(doc: TopicDocInput): string[] {
+  return docTopicTags(doc);
+}
+
+/** 文档的有效来源（去自引、去孤儿，保持声明顺序）。 */
+function validSourceIds(doc: TopicDocInput, existing: Set<string>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of parseStringList(doc.sourceDocIds)) {
+    if (id === doc.id || seen.has(id) || !existing.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/* ------------------------------ 导语与状态 ------------------------------ */
+
+/**
+ * 正文第一个非标题段落（导语回退用）。
+ * 跳过标题、围栏、表格、列表与引用——它们放进卡片导语不是"一段话"。
+ */
+function firstParagraph(content: string): string {
+  const blocks = content.split(/\n\s*\n/);
+  for (const block of blocks) {
+    const trimmed = block.trim();
+    if (!trimmed) continue;
+    if (/^(```|~~~|#{1,6}\s|\||>|[-*+]\s|\d+\.\s)/.test(trimmed)) continue;
+    const plain = markdownToPlainText(trimmed, 400);
+    if (plain) return plain;
+  }
+  return "";
+}
+
+/** 主题卡导语：摘要 → 正文第一段 → 占位。 */
+export function topicLead(doc: TopicPageInput): string {
+  const summary = doc.summary.trim();
+  if (summary) return markdownToPlainText(summary, 120);
+  const paragraph = firstParagraph(doc.content ?? "");
+  return paragraph ? markdownToPlainText(paragraph, 120) : "待补充导语";
+}
+
+/** 主题状态（单值；优先级 broken > empty > partial > stale > ok）。 */
+export function topicStatus(
+  doc: TopicPageInput,
+  sources: ReadonlyArray<{ updatedAt: number }>,
+  existing: Set<string>,
+): TopicStatus {
+  const declared = parseStringList(doc.sourceDocIds).filter((id) => id !== doc.id);
+  const broken = declared.some((id) => !existing.has(id));
+  if (broken) return "broken";
+  if (sources.length <= 1) return "empty";
+  if (`${doc.title}${doc.summary}`.includes("部分完成")) return "partial";
+  if (sources.some((source) => source.updatedAt > doc.updatedAt)) return "stale";
+  return "ok";
+}
+
+/* ------------------------------ 分类 ------------------------------ */
+
+interface FolderRoot {
+  id: string;
+  name: string;
+}
+
+/** 目录 → 第一层目录（分类取根目录名；父节点缺失/成环时停在当前节点）。 */
+function rootFolders(folders: TopicIndexInput["folders"]): Map<string, FolderRoot> {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const cache = new Map<string, FolderRoot>();
+  for (const folder of folders) {
+    let current = folder;
+    const seen = new Set<string>();
+    while (current.parentId && byId.has(current.parentId) && !seen.has(current.id)) {
+      seen.add(current.id);
+      current = byId.get(current.parentId)!;
+    }
+    cache.set(folder.id, { id: current.id, name: current.name });
+  }
+  return cache;
+}
+
+/** 分类派生：目录优先 → 来源文档高频标签 → 未分类。 */
+function deriveCategory(
+  doc: TopicDocInput,
+  sources: readonly TopicDocInput[],
+  folderRoots: Map<string, FolderRoot>,
+): { key: string; name: string } {
+  const root = doc.folderId ? folderRoots.get(doc.folderId) : undefined;
+  if (root) return { key: `folder:${root.id}`, name: root.name };
+
+  const frequency = new Map<string, number>();
+  for (const source of sources) {
+    for (const tag of docTopicTags(source)) {
+      frequency.set(tag, (frequency.get(tag) ?? 0) + 1);
+    }
+  }
+  const best = [...frequency.entries()].sort(
+    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh"),
+  )[0];
+  if (best) return { key: `tag:${best[0]}`, name: best[0] };
+
+  return { key: UNCATEGORIZED_KEY, name: UNCATEGORIZED_NAME };
+}
+
+/* ------------------------------ 相关主题 ------------------------------ */
+
+/** 两个主题页的相关度：共享来源 / 共享主题标签 / 显式双链。 */
+function relateTopics(
+  a: { id: string; sourceDocIds: string[]; tags: string[]; updatedAt: number },
+  b: { id: string; sourceDocIds: string[]; tags: string[]; updatedAt: number },
+  linked: boolean,
+): number | null {
+  const sourceSet = new Set(b.sourceDocIds);
+  let sharedSources = 0;
+  for (const id of a.sourceDocIds) if (sourceSet.has(id)) sharedSources += 1;
+  const sourceRatio =
+    a.sourceDocIds.length > 0 && b.sourceDocIds.length > 0
+      ? sharedSources / Math.min(a.sourceDocIds.length, b.sourceDocIds.length)
+      : 0;
+
+  const tagSet = new Set(b.tags);
+  const sharedTags = a.tags.filter((tag) => tagSet.has(tag)).length;
+
+  // 门槛：共享来源比例 ≥ 0.2，或共享主题标签，或主题页之间写了双链。
+  if (!(sourceRatio >= 0.2 || sharedTags > 0 || linked)) return null;
+  return sharedSources * 2 + sharedTags + (linked ? 3 : 0);
+}
+
+/* ------------------------------ 主入口 ------------------------------ */
+
+export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
+  const { docs, syntheses, indexes, folders, existingDocIds } = input;
+  const explicitLinks = input.explicitLinks ?? [];
+
+  const docById = new Map(docs.map((doc) => [doc.id, doc]));
+  const allById = new Map<string, TopicDocInput>([
+    ...docs.map((doc) => [doc.id, doc] as const),
+    ...syntheses.map((doc) => [doc.id, doc] as const),
+    ...indexes.map((doc) => [doc.id, doc] as const),
+  ]);
+  const foldersByRoot = rootFolders(folders);
+
+  const published = syntheses.filter((doc) => !doc.inbox);
+  const drafts = syntheses.filter((doc) => doc.inbox);
+
+  const buildCard = (doc: TopicPageInput): TopicCard => {
+    const sourceIds = validSourceIds(doc, existingDocIds);
+    const sources = sourceIds
+      .map((id) => allById.get(id))
+      .filter((source): source is TopicDocInput => Boolean(source))
+      .map((source) => ({ updatedAt: source.updatedAt }));
+    const category = deriveCategory(
+      doc,
+      sourceIds
+        .map((id) => docById.get(id))
+        .filter((source): source is TopicDocInput => Boolean(source)),
+      foldersByRoot,
+    );
+    return {
+      id: doc.id,
+      title: doc.title,
+      lead: topicLead(doc),
+      status: topicStatus(doc, sources, existingDocIds),
+      sourceDocIds: sourceIds,
+      sourceCount: sourceIds.length,
+      categoryKey: category.key,
+      categoryName: category.name,
+      pinned: doc.pinned,
+      relatedTopicIds: [],
+      updatedAt: doc.updatedAt,
+      tags: topicTags(doc),
+    };
+  };
+
+  const topics = published.map(buildCard).sort((a, b) => b.updatedAt - a.updatedAt);
+  const draftTopics = drafts
+    .map(buildCard)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+
+  // ── 相关主题（只连正式主题页）──
+  const topicById = new Map(topics.map((card) => [card.id, card]));
+  const linkedPairs = new Set(
+    explicitLinks.map((link) => [link.sourceId, link.targetId].sort().join("|")),
+  );
+  for (const card of topics) {
+    const scored: Array<{ id: string; score: number; updatedAt: number }> = [];
+    for (const other of topics) {
+      if (other.id === card.id) continue;
+      const linked = linkedPairs.has([card.id, other.id].sort().join("|"));
+      const score = relateTopics(card, other, linked);
+      if (score === null) continue;
+      scored.push({ id: other.id, score, updatedAt: other.updatedAt });
+    }
+    card.relatedTopicIds = scored
+      .sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
+      .slice(0, RELATED_TOPIC_LIMIT)
+      .map((item) => item.id);
+  }
+
+  // ── 分类导航（一个主题只归一个主分类）──
+  const categories = new Map<string, TopicCategory>();
+  for (const card of topics) {
+    const category = categories.get(card.categoryKey) ?? {
+      key: card.categoryKey,
+      name: card.categoryName,
+      topicIds: [],
+      docCount: 0,
+    };
+    category.topicIds.push(card.id);
+    category.docCount += 1;
+    categories.set(card.categoryKey, category);
+  }
+
+  // ── 覆盖与未归档（只统计正式普通文档）──
+  const strongCovered = new Set<string>();
+  for (const card of topics) {
+    for (const id of card.sourceDocIds) {
+      if (docById.has(id)) strongCovered.add(id);
+    }
+  }
+  const topicTagUnion = new Set<string>();
+  for (const card of topics) for (const tag of card.tags) topicTagUnion.add(tag);
+  const weakCovered = new Set<string>();
+  for (const doc of docs) {
+    if (strongCovered.has(doc.id)) continue;
+    if (docTopicTags(doc).some((tag) => topicTagUnion.has(tag))) weakCovered.add(doc.id);
+  }
+  const coveredIds = new Set([...strongCovered, ...weakCovered]);
+
+  const unfiled: UnfiledDoc[] = docs
+    .filter((doc) => !coveredIds.has(doc.id))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      summary: doc.summary,
+      updatedAt: doc.updatedAt,
+    }));
+
+  // ── 待编译（复用既有聚类口径；标签已被任一主题页覆盖的簇不再提示）──
+  const clusterDocs: ClusterDoc[] = docs.map((doc) => ({
+    id: doc.id,
+    title: doc.title,
+    tags: [...parseStringList(doc.tags), ...parseStringList(doc.aiTags)],
+    summary: doc.summary,
+    updatedAt: doc.updatedAt,
+  }));
+  const synthesisTags = syntheses.flatMap((doc) => [
+    ...parseStringList(doc.tags),
+    ...parseStringList(doc.aiTags),
+  ]);
+  const pending: PendingTopic[] = uncoveredClusters(clusterDocs, synthesisTags).map(
+    (cluster) => ({
+      tag: cluster.tag,
+      docIds: cluster.docs.map((doc) => doc.id),
+      docCount: cluster.docs.length,
+    }),
+  );
+
+  // ── 重要主题：置顶 → 来源数 → 更新时间 ──
+  const importantTopicIds = [...topics]
+    .sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        b.sourceCount - a.sourceCount ||
+        b.updatedAt - a.updatedAt ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, IMPORTANT_TOPIC_LIMIT)
+    .map((card) => card.id);
+
+  return {
+    topics,
+    draftTopics,
+    pending,
+    unfiled,
+    categories: [...categories.values()].sort((a, b) => {
+      if (a.key === UNCATEGORIZED_KEY) return 1;
+      if (b.key === UNCATEGORIZED_KEY) return -1;
+      return b.docCount - a.docCount || a.name.localeCompare(b.name, "zh");
+    }),
+    importantTopicIds,
+    stats: {
+      topicCount: topics.length,
+      draftCount: draftTopics.length,
+      coveredDocs: coveredIds.size,
+      totalDocs: docs.length,
+      pendingCount: pending.length,
+      unfiledCount: unfiled.length,
+      lastCompiledAt: topics.length
+        ? Math.max(...topics.map((card) => card.updatedAt))
+        : null,
+    },
+  };
+}

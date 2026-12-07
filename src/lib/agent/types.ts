@@ -71,6 +71,7 @@ export const TASK_SOURCES = [
   "today",
   "tasks",
   "doc",
+  "wiki",
   "schedule",
   "unknown",
 ] as const;
@@ -85,6 +86,7 @@ export const TASK_SOURCE_LABELS: Record<TaskSource, string> = {
   today: "今天页",
   tasks: "任务台",
   doc: "文档页",
+  wiki: "Wiki 首页",
   schedule: "定时",
   unknown: "未标记",
 };

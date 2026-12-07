@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
-import type { TaskKind } from "@/lib/agent/types";
+import type { TaskKind, TaskSource } from "@/lib/agent/types";
 
 /**
  * 一键派发按钮（工作台「今天」第一屏用）。
@@ -20,12 +20,15 @@ export function QuickDispatch({
   kind,
   children,
   busyLabel = "正在派发…",
+  source = "today",
   className,
 }: {
   kind: TaskKind;
   children: ReactNode;
   /** 进行中的文案（默认通用；今日上下文传「正在生成今日上下文…」）。 */
   busyLabel?: string;
+  /** 下发来源（度量用；Wiki 首页传 "wiki"）。 */
+  source?: TaskSource;
   className?: string;
 }) {
   const router = useRouter();
@@ -40,7 +43,7 @@ export function QuickDispatch({
       const res = await fetch("/api/agent/tasks", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind, source: "today" }),
+        body: JSON.stringify({ kind, source }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);

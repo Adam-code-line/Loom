@@ -323,6 +323,23 @@
     animation: stitch-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
+  /* rise-in：知识视图区块/瓦片的入场（docs/知识视图布局优化方案.md §六）。
+     只做 6px 上移 + 淡入，时长 180ms；错峰由调用方的 animation-delay 控制。
+     减少动效时整段关闭，不保留位移残留。 */
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .rise-in {
+    animation: rise-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
   /* panel-pop：块编辑面板的弹出动画（方案 docs/块编辑方案.md §5）。
      表单是瞬态浮层，动画只表达"从这里长出来"——不做退出动画，
      关闭是瞬时的，退出动画只会拖慢操作感。 */
@@ -884,6 +901,7 @@
     .shuttle-sweep,
     .thread-draw,
     .stitch-pop,
+    .rise-in,
     .comment-flash {
       animation: none;
     }

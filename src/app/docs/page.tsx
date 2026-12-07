@@ -3,8 +3,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
 import { ChevronLeft, ChevronRight, FileText, MessageSquare, Search, Sparkles, X } from "lucide-react";
+import { DocCardGrid, DocListGroups } from "@/components/docs/DocCardGrid";
 import { DocList } from "@/components/docs/DocList";
 import { DocRowActions } from "@/components/docs/DocRowActions";
+import { DocViewToggle } from "@/components/docs/DocViewToggle";
+import { DocsRail } from "@/components/docs/DocsRail";
 import { DocsViewTabs } from "@/components/docs/DocsViewTabs";
 import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
 import { prisma } from "@/lib/db";
@@ -58,6 +61,7 @@ export default async function DocsPage({
     page?: string;
     sub?: string;
     sort?: string;
+    view?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -69,6 +73,8 @@ export default async function DocsPage({
   const validKind = kind !== "" && DOC_KINDS.includes(kind) ? kind : "";
   const includeSub = params.sub !== "0";
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  // 展示形态走 URL（可分享/可后退）：缺省网格，`view=list` 才切列表。
+  const view: "grid" | "list" = params.view === "list" ? "list" : "grid";
 
   // 归属过滤（上线前准备方案 §1.3）：文档列表只看自己的。
   // 会话失效（cookie 过期 / 换库后旧 cookie）→ 送登录页，而不是 404——
@@ -214,6 +220,10 @@ export default async function DocsPage({
 
   const drafts = draftRows.map(toDocSummary);
   const docs = formalRows.map(toDocSummary);
+  // 非检索态按更新时间重排后再按天分组（pin 只作为徽标，不把旧文档顶到最前）；
+  // 检索态保留服务端排序（相关度时尤其不能重排）。
+  const orderedDocs = q ? docs : [...docs].sort((a, b) => b.updatedAt - a.updatedAt);
+  const groupedByDay = !q || !sortRelevance;
 
   // 「与我共享」（团队协作 §3.2/§七）：谓词反查，接收者侧不落库任何东西。
   // 它是独立于个人整理视图的一块——主列表的 ownerId 过滤刻意不动（回归有锁）。
@@ -224,6 +234,14 @@ export default async function DocsPage({
     take: 20,
   });
   const sharedDocs = sharedRows.map(toDocSummary);
+
+  // 右栏「最近主题」：只取 3 条轻量行，不为此加载整套 TopicIndex。
+  const recentTopicRows = await prisma.document.findMany({
+    where: { ownerId: user.id, inbox: false, docKind: "synthesis" },
+    orderBy: { updatedAt: "desc" },
+    take: 3,
+    select: { id: true, title: true, updatedAt: true },
+  });
 
   const tagCounts = new Map<string, number>();
   for (const row of tagRows) {
@@ -264,6 +282,7 @@ export default async function DocsPage({
       kind: validKind,
       page: String(page),
       sort: sortRelevance ? "relevance" : undefined,
+      view: view === "list" ? "list" : undefined,
       ...patch,
     };
     for (const [key, value] of Object.entries(merged)) {
@@ -278,6 +297,7 @@ export default async function DocsPage({
       <AppHeader
         back={{ href: "/", title: "回到首页" }}
         title="文档"
+        maxWidth="max-w-7xl"
         titleExtra={<span className="shrink-0 text-xs text-muted-foreground">{formalTotal} 份</span>}
         actions={
           <>
@@ -304,12 +324,12 @@ export default async function DocsPage({
         }
       />
 
-      <div className="mx-auto w-full max-w-6xl px-4 pt-5">
+      <div className="mx-auto w-full max-w-7xl px-4 pt-5">
         <DocsViewTabs active="docs" topicCount={kindCounts.get("synthesis") ?? 0} />
       </div>
 
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        <div className="grid gap-6 lg:grid-cols-[190px_minmax(0,1fr)]">
+      <main className="mx-auto w-full max-w-7xl px-4 py-8">
+        <div className="grid gap-6 lg:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_260px]">
           <div className="print:hidden">
             <FolderTree
               folders={folderItems}
@@ -384,10 +404,27 @@ export default async function DocsPage({
               </div>
             ) : null}
 
-            {/* 编译知识快捷筛选（智库实施方案 任务 0.1）。行常驻：没编过知识时
-                chips 自隐藏；视图切换（文档 / Wiki / 图谱）在上方 tab 条。 */}
-            <div className="mb-5 flex flex-wrap items-center gap-1.5 print:hidden">
-              {KIND_CHIPS.map(([value, label]) => {
+            {/* 窄屏库状态（右栏在 <1280 隐藏时接管；不重复主题列表）。 */}
+            <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground xl:hidden print:hidden">
+              <span className="text-foreground">{formalTotal} 篇</span>
+              <span aria-hidden>·</span>
+              <span>{kindCounts.get("synthesis") ?? 0} 个主题</span>
+              {drafts.length > 0 ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>{drafts.length} 份草稿</span>
+                </>
+              ) : null}
+              <Link href="/docs/wiki" className="ml-auto hover:text-foreground">
+                Wiki 首页 →
+              </Link>
+            </div>
+
+            {/* 编译知识快捷筛选 + 网格/列表切换。行常驻：没编过知识时 chips 自隐藏；
+                视图切换（文档 / Wiki / 图谱）在上方 tab 条。 */}
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2 print:hidden">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {KIND_CHIPS.map(([value, label]) => {
                   const count = kindCounts.get(value) ?? 0;
                   if (count <= 0) return null;
                   const active = validKind === value;
@@ -407,6 +444,12 @@ export default async function DocsPage({
                   );
                 })}
               </div>
+              <DocViewToggle
+                view={view}
+                gridHref={linkWith({ view: undefined, page: undefined })}
+                listHref={linkWith({ view: "list", page: undefined })}
+              />
+            </div>
 
             {tags.length > 0 ? (
               <div className="mb-5 flex flex-wrap items-center gap-1.5 print:hidden">
@@ -511,21 +554,38 @@ export default async function DocsPage({
             {docs.length > 0 ? (
               <DocSection
                 title={activeFolder ? "文档" : "全部文档"}
-                hint={activeFolder ? undefined : "从对话里定稿出来的稿子"}
+                hint={activeFolder ? undefined : "从对话里定稿出来的稿子 · 按更新日分组"}
               >
-                <DocList
-                  docs={docs}
-                  sourceTitles={sourceTitles}
-                  chunks={hitChunks}
-                  actions={(doc) => (
-                    <DocRowActions
-                      id={doc.id}
-                      pinned={doc.pinned}
-                      folderId={doc.folderId}
-                      folders={folderItems}
-                    />
-                  )}
-                />
+                {view === "grid" ? (
+                  <DocCardGrid
+                    docs={orderedDocs}
+                    chunks={hitChunks}
+                    groupByDay={groupedByDay}
+                    actions={(doc) => (
+                      <DocRowActions
+                        id={doc.id}
+                        pinned={doc.pinned}
+                        folderId={doc.folderId}
+                        folders={folderItems}
+                      />
+                    )}
+                  />
+                ) : (
+                  <DocListGroups
+                    docs={orderedDocs}
+                    sourceTitles={sourceTitles}
+                    chunks={hitChunks}
+                    groupByDay={groupedByDay}
+                    actions={(doc) => (
+                      <DocRowActions
+                        id={doc.id}
+                        pinned={doc.pinned}
+                        folderId={doc.folderId}
+                        folders={folderItems}
+                      />
+                    )}
+                  />
+                )}
               </DocSection>
             ) : null}
 
@@ -570,6 +630,17 @@ export default async function DocsPage({
               </nav>
             ) : null}
           </div>
+
+          <DocsRail
+            totalDocs={formalTotal}
+            draftCount={drafts.length}
+            topicCount={kindCounts.get("synthesis") ?? 0}
+            recentTopics={recentTopicRows.map((row) => ({
+              id: row.id,
+              title: row.title,
+              updatedAt: row.updatedAt.getTime(),
+            }))}
+          />
         </div>
       </main>
     </AppShell>

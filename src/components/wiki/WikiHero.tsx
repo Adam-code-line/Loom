@@ -49,7 +49,7 @@ function BriefPanel({ brief, className }: { brief: WikiBriefView; className?: st
   return (
     <section
       className={cn(
-        "rounded-2xl border border-brand/25 bg-brand/[0.04] px-4 py-3.5 shadow-panel",
+        "rise-in rounded-2xl border border-brand/25 bg-brand/[0.04] px-4 py-3.5 shadow-panel",
         className,
       )}
     >
@@ -141,7 +141,10 @@ function PendingStrip({ items }: { items: PendingTopic[] }) {
   const rest = items.slice(3);
 
   return (
-    <section className="flex flex-col rounded-2xl border border-dashed border-foreground/15 bg-card/50 px-4 py-3.5">
+    <section
+      className="rise-in flex flex-col rounded-2xl border border-dashed border-foreground/15 bg-card/50 px-4 py-3.5"
+      style={{ animationDelay: "40ms" }}
+    >
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-xs font-medium text-foreground">
           <Sparkles className="size-3.5 text-brand" />

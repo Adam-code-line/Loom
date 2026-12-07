@@ -28,8 +28,14 @@ export function TopicWall({
         {hint ? <p className="mt-0.5 text-2xs text-muted-foreground">{hint}</p> : null}
       </div>
       <div className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2.5">
-        {topics.map((card) => (
-          <TopicTile key={card.id} card={card} />
+        {topics.map((card, index) => (
+          <div
+            key={card.id}
+            className="rise-in"
+            style={{ animationDelay: `${Math.min(index, 8) * 16}ms` }}
+          >
+            <TopicTile card={card} />
+          </div>
         ))}
       </div>
     </section>
@@ -40,7 +46,7 @@ function TopicTile({ card }: { card: TopicCard }) {
   return (
     <Link
       href={`/docs/${card.id}`}
-      className="group relative flex min-h-32 flex-col overflow-hidden rounded-xl border border-foreground/10 bg-card p-3.5 pl-4 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-panel-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+      className="group relative flex h-full min-h-32 flex-col overflow-hidden rounded-xl border border-foreground/10 bg-card p-3.5 pl-4 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-panel-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
       <span
         aria-hidden

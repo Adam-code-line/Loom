@@ -35,7 +35,7 @@ export function WikiRail({
   return (
     <aside className="min-w-0">
       <div className="space-y-4 lg:sticky lg:top-24">
-        <RailSection title="重要主题" icon={<Star className="size-3.5 text-brand" />}>
+        <RailSection title="重要主题" icon={<Star className="size-3.5 text-brand" />} delay={0}>
           {important.length > 0 ? (
             <ul className="space-y-0.5">
               {important.map((card) => (
@@ -70,7 +70,7 @@ export function WikiRail({
         </RailSection>
 
         {recent.length > 0 ? (
-          <RailSection title="最近编译" icon={<Sparkles className="size-3.5 text-brand" />}>
+          <RailSection title="最近编译" icon={<Sparkles className="size-3.5 text-brand" />} delay={40}>
             <ol className="relative space-y-2 border-l border-foreground/10 pl-3">
               {recent.map((card) => (
                 <li key={card.id} className="relative">
@@ -92,7 +92,7 @@ export function WikiRail({
           </RailSection>
         ) : null}
 
-        <RailSection title="快捷工具" icon={<Wrench className="size-3.5 text-muted-foreground" />}>
+        <RailSection title="快捷工具" icon={<Wrench className="size-3.5 text-muted-foreground" />} delay={80}>
           <div className="grid grid-cols-2 gap-1.5">
             <Link href="/c/new" className={TOOL_CLASS}>
               <MessageSquarePlus className="size-3.5" aria-hidden />
@@ -107,7 +107,7 @@ export function WikiRail({
           </div>
         </RailSection>
 
-        <RailSection title="库状态" icon={<Boxes className="size-3.5 text-muted-foreground" />}>
+        <RailSection title="库状态" icon={<Boxes className="size-3.5 text-muted-foreground" />} delay={120}>
           <p className="text-2xs leading-relaxed text-muted-foreground">
             <span className="text-foreground">{stats.topicCount} 个主题</span>
             <span aria-hidden> · </span>
@@ -140,13 +140,18 @@ function RailSection({
   title,
   icon,
   children,
+  delay = 0,
 }: {
   title: string;
   icon: ReactNode;
   children: ReactNode;
+  delay?: number;
 }) {
   return (
-    <section className="rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel">
+    <section
+      className="rise-in rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel"
+      style={{ animationDelay: `${delay}ms` }}
+    >
       <h2 className="flex items-center gap-1.5 text-2xs font-medium text-foreground">
         {icon}
         {title}

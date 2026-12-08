@@ -157,3 +157,33 @@ const writeSrc = readFileSync("src/lib/mcp/write-tools.ts", "utf8");
 check("save_to_inbox 调共享内核", writeSrc.includes("ingestInboxContent"));
 check("MCP 层不再直接建稿（无 prisma 写调用）", !writeSrc.includes("prisma.document.create"));
 check("MCP 层不再算独立幂等键（无 mcp: 前缀）", !writeSrc.includes("`mcp:"));
+
+/* ── 6. 移动端与设置页说明（D2） ───────────────────────────── */
+
+const deliveryPanel = readFileSync("src/components/settings/DeliveryPanel.tsx", "utf8");
+check(
+  "设置页挂出投递方式区块",
+  readFileSync("src/app/settings/tokens/page.tsx", "utf8").includes("<DeliveryPanel />"),
+);
+check(
+  "区块覆盖两个端点与浏览器扩展",
+  deliveryPanel.includes("/api/external/inbox") &&
+    deliveryPanel.includes("/api/external/clip") &&
+    deliveryPanel.includes("extension/dist"),
+);
+check(
+  "示例域名取当前 origin（复制即可用）",
+  deliveryPanel.includes("window.location.origin"),
+);
+check(
+  "移动端说明含 iOS 与 Android 两种快捷指令",
+  deliveryPanel.includes("iOS 快捷指令") && deliveryPanel.includes("HTTP Shortcuts"),
+);
+
+const mobileDoc = readFileSync("docs/移动端投递快捷指令.md", "utf8");
+check(
+  "文档写清两端点、请求头、分享菜单与错误码",
+  ["/api/external/clip", "/api/external/inbox", "Authorization", "共享表单", "401", "403", "429"].every(
+    (key) => mobileDoc.includes(key),
+  ),
+);

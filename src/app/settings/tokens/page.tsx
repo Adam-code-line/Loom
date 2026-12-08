@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
+import { DeliveryPanel } from "@/components/settings/DeliveryPanel";
 import { McpTokensPanel } from "@/components/settings/McpTokensPanel";
 import { sessionUser } from "@/lib/session";
 
@@ -35,6 +36,9 @@ export default async function McpTokensPage() {
         </div>
         <div className="mt-4">
           <McpTokensPanel />
+        </div>
+        <div className="mt-4">
+          <DeliveryPanel />
         </div>
       </main>
     </AppShell>

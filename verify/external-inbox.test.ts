@@ -1,0 +1,159 @@
+/**
+ * 外部内容投递入口 D0 的守卫（docs/外部内容投递入口方案.md §四 / §九 / §十）。
+ *
+ *   npx vitest run verify/external-inbox.test.ts
+ *
+ * 锁四件事：
+ *   1. 共享内核的纯函数：幂等键与剪藏同键、标签/标题归一、错误码；
+ *   2. 内核不变量：只建 Inbox 草稿、复用快照与双链、审计 external.ingest、无旁路写；
+ *   3. 两个端点：Bearer inbox-write、写限流、413/422 映射、未走会话鉴权；
+ *   4. MCP 写工具已改调内核，不再有第二套建稿实现。
+ */
+import { readFileSync } from "node:fs";
+
+import { check } from "./_harness";
+import {
+  INGEST_TAG_COUNT_MAX,
+  IngestError,
+  ingestExternalId,
+  normalizeIngestTags,
+  titleFromContent,
+} from "../src/lib/inbox/ingest";
+import { clipExternalId, normalizeClipUrl } from "../src/lib/wiki/clip";
+
+/* ── 1. 幂等键 ─────────────────────────────────────────────── */
+
+const normalized = normalizeClipUrl("https://a.com/post/")!;
+check(
+  "有 URL：与剪藏共用同一幂等键（同 URL 两入口只生成一份）",
+  ingestExternalId({ sourceUrl: "https://a.com/post/#x" }) === clipExternalId(normalized),
+);
+check(
+  "有 URL：写法差异（尾斜杠 / fragment / host 大小写）归一后同键",
+  ingestExternalId({ sourceUrl: "https://A.com/post/" }) ===
+    ingestExternalId({ sourceUrl: "https://a.com/post#frag" }),
+);
+check(
+  "无 URL：idempotencyKey 稳定且不等于原文",
+  ingestExternalId({ idempotencyKey: "abc" }) ===
+    ingestExternalId({ idempotencyKey: " abc " }) &&
+    ingestExternalId({ idempotencyKey: "abc" }) !== "abc",
+);
+check(
+  "不同 idempotencyKey 不同键",
+  ingestExternalId({ idempotencyKey: "abc" }) !== ingestExternalId({ idempotencyKey: "abd" }),
+);
+check(
+  "显式 externalId 优先（邮件 Message-ID 场景）",
+  ingestExternalId({ externalId: "email:abc", sourceUrl: "https://a.com/post" }) === "email:abc",
+);
+check("无任何幂等输入时返回 undefined", ingestExternalId({}) === undefined);
+check(
+  "非 http(s) URL 不参与 URL 幂等（无 key 时即不承诺幂等）",
+  ingestExternalId({ sourceUrl: "javascript:alert(1)" }) === undefined,
+);
+
+/* ── 2. 归一与错误码 ───────────────────────────────────────── */
+
+check(
+  "标签：去空白 / 小写 / 去空 / 去重 / 丢弃非字符串",
+  JSON.stringify(normalizeIngestTags([" A ", "a", "B", "", 3])) === JSON.stringify(["a", "b"]),
+);
+check(
+  `标签上限 ${INGEST_TAG_COUNT_MAX}`,
+  normalizeIngestTags(Array.from({ length: 20 }, (_, i) => `t${i}`)).length ===
+    INGEST_TAG_COUNT_MAX,
+);
+check("标签：非数组输入返回空数组", normalizeIngestTags("a,b").length === 0);
+
+check("标题：取正文第一个非空行并去 Markdown 前缀", titleFromContent("# 织机\n正文") === "织机");
+check("标题：列表项前缀也去掉", titleFromContent("- 第一条\n- 第二条") === "第一条");
+check("标题：无内容时回退", titleFromContent("   \n \t ", "回退") === "回退");
+
+const ingestErr = new IngestError("too_large", "太大");
+check(
+  "IngestError 携带 failure 码（端点据此映射 413）",
+  ingestErr instanceof Error && ingestErr.failure === "too_large",
+);
+
+/* ── 3. 内核不变量（静态扫描） ─────────────────────────────── */
+
+const ingestSrc = readFileSync("src/lib/inbox/ingest.ts", "utf8");
+check("内核写死 inbox: true（签收闸）", ingestSrc.includes("inbox: true"));
+check(
+  "复用既有落库管线（快照 + 双链）",
+  ingestSrc.includes("snapshotDocument") && ingestSrc.includes("syncDocumentLinks"),
+);
+check(
+  "幂等键统一到 clipExternalId",
+  ingestSrc.includes("clipExternalId") && ingestSrc.includes("normalizeClipUrl"),
+);
+check(
+  "只新建，不更新 / 不删除 / 不转正",
+  ingestSrc.includes("prisma.document.create") &&
+    !ingestSrc.includes(".update(") &&
+    !ingestSrc.includes(".upsert(") &&
+    !ingestSrc.includes(".delete("),
+);
+check("并发撞唯一约束回查（P2002）", ingestSrc.includes("P2002"));
+check(
+  "审计 external.ingest：ok / duplicate / error 三条路径都在",
+  (ingestSrc.match(/"external.ingest"/g) ?? []).length >= 3,
+);
+check(
+  "审计不落正文（只记 chars / docId / reason）",
+  ingestSrc.includes("chars: content.length") &&
+    !/logEvent\("external\.ingest"[\s\S]{0,200}?content:/.test(ingestSrc),
+);
+
+/* ── 4. REST 端点与限流 ───────────────────────────────────── */
+
+const inboxRoute = readFileSync("src/app/api/external/inbox/route.ts", "utf8");
+const clipRoute = readFileSync("src/app/api/external/clip/route.ts", "utf8");
+
+check(
+  "正文投递：Bearer inbox-write + 写限流",
+  inboxRoute.includes('requireMcpToken(req, "inbox-write")') &&
+    inboxRoute.includes("requireWriteRateLimit"),
+);
+check(
+  "正文投递：幂等命中 200 / 新建 201 / 超限 413",
+  inboxRoute.includes("duplicated ? 200 : 201") && inboxRoute.includes('"too_large" ? 413 : 422'),
+);
+check("正文投递：不依赖浏览器会话（身份只来自令牌）", !inboxRoute.includes("requireUser"));
+check(
+  "URL 投递：Bearer inbox-write + 写限流 + 复用剪藏",
+  clipRoute.includes('requireMcpToken(req, "inbox-write")') &&
+    clipRoute.includes("requireWriteRateLimit") &&
+    clipRoute.includes("clipWebPage"),
+);
+check("URL 投递：失败口径与站内剪藏一致", clipRoute.includes("CLIP_FAILURE_MESSAGES"));
+check(
+  "URL 投递：审计覆盖成功与失败",
+  clipRoute.includes('source: "clip"') && clipRoute.includes('outcome: "error"'),
+);
+
+const authSrc = readFileSync("src/lib/mcp/auth.ts", "utf8");
+check(
+  "写限流按方案：60/分钟 + 600/小时（令牌）、240/分钟（IP）",
+  authSrc.includes("mcp:write:min:") &&
+    authSrc.includes("60, 60_000") &&
+    authSrc.includes("mcp:write:hour:") &&
+    authSrc.includes("600, 3_600_000") &&
+    authSrc.includes("240, 60_000"),
+);
+
+const obsSrc = readFileSync("src/lib/observability.ts", "utf8");
+check(
+  "external.ingest 已登记：ok=info / duplicate=debug / error=error",
+  obsSrc.includes('| "external.ingest"') &&
+    obsSrc.includes('case "external.ingest":') &&
+    obsSrc.includes('outcome === "error" ? "error"'),
+);
+
+/* ── 5. MCP 写工具改调内核 ────────────────────────────────── */
+
+const writeSrc = readFileSync("src/lib/mcp/write-tools.ts", "utf8");
+check("save_to_inbox 调共享内核", writeSrc.includes("ingestInboxContent"));
+check("MCP 层不再直接建稿（无 prisma 写调用）", !writeSrc.includes("prisma.document.create"));
+check("MCP 层不再算独立幂等键（无 mcp: 前缀）", !writeSrc.includes("`mcp:"));

@@ -116,7 +116,12 @@ check("wiki.clip 已登记且失败为 warn", obsSrc.includes("| \"wiki.clip\"")
 
 const routeSrc = readFileSync("src/app/api/wiki/clip/route.ts", "utf8");
 check("路由鉴权与 import 同口径", routeSrc.includes("requireUser"));
-check("六种失败都有可读报错", ["invalid_url", "private_address", "fetch_failed", "too_large", "not_html", "extract_failed"].every((k) => routeSrc.includes(k)));
+check(
+  "六种失败都有可读报错（失败口径收敛到 clip.ts）",
+  ["invalid_url", "private_address", "fetch_failed", "too_large", "not_html", "extract_failed"].every(
+    (k) => clipSrc.includes(k),
+  ) && routeSrc.includes("CLIP_FAILURE_MESSAGES"),
+);
 check("幂等命中返回 200，新建 201", routeSrc.includes("duplicated ? 200 : 201"));
 
 const docsPageSrc = readFileSync("src/app/docs/page.tsx", "utf8");

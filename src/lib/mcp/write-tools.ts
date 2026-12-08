@@ -1,15 +1,8 @@
-import { createHash } from "node:crypto";
-
 import { z } from "zod";
 
-import { docWriteData } from "@/lib/db-mappers";
-import { prisma } from "@/lib/db";
-import { snapshotDocument } from "@/lib/documents/revisions";
-import { createDoc } from "@/lib/documents/types";
+import { ingestInboxContent, IngestError } from "@/lib/inbox/ingest";
 import type { McpToolDef, McpToolOutput } from "@/lib/mcp/tools";
-import { logEvent } from "@/lib/observability";
 import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
-import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 
 /**
  * MCP 写工具（docs/外部使用与集成优化方案.md §3.3.1）。
@@ -20,6 +13,9 @@ import { syncDocumentLinks } from "@/lib/wiki/links-sync";
  *
  * 写入规则只有一条：**只能新建 Inbox 草稿**。不能改已发布文档、不能转正、
  * 不能删除——外部内容先签收，再谈论它是否可信。
+ *
+ * 落库细节（幂等键、快照、双链、审计）统一走 `lib/inbox/ingest.ts`，
+ * 与 REST / 扩展 / 邮件入口共用同一份实现。
  */
 
 export const MCP_WRITE_ENV = "LOOM_MCP_WRITE";
@@ -31,22 +27,6 @@ export function mcpWriteEnabled(): boolean {
 
 function ok(data: Record<string, unknown>): McpToolOutput {
   return { outcome: "ok", text: JSON.stringify(data), data };
-}
-
-/** 规范化 URL → 幂等键：同一 URL 只进一次草稿。 */
-export function externalIdForUrl(url: string): string {
-  return `mcp:${createHash("sha256").update(url.trim()).digest("hex").slice(0, 32)}`;
-}
-
-/** 标题回退：正文第一个非空行，去掉 heading/列表前缀。 */
-export function titleFromContent(content: string, fallback = "MCP 草稿"): string {
-  for (const line of content.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const plain = trimmed.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").trim();
-    if (plain) return plain.slice(0, 40);
-  }
-  return fallback;
 }
 
 const saveToInboxShape = {
@@ -69,41 +49,20 @@ async function saveToInbox(userId: string, raw: unknown): Promise<McpToolOutput>
   if (!content) {
     return { outcome: "error", text: "content 不能为空（去掉首尾空白后没有内容）。" };
   }
-  const externalId = args.sourceUrl ? externalIdForUrl(args.sourceUrl) : undefined;
 
   try {
-    // 幂等：有来源 URL 时，同用户同一 URL 只建一份草稿。
-    if (externalId) {
-      const existing = await prisma.document.findFirst({
-        where: { ownerId: userId, externalId },
-        select: { id: true, title: true },
-      });
-      if (existing) {
-        logEvent("mcp.write", { outcome: "duplicate", docId: existing.id });
-        return ok({ docId: existing.id, title: existing.title, duplicated: true });
-      }
-    }
-
-    const doc = createDoc({
-      title: args.title ?? titleFromContent(content),
+    const result = await ingestInboxContent(userId, {
       content,
-      inbox: true,
-      tags: args.tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean),
-      sourceType: "mcp",
+      title: args.title,
       sourceUrl: args.sourceUrl,
-      externalId,
-      fetchedAt: Date.now(),
+      sourceType: "mcp",
+      tags: args.tags,
     });
-    const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: userId } });
-    await snapshotDocument(row.id, "MCP 收件", userId);
-    await syncDocumentLinks(row.id, userId, doc.content);
-    logEvent("mcp.write", { outcome: "ok", docId: row.id });
-    return ok({ docId: row.id, title: row.title, duplicated: false });
+    return ok({ ...result });
   } catch (e) {
-    logEvent("mcp.write", {
-      outcome: "error",
-      reason: (e as Error).message.slice(0, 160),
-    });
+    if (e instanceof IngestError) {
+      return { outcome: "error", text: e.message };
+    }
     throw e;
   }
 }

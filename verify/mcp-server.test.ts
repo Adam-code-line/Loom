@@ -37,9 +37,9 @@ import {
 import {
   MCP_WRITE_ENV,
   MCP_WRITE_TOOLS,
-  externalIdForUrl,
   mcpWriteEnabled,
 } from "../src/lib/mcp/write-tools";
+import { ingestExternalId } from "../src/lib/inbox/ingest";
 
 /* ── 1. 工具面与 schema ───────────────────────────────────── */
 
@@ -307,7 +307,17 @@ const scopes = normalizeScopes(["inbox-write", "inbox-write", "admin"]);
 check("作用域：read 必在、非法值被丢弃、去重", scopes.includes("read") && scopes.includes("inbox-write") && scopes.length === 2 && !scopes.includes("admin" as McpScope));
 check("作用域可以序列化回读", parseScopes(scopes.join(" ")).sort().join(",") === "inbox-write,read");
 
-check("URL 幂等键稳定且区分不同来源", externalIdForUrl("https://a.test/x") === externalIdForUrl(" https://a.test/x ") && externalIdForUrl("https://a.test/x") !== externalIdForUrl("https://a.test/y"));
+check(
+  "URL 幂等键稳定且区分不同来源",
+  ingestExternalId({ sourceUrl: "https://a.test/x" }) ===
+    ingestExternalId({ sourceUrl: " https://a.test/x " }) &&
+    ingestExternalId({ sourceUrl: "https://a.test/x" }) !==
+      ingestExternalId({ sourceUrl: "https://a.test/y" }),
+);
+check(
+  "写工具复用共享入库内核（MCP 不再有第二套建稿实现）",
+  readFileSync("src/lib/mcp/write-tools.ts", "utf8").includes("ingestInboxContent"),
+);
 check("写工具只有一个且默认不可读语义", MCP_WRITE_TOOLS.length === 1 && MCP_WRITE_TOOLS[0].name === "save_to_inbox" && MCP_WRITE_TOOLS[0].annotations.readOnlyHint === false);
 check("只读工具层不包含写工具（默认出口为零写入）", !toolsSrc.includes("save_to_inbox"));
 

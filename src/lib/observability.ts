@@ -145,7 +145,13 @@ export type LoomEvent =
   /** 写工具（save_to_inbox）：ok / duplicate / error。 */
   | "mcp.write"
   /** REST 上下文端点：ok / empty + 字符数。 */
-  | "mcp.context";
+  | "mcp.context"
+  /**
+   * 外部内容入库（docs/外部内容投递入口方案.md §4.4）：REST / 扩展 / 快捷指令 / 邮件
+   * 共用一条审计——source（api/clip/shortcut/extension/email）+ outcome + docId + chars。
+   * 不落正文、不落 URL、不落令牌。
+   */
+  | "external.ingest";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -379,6 +385,9 @@ function defaultLevel(
       return outcome === "error" ? "error" : outcome === "duplicate" ? "debug" : "info";
     case "mcp.context":
       return outcome === "empty" ? "warn" : "debug";
+    case "external.ingest":
+      // 入库成功是核心指标（info）；幂等命中是正常路径；写失败必须 error。
+      return outcome === "error" ? "error" : outcome === "duplicate" ? "debug" : "info";
     default:
       return "info";
   }

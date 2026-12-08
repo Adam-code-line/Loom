@@ -51,3 +51,21 @@ export function requireMcpRateLimit(req: Request, principal: McpPrincipal): void
     throw new HttpError(429, `请求过于频繁，请 ${retryAfter} 秒后重试`);
   }
 }
+
+/**
+ * 写入口限流（docs/外部内容投递入口方案.md §4.2）：
+ * 令牌 60 次/分钟、600 次/小时，IP 240 次/分钟。
+ *
+ * 与读限流分开桶：读得多不该挤占写额度，反之亦然；IP 维度共用，
+ * 防的是一个 IP 换着令牌灌 Inbox。
+ */
+export function requireWriteRateLimit(req: Request, principal: McpPrincipal): void {
+  const byMinute = rateLimit(`mcp:write:min:${principal.tokenId}`, 60, 60_000);
+  const byHour = rateLimit(`mcp:write:hour:${principal.tokenId}`, 600, 3_600_000);
+  const byIp = rateLimit(`mcp:ip:${clientIp(req)}`, 240, 60_000);
+  if (!byMinute.ok || !byHour.ok || !byIp.ok) {
+    const retryAfter = Math.max(byMinute.retryAfter, byHour.retryAfter, byIp.retryAfter);
+    logEvent("mcp.auth", { outcome: "rate_limited", tokenId: principal.tokenId, scope: "inbox-write" });
+    throw new HttpError(429, `投递过于频繁，请 ${retryAfter} 秒后重试`);
+  }
+}

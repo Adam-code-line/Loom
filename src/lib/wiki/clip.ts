@@ -40,6 +40,16 @@ export type ClipFailure =
   | "not_html"
   | "extract_failed";
 
+/** 失败原因 → 可读报错与状态码（站内路由与外部投递端点共用一份口径）。 */
+export const CLIP_FAILURE_MESSAGES: Record<ClipFailure, { message: string; status: number }> = {
+  invalid_url: { message: "URL 不合法：只支持 http/https 的完整链接", status: 422 },
+  private_address: { message: "拒绝抓取内网/本机地址", status: 403 },
+  fetch_failed: { message: "抓取失败：网络错误、超时或对方拒绝访问", status: 502 },
+  too_large: { message: "页面过大（超过 512K 字符），请手动摘录", status: 413 },
+  not_html: { message: "该链接不是 HTML 页面（可能是文件下载或接口）", status: 422 },
+  extract_failed: { message: "无法提取正文（可能是动态渲染或需要登录的页面）", status: 422 },
+};
+
 export interface ClipResult {
   docId: string;
   title: string;

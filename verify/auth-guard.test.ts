@@ -48,6 +48,9 @@ const PUBLIC_API = new Set([
   // 路由内部 requireMcpToken 现查令牌哈希 + 作用域，越权 401/403。
   "src/app/api/mcp/route.ts",
   "src/app/api/external/context/route.ts",
+  // 外部内容投递入口（docs/外部内容投递入口方案.md §4）：同样 Bearer + inbox-write。
+  "src/app/api/external/inbox/route.ts",
+  "src/app/api/external/clip/route.ts",
 ]);
 
 const unguardedApis = API_ROUTES.filter((file) => {
@@ -73,6 +76,8 @@ check(
 const TOKEN_APIS = [
   "src/app/api/mcp/route.ts",
   "src/app/api/external/context/route.ts",
+  "src/app/api/external/inbox/route.ts",
+  "src/app/api/external/clip/route.ts",
 ];
 const missingTokenGuard = TOKEN_APIS.filter(
   (file) => !readFileSync(file, "utf8").includes("requireMcpToken"),

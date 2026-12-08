@@ -30,7 +30,7 @@ import type { ConversationSummary } from "@/lib/chat/types";
  * 只负责"取数 + 渲染"，因此两种形态共用同一份实现。
  *
  * 数据走客户端 fetch 而不是 RSC props：对话列表需要跟着"当前会话刚被保存"
- * 实时变化，而父组件 ChatPanel 是流式输出的主战场，不希望列表刷新牵动 RSC 重挂。
+ * 实时变化，而父级 ChatWorkspace 在 `/c` layout 常驻，列表刷新不应牵动 RSC 重挂。
  *
  * 跨页导航（文档/任务台/扩展）已收进左轨（P4 织机壳），这里不再重复。
  */
@@ -75,10 +75,9 @@ export function SidebarContent({
   /**
    * 列表走 Query，而不是自己 useState + fetch。
    *
-   * 为什么必须这样：ChatPanel 靠 `key={conversationId}` 强制重挂（消息状态
-   * 只在挂载时初始化，切换对话必须重挂才能读到新消息），侧边栏在它里面，
-   * 于是**每次切换对话都被重挂一次**。自己 fetch 的话就是：每次重挂都
-   * loading + 每次都发两个请求。走缓存之后重挂直接命中，既不等也不请求。
+   * 为什么走 Query：侧栏现在挂在 `/c` layout 常驻，但对话保存后要能实时
+   * 看到新条目（invalidate 驱动），且从别的页面回到对话页时应命中缓存、
+   * 不重新 loading。自己 useState + fetch 做不到这套共享缓存。
    *
    * 刷新时机改由"保存成功后 invalidate"驱动（见 use-conversation-sync）。
    */

@@ -3,8 +3,8 @@
  * （文档侧栏、未来的工具面板……）也能往输入框塞草稿。
  *
  * 为什么不做成 props：InputBar 的 `draft` 通道由 ChatStream 的 askDraft
- * state 驱动，而文档侧栏挂在 ChatPanelInner 层（ChatStream 的兄弟节点），
- * 从侧栏到输入框要跨三层往上再往下传；且 ChatStream 带 key 重挂，
+ * state 驱动，而文档侧栏挂在 `/c` layout 的 ChatWorkspace 里（ChatStream 的
+ * 祖先层），从侧栏到输入框要跨层往下传；且 ChatStream 带 key 重挂，
  * 挂在它上面的中转 state 会在切换对话时丢。
  *
  * 这里用模块级订阅（先例：mascot/store 的手写单例）：

@@ -27,8 +27,7 @@ import { MessageList } from "./MessageList";
 import { ChatTurnRail, type ChatTurn } from "./ChatTurnRail";
 import { InputBar } from "./InputBar";
 import { EmptyState } from "./EmptyState";
-import { ChatSidebar } from "./ChatSidebar";
-import { ChatDocSidebar } from "./ChatDocSidebar";
+import { useChatWorkspace } from "./chat-workspace-context";
 import {
   BlockContextProvider,
   type BlockContextValue,
@@ -43,18 +42,11 @@ import type {
 } from "@/lib/chat/types";
 import type { MessageImage } from "@/lib/extensions/types";
 
-/** 桌面端侧边栏展开状态的本地存储键。 */
-const SIDEBAR_STORAGE_KEY = "loom:chat-sidebar-open";
-
-/** 桌面端文档侧栏展开状态的本地存储键。 */
-const DOC_SIDEBAR_STORAGE_KEY = "loom:chat-doc-sidebar-open";
-
 /**
  * ChatStream 上报给外层的值。
  *
- * 顶栏的标题 / 保存状态 / 用量都来自消息流内部（sync 与 stream），但顶栏不在
- * 重挂范围内——它必须在上层，否则侧边栏的搜索词和滚动位置都留不住。所以这些
- * 值要向上报一层。
+ * 顶栏的标题 / 保存状态 / 用量都来自消息流内部（sync 与 stream），由
+ * ChatStream 通过回调报给页面层；侧栏已经上提到 `/c` layout，不再依赖这里。
  */
 type StreamMeta = {
   /** 已落库的会话 id；/c/new 在首条消息保存前是 null。 */
@@ -474,9 +466,9 @@ function ChatStream({
 /**
  * 对话面板内层：顶栏 + 侧边栏 + 消息流。
  *
- * 这一层**不随对话切换重挂**——重挂范围收在 `ChatStream` 上（见那里的注释）。
- * 于是顶栏的模型选择、侧边栏搜索词与列表滚动位置都能跨对话保留；
- * 左右侧栏的桌面展开状态再上提一层到外壳（切换期间的加载态会短暂卸载本层）。
+ * 这一层会随会话切换重挂——`/c/<id>` 的动态段参数变化会重建页面组件。
+ * 因此这里只保留会话相关的临时状态；左右侧栏与它们的展开状态、
+ * 已选文档、预览滚动位置都在 `/c` layout 的 `ChatWorkspace` 里常驻。
  */
 function ChatPanelInner({
   title,
@@ -484,11 +476,8 @@ function ChatPanelInner({
   initialMessages,
   initialModel,
   initialPrompt,
-  sidebarOpen,
-  onToggleSidebar,
-  docSidebarOpen,
-  onOpenDocSidebar,
-  onCloseDocSidebar,
+  conversationLoading,
+  conversationError,
 }: {
   title: string;
   /** 服务端已存在的会话 id；/c/new 时为 null。 */
@@ -498,26 +487,28 @@ function ChatPanelInner({
   /** 该会话上次使用的模型；决定刷新后下拉框显示什么。 */
   initialModel?: ModelOption | null;
   initialPrompt?: string;
-  /** 桌面端左右侧栏的展开状态由外层持有，跨对话切换不丢。 */
-  sidebarOpen: boolean;
-  onToggleSidebar: () => void;
-  docSidebarOpen: boolean;
-  onOpenDocSidebar: () => void;
-  onCloseDocSidebar: () => void;
+  /** 会话数据是否仍在取：只影响中间内容区，侧栏保持常驻。 */
+  conversationLoading: boolean;
+  /** 会话取数失败：同样只在中间区展示，侧栏仍可操作。 */
+  conversationError: string | null;
 }) {
+  const {
+    sidebarOpen,
+    toggleSidebar,
+    openMobileSidebar,
+    docSidebarOpen,
+    openDocSidebar,
+    openMobileDocSidebar,
+    setActiveConversationId,
+    setPending,
+  } = useChatWorkspace();
+
   const [model, setModel] = useState<ModelOption>(
     () => initialModel ?? defaultModelOption(),
   );
 
-  // 移动端抽屉是瞬时状态：切换对话时随页面重挂自然关闭，不需要持久化。
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [mobileDocSidebarOpen, setMobileDocSidebarOpen] = useState(false);
-
-  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
-  const closeMobileDocSidebar = useCallback(
-    () => setMobileDocSidebarOpen(false),
-    [],
-  );
+  // 中间内容区是否已可渲染消息流（加载 / 出错时不挂 ChatStream）。
+  const conversationReady = !conversationLoading && !conversationError;
 
   // 消息流上报上来的值（标题 / 保存状态 / 用量）。
   const [meta, setMeta] = useState<StreamMeta>(EMPTY_META);
@@ -555,6 +546,20 @@ function ChatPanelInner({
   const activeConversationId = meta.conversationId ?? conversationId;
   // 标题优先用服务端生成的（首条消息落库时产生），否则用调用方给的名字。
   const headerTitle = meta.title ?? title;
+
+  // 把"当前会话 / 新会话占位行"回报给 `/c` layout 的侧栏。
+  // 页面切换会话会重挂，挂载后把最新值重新上报一次即可。
+  useEffect(() => {
+    setActiveConversationId(activeConversationId);
+  }, [activeConversationId, setActiveConversationId]);
+
+  useEffect(() => {
+    setPending(
+      meta.pendingPreview
+        ? { preview: meta.pendingPreview, saving: meta.saving }
+        : null,
+    );
+  }, [meta.pendingPreview, meta.saving, setPending]);
 
   /**
    * 聊天区滚动条占宽：右缘的文档侧栏开关是 `absolute right-0`（按聊天区
@@ -604,8 +609,9 @@ function ChatPanelInner({
       mo?.disconnect();
       window.removeEventListener("resize", measure);
     };
-    // 切换会话时 ChatStream 重挂、`<main>` 换成新元素，必须重新绑定。
-  }, [conversationId]);
+    // 切换会话时 ChatStream 重挂、`<main>` 换成新元素，必须重新绑定；
+    // 加载态先渲染占位（没有 <main>），数据就绪后要再绑一次。
+  }, [conversationId, conversationReady]);
 
   return (
     <div className="flex h-full flex-col bg-transparent">
@@ -620,7 +626,7 @@ function ChatPanelInner({
               两个按钮互斥地出现，避免同一位置出现两种语义。 */}
           <button
             type="button"
-            onClick={onToggleSidebar}
+            onClick={toggleSidebar}
             title={sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
             className="hidden rounded-lg p-1.5 text-muted-foreground transition hover:bg-card hover:text-foreground lg:inline-flex"
           >
@@ -632,7 +638,7 @@ function ChatPanelInner({
           </button>
           <button
             type="button"
-            onClick={() => setMobileSidebarOpen(true)}
+            onClick={openMobileSidebar}
             title="打开侧边栏"
             className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-card hover:text-foreground lg:hidden"
           >
@@ -666,7 +672,8 @@ function ChatPanelInner({
         </div>
       </header>
 
-      {/* 主体：左侧历史侧边栏 + 右侧对话区 + 右缘文档侧栏。
+      {/* 主体：中间内容区 + 右缘文档侧栏开关。
+          左右侧栏本体在 `/c` layout 的 ChatWorkspace 里，不随本页重挂。
           用 min-h-0 让子级能真正滚动——否则 flex 子项会按内容撑高，
           消息流溢出到页面外而不是在自己的容器里滚。 */}
       <div ref={bodyRef} className="relative flex min-h-0 flex-1">
@@ -676,7 +683,7 @@ function ChatPanelInner({
             有滚动条时让开它（否则长对话拖不动滚动条）。 */}
         <button
           type="button"
-          onClick={() => setMobileDocSidebarOpen(true)}
+          onClick={openMobileDocSidebar}
           title="打开文档侧栏"
           style={{ right: scrollbarInset }}
           className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-foreground/[0.08] bg-card p-1.5 text-muted-foreground shadow-panel transition hover:text-foreground lg:hidden"
@@ -686,7 +693,7 @@ function ChatPanelInner({
         </button>
         <button
           type="button"
-          onClick={onOpenDocSidebar}
+          onClick={openDocSidebar}
           title="展开文档侧栏"
           style={{ right: scrollbarInset }}
           className={cn(
@@ -699,62 +706,58 @@ function ChatPanelInner({
           <PanelRight className="size-4" />
         </button>
 
-        <ChatSidebar
-          open={sidebarOpen}
-          mobileOpen={mobileSidebarOpen}
-          activeId={activeConversationId}
-          // 侧边栏的占位条目：/c/new 首条消息已发出、服务端还没有这条会话时
-          // 先插一条 loading 行，等真实条目进列表再撤掉（见 SidebarContent）。
-          pending={
-            meta.pendingPreview
-              ? { preview: meta.pendingPreview, saving: meta.saving }
-              : null
-          }
-          onCloseMobile={closeMobileSidebar}
-        />
-
-        {/* key 只加在消息流上：切换对话时只有它重挂，侧边栏和顶栏都原地不动。 */}
-        <ChatStream
-          key={conversationId ?? ""}
-          conversationId={conversationId}
-          initialMessages={initialMessages}
-          initialPrompt={initialPrompt}
-          model={model}
-          supportsTools={supportsTools}
-          onMetaChange={onMetaChange}
-        />
-
-        {/* 右侧文档侧栏：目录 + 内嵌预览 + 引用/拖拽进输入框。
-            形态与左侧历史栏对称；在 ChatStream 外面，不随对话切换重挂。 */}
-        <ChatDocSidebar
-          open={docSidebarOpen}
-          mobileOpen={mobileDocSidebarOpen}
-          onCloseMobile={closeMobileDocSidebar}
-          onCollapse={onCloseDocSidebar}
-        />
+        {/* 中间内容区随会话切换：加载 / 出错 / 消息流只换这一块。
+            左右侧栏始终在它外面挂载，所以右侧栏已选文档与阅读位置不会丢。 */}
+        {conversationLoading ? (
+          <div className="flex min-w-0 flex-1 items-center justify-center text-sm text-muted-foreground">
+            正在载入对话…
+          </div>
+        ) : conversationError ? (
+          <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+            <p className="text-sm font-medium text-foreground">这个对话没能载入</p>
+            <p className="text-xs text-muted-foreground">{conversationError}</p>
+            <Link
+              href="/docs"
+              className="mt-2 text-xs text-primary underline-offset-2 hover:underline"
+            >
+              回到文档列表
+            </Link>
+          </div>
+        ) : (
+          // key 只加在消息流上：切换对话时只有它重挂，侧边栏和顶栏都原地不动。
+          <ChatStream
+            key={conversationId ?? ""}
+            conversationId={conversationId}
+            initialMessages={initialMessages}
+            initialPrompt={initialPrompt}
+            model={model}
+            supportsTools={supportsTools}
+            onMetaChange={onMetaChange}
+          />
+        )}
       </div>
     </div>
   );
 }
 
 /**
- * 对话面板外壳：只负责取数，**数据就绪后才挂载内层**。
+ * 对话面板外壳：只负责本页取数与内容区。
  *
- * 为什么要拆两层 —— `useChatStream` 里的消息状态是
- * `useState(() => initialMessages ?? [])`，**只在挂载那一刻读一次**。
- * 如果让内层先挂载、等 query 数据回来再补，那些数据根本进不到 stream 的
- * 初始状态里，用户会看到一段空白对话。所以内层必须等到数据就绪。
+ * 左右侧栏（以及展开状态、已选文档、预览滚动位置）都挂在 `/c` layout 的
+ * `ChatWorkspace` 上，不随 `/c/<id>` 参数变化重挂；本页只渲染顶栏 +
+ * 中间内容区（加载 / 出错 / 消息流）。
+ *
+ * `ChatStream` 仍然只在数据就绪后才挂载：`useChatStream` 的消息状态是
+ * `useState(() => initialMessages ?? [])`，只在挂载那一刻读一次，提前挂
+ * 会让数据进不到初始状态（旧实现里的空白对话问题）。
  *
  * 三条路径分别落在哪：
- *   - 首屏（刷新 / 分享进入）：SSR 预取已 hydrate 进缓存 → 同步命中 → 立刻挂载
- *   - 切换对话：命中内存缓存 → 同步命中 → 立刻挂载；没命中 → 短暂 loading
- *   - /c/new：conversationId 为 null，不查询 → 立刻挂载，消息为空
+ *   - 首屏（刷新 / 分享进入）：SSR 预取已 hydrate 进缓存 → 同步命中 → 直接渲染消息流
+ *   - 切换对话：命中内存缓存 → 直接换消息流；没命中 → 中间短暂 loading，侧栏不动
+ *   - /c/new：conversationId 为 null，不查询 → 直接渲染空消息流
  *
- * 顺带修掉一个隐患：以前 `initialPrompt` 的自动发送跑在挂载时，而那时
- * 消息可能还没到；现在内层挂载时数据必然就绪，不会误判成"空对话"。
- *
- * 注意 key 不在这里：切换对话时外壳不重挂（useQuery 的 queryKey 变了会自己
- * 取新数据），重挂范围收在最内层的 ChatStream 上。
+ * 页面本身会随动态段参数重建，所以重挂范围收在最内层的 ChatStream 上；
+ * 侧栏不受影响。
  */
 export function ChatPanel(props: {
   title: string;
@@ -764,37 +767,6 @@ export function ChatPanel(props: {
 }) {
   const conversationId = props.conversationId ?? null;
 
-  // 桌面端左右侧栏的展开状态放在外壳层：切换对话时内层可能因取数短暂重挂，
-  // 状态放在这里才不会跟着丢。默认左侧历史栏展开、右侧文档栏收起；
-  // 挂载后再读 localStorage 恢复用户上一次选择。
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [docSidebarOpen, setDocSidebarOpen] = useState(false);
-  const [sidebarPrefsLoaded, setSidebarPrefsLoaded] = useState(false);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
-    if (stored !== null) setSidebarOpen(stored === "1");
-    const storedDoc = window.localStorage.getItem(DOC_SIDEBAR_STORAGE_KEY);
-    if (storedDoc !== null) setDocSidebarOpen(storedDoc === "1");
-    setSidebarPrefsLoaded(true);
-  }, []);
-
-  // 读到旧值之前不写回：否则会把上次的 "1" 先覆盖成默认的 "0"
-  // （StrictMode 下 effect 重跑时再读到的就是被覆盖后的值，侧栏会莫名收起）。
-  useEffect(() => {
-    if (!sidebarPrefsLoaded) return;
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarOpen ? "1" : "0");
-  }, [sidebarOpen, sidebarPrefsLoaded]);
-
-  useEffect(() => {
-    if (!sidebarPrefsLoaded) return;
-    window.localStorage.setItem(DOC_SIDEBAR_STORAGE_KEY, docSidebarOpen ? "1" : "0");
-  }, [docSidebarOpen, sidebarPrefsLoaded]);
-
-  const toggleSidebar = useCallback(() => setSidebarOpen((prev) => !prev), []);
-  const openDocSidebar = useCallback(() => setDocSidebarOpen(true), []);
-  const closeDocSidebar = useCallback(() => setDocSidebarOpen(false), []);
-
   const { data, isPending, error } = useQuery({
     queryKey: conversationKey(conversationId ?? ""),
     queryFn: ({ signal }) => fetchConversation(conversationId ?? "", signal),
@@ -802,42 +774,17 @@ export function ChatPanel(props: {
     enabled: Boolean(conversationId),
   });
 
-  if (conversationId && isPending) {
-    return (
-      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-        正在载入对话…
-      </div>
-    );
-  }
-
-  // 客户端重新取数时会话可能已被删除（首屏由服务端 notFound() 拦掉了，
-  // 走不到这里）。这种情况给一个能看懂的出口，而不是空白对话。
-  if (conversationId && error) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-        <p className="text-sm font-medium text-foreground">
-          这个对话没能载入
-        </p>
-        <p className="text-xs text-muted-foreground">{error.message}</p>
-        <Link
-          href="/docs"
-          className="mt-2 text-xs text-primary underline-offset-2 hover:underline"
-        >
-          回到文档列表
-        </Link>
-      </div>
-    );
-  }
+  // 取数状态只影响中间内容区；侧栏在 layout 里常驻，不参与本页的重挂。
+  const conversationLoading = Boolean(conversationId) && isPending;
+  // 客户端重新取数时会话可能已被删除（首屏由服务端 notFound() 拦掉了）。
+  const conversationError = conversationId && error ? error.message : null;
 
   return (
     <ChatPanelInner
       {...props}
       initialMessages={data?.messages ?? []}
-      sidebarOpen={sidebarOpen}
-      onToggleSidebar={toggleSidebar}
-      docSidebarOpen={docSidebarOpen}
-      onOpenDocSidebar={openDocSidebar}
-      onCloseDocSidebar={closeDocSidebar}
+      conversationLoading={conversationLoading}
+      conversationError={conversationError}
     />
   );
 }

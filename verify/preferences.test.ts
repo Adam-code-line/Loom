@@ -54,10 +54,11 @@ check(
   railSrc.includes("<HeaderUserArea />") && !headerSrc.includes("<HeaderUserArea"),
 );
 check(
-  "应用页统一包 AppShell；landing / 分享页不包（公开页不走织机壳）",
-  ["src/app/docs/page.tsx", "src/app/docs/[id]/page.tsx", "src/app/settings/page.tsx", "src/app/today/page.tsx", "src/app/c/new/page.tsx", "src/app/c/[conversationId]/page.tsx", "src/app/docs/graph/page.tsx"].every(
+  "应用页统一包 AppShell；对话页由 /c layout 收编；landing / 分享页不包",
+  ["src/app/docs/page.tsx", "src/app/docs/[id]/page.tsx", "src/app/settings/page.tsx", "src/app/today/page.tsx", "src/app/docs/graph/page.tsx"].every(
     (p) => readFileSync(p, "utf8").includes("<AppShell"),
   ) &&
+    readFileSync("src/app/c/layout.tsx", "utf8").includes("<AppShell") &&
     !readFileSync("src/app/page.tsx", "utf8").includes("AppShell") &&
     !readFileSync("src/app/p/[shareId]/page.tsx", "utf8").includes("AppShell"),
 );

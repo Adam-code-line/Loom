@@ -475,7 +475,8 @@ function ChatStream({
  * 对话面板内层：顶栏 + 侧边栏 + 消息流。
  *
  * 这一层**不随对话切换重挂**——重挂范围收在 `ChatStream` 上（见那里的注释）。
- * 于是顶栏的模型选择、侧边栏的展开状态与搜索词、列表的滚动位置都能跨对话保留。
+ * 于是顶栏的模型选择、侧边栏搜索词与列表滚动位置都能跨对话保留；
+ * 左右侧栏的桌面展开状态再上提一层到外壳（切换期间的加载态会短暂卸载本层）。
  */
 function ChatPanelInner({
   title,
@@ -483,6 +484,11 @@ function ChatPanelInner({
   initialMessages,
   initialModel,
   initialPrompt,
+  sidebarOpen,
+  onToggleSidebar,
+  docSidebarOpen,
+  onOpenDocSidebar,
+  onCloseDocSidebar,
 }: {
   title: string;
   /** 服务端已存在的会话 id；/c/new 时为 null。 */
@@ -492,35 +498,20 @@ function ChatPanelInner({
   /** 该会话上次使用的模型；决定刷新后下拉框显示什么。 */
   initialModel?: ModelOption | null;
   initialPrompt?: string;
+  /** 桌面端左右侧栏的展开状态由外层持有，跨对话切换不丢。 */
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
+  docSidebarOpen: boolean;
+  onOpenDocSidebar: () => void;
+  onCloseDocSidebar: () => void;
 }) {
   const [model, setModel] = useState<ModelOption>(
     () => initialModel ?? defaultModelOption(),
   );
 
-  // 侧边栏展开状态：默认展开，之后跟随用户上一次的选择（只在挂载后读，
-  // 避免服务端渲染与客户端首帧不一致）。
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // 移动端抽屉是瞬时状态：切换对话时随页面重挂自然关闭，不需要持久化。
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-
-  // 文档侧栏（右侧）：默认展开——它就是"看对话时顺手查文档"的工作台；
-  // 用户收起过一次就尊重选择。同样只在挂载后读，避免 SSR 首帧不一致。
-  const [docSidebarOpen, setDocSidebarOpen] = useState(false);
   const [mobileDocSidebarOpen, setMobileDocSidebarOpen] = useState(false);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
-    if (stored !== null) setSidebarOpen(stored === "1");
-    const storedDoc = window.localStorage.getItem(DOC_SIDEBAR_STORAGE_KEY);
-    if (storedDoc !== null) setDocSidebarOpen(storedDoc === "1");
-  }, []);
-
-  useEffect(() => {
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarOpen ? "1" : "0");
-  }, [sidebarOpen]);
-
-  useEffect(() => {
-    window.localStorage.setItem(DOC_SIDEBAR_STORAGE_KEY, docSidebarOpen ? "1" : "0");
-  }, [docSidebarOpen]);
 
   const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
   const closeMobileDocSidebar = useCallback(
@@ -629,7 +620,7 @@ function ChatPanelInner({
               两个按钮互斥地出现，避免同一位置出现两种语义。 */}
           <button
             type="button"
-            onClick={() => setSidebarOpen((prev) => !prev)}
+            onClick={onToggleSidebar}
             title={sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
             className="hidden rounded-lg p-1.5 text-muted-foreground transition hover:bg-card hover:text-foreground lg:inline-flex"
           >
@@ -695,7 +686,7 @@ function ChatPanelInner({
         </button>
         <button
           type="button"
-          onClick={() => setDocSidebarOpen(true)}
+          onClick={onOpenDocSidebar}
           title="展开文档侧栏"
           style={{ right: scrollbarInset }}
           className={cn(
@@ -739,7 +730,7 @@ function ChatPanelInner({
           open={docSidebarOpen}
           mobileOpen={mobileDocSidebarOpen}
           onCloseMobile={closeMobileDocSidebar}
-          onCollapse={() => setDocSidebarOpen(false)}
+          onCollapse={onCloseDocSidebar}
         />
       </div>
     </div>
@@ -772,6 +763,37 @@ export function ChatPanel(props: {
   initialPrompt?: string;
 }) {
   const conversationId = props.conversationId ?? null;
+
+  // 桌面端左右侧栏的展开状态放在外壳层：切换对话时内层可能因取数短暂重挂，
+  // 状态放在这里才不会跟着丢。默认左侧历史栏展开、右侧文档栏收起；
+  // 挂载后再读 localStorage 恢复用户上一次选择。
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [docSidebarOpen, setDocSidebarOpen] = useState(false);
+  const [sidebarPrefsLoaded, setSidebarPrefsLoaded] = useState(false);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+    if (stored !== null) setSidebarOpen(stored === "1");
+    const storedDoc = window.localStorage.getItem(DOC_SIDEBAR_STORAGE_KEY);
+    if (storedDoc !== null) setDocSidebarOpen(storedDoc === "1");
+    setSidebarPrefsLoaded(true);
+  }, []);
+
+  // 读到旧值之前不写回：否则会把上次的 "1" 先覆盖成默认的 "0"
+  // （StrictMode 下 effect 重跑时再读到的就是被覆盖后的值，侧栏会莫名收起）。
+  useEffect(() => {
+    if (!sidebarPrefsLoaded) return;
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarOpen ? "1" : "0");
+  }, [sidebarOpen, sidebarPrefsLoaded]);
+
+  useEffect(() => {
+    if (!sidebarPrefsLoaded) return;
+    window.localStorage.setItem(DOC_SIDEBAR_STORAGE_KEY, docSidebarOpen ? "1" : "0");
+  }, [docSidebarOpen, sidebarPrefsLoaded]);
+
+  const toggleSidebar = useCallback(() => setSidebarOpen((prev) => !prev), []);
+  const openDocSidebar = useCallback(() => setDocSidebarOpen(true), []);
+  const closeDocSidebar = useCallback(() => setDocSidebarOpen(false), []);
 
   const { data, isPending, error } = useQuery({
     queryKey: conversationKey(conversationId ?? ""),
@@ -807,5 +829,15 @@ export function ChatPanel(props: {
     );
   }
 
-  return <ChatPanelInner {...props} initialMessages={data?.messages ?? []} />;
+  return (
+    <ChatPanelInner
+      {...props}
+      initialMessages={data?.messages ?? []}
+      sidebarOpen={sidebarOpen}
+      onToggleSidebar={toggleSidebar}
+      docSidebarOpen={docSidebarOpen}
+      onOpenDocSidebar={openDocSidebar}
+      onCloseDocSidebar={closeDocSidebar}
+    />
+  );
 }

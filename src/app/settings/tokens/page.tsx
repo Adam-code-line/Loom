@@ -21,7 +21,7 @@ export default async function McpTokensPage() {
   return (
     <AppShell>
       <AppHeader
-        back={{ href: "/settings", title: "返回设置" }}
+        back={{ href: "/settings", title: "返回设置", history: true }}
         title="访问令牌"
         maxWidth="max-w-3xl"
       />

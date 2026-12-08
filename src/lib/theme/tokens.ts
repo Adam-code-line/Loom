@@ -41,6 +41,13 @@
 /** 品牌色相（HSL 的 H）。改这一个数字，整套主题色会跟着偏暖或偏冷。 */
 export const BRAND_HUE = 30;
 
+/**
+ * 外观色板变更事件：`AppearanceSync` 换上新的覆写 CSS 后派发。
+ * Canvas 组件（首页织机 / 知识织锦）吃不到 CSS 变量，必须监听后重读变量重绘；
+ * 纯 CSS 组件会由变量自动换装，无需监听。
+ */
+export const APPEARANCE_CHANGE_EVENT = "loom:appearance-change";
+
 export type BrandStep =
   | 50
   | 100
@@ -224,9 +231,9 @@ export const APP_TOKENS: {
     "--info": BRAND_HSL[600],
 
     /* 织机三色（方案 §1.3）：
-       --thread   金线：梭子/缝合线/选中押金——织机隐喻里"正在穿的那根线"，
-                  恒为金色（不随色板旋转），是品牌叙事的固定符号；
-       --warp     经线：浅色下是赭金的竖线纹理，随色板旋转（换的是"线"）；
+       --thread   线：梭子/缝合线/选中押金——织机隐喻里"正在穿的那根线"，
+                  随色板旋转换色温（换主题时梭标与缝合线一起换装）；
+       --warp     经线：浅色下是主题色的竖线纹理，随色板旋转（换的是"线"）；
        --cloth-line 布纹线：织物经纬的极浅交叉纹，只在 .cloth-surface 工具里用。 */
     "--thread": "36 82% 40%",
     "--warp": "30 26% 78%",
@@ -344,7 +351,7 @@ export const APP_TOKENS: {
     "--warning": "38 88% 58%",
     "--info": BRAND_HSL[600],
 
-    /* 织机三色（深色档）：金线提亮成"发光的梭"，经线压暗成夜里的赭金线。 */
+    /* 织机三色（深色档）：织线提亮成"发光的梭"，经线压暗成夜里的主题色线。 */
     "--thread": "42 92% 62%",
     "--warp": "30 20% 24%",
     "--cloth-line": "30 12% 16%",
@@ -499,12 +506,15 @@ function rotateTriplet(t: string, dh: number, satMul: number, lMul = 1): string 
 
 /**
  * 浅色"换墨"名单：只有这些变量跟随色板旋转。
- * 素麻布面（背景/卡片/文字/边框/布纹）不在其中——布面恒为亚麻色。
+ * 素麻布面（背景/卡片/文字/边框）不在其中——布面恒为亚麻色；
+ * 织线（--thread）、经线（--warp）、布纹线（--cloth-line）随色板换色温。
  * 品牌驱动 token（--primary/--ring/--brand/--info/--loom-accent）不在此列：
  * 它们由 deriveAppearanceTokens 用目标色阶**精确覆写**，不靠旋转。
  */
 const LIGHT_ROTATE_VARS: readonly string[] = [
+  "--thread",
   "--warp",
+  "--cloth-line",
   "--chart-1",
   "--chart-2",
   "--chart-3",
@@ -516,7 +526,7 @@ const LIGHT_ROTATE_VARS: readonly string[] = [
 
 /**
  * 深色"换夜"名单：在浅色名单之外，夜织的表面与结构色也随色板换色温
- * （表面系另有饱和阻尼，见 SURFACE_VARS）。暖米文字与恒定金线不换。
+ * （表面系另有饱和阻尼，见 SURFACE_VARS）。暖米文字不换。
  */
 const DARK_ROTATE_VARS: readonly string[] = [
   ...LIGHT_ROTATE_VARS,
@@ -531,7 +541,6 @@ const DARK_ROTATE_VARS: readonly string[] = [
   "--border",
   "--input",
   "--scrim",
-  "--cloth-line",
   "--canvas-node",
 ];
 

@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-import { appearanceCss } from "@/lib/theme/tokens";
+import { APPEARANCE_CHANGE_EVENT, appearanceCss } from "@/lib/theme/tokens";
 import { usePref, usePrefsStore } from "@/lib/preferences/store";
 
 /**
@@ -34,7 +34,11 @@ export function AppearanceSync() {
         return tag;
       })();
     const next = css ?? "";
-    if (el.textContent !== next) el.textContent = next;
+    if (el.textContent !== next) {
+      el.textContent = next;
+      // Canvas 组件（首页织机 / 知识织锦）吃不到 CSS 变量，通知它们重读重绘。
+      window.dispatchEvent(new Event(APPEARANCE_CHANGE_EVENT));
+    }
   }, [appearance, loaded]);
 
   return null;

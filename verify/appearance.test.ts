@@ -157,9 +157,16 @@ check(
       satOf(emberTokens.dark[k]) > satOf(APP_TOKENS.dark[k]) * 0.5,
   ),
 );
-// 金线是织机叙事的固定符号，任何色板都不旋转它。
+// 织线与布纹线跟随色板（首页织机 / 梭标 / 缝合线都读这些变量）。
 check(
-  "金线 --thread 不随色板旋转（两套模式都恒定金）",
-  emberTokens.light["--thread"] === APP_TOKENS.light["--thread"] &&
-    emberTokens.dark["--thread"] === APP_TOKENS.dark["--thread"],
+  "织线 --thread 随色板旋转（两套模式都换色温、明度不变）",
+  emberTokens.light["--thread"] !== APP_TOKENS.light["--thread"] &&
+    emberTokens.dark["--thread"] !== APP_TOKENS.dark["--thread"] &&
+    satOf(emberTokens.light["--thread"]) === satOf(APP_TOKENS.light["--thread"]) &&
+    satOf(emberTokens.dark["--thread"]) === satOf(APP_TOKENS.dark["--thread"]),
+);
+check(
+  "布纹线 --cloth-line 浅色也随色板旋转（布面纹理不留在暖色相）",
+  emberTokens.light["--cloth-line"] !== APP_TOKENS.light["--cloth-line"] &&
+    hueOf(emberTokens.light["--cloth-line"]) !== hueOf(APP_TOKENS.light["--cloth-line"]),
 );

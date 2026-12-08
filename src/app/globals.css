@@ -250,7 +250,7 @@
      全部只引用 --warp / --cloth-line / --thread 变量（tokens.ts），不写色值：
      - weave-field  经线竖纹：页面背景 / 侧栏边缘的"织机"暗示；
      - cloth-surface 布纹交叉：卡片、输入框等"布面"素材的极浅经纬纹；
-     - selvedge     缝合虚线：金线色的虚线边，用于提案条 / 待签收等"未织完"状态；
+     - selvedge     缝合虚线：主题线色的虚线边，用于提案条 / 待签收等"未织完"状态；
      - weft-in      纬线入场：列表行 / 卡片出现时从左侧轻推入；
      - shuttle-sweep 梭子扫过：高亮条 / 骨架屏的光带横穿；
      - thread-draw  引线：细分隔线从左向右"拉"出来（transform-origin: left）；

@@ -522,7 +522,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 | Logo / 渐变 / 光晕 / 织线 | `--brand`（更亮）——**不承载正文** |
 | 装饰位置（卡片底、徽章、图标容器、图表数据系列） | 中性灰阶，**禁止用品牌色** |
 | 功能色（成功 / 警告 / 错误） | 各自独立值，不并入品牌色系 |
-| 织机符号（梭标 / 缝合线 / 经线纹理） | `--thread` 金线（恒不旋转）/ `--warp` / `--cloth-line`，工具类 `weave-field` / `cloth-surface` / `selvedge` |
+| 织机符号（梭标 / 缝合线 / 经线纹理） | `--thread` / `--warp` / `--cloth-line`（均随色板旋转），工具类 `weave-field` / `cloth-surface` / `selvedge` |
 | 页面区块（hero / features …） | 只引用 `--loom-*`，不要写死色值 |
 | **图表 / 画布**（ChartBlock / CanvasBlock） | `--chart-1..5` / `--chart-grid` / `--chart-axis`，**必须是变量**（赭调灰阶，两套模式翻转） |
 | 外观预设（设置 → 外观） | 默认「赭金」= 恒等变换；换色板按**名单**旋转（`LIGHT_ROTATE_VARS` / `DARK_ROTATE_VARS`），素麻布面恒为亚麻、夜织表面换温但压饱和 |

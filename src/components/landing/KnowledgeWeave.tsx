@@ -7,6 +7,7 @@ import {
   type WeaveDemoLink,
   type WeaveDemoNode,
 } from "@/content/landing";
+import { APPEARANCE_CHANGE_EVENT } from "@/lib/theme/tokens";
 
 /**
  * 知识织锦（P5）：用演示数据画一张"布面上的知识"。
@@ -197,13 +198,16 @@ export function KnowledgeWeave() {
 
     resize();
 
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    const mo = new MutationObserver(() => {
+    // 明暗切换改 html class；色板切换只换 style 标签内容 → 监听 AppearanceSync 的事件。
+    const refreshColors = () => {
       colors = readColors();
       if (!running) draw(0);
-    });
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    const mo = new MutationObserver(refreshColors);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    window.addEventListener(APPEARANCE_CHANGE_EVENT, refreshColors);
 
     const io = new IntersectionObserver(
       ([entry]) => (entry.isIntersecting ? play() : pause()),
@@ -249,6 +253,7 @@ export function KnowledgeWeave() {
       io.disconnect();
       ro.disconnect();
       mo.disconnect();
+      window.removeEventListener(APPEARANCE_CHANGE_EVENT, refreshColors);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerleave", onLeave);

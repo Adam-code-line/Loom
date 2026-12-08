@@ -2,19 +2,22 @@
 
 import { useEffect, useRef } from "react";
 
+import { APPEARANCE_CHANGE_EVENT } from "@/lib/theme/tokens";
+
 /**
  * 首页织机场（P5）：Canvas 2D 的"正在运转的织机"。
  *
  * 画面即隐喻——这台机器就是 Loom 干的事：
  *   - 经线（竖）是尚未被组织起来的上下文；纬线（横）是一条条对话；
- *   - 金色梭子沿纬线往复，把对话一行行织进布面；织好的行渐显、旧行渐隐，
- *     布面永远在"生长"——对应知识越用越厚；
+ *   - 梭子沿纬线往复（线色随主题色板换装），把对话一行行织进布面；
+ *     织好的行渐显、旧行渐隐，布面永远在"生长"——对应知识越用越厚；
  *   - 指针靠近时，附近的经线被拨动、随后回弹（阻尼弹簧），
  *     提示"这里可以上手"。
  *
  * 三条纪律（与 WikiGraph 同口径）：
  *   1. 颜色一律运行时读主题变量（--thread / --warp / --cloth-line），
- *      Canvas 吃不了 CSS var，明暗切换靠 MutationObserver 重取重绘；
+ *      Canvas 吃不了 CSS var：明暗切换靠 class MutationObserver、色板切换靠
+ *      APPEARANCE_CHANGE_EVENT，两者都重取变量重绘；
  *   2. `prefers-reduced-motion` 下不跑动画，画一帧静态布面；
  *   3. 离屏（IntersectionObserver）或标签页隐藏时暂停 RAF。
  */
@@ -234,18 +237,22 @@ export function LoomHero() {
     resize();
 
     // 尺寸 / 主题变化都要重取重绘（静态帧路径同样需要）。
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    const mo = new MutationObserver(() => {
+    // 明暗切换改 html class；色板切换只换 style 标签内容 → 监听 AppearanceSync 的事件。
+    const refreshPalette = () => {
       palette = readPalette();
       if (!running) drawStatic();
-    });
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    const mo = new MutationObserver(refreshPalette);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    window.addEventListener(APPEARANCE_CHANGE_EVENT, refreshPalette);
 
     if (reduced) {
       return () => {
         ro.disconnect();
         mo.disconnect();
+        window.removeEventListener(APPEARANCE_CHANGE_EVENT, refreshPalette);
       };
     }
 
@@ -277,6 +284,7 @@ export function LoomHero() {
       io.disconnect();
       ro.disconnect();
       mo.disconnect();
+      window.removeEventListener(APPEARANCE_CHANGE_EVENT, refreshPalette);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerleave", onLeave);

@@ -246,7 +246,7 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
   - 分工依据：`--primary` 回答"主操作是什么"，`--brand` 回答"Loom 是谁"。合成一个值只能二选一：取亮则按钮字发虚，取稳则整体发灰
 - **双表面（织机隐喻）**：素麻（浅色，暖亚麻布面 `40 33% 95%` + 暖墨文字）与夜织（深色，暖黑夜空 `30 16% 5%` + 暖米文字，
   表面饱和刻意压低——背景不要那么浓）；换色板只换"墨与线"，素麻的布面保持亚麻底色（`verify/appearance.test.ts` 锁定）
-- **织机三色**（`tokens.ts`）：`--thread` 金线（梭标/缝合线，恒不随色板旋转）、`--warp` 经线（竖纹）、`--cloth-line` 布纹线；
+- **织机三色**（`tokens.ts`）：`--thread` 织线（梭标/缝合线）、`--warp` 经线（竖纹）、`--cloth-line` 布纹线，均随色板旋转换装；
   配套工具类 `weave-field` / `cloth-surface` / `selvedge` 与动效 `weft-in` / `shuttle-sweep` / `thread-draw` / `stitch-pop`
   （`globals.css`，全部进 reduced-motion 清单），过渡统一 `ease-weave`（`cubic-bezier(0.22,1,0.36,1)`）
 - **顶栏 / 浮层**：半透明布面色 + `backdrop-blur`，body 顶部 360px 高光

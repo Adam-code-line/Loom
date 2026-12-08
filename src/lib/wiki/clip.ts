@@ -2,8 +2,6 @@ import { lookup } from "node:dns/promises";
 
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
-import TurndownService from "turndown";
-import { gfm } from "turndown-plugin-gfm";
 
 import { logEvent } from "@/lib/observability";
 import { createDoc, type Doc } from "@/lib/documents/types";
@@ -13,8 +11,11 @@ import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { contentHash } from "@/lib/wiki/content-hash";
 import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
+import { htmlToMarkdown } from "@/lib/wiki/markdown";
 import { prisma } from "@/lib/db";
 import type { ToolExecContext } from "@/lib/extensions/types";
+
+export { htmlToMarkdown } from "@/lib/wiki/markdown";
 
 /**
  * 网页剪藏（docs/外部上下文源方案.md P0）：外部内容的进水口。
@@ -120,17 +121,6 @@ export function isBlockedHost(hostname: string): boolean {
   }
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) return isPrivateIp(host);
   return false;
-}
-
-/** HTML → Markdown：atx 标题 / 围栏代码 / gfm 表格——结构保住才配进知识库。 */
-export function htmlToMarkdown(html: string): string {
-  const td = new TurndownService({
-    headingStyle: "atx",
-    codeBlockStyle: "fenced",
-    bulletListMarker: "-",
-  });
-  td.use(gfm);
-  return td.turndown(html).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /**

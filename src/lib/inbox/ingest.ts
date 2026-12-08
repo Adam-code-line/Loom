@@ -8,6 +8,10 @@ import { contentHash } from "@/lib/wiki/content-hash";
 import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 
+import { titleFromContent } from "./text";
+
+export { titleFromContent } from "./text";
+
 /**
  * 外部内容入库内核（docs/外部内容投递入口方案.md §3.1）。
  *
@@ -72,20 +76,8 @@ export const INGEST_TAG_COUNT_MAX = 10;
 export const INGEST_IDEMPOTENCY_KEY_MAX = 200;
 export const INGEST_SOURCE_URL_MAX = 2000;
 
-/** 标题回退：正文第一个非空行，去掉 heading/列表前缀。 */
-export function titleFromContent(content: string, fallback = "外部内容"): string {
-  for (const line of content.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const plain = trimmed.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").trim();
-    if (plain) return plain.slice(0, 40);
-  }
-  return fallback;
-}
-
 /**
  * 幂等键：显式 key > 规范化 URL > 客户端 idempotencyKey。
- *
  * URL 一律走 `clipExternalId`（与剪藏同键），这就是"同一 URL 两入口只生成一份"的落地。
  */
 export function ingestExternalId(input: {

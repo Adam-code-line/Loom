@@ -6,6 +6,7 @@ import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { prisma } from "@/lib/db";
 import type { ToolExecContext } from "@/lib/extensions/types";
+import { CONTENT_MAX_CHARS } from "@/lib/limits";
 
 /**
  * Markdown 批量导入（智库可感知方案 阶段四 G）：老资料迁移是冷启动的最短路径——
@@ -24,7 +25,7 @@ import type { ToolExecContext } from "@/lib/extensions/types";
  */
 
 /** 单文件上限（512K 字符 ≈ 一篇超长笔记）；超出的在客户端就被拦下并说明原因。 */
-export const IMPORT_FILE_MAX = 512 * 1024;
+export const IMPORT_FILE_MAX = CONTENT_MAX_CHARS;
 
 /** 单次导入上限：验收口径是 50 篇 ≤ 5s，100 是防呆余量，再多分两次导。 */
 export const IMPORT_MAX_FILES = 100;

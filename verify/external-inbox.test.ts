@@ -143,6 +143,14 @@ check(
     authSrc.includes("240, 60_000"),
 );
 
+const middlewareSrc = readFileSync("src/middleware.ts", "utf8");
+check(
+  "Bearer 端点豁免中间件同源校验（扩展 Origin 是 chrome-extension://）",
+  middlewareSrc.includes('"/api/external/"') &&
+    middlewareSrc.includes('"/api/mcp"') &&
+    middlewareSrc.includes("isTokenApi(pathname)"),
+);
+
 const obsSrc = readFileSync("src/lib/observability.ts", "utf8");
 check(
   "external.ingest 已登记：ok=info / duplicate=debug / error=error",

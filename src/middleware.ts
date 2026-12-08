@@ -9,6 +9,9 @@
  * 2. **同源校验**：非 GET 的 /api/**（/api/auth 豁免，better-auth 自带 origin 校验）
  *    带 Origin 头时必须同源——防第三方网页里嵌 JS 白嫖访客身份调付费接口。
  *    主动不带 Origin 的服务端调用不受影响（服务端间调用本来就没有浏览器 CSRF 面）。
+ *    **Bearer 令牌端点豁免**：它们不读 Cookie，身份只来自 Authorization，
+ *    跨站页面既拿不到令牌也无法伪造；而浏览器扩展的 Origin 是
+ *    `chrome-extension://<id>`，与 Host 必然不同——不豁免会把扩展投递全部拦掉。
  * 3. **安全响应头**：全站统一加，省得每个路由自己记得加。
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -18,6 +21,17 @@ const SESSION_COOKIES = ["better-auth.session_token", "__Secure-better-auth.sess
 
 /** 不需要登录的页面：落地页 / 登录页 / 公开分享页。 */
 const PUBLIC_PAGES = new Set(["/", "/login"]);
+
+/**
+ * Bearer 令牌型 API：不用 Cookie 鉴权，跳过同源校验。
+ * `/api/mcp` 是精确路径；`/api/external/*` 覆盖 inbox / clip / context。
+ */
+const TOKEN_API_EXACT = new Set(["/api/mcp"]);
+const TOKEN_API_PREFIX = "/api/external/";
+
+function isTokenApi(pathname: string): boolean {
+  return TOKEN_API_EXACT.has(pathname) || pathname.startsWith(TOKEN_API_PREFIX);
+}
 
 function hasSessionCookie(req: NextRequest): boolean {
   return SESSION_COOKIES.some((name) => req.cookies.has(name));
@@ -38,8 +52,8 @@ export function middleware(req: NextRequest) {
   const isApi = pathname.startsWith("/api/");
   const isAuthApi = pathname.startsWith("/api/auth");
 
-  // 1. 同源校验（非 GET 的业务 API）
-  if (isApi && !isAuthApi && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+  // 1. 同源校验（非 GET 的业务 API；Bearer 端点不适用 CSRF 防护）
+  if (isApi && !isAuthApi && !isTokenApi(pathname) && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
     const origin = req.headers.get("origin");
     // 没有 Origin 头 → 非浏览器客户端（curl / 服务端调用），放行；
     // 有 Origin 且与 Host 不一致 → 跨站请求，拒。

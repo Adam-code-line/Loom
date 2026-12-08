@@ -4,10 +4,12 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type DragEvent,
+  type RefObject,
 } from "react";
 import dynamic from "next/dynamic";
 import { ListTree, Loader2, MessageSquare } from "lucide-react";
@@ -72,6 +74,52 @@ const BlockNoteDocEditor = dynamic(
     ),
   },
 );
+
+/**
+ * 内容列滚动条占宽（AppShell 的滚动容器自己滚，滚动条贴视口右缘）。
+ *
+ * 右缘评论拉手是 fixed 定位——按视口算坐标，有滚动条时会压在滚动条上，
+ * 长文档拖滚动条会被挡住。这里从文档树往上找到真正滚动的祖先，
+ * 实测「边框盒 - 内容盒」的差（即滚动条宽度）；无滚动条或覆盖式滚动条
+ * 时为 0，拉手照旧贴边。
+ *
+ * 内容长高 / 窗口缩放会让滚动条出现或消失，所以同时观察滚动容器与
+ * 内容列（最后一个子元素）的尺寸变化。
+ */
+function useScrollbarInset(anchorRef: RefObject<HTMLElement | null>) {
+  const [inset, setInset] = useState(0);
+
+  useLayoutEffect(() => {
+    let node = anchorRef.current?.parentElement ?? null;
+    while (node) {
+      const overflowY = getComputedStyle(node).overflowY;
+      if (overflowY === "auto" || overflowY === "scroll") break;
+      node = node.parentElement;
+    }
+    if (!node) return;
+    const scroller = node;
+
+    const measure = () => {
+      // 滚动容器没有边框，宽度差就是（经典）滚动条占宽。
+      const width = scroller.offsetWidth - scroller.clientWidth;
+      setInset((prev) => (prev === width ? prev : width));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(scroller);
+    if (scroller.lastElementChild) ro?.observe(scroller.lastElementChild);
+
+    return () => {
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+    };
+  }, [anchorRef]);
+
+  return inset;
+}
 
 /**
  * 文档正文的**写**视图（P1）。
@@ -321,6 +369,10 @@ export function DocEditor({
     window.setTimeout(() => commentTabRef.current?.focus(), 0);
   }, [setCommentsOpenPersist]);
 
+  // 右缘评论拉手是 fixed：实测内容列滚动条占宽，让开滚动条（见 useScrollbarInset）。
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scrollbarInset = useScrollbarInset(rootRef);
+
   /**
    * 右栏/抽屉当前 tab（D1）。打开评论面时强制回到评论 tab，
    * 打开大纲时强制回到大纲 tab——入口与内容必须对得上，不能"点了大纲
@@ -527,7 +579,7 @@ export function DocEditor({
   const canRedo = sourceMode && history.canRedo;
 
   return (
-    <div>
+    <div ref={rootRef}>
       {/* 保存进度线（P0 §5.3）：自动保存是亚秒级动作，做假百分比没意义，
           一段光带滑动表达"在保存"即可；指示器文案负责"存到哪了"。 */}
       {status === "saving" ? (
@@ -803,7 +855,8 @@ export function DocEditor({
       </div>
 
       {/* 右缘竖向拉手（§13.1）：收起时任何滚动位置都在，不用回顶部找入口。
-          视口中线右侧，避开右下角可拖动的鲁姆与滚动条；xl 展开后由上面的
+          视口中线右侧，避开右下角可拖动的鲁姆；right 用实测滚动条宽度回退，
+          有滚动条时让开它（否则长文档拖不动滚动条）。xl 展开后由上面的
           吸附拉手接管。 */}
       {canViewComments && !commentsOpen ? (
         <button
@@ -819,6 +872,7 @@ export function DocEditor({
                 : "打开评论"
           }
           title={unreadCount > 0 ? `${unreadCount} 条未读评论` : "查看评论"}
+          style={{ right: scrollbarInset }}
           className="fixed right-0 top-1/2 z-40 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-lg border border-r-0 border-foreground/12 bg-card px-1.5 py-2.5 text-2xs text-muted-foreground shadow-panel transition hover:text-foreground print:hidden"
         >
           <MessageSquare className="size-3.5" />

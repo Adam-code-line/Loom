@@ -67,6 +67,16 @@ export function DeliveryPanel() {
   const iosClipBody = `{"url": <快捷指令输入>}`;
   const iosInboxBody = `{"content": <快捷指令输入>, "source": "shortcut"}`;
 
+  const imapEnv = `LOOM_INBOX_IMAP_HOST=imap.example.com
+LOOM_INBOX_IMAP_PORT=993
+LOOM_INBOX_IMAP_SECURE=1
+LOOM_INBOX_IMAP_USER=inbox@example.com
+LOOM_INBOX_IMAP_PASS=<邮箱密码或应用专用密码>
+LOOM_INBOX_MAILBOX=INBOX
+LOOM_INBOX_FOLDER=Loom
+LOOM_INBOX_OWNER_EMAIL=you@example.com
+LOOM_INBOX_POLL_MS=180000`;
+
   return (
     <div className="space-y-4">
       <section className="rounded-xl border border-foreground/[0.08] bg-card/60 p-4">
@@ -142,6 +152,22 @@ export function DeliveryPanel() {
             <li>在 HTTP Shortcuts 里把它加入分享菜单，分享时选它即可。</li>
           </ol>
         </div>
+      </section>
+
+      <section className="rounded-xl border border-foreground/[0.08] bg-card/60 p-4">
+        <h2 className="text-sm font-medium text-foreground">邮件转 Inbox</h2>
+        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          独立进程 <code className="font-mono">pnpm inbox:mail</code> 用 IMAP 轮询专用邮箱的未读邮件：
+          主题作标题，正文优先 <code className="font-mono">text/plain</code>（只有 HTML 时转 Markdown），
+          Message-ID 幂等，自动回复过滤，远程图片转占位。
+          成功入库后标记已读（或移入 <code className="font-mono">LOOM_INBOX_FOLDER</code>）；
+          附件本期不入库，只在日志里记数量。
+        </p>
+        <Sample title="服务端环境变量（.env.local）" code={imapEnv} />
+        <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+          凭据只放服务端环境变量，不落库、不写日志；建议用 cron / systemd timer 定时执行，
+          或与现有 worker 并列常驻。同机多副本有实例锁，跨机部署请只在一台启用。
+        </p>
       </section>
     </div>
   );

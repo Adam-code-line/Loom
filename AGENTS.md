@@ -66,7 +66,7 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1265 条断言，`pnpm verify` 约 20s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1644 条断言，`pnpm verify` 约 16s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -106,7 +106,7 @@ pnpm build                   # 生产构建
 pnpm start                   # 起生产服务
 pnpm typecheck               # tsc --noEmit（等价于 npx tsc --noEmit）
 pnpm lint                    # next lint
-pnpm verify                  # 跑全部回归（Vitest，约 20s，1265 条断言）
+pnpm verify                  # 跑全部回归（Vitest，约 16s，1644 条断言）
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 
@@ -123,6 +123,11 @@ pnpm agent:a4                # A4 端到端验收：3 篇同标签 → 主题页
 # ---- MCP 只读出口（docs/MCP服务端方案.md）----
 pnpm mcp:server            # MCP stdio 服务（通常由客户端拉起；LOOM_MCP_USER=邮箱 绑身份，缺失拒绝启动）
 pnpm mcp:smoke             # 端到端冒烟：握手 → 三件套 → 拒绝路径 → stdout 纯净（需 loom-db，不需 Web）
+
+# ---- 外部内容投递（docs/外部内容投递入口方案.md）----
+pnpm ext:build             # 编译浏览器扩展到 extension/dist（Chrome「加载已解压」）
+pnpm ext:typecheck         # 扩展独立类型检查（不混进 Next 的 tsc）
+pnpm inbox:mail            # 邮件 IMAP 轮询 worker（LOOM_INBOX_* 见 .env.local.example）
 ```
 
 数据库是**Docker 容器**（`loom-db`，`docker compose up -d` 启动，`restart: unless-stopped` 开机自启，
@@ -165,6 +170,9 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/docs`
 | `command-palette.test.ts` | ⌘K 接线（P7）：cmdk 在依赖里、AppShell 挂面板并绑 ⌘K/Ctrl+K、两个 Rail 实例都有入口、面板取 `/api/documents` 且导航清单与左轨同源 |
 | `mcp-server.test.ts` | MCP 只读出口：三件套 schema 默认值/上限、只读不变量（零写库调用）、可见性与草稿闸静态扫描、stdout 纯净（无 console.log）、脚本 fail fast 接线；真实库行为归 `pnpm mcp:smoke` |
 | `wiki-clip.test.ts` | 网页剪藏 P0：URL 规范化与幂等键、SSRF 私网判定、readability 提取与 gfm 表格/围栏转换、Inbox 草稿闸与 import 管线复用静态扫描、路由/入口/徽标接线、provenance 数据模型 |
+| `external-inbox.test.ts` | 外部投递 D0/D2：幂等键与剪藏同键、标签/标题归一、内核只建 Inbox 且无旁路写、两端点 Bearer+写限流+413 映射、`external.ingest` 审计、MCP 写工具改调内核、设置页投递说明接线 |
+| `extension.test.ts` | 浏览器扩展 D1：MV3 清单与权限最小（无 `<all_urls>`、域名运行时申请）、两个右键动作与端点映射、Bearer 与只投递不读取、构建接线 |
+| `inbox-mail.test.ts` | 邮件入库 D3：自动回复过滤、Message-ID 幂等、text/HTML 正文选择、远程图片占位、截断、worker 标记已读/限次/凭据不落日志、依赖与入口接线 |
 | `blocks-parser-incremental.test.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
 | `block-cache.test.ts` | 块解析缓存：按消息分桶、淘汰最旧而非全清（机制见 `docs/block-cache.md`） |
 | `block-patch.test.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
@@ -768,7 +776,8 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/对话与Agent边界收敛方案.md` | **对话与 Agent 是否重复、怎么收敛（评审稿，未实施）**：一个工作请求三种执行档位、唯一信任口径、对话任务卡状态回流、统一待处理读模型、今天=驾驶舱/任务台=工作台；动对话派发、待处理入口、`/today` 与 `/tasks` 分工前必读 |
 | `docs/MCP服务端方案.md` | **MCP 只读出口（已实施 2026-12-03）**：stdio + 直连库 + SDK、三件套 search_docs/read_doc/list_topics、`LOOM_MCP_USER` 绑身份、stdout 只走协议。动 `src/lib/mcp/*` / `scripts/mcp-server.ts` 前必读；§十一有实施记录与偏差 |
 | `docs/外部使用与集成优化方案.md` | **外部使用与集成（P0–P2 已实施 2026-12-07，P3 预留）**：P0 修补三件套（反链 inbox、read_doc summary/offset、检索作用域与分页、structuredContent/instructions）、P1 新增 get_context/get_topic/get_related/list_docs、P2 save_to_inbox + HTTP/令牌 + REST 上下文端点、P3 飞书入口/出口。§十有实施记录、偏差与验收；动 `src/lib/mcp/*`、`/api/mcp`、`/settings/tokens` 前必读 |
-| `docs/外部内容投递入口方案.md` | **外部内容投递入口（方案未实施 2026-12-08）**：一套 Inbox 入库内核 + 三类薄适配器——`/api/external/inbox`（正文投递）、`/api/external/clip`（URL 剪藏）、浏览器扩展（MV3，首个客户端）、iOS/Android 快捷指令、邮件 IMAP 轮询（imapflow + mailparser）。含统一幂等键、限流/审计、安全不变量、D0–D4 分期与开源参考；已确认单用户自托管、IMAP、扩展优先。做投递端点、扩展、邮件入库前必读 |
+| `docs/外部内容投递入口方案.md` | **外部内容投递入口（D0–D4 已实施 2026-12-08）**：一套 Inbox 入库内核（`src/lib/inbox/ingest.ts`）+ 三类薄适配器——`/api/external/inbox`（正文投递）、`/api/external/clip`（URL 剪藏）、`extension/` 浏览器扩展（MV3，右键选中文字/整页）、iOS/Android 快捷指令、`pnpm inbox:mail` 邮件 IMAP 轮询（imapflow + mailparser）。含统一幂等键、写限流/`external.ingest` 审计、安全不变量；§十五有实施记录、偏差与验证。做投递端点、扩展、邮件入库前必读 |
+| `docs/移动端投递快捷指令.md` | **移动端投递（D2 已实施）**：iOS 快捷指令 / Android HTTP Shortcuts 配置步骤、两个端点的请求体、401/403/413/429 排错与令牌安全；不装 App 的分享面板入口 |
 | `docs/文档编辑器升级方案.md` | **动文档编辑面（DocEditor/源码模式/保存撤销）前必读**：P0 撤销与保存体感、P1 slash/拖拽、P2 BlockNote 换编辑面（markdown 单一事实来源不动，拍板记录与往返无损验收在内）；**方案未实施** |
 | `docs/文档编辑器优化方案.md` | **文档编辑面 P0–P2 已实施记录**：代码块皮肤/高亮、评论入口与右栏、历史快照与 diff、DocEditor/BlockNote 解耦；§十五 已拆成下面两份方向文档 |
 | `docs/文档功能体验与扩展方案.md` | **单人面对文档的体验方向**：大纲、查找替换、图片/附件上传、移动端格式条、行号/换行、长文性能、导出打印、快捷键；做这些需求前先看 |

@@ -54,9 +54,19 @@ check(
   background.includes('"/api/external/inbox"') && background.includes('"/api/external/clip"'),
 );
 check("选中文字带页面 URL 做溯源", background.includes("sourceUrl: pageUrl"));
+check(
+  "选中文字请求带独立幂等键",
+  background.includes("idempotencyKey: await selectionIdempotencyKey(pageUrl, content)"),
+);
 check("扩展来源在审计里可区分", background.includes('source: "extension"'));
 
 const config = readFileSync("extension/src/config.ts", "utf8");
+check(
+  "选中文字的 selection: 键由页面 URL + 正文哈希得出",
+  config.includes("export async function selectionIdempotencyKey") &&
+    config.includes("crypto.subtle.digest") &&
+    config.includes("return `selection:${hex}`"),
+);
 check("请求带 Bearer 令牌", config.includes("authorization: `Bearer ${settings.token}`"));
 check("令牌存 chrome.storage.local（不落 cookies）", config.includes("chrome.storage.local"));
 check(

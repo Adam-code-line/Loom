@@ -34,6 +34,13 @@ check(
     ingestExternalId({ sourceUrl: "https://a.com/post#frag" }),
 );
 check(
+  "显式 idempotencyKey 优先于 sourceUrl（选中文字不占用整页键）",
+  ingestExternalId({ sourceUrl: "https://a.com/post", idempotencyKey: "selection:abc" }) ===
+    ingestExternalId({ sourceUrl: "https://a.com/post", idempotencyKey: "selection:abc" }) &&
+    ingestExternalId({ sourceUrl: "https://a.com/post", idempotencyKey: "selection:abc" }) !==
+      ingestExternalId({ sourceUrl: "https://a.com/post" }),
+);
+check(
   "无 URL：idempotencyKey 稳定且不等于原文",
   ingestExternalId({ idempotencyKey: "abc" }) ===
     ingestExternalId({ idempotencyKey: " abc " }) &&

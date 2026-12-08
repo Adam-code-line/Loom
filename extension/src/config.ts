@@ -93,6 +93,22 @@ export async function ensureOriginPermission(baseUrl: string): Promise<boolean> 
   }
 }
 
+/**
+ * 选中文字的幂等键：同一页面 + 同一段文字重复保存会命中，
+ * 但不占用整页 URL 的幂等键——否则之后「保存当前页面」会被误判为重复。
+ */
+export async function selectionIdempotencyKey(
+  pageUrl: string | undefined,
+  text: string,
+): Promise<string> {
+  const bytes = new TextEncoder().encode(`${pageUrl ?? ""}\n${text}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `selection:${hex}`;
+}
+
 function asIngestResponse(data: unknown): IngestResponse | null {
   if (!data || typeof data !== "object") return null;
   const row = data as Record<string, unknown>;

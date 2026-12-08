@@ -38,11 +38,11 @@ export interface IngestInput {
   /** 落库的来源类型。 */
   sourceType: IngestSource;
   /**
-   * 显式幂等键（邮件 Message-ID 这类由适配器自己算的场景）。
-   * 优先级：externalId > sourceUrl > idempotencyKey。
+   * 显式幂等键（邮件 Message-ID、扩展的选中文字这类由适配器自己算的场景）。
+   * 优先级：externalId > idempotencyKey > sourceUrl。
    */
   externalId?: string;
-  /** 无 URL 时用于幂等的客户端键；不传则不承诺幂等。 */
+  /** 客户端幂等键（无 URL 或需要与 URL 去重隔离时使用）。 */
   idempotencyKey?: string;
   tags?: string[];
   /** 审计里的细粒度来源（api / shortcut / extension / email），缺省用 sourceType。 */
@@ -77,8 +77,13 @@ export const INGEST_IDEMPOTENCY_KEY_MAX = 200;
 export const INGEST_SOURCE_URL_MAX = 2000;
 
 /**
- * 幂等键：显式 key > 规范化 URL > 客户端 idempotencyKey。
- * URL 一律走 `clipExternalId`（与剪藏同键），这就是"同一 URL 两入口只生成一份"的落地。
+ * 幂等键：显式 key > 客户端 idempotencyKey > 规范化 URL。
+ *
+ * 为什么 idempotencyKey 在 URL 之前：`sourceUrl` 有两个用途——出处与去重。
+ * 选中文字这类"正文来自某页、但不是该页"的输入会同时带 URL 和 key，
+ * 若 URL 优先，就会把整页的幂等键占掉，之后保存整页被误判为重复。
+ * 显式 key 是调用方更强的意图声明，应当赢；只有在没给 key 时才退回 URL
+ * （MCP / 脚本的常规正文投递仍与剪藏共用同一 URL 键）。
  */
 export function ingestExternalId(input: {
   sourceUrl?: string;
@@ -87,13 +92,13 @@ export function ingestExternalId(input: {
 }): string | undefined {
   const explicit = input.externalId?.trim();
   if (explicit) return explicit;
+  const key = input.idempotencyKey?.trim();
+  if (key) return contentHash(`api:${key}`);
   const url = input.sourceUrl?.trim();
   if (url) {
     const normalized = normalizeClipUrl(url);
     if (normalized) return clipExternalId(normalized);
   }
-  const key = input.idempotencyKey?.trim();
-  if (key) return contentHash(`api:${key}`);
   return undefined;
 }
 

@@ -7,7 +7,7 @@
  *
  * 扩展保持薄：不在本地提取正文、不注入 content script、不读页面全文。
  */
-import { loadSettings, postJson, recordResult } from "./config.js";
+import { loadSettings, postJson, recordResult, selectionIdempotencyKey } from "./config.js";
 
 const MENU_SELECTION = "loom-save-selection";
 const MENU_PAGE = "loom-save-page";
@@ -70,6 +70,8 @@ async function handleClick(
       const result = await postJson(settings, "/api/external/inbox", {
         content,
         sourceUrl: pageUrl,
+        // 选中文字不是整页：用独立键去重，避免占掉该 URL 的整页幂等键。
+        idempotencyKey: await selectionIdempotencyKey(pageUrl, content),
         source: "extension",
       });
       await recordResult({

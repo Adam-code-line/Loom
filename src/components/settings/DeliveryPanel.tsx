@@ -91,7 +91,9 @@ LOOM_INBOX_POLL_MS=180000`;
           可选字段：<code className="font-mono">title</code>、
           <code className="mx-1 font-mono">tags</code>（最多 10 个）、
           <code className="mx-1 font-mono">idempotencyKey</code>（无 URL 时用于去重）。
-          有 <code className="font-mono">sourceUrl</code> 时与网页剪藏共用幂等键，同一 URL 只生成一份。
+          有 <code className="font-mono">sourceUrl</code> 且未传{" "}
+          <code className="font-mono">idempotencyKey</code> 时与网页剪藏共用幂等键，同一 URL 只生成一份；
+          传了 key 时以 key 为准（例如选中文字不会占用整页的键）。
         </p>
 
         <Sample title="URL 剪藏（服务端抓取正文）" code={clipCurl} />

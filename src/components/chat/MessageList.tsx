@@ -46,6 +46,7 @@ export function MessageList({
   onPatchBlock,
   scrollRef,
   streamStatus,
+  jumpRequest,
 }: {
   messages: ChatMessage[];
   isStreaming: boolean;
@@ -62,6 +63,11 @@ export function MessageList({
    * 用于测试或被嵌在别的滚动容器里的场景。
    */
   scrollRef?: { current: HTMLElement | null };
+  /**
+   * 阶段点跳转请求（ChatPanel 的对话阶段点）。`messages` 每帧都在变，
+   * 不能按引用触发，所以用 `nonce` 区分"新的一次跳转"。
+   */
+  jumpRequest?: { id: string; nonce: number } | null;
 }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   /** 内容列：块内部的异步撑高（图表/图片）发生在它身上。 */
@@ -141,6 +147,46 @@ export function MessageList({
     }
     anchor.current = null;
   }, [renderCount, scrollRef]);
+
+  /**
+   * 阶段点跳转：滚到目标那一轮。
+   *
+   * 目标可能还没挂载（渲染窗口只留最近 50 条）——先把窗口扩到目标再留一点
+   * 上文，等 `renderCount` 生效后本 effect 会再跑一次，这时才真正滚动。
+   * `nonce` 是"一次新跳转"的凭据：`messages` 流式期间每帧都变，
+   * 按引用判断会把同一次跳转重复执行。
+   */
+  const lastJumpNonce = useRef(0);
+  useLayoutEffect(() => {
+    if (!jumpRequest || jumpRequest.nonce === lastJumpNonce.current) return;
+    // 跳转是"我想看这里"：扩窗 / 滚动的整个过程中都不要被流式内容拽回底部。
+    stick.current = false;
+
+    const index = messages.findIndex((m) => m.id === jumpRequest.id);
+    if (index < 0) {
+      lastJumpNonce.current = jumpRequest.nonce;
+      return;
+    }
+    const needed = messages.length - index + 4;
+    if (needed > renderCount) {
+      setRenderCount(Math.min(messages.length, needed));
+      return;
+    }
+
+    lastJumpNonce.current = jumpRequest.nonce;
+    const el = scrollRef?.current;
+    const target = contentRef.current?.querySelector<HTMLElement>(
+      `[data-chat-turn="${jumpRequest.id}"]`,
+    );
+    if (!el || !target) return;
+
+    const top =
+      target.getBoundingClientRect().top -
+      el.getBoundingClientRect().top +
+      el.scrollTop -
+      12;
+    el.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }, [jumpRequest, messages, renderCount, scrollRef]);
 
   /**
    * 用户在底部 → 跟随；用户往上滚 → 不打扰。

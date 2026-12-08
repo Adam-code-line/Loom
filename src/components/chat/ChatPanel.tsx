@@ -24,6 +24,7 @@ import {
 } from "./ModelSwitcher";
 import { ConversationToDocButton } from "./BlockActions";
 import { MessageList } from "./MessageList";
+import { ChatTurnRail, type ChatTurn } from "./ChatTurnRail";
 import { InputBar } from "./InputBar";
 import { EmptyState } from "./EmptyState";
 import { ChatSidebar } from "./ChatSidebar";
@@ -246,6 +247,119 @@ function ChatStream({
   /** 消息区滚动容器：滚动跟随要直接读它的尺寸。 */
   const mainRef = useRef<HTMLElement | null>(null);
 
+  /**
+   * 对话阶段点（Qoder 式）：一轮用户提问 = 一个可跳转节点。
+   *
+   * 按消息条数记忆而不是按 messages 引用：流式期间 messages 每来一个 delta
+   * 就是新数组，重算会让整列圆点跟着每帧重渲染；用户提问本身不会被就地编辑，
+   * 条数变化（新提问 / 新回答落位）才需要刷新。
+   */
+  const turns = useMemo<ChatTurn[]>(() => {
+    const out: ChatTurn[] = [];
+    for (const m of stream.messages) {
+      if (m.role !== "user") continue;
+      out.push({ id: m.id, text: m.content.trim(), round: out.length + 1 });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 理由见上
+  }, [stream.messages.length]);
+
+  /** 当前视口读到的那一轮：圆点里加深的那一颗。 */
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
+  /** 阶段点跳转请求（nonce 区分"新的一次"，见 MessageList 的注释）。 */
+  const [jumpRequest, setJumpRequest] = useState<{
+    id: string;
+    nonce: number;
+  } | null>(null);
+  const jumpNonce = useRef(0);
+  const jumpToTurn = useCallback((id: string) => {
+    jumpNonce.current += 1;
+    setJumpRequest({ id, nonce: jumpNonce.current });
+  }, []);
+
+  // 当前轮高亮的唯一标准：**用户提问本身是否在视口里**，不拿 AI 回答的位置推断。
+  //
+  // 规则（与 Trae 对齐）：
+  //   1. 触底吸附：距底 ≤ 24px → 高亮最后一轮（刚发完消息 / 看最新回答时最稳）；
+  //   2. 视口里有一条或多条用户提问 → 取**最上面**那条可见提问；
+  //   3. 一条可见提问都没有（提问已滚出屏幕、正在读一段长回答）→ 保持该轮
+  //      不闪，取最后一条顶边已在视口上方的提问。
+  //
+  // 不能直接拿"视口顶部落在哪一轮"当规则：滚到底时视口顶部往往是上一条回答
+  // 的尾部，高亮会停在上一轮——那就是按 AI 回答算了。
+  // 每条用户气泡带 data-chat-turn（见 MessageBubble），DOM 顺序即消息顺序，
+  // 所以一遍 querySelectorAll 就能拿到；rAF 合并高频 scroll 事件。
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+
+    /** 距底多少像素内算"到底"：容忍滚动取整 / 亚像素。 */
+    const BOTTOM_SNAP = 24;
+
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const rect = el.getBoundingClientRect();
+      const nodes = el.querySelectorAll<HTMLElement>("[data-chat-turn]");
+
+      // 1) 触底吸附：最后一轮无条件高亮（哪怕它的提问已经滚出视口）。
+      if (el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SNAP) {
+        const last = nodes[nodes.length - 1]?.dataset.chatTurn ?? null;
+        if (last) {
+          setActiveTurnId((prev) => (prev === last ? prev : last));
+          return;
+        }
+      }
+
+      // 2) 视口里最上面的用户提问。3) 兜底：最后一条已滚到视口上方的提问。
+      let firstVisible: string | null = null;
+      let lastAbove: string | null = null;
+      for (const node of nodes) {
+        const r = node.getBoundingClientRect();
+        if (r.top < rect.bottom && r.bottom > rect.top) {
+          if (firstVisible === null) firstVisible = node.dataset.chatTurn ?? null;
+        }
+        if (r.top < rect.top) lastAbove = node.dataset.chatTurn ?? null;
+      }
+      const next = firstVisible ?? lastAbove;
+      if (!next) return;
+      setActiveTurnId((prev) => (prev === next ? prev : next));
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+
+    update();
+    el.addEventListener("scroll", onScroll, { passive: true });
+
+    // 视口伸缩 / 补充内容撑高时，提问的可见性会变但不会发 scroll：
+    // 观察滚动容器与内容列，任何尺寸变化都重算一次（等价于 IO 的触发时机）。
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(onScroll) : null;
+    ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      ro?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [stream.messages.length]);
+
+  // 阶段点要有地方站：正文列（max-w-3xl = 768）两侧得各留 ~40px 的圆点槽位。
+  // 侧栏/文档栏展开后聊天区可能不够宽，逐帧 CSS 判断不了，这里实测滚动区宽度；
+  // 放不下就不渲染，避免圆点压正文或溢到侧栏上。
+  const [railRoom, setRailRoom] = useState(false);
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const check = () => setRailRoom(el.clientWidth - 32 >= 768 + 80);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // 块的交互上下文：对话里的块（图表等）拿到它之后，就能发起追问。
   // 追问**不直接发送**：填进输入框当草稿，由用户确认/修改后点发送——
   // 一次点击替用户拟好话，但发不发、发什么都还是用户说了算。
@@ -282,50 +396,77 @@ function ChatStream({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      {/* 中部对话流（可滚动）。ref 交给 MessageList：跟随滚动需要读
-          scrollHeight / clientHeight，而滚动容器是这里，不是列表本身。
-          overflow-x: clip——块编辑面板并排布局的过渡动画里，面板的起始位置
-          在气泡右侧（气泡还没左移），会瞬时伸出容器右缘；clip 让超界内容
-          直接裁掉（视觉上面板从右缘滑入），而不是把整个页面撑出一条用不上的
-          横向滚动条。clip 不影响纵向滚动（与 auto 组合是合法的）。 */}
-      <main ref={mainRef} className="flex-1 overflow-y-auto px-4 [overflow-x:clip]">
-        {stream.messages.length === 0 ? (
-          <EmptyState onPick={onPickPrompt} />
-        ) : (
-          <BlockContextProvider value={blockCtx}>
-            <MessageList
-              messages={stream.messages}
-              isStreaming={stream.isStreaming}
-              onPatchBlock={patchBlock}
-              scrollRef={mainRef}
-              streamStatus={stream.streamStatus}
-            />
-          </BlockContextProvider>
-        )}
-        {stream.error && (
-          <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-destructive/30 bg-destructive/[0.04] p-4 text-destructive">
-            <p className="text-sm font-medium">生成出错</p>
-            <p className="mt-1 text-xs text-destructive/80">{stream.error}</p>
-          </div>
-        )}
-        {sync.error && (
-          <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-warning/40 bg-warning/[0.06] p-4 text-foreground">
-            <p className="text-sm font-medium">对话未能保存</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {sync.error}（内容仍在页面上，可继续对话，稍后会自动重试保存）
-            </p>
-          </div>
-        )}
-      </main>
+      {/* 阶段点浮层与滚动区同域：外层不滚，圆点/预览才能钉在视口中线。 */}
+      <div className="relative flex min-h-0 flex-1">
+        {/* 中部对话流（可滚动）。ref 交给 MessageList：跟随滚动需要读
+            scrollHeight / clientHeight，而滚动容器是这里，不是列表本身。
+            overflow-x: clip——块编辑面板并排布局的过渡动画里，面板的起始位置
+            在气泡右侧（气泡还没左移），会瞬时伸出容器右缘；clip 让超界内容
+            直接裁掉（视觉上面板从右缘滑入），而不是把整个页面撑出一条用不上的
+            横向滚动条。clip 不影响纵向滚动（与 auto 组合是合法的）。
+            纵向 flex：内容列撑不满时也要占满整高，输入栏才能靠 mt-auto 贴底。 */}
+        <main
+          ref={mainRef}
+          className="flex flex-1 flex-col overflow-y-auto px-4 [overflow-x:clip]"
+        >
+          {/* 内容列 + 吸底输入栏同在一个滚动容器里：输入栏不再占掉滚动区
+              下面的一整行，滚动条才能从顶到底完整贯通（否则右下角缺一节）。 */}
+          <div className="flex flex-1 flex-col">
+            {stream.messages.length === 0 ? (
+              <EmptyState onPick={onPickPrompt} />
+            ) : (
+              <BlockContextProvider value={blockCtx}>
+                <MessageList
+                  messages={stream.messages}
+                  isStreaming={stream.isStreaming}
+                  onPatchBlock={patchBlock}
+                  scrollRef={mainRef}
+                  streamStatus={stream.streamStatus}
+                  jumpRequest={jumpRequest}
+                />
+              </BlockContextProvider>
+            )}
+            {stream.error && (
+              <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-destructive/30 bg-destructive/[0.04] p-4 text-destructive">
+                <p className="text-sm font-medium">生成出错</p>
+                <p className="mt-1 text-xs text-destructive/80">{stream.error}</p>
+              </div>
+            )}
+            {sync.error && (
+              <div className="mx-auto mb-6 max-w-3xl rounded-xl border border-warning/40 bg-warning/[0.06] p-4 text-foreground">
+                <p className="text-sm font-medium">对话未能保存</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {sync.error}（内容仍在页面上，可继续对话，稍后会自动重试保存）
+                </p>
+              </div>
+            )}
 
-      {/* 底部输入栏（fixed 视觉，flex 自然占据底部） */}
-      <InputBar
-        isStreaming={stream.isStreaming}
-        onSend={stream.sendMessage}
-        onStop={stream.stop}
-        onReset={onReset}
-        draft={askDraft ?? undefined}
-      />
+            {/* 输入栏吸在滚动容器底边（sticky）：它在内容流末尾，滚到底时正好
+                落在最后一条消息下面，不会盖住内容；上滚时钉在视口底边，
+                bg-background 让经过它背后的消息不透出来。
+                -mx-4：抵消 <main> 的左右内边距，保持原先的整行宽度。 */}
+            <div className="sticky bottom-0 z-20 -mx-4 mt-auto shrink-0 bg-background">
+              <InputBar
+                isStreaming={stream.isStreaming}
+                onSend={stream.sendMessage}
+                onStop={stream.stop}
+                onReset={onReset}
+                draft={askDraft ?? undefined}
+              />
+            </div>
+          </div>
+        </main>
+
+        {/* 对话阶段点：长对话时的跳转轨道。直接吸附在聊天区左缘
+            （历史侧栏右边），与 Trae 的位置一致；不参与滚动。 */}
+        {turns.length >= 3 && railRoom ? (
+          <ChatTurnRail
+            turns={turns}
+            activeId={activeTurnId}
+            onJump={jumpToTurn}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -424,6 +565,57 @@ function ChatPanelInner({
   // 标题优先用服务端生成的（首条消息落库时产生），否则用调用方给的名字。
   const headerTitle = meta.title ?? title;
 
+  /**
+   * 聊天区滚动条占宽：右缘的文档侧栏开关是 `absolute right-0`（按聊天区
+   * 定位，不按正文），有滚动条时会压在上面，长对话拖滚动条会被挡住。
+   * 实测 `<main>` 的「边框盒 − 内容盒」就是滚动条宽度；无滚动条 /
+   * 覆盖式滚动条时为 0，手柄照旧贴边。
+   */
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [scrollbarInset, setScrollbarInset] = useState(0);
+  useEffect(() => {
+    const scroller = bodyRef.current?.querySelector<HTMLElement>("main");
+    if (!scroller) return;
+
+    const measure = () => {
+      const width = scroller.offsetWidth - scroller.clientWidth;
+      setScrollbarInset((prev) => (prev === width ? prev : width));
+    };
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+
+    // 内容区在「空态 ↔ 消息列表」之间切换时会换成另一个元素，
+    // 换一次就重新观察（监听子节点变化，避免挂着已卸载的节点）。
+    let observed: Element | null = null;
+    const observeContent = () => {
+      const child = scroller.firstElementChild;
+      if (child === observed) return;
+      if (observed) ro?.unobserve(observed);
+      observed = child;
+      if (child) ro?.observe(child);
+    };
+    const mo =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            observeContent();
+            measure();
+          })
+        : null;
+
+    observeContent();
+    ro?.observe(scroller);
+    mo?.observe(scroller, { childList: true });
+    measure();
+    window.addEventListener("resize", measure);
+
+    return () => {
+      ro?.disconnect();
+      mo?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+    // 切换会话时 ChatStream 重挂、`<main>` 换成新元素，必须重新绑定。
+  }, [conversationId]);
+
   return (
     <div className="flex h-full flex-col bg-transparent">
       {/* 顶部 navbar：会话名 + 模型切换器 + 用量徽标。
@@ -486,14 +678,16 @@ function ChatPanelInner({
       {/* 主体：左侧历史侧边栏 + 右侧对话区 + 右缘文档侧栏。
           用 min-h-0 让子级能真正滚动——否则 flex 子项会按内容撑高，
           消息流溢出到页面外而不是在自己的容器里滚。 */}
-      <div className="relative flex min-h-0 flex-1">
+      <div ref={bodyRef} className="relative flex min-h-0 flex-1">
         {/* 文档侧栏开关：右缘垂直居中的浮动手柄（不占顶栏、不挡正文）。
             桌面收起时出现，点开展开；展开后收进侧栏头部的收起按钮。
-            窄屏永远显示：点开右侧抽屉。 */}
+            窄屏永远显示：点开右侧抽屉。right 用实测滚动条宽度回退，
+            有滚动条时让开它（否则长对话拖不动滚动条）。 */}
         <button
           type="button"
           onClick={() => setMobileDocSidebarOpen(true)}
           title="打开文档侧栏"
+          style={{ right: scrollbarInset }}
           className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-foreground/[0.08] bg-card p-1.5 text-muted-foreground shadow-panel transition hover:text-foreground lg:hidden"
         >
           <span className="sr-only">打开文档侧栏</span>
@@ -503,6 +697,7 @@ function ChatPanelInner({
           type="button"
           onClick={() => setDocSidebarOpen(true)}
           title="展开文档侧栏"
+          style={{ right: scrollbarInset }}
           className={cn(
             "absolute right-0 top-1/2 z-20 hidden -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-foreground/[0.08] bg-card p-1.5 text-muted-foreground shadow-panel transition hover:text-foreground",
             // 展开后手柄让位给侧栏头部的收起按钮，不能两层叠着。

@@ -55,7 +55,7 @@ export const MessageBubble = memo(function MessageBubble({
     const images = message.images ?? [];
     return (
       // group/msg：复制钮悬浮气泡区域才浮现（含气泡与复制钮本体）。
-      <div className="group/msg flex justify-end">
+      <div className="group/msg flex justify-end" data-chat-turn={message.id}>
         <div className="flex max-w-[85%] items-start gap-2">
           <MessageCopyButton text={message.content} compact />
           <div className="max-w-full rounded-2xl rounded-br-md border border-foreground/[0.06] bg-secondary px-4 py-2.5 text-sm leading-relaxed text-foreground shadow-panel">

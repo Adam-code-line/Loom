@@ -16,6 +16,8 @@
     "agent:worker": "tsx scripts/agent-worker.ts",
     "mcp:server": "tsx scripts/mcp-server.ts",
     "mcp:smoke": "tsx scripts/mcp-smoke.ts",
+    "ext:build": "node extension/build.mjs && tsc -p extension",
+    "ext:typecheck": "tsc -p extension --noEmit",
     "agent:smoke": "tsx scripts/agent-smoke.ts",
     "agent:a1": "tsx scripts/agent-a1-smoke.ts",
     "agent:a2": "tsx scripts/agent-a2-smoke.ts",

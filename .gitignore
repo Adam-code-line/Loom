@@ -45,6 +45,9 @@ prisma/dev.db-journal
 # 本地工具二进制（cloudflared 免安装下载版等，不入库）
 tools/
 
+# 浏览器扩展构建产物（源码在 extension/，pnpm ext:build 生成）
+extension/dist/
+
 # logs
 *.log
 

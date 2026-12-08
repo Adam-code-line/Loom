@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Loom 投递</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #faf9f6;
+        --fg: #1f1d1a;
+        --muted: #6b665e;
+        --line: #e2ded6;
+        --card: #ffffff;
+        --accent: #2f4f3e;
+        --accent-fg: #ffffff;
+        --ok: #2f7d4f;
+        --err: #b3261e;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1b1a18;
+          --fg: #ece9e2;
+          --muted: #a39d93;
+          --line: #3a3733;
+          --card: #24221f;
+          --accent: #9fc3ab;
+          --accent-fg: #17201a;
+          --ok: #7fc79a;
+          --err: #ef8a80;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        width: 340px;
+        margin: 0;
+        padding: 14px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Microsoft YaHei", sans-serif;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-bottom: 10px;
+      }
+      header strong {
+        font-size: 15px;
+        letter-spacing: 0.02em;
+      }
+      header span {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px;
+        margin-bottom: 10px;
+      }
+      .hidden {
+        display: none !important;
+      }
+      #result.ok {
+        border-color: var(--ok);
+      }
+      #result.error {
+        border-color: var(--err);
+      }
+      #result-text {
+        font-size: 12px;
+        word-break: break-word;
+      }
+      #open-link {
+        display: inline-block;
+        margin-top: 6px;
+        color: var(--accent);
+        font-size: 12px;
+      }
+      label {
+        display: block;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      input,
+      textarea {
+        width: 100%;
+        margin-top: 3px;
+        padding: 7px 8px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--bg);
+        color: var(--fg);
+        font: inherit;
+      }
+      textarea {
+        resize: vertical;
+        min-height: 84px;
+      }
+      button {
+        padding: 7px 12px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: var(--accent);
+        color: var(--accent-fg);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      button.ghost {
+        background: transparent;
+        border-color: var(--line);
+        color: var(--fg);
+        font-weight: 400;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .row button[type="submit"] {
+        flex: 1;
+      }
+      .hint {
+        margin: 6px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .status {
+        min-height: 16px;
+        margin: 8px 0 0;
+        font-size: 11px;
+      }
+      .status.ok {
+        color: var(--ok);
+      }
+      .status.error {
+        color: var(--err);
+      }
+      details summary {
+        cursor: pointer;
+        color: var(--muted);
+        font-size: 12px;
+        user-select: none;
+      }
+      details[open] summary {
+        margin-bottom: 8px;
+      }
+      details {
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+        padding: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Loom 投递</strong>
+      <span>只写 Inbox</span>
+    </header>
+
+    <section id="result" class="card hidden" aria-live="polite">
+      <div id="result-text"></div>
+      <a id="open-link" class="hidden" target="_blank" rel="noreferrer">打开文档页</a>
+    </section>
+
+    <form id="compose" class="card">
+      <label>
+        正文
+        <textarea id="content" placeholder="粘贴一段文字，存入 Inbox 草稿"></textarea>
+      </label>
+      <label>
+        标题
+        <input id="title" placeholder="可选，缺省取正文首行" />
+      </label>
+      <label>
+        标签
+        <input id="tags" placeholder="可选，逗号分隔" />
+      </label>
+      <div class="row">
+        <button type="submit" id="send">存入 Inbox</button>
+      </div>
+      <p class="hint">也可以右键选中文字，或右键页面保存整篇。</p>
+    </form>
+
+    <details id="settings-card">
+      <summary>实例与令牌</summary>
+      <label>
+        Loom 地址
+        <input id="base-url" placeholder="https://loom.example.com" autocomplete="url" />
+      </label>
+      <label>
+        个人访问令牌
+        <input
+          id="token"
+          type="password"
+          placeholder="loom_mcp_..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </label>
+      <div class="row">
+        <button id="save" type="button">保存并授权</button>
+        <button id="clear" type="button" class="ghost">清除配置</button>
+      </div>
+      <p class="hint">令牌在 Loom 的「设置 → 令牌」创建，勾选 inbox-write。</p>
+      <p id="status" class="status" role="status"></p>
+    </details>
+
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

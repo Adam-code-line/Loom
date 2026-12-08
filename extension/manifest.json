@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Loom 投递",
+  "version": "0.1.0",
+  "description": "把选中的文字或当前页面存进 Loom 的 Inbox。",
+  "permissions": ["contextMenus", "storage", "activeTab"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Loom 投递"
+  },
+  "minimum_chrome_version": "102"
+}

@@ -27,8 +27,23 @@ export type { ContextPack, ContextPackCitation, PackSource } from "./context-pac
 
 /** 最多注入几篇文档：单人规模下前三篇几乎总是全部相关性的来源。 */
 const MAX_DOCS = 3;
-/** 编译知识层（主题页/索引页）最多注入几篇：它们是整页浓缩，2 篇已经够定调。 */
-const WIKI_MAX_DOCS = 2;
+
+/** 编译知识层最多注入几篇（P2-2：`WIKI_MAX_DOCS` 可调，默认 2）。 */
+function wikiMaxDocs(): number {
+  const raw = Number(process.env.WIKI_MAX_DOCS);
+  if (!Number.isFinite(raw)) return 2;
+  return Math.min(4, Math.max(1, Math.floor(raw)));
+}
+
+/**
+ * 主题页规模阈值（P2-2）：超过后改为「索引页 → 主题页」两级导航。
+ * 默认 120；设 0 关闭该策略（保持原检索顺序）。
+ */
+function wikiNavThreshold(): number {
+  const raw = Number(process.env.WIKI_NAV_THRESHOLD);
+  if (!Number.isFinite(raw)) return 120;
+  return Math.max(0, Math.floor(raw));
+}
 
 /**
  * 组包入口：查询文本 + 用户 → 混合检索 → 文档行取数 → 渲染。
@@ -51,13 +66,38 @@ export async function buildContextPack(
 ): Promise<import("./context-pack-render").ContextPack> {
   const vis = await loadVisibility(ownerId);
 
+  const wikiLimit = wikiMaxDocs();
+
   // ---- ① 编译知识层：docKind IN (index, synthesis) 里的混合检索 ----
+  // P2-2：主题页规模超过阈值时，先取索引页作为目录导航，再取主题页；
+  // 默认阈值 120，`WIKI_NAV_THRESHOLD=0` 可关闭（行为与旧版一致）。
+  let indexIds: string[] = [];
+  let wikiKinds: string[] = [...COMPILED_DOC_KINDS];
+  const navThreshold = wikiNavThreshold();
+  if (navThreshold > 0) {
+    const topicCount = await prisma.document.count({
+      where: { inbox: false, docKind: "synthesis", ...docVisibleWhere(vis) },
+    });
+    if (topicCount > navThreshold) {
+      const indexSearch = await searchDocumentIds(
+        query,
+        { visibility: vis, inbox: false, docKindIn: ["index"] },
+        { skip: 0, take: 1, sort: "relevance" },
+      );
+      indexIds = indexSearch.ids.slice(0, 1);
+      wikiKinds = ["synthesis"];
+    }
+  }
+
   const wikiSearch = await searchDocumentIds(
     query,
-    { visibility: vis, inbox: false, docKindIn: [...COMPILED_DOC_KINDS] },
-    { skip: 0, take: WIKI_MAX_DOCS, sort: "relevance" },
+    { visibility: vis, inbox: false, docKindIn: wikiKinds },
+    { skip: 0, take: wikiLimit, sort: "relevance" },
   );
-  const wikiIds = wikiSearch.ids.slice(0, WIKI_MAX_DOCS);
+  const wikiIds = [...new Set([...indexIds, ...wikiSearch.ids])].slice(
+    0,
+    wikiLimit + indexIds.length,
+  );
 
   // ---- ② 原始层：普通检索，排除已被①选中的文档 ----
   const search = await searchDocumentIds(
@@ -77,7 +117,7 @@ export async function buildContextPack(
   const docIds = [...wikiIds, ...rawIds];
   const docs = await prisma.document.findMany({
     where: { id: { in: docIds }, inbox: false, ...docVisibleWhere(vis) },
-    select: { id: true, title: true, docKind: true, aiTags: true, summary: true },
+    select: { id: true, title: true, docKind: true, aiTags: true, summary: true, content: true },
   });
   if (docs.length === 0) {
     return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0, mode, citations: [] };
@@ -86,6 +126,8 @@ export async function buildContextPack(
   // 保持检索给出的相关度顺序（findMany 不保证顺序）；编译知识层置顶。
   const byId = new Map(docs.map((d) => [d.id, d]));
   const wikiSet = new Set(wikiIds);
+  // P2-1：只给 top1 编译页整页，其余仍是片段——预算与"整页综合"之间的折中。
+  const fullPageId = wikiIds.find((id) => byId.has(id));
   const sources = docIds
     .filter((id) => byId.has(id))
     .map((id) => {
@@ -100,6 +142,7 @@ export async function buildContextPack(
           (c) => c.text,
         ),
         wiki: wikiSet.has(id),
+        full: id === fullPageId ? doc.content : undefined,
       };
     });
 

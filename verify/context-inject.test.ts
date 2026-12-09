@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 
 import { decideContextIntent } from "../src/lib/chat/context-intent";
-import { renderContextPack, PACK_HEADER, DOC_LINE_BUDGET, type PackSource } from "../src/lib/chat/context-pack-render";
+import { renderContextPack, PACK_HEADER, DOC_LINE_BUDGET, clipFullPage, type PackSource } from "../src/lib/chat/context-pack-render";
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { blockExampleJson } from "../src/lib/chat/block-examples";
 import { ensureExtensions } from "../src/lib/extensions/loader";
@@ -131,6 +131,34 @@ describe("renderContextPack", () => {
   it("包头声明 level 填写规则（模型抄得对的依据）", () => {
     expect(PACK_HEADER).toContain("level 填 wiki");
     expect(PACK_HEADER).toContain("编译知识");
+  });
+
+  it("P2-1 top1 编译页整页注入：优先全文，不再拼片段", () => {
+    const full = "## 结论\n分层定价更适合当前规模。\n\n## 依据\n- [doc_1] 成本结构\n";
+    const wiki = { ...sourceOf("w", 50), docKind: "synthesis", wiki: true, full };
+    const pack = renderContextPack([wiki], 8000);
+    expect(pack.text).toContain("全文：");
+    expect(pack.text).toContain("分层定价更适合当前规模");
+    expect(pack.text).not.toContain("片段：");
+    expect(pack.docIds).toEqual(["w"]);
+  });
+
+  it("P2-1 未标记 full 的编译页仍走片段（未命中回归）", () => {
+    const wiki = { ...sourceOf("w", 50), docKind: "synthesis", wiki: true };
+    const pack = renderContextPack([wiki], 8000);
+    expect(pack.text).toContain("片段：");
+    expect(pack.text).not.toContain("全文：");
+  });
+
+  it("clipFullPage：优先保留结论整节，超长时带截断标记", () => {
+    const content =
+      "导语一段。\n\n## 结论\n结论全文必须保留。\n\n## 依据\n很长的依据\n\n## 相关主题\n[[甲]]\n";
+    const clipped = clipFullPage(content, 40);
+    expect(clipped).toContain("结论全文必须保留");
+    expect(clipped.length).toBeLessThanOrEqual(40);
+    expect(clipped).toContain("已截断");
+    // 预算充足时原样返回，不画蛇添足。
+    expect(clipFullPage(content, 8000)).toBe(content);
   });
 });
 

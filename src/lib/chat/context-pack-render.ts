@@ -18,6 +18,12 @@ export interface PackSource {
    * （docKind ∈ index/synthesis 的检索命中，组包时置顶）。缺省按原始文档处理。
    */
   wiki?: boolean;
+  /**
+   * 编译页全文（P2-1 small-to-big）：仅 top1 编译页由组包层填入。
+   * 有值时按预算截取整页，优先于 chunks——主题页的价值是"跨文档已综合"，
+   * 只给 2 个片段会把这个价值抹掉。
+   */
+  full?: string;
 }
 
 /** 组包结果：text 为 null 表示什么都不注（L0 空 / 预算挤不出）。 */
@@ -55,6 +61,46 @@ export const CHUNKS_PER_DOC = 2;
 export function contextPackBudgetChars(): number {
   const raw = Number(process.env.CONTEXT_PACK_MAX_CHARS);
   return Number.isFinite(raw) && raw > 200 ? raw : 4500;
+}
+
+/**
+ * top1 编译页最多占用剩余预算的比例（P2-1）。
+ * 默认 0.6：整页先给，但绝不把同批原始片段全部挤掉；`WIKI_FULL_PAGE_RATIO` 可调。
+ */
+export function wikiFullPageRatio(): number {
+  const raw = Number(process.env.WIKI_FULL_PAGE_RATIO);
+  if (!Number.isFinite(raw)) return 0.6;
+  return Math.min(0.9, Math.max(0.2, raw));
+}
+
+/**
+ * 整页截取（段落/小节感知）：优先保留「## 结论」整节，再按小节首段补足预算，
+ * 最后硬截。比"从头硬截 N 字"更可能在预算内保留结论。
+ */
+export function clipFullPage(content: string, maxChars: number): string {
+  if (maxChars <= 0) return "";
+  if (content.length <= maxChars) return content;
+
+  const sections = content.split(/^## /m);
+  const head = sections.shift() ?? "";
+  const conclusionIndex = sections.findIndex((section) => section.startsWith("结论"));
+  let out = head;
+  if (conclusionIndex >= 0) out += `## ${sections[conclusionIndex]}`;
+
+  for (let i = 0; i < sections.length; i += 1) {
+    if (i === conclusionIndex) continue;
+    const [firstLine = "", ...rest] = sections[i].split("\n");
+    const firstParagraph =
+      rest.join("\n").split(/\n{2,}/).find((para) => para.trim().length > 0) ?? "";
+    const piece = `## ${firstLine}\n${firstParagraph.trim()}\n`;
+    if (out.length + piece.length > maxChars) continue;
+    out += piece;
+  }
+
+  // 统一收尾：为截断标记预留长度，避免标记本身被硬切掉。
+  const tail = "\n…（已截断）";
+  const body = out.slice(0, Math.max(0, maxChars - tail.length));
+  return (body + tail).slice(0, maxChars);
 }
 
 /** 包头部：一节的开头声明（导出供测试按相对预算断言）。 */
@@ -105,16 +151,37 @@ export function renderContextPack(sources: PackSource[], budgetChars: number): C
 
     const lines: string[] = [base];
     let remaining = budget - base.length;
-    for (const chunk of source.chunks.slice(0, CHUNKS_PER_DOC)) {
-      const clipped =
-        chunk.length > DOC_LINE_BUDGET ? `${chunk.slice(0, DOC_LINE_BUDGET)}…` : chunk;
-      const text = `  片段：${clipped.replace(/\s+/g, " ")}`;
-      if (text.length > remaining) {
-        used.droppedChunks += 1;
-        continue;
+
+    // P2-1：编译页整页优先。只对组包层标记的 top1（full 有值）生效，
+    // 其余来源行为不变——未命中主题页时的输出是回归红线。
+    let usedFull = false;
+    if (source.full) {
+      const fullText = clipFullPage(
+        source.full,
+        Math.max(0, Math.floor(remaining * wikiFullPageRatio())),
+      );
+      if (fullText) {
+        const text = `  全文：\n${fullText}`;
+        if (text.length <= remaining) {
+          lines.push(text);
+          remaining -= text.length;
+          usedFull = true;
+        }
       }
-      lines.push(text);
-      remaining -= text.length;
+    }
+
+    if (!usedFull) {
+      for (const chunk of source.chunks.slice(0, CHUNKS_PER_DOC)) {
+        const clipped =
+          chunk.length > DOC_LINE_BUDGET ? `${chunk.slice(0, DOC_LINE_BUDGET)}…` : chunk;
+        const text = `  片段：${clipped.replace(/\s+/g, " ")}`;
+        if (text.length > remaining) {
+          used.droppedChunks += 1;
+          continue;
+        }
+        lines.push(text);
+        remaining -= text.length;
+      }
     }
 
     const section = lines.join("\n");

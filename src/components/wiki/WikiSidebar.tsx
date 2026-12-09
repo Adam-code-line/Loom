@@ -52,8 +52,16 @@ export function WikiSidebar({
   const topicsActive = !activeCategory && view === "all";
 
   return (
-    <aside className="hidden min-w-0 xl:block print:hidden">
-      <nav className="sticky top-[104px] max-h-[calc(100dvh-120px)] space-y-5 overflow-y-auto pb-6 pr-1">
+    // 固定高度 sticky 面板（与文档评论侧栏同款）：吸顶元素自带确定高度，
+    // 内部只留一个滚动区。高度用 max-h 而不是 h——内容短时面板跟着内容收，
+    // 不强行把页面撑到一屏高（否则首页会凭空出现滚动条）。
+    // top 取真实初始位置：Header 57 + 空间 Tab 49 + 壳的 pt-4 16 = 122px，
+    // 与 top 对齐后从第一像素就固定，不会先跟一段。
+    <aside className="hidden min-w-0 self-start xl:sticky xl:top-[122px] xl:flex xl:max-h-[calc(100dvh-122px)] xl:flex-col print:hidden">
+      <nav
+        aria-label="知识库导航"
+        className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-6 pr-1 [scrollbar-gutter:stable]"
+      >
         <SidebarGroup title="探索" icon={<Compass className="size-3.5" />}>
           <SidebarLink
             href={wikiHref({ space })}

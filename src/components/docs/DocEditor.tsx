@@ -828,7 +828,7 @@ export function DocEditor({
             {/* 右栏是定高 flex：头（tab）固定、列表自己滚、发表区吸底。
                 不给外层 overflow-y-auto——那会把"列表滚动 + 输入吸底"退化成
                 整栏一起滚，用户回看长列表时输入框会跟着跑掉。 */}
-            <div className="rail-in xl:sticky xl:top-20 xl:flex xl:h-[calc(100vh-6.5rem)] xl:min-h-0 xl:flex-col">
+            <div className="rail-in xl:sticky xl:top-[var(--doc-rail-top,5rem)] xl:flex xl:h-[calc(100dvh-var(--doc-rail-top,5rem)-1.5rem)] xl:min-h-0 xl:flex-col">
               <DocRail
                 variant="rail"
                 tab={railTab}

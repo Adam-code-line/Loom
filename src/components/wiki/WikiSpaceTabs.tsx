@@ -18,7 +18,10 @@ export function WikiSpaceTabs({
   activeSpace: string;
 }) {
   return (
-    <div className="sticky top-14 z-20 border-b border-foreground/[0.08] bg-background/85 backdrop-blur print:hidden">
+    // top 必须等于 Header 的真实高度（56 + 1px 底边 = 57）。
+    // 写 top-14（56）会让这条 Tab 在静止时就向上压住 Header 1px，
+    // 滚回顶部时在“贴合/吸住”之间反复取整，表现为 Tab 轻微抖动。
+    <div className="sticky top-[calc(3.5rem+1px)] z-20 border-b border-foreground/[0.08] bg-background print:hidden">
       <nav
         aria-label="知识空间"
         className="mx-auto flex h-12 w-full max-w-[1440px] items-stretch gap-1 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"

@@ -77,7 +77,7 @@ export function WikiShell({
             {children}
           </div>
 
-          {rail ? <div className="min-w-0">{rail}</div> : null}
+          {rail}
         </div>
       </main>
     </>

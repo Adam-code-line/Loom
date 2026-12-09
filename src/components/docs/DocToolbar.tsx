@@ -65,7 +65,7 @@ export function DocToolbar({
   save,
 }: DocToolbarProps) {
   return (
-    <div className="bar-surface sticky top-14 z-30 -mx-1 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-foreground/[0.07] px-2 py-1.5 print:hidden">
+    <div className="bar-surface sticky top-[var(--doc-sticky-top,3.5rem)] z-30 -mx-1 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-foreground/[0.07] px-2 py-1.5 print:hidden">
       {/* 只读视角没有写入口：插入菜单与源码模式都不出现（历史/保存态保留，
           版本抽屉 view 档可读）。 */}
       {!readOnly ? (

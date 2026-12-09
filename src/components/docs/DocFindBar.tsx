@@ -44,7 +44,7 @@ export function DocFindBar({
   onClose: () => void;
 }) {
   return (
-    <div className="sticky top-[6.5rem] z-20 mb-2 rounded-lg border border-foreground/12 bg-card px-2 py-1.5 shadow-panel print:hidden">
+    <div className="sticky top-[calc(var(--doc-sticky-top,3.5rem)+3rem)] z-20 mb-2 rounded-lg border border-foreground/12 bg-card px-2 py-1.5 shadow-panel print:hidden">
       <div className="flex flex-wrap items-center gap-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" />
         <input

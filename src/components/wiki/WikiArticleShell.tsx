@@ -49,7 +49,7 @@ export function WikiArticleShell({
             pendingCount={pendingCount}
             unfiledCount={unfiledCount}
           />
-          <div className="min-w-0">{children}</div>
+          <div className="min-w-0 [--doc-rail-top:106px] [--doc-sticky-top:106px]">{children}</div>
         </div>
       </div>
     </>

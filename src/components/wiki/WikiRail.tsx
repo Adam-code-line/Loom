@@ -42,8 +42,10 @@ export function WikiRail({
   indexPages: WikiCatalogPage[];
 }) {
   return (
-    <aside className="min-w-0 print:hidden">
-      <div className="space-y-4 lg:sticky lg:top-[104px]">
+    // 与左栏同口径：max-h 面板，内容短时跟随内容高度，不把短页面撑出滚动条；
+    // top 与壳的真实初始位置（122px）对齐。
+    <aside className="min-w-0 self-start print:hidden lg:sticky lg:top-[122px] lg:flex lg:max-h-[calc(100dvh-122px)] lg:flex-col">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
         <RailSection title="知识库概况" icon={<Boxes className="size-3.5 text-muted-foreground" />}>
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-2xs">
             <Fact label="主题" value={stats.topicCount} />

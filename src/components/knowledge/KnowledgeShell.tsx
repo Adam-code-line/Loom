@@ -53,7 +53,7 @@ export function KnowledgeShell({
                 : "grid xl:grid-cols-[208px_minmax(0,1fr)]",
           )}
         >
-          <div className="min-w-0 shrink-0 self-start print:hidden xl:w-[208px]">{sidebar}</div>
+          <div className="col-span-full min-w-0 shrink-0 self-start print:hidden xl:col-span-1 xl:w-[208px]">{sidebar}</div>
           <div className={cn("min-w-0", fill && "flex min-h-0 flex-1 flex-col")}>
             {children}
           </div>

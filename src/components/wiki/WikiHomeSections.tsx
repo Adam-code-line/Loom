@@ -170,13 +170,7 @@ export function WikiCategoryPortals({
   );
 }
 
-export function WikiRecentUpdates({
-  updates,
-  space,
-}: {
-  updates: WikiRecentUpdate[];
-  space: string;
-}) {
+export function WikiRecentUpdates({ updates }: { updates: WikiRecentUpdate[] }) {
   if (updates.length === 0) return null;
 
   return (
@@ -184,7 +178,7 @@ export function WikiRecentUpdates({
       <SectionHeading
         title="最近更新"
         hint="按更新时间倒序"
-        action={{ href: wikiHref({ space, view: "all" }), label: "全部主题" }}
+        action={{ href: "/docs/wiki/updates", label: "全部更新" }}
       />
       <ol className="mt-2 space-y-0.5">
         {updates.map((update) => (

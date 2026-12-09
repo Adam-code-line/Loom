@@ -2,12 +2,14 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import {
   BookOpen,
+  Clock,
   Compass,
   FileText,
   FolderTree,
   Home,
   Inbox,
   Network,
+  Search,
   Star,
   Wrench,
 } from "lucide-react";
@@ -76,6 +78,16 @@ export function WikiSidebar({
             label="图谱"
           />
           <SidebarLink
+            href="/docs/wiki/search"
+            icon={<Search className="size-3.5" />}
+            label="搜索"
+          />
+          <SidebarLink
+            href="/docs/wiki/updates"
+            icon={<Clock className="size-3.5" />}
+            label="最近更改"
+          />
+          <SidebarLink
             href={`${wikiHref({ space })}#wiki-unfiled`}
             icon={<Inbox className="size-3.5" />}
             label="待整理"
@@ -136,6 +148,7 @@ export function WikiSidebar({
         ) : null}
 
         <SidebarGroup title="工具与维护" icon={<Wrench className="size-3.5" />}>
+          <li className="px-2 text-3xs text-muted-foreground">完整索引</li>
           {indexPages.map((page) => (
             <li key={page.id}>
               <Link href={`/docs/${page.id}`} className={navItemClass(false)}>

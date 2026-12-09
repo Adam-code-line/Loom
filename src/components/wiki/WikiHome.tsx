@@ -122,7 +122,7 @@ export function WikiHome({
             <>
               <WikiFeaturedTopics topics={featured} space={space} />
               <WikiCategoryPortals portals={portals} space={space} />
-              <WikiRecentUpdates updates={recentUpdates} space={space} />
+              <WikiRecentUpdates updates={recentUpdates} />
             </>
           )}
 

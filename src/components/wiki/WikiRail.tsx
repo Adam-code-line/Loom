@@ -42,7 +42,7 @@ export function WikiRail({
   indexPages: WikiCatalogPage[];
 }) {
   return (
-    <aside className="min-w-0">
+    <aside className="min-w-0 print:hidden">
       <div className="space-y-4 lg:sticky lg:top-[104px]">
         <RailSection title="知识库概况" icon={<Boxes className="size-3.5 text-muted-foreground" />}>
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-2xs">
@@ -81,13 +81,19 @@ export function WikiRail({
                 </li>
               ))}
             </ol>
+            <Link
+              href="/docs/wiki/updates"
+              className="mt-2 inline-flex text-2xs text-muted-foreground transition hover:text-foreground"
+            >
+              全部更新 →
+            </Link>
           </RailSection>
         ) : null}
 
         <RailSection title="待处理" icon={<AlertCircle className="size-3.5 text-brand" />}>
           <ul className="space-y-1 text-2xs">
             <PendingLine href="/docs/all" label="草稿" count={draftCount} />
-            <PendingLine href="#wiki-updates" label="可能过期" count={staleCount} />
+            <PendingLine href="/docs/wiki/updates" label="可能过期" count={staleCount} />
             <PendingLine href="#wiki-rail-pending" label="待编译" count={pending.length} />
           </ul>
           {pending.length > 0 ? (

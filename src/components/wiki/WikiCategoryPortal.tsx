@@ -75,7 +75,7 @@ export function WikiCategoryPortal({
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="mt-3 flex flex-wrap gap-1.5 print:hidden">
           {filters.map((filter) => {
             const active = status === filter.key;
             const href = filter.key ? `${baseHref}?status=${filter.key}` : baseHref;
@@ -137,7 +137,7 @@ export function WikiCategoryRail({
   latestUpdatedAt: number | null;
 }) {
   return (
-    <aside className="min-w-0">
+    <aside className="min-w-0 print:hidden">
       <div className="space-y-4 lg:sticky lg:top-[104px]">
         <RailSection title="分类概况" icon={<Boxes className="size-3.5 text-muted-foreground" />}>
           <dl className="grid grid-cols-2 gap-1.5 text-2xs">

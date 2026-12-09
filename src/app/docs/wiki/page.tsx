@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Search } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppHeader } from "@/components/layout/AppHeader";
@@ -134,6 +135,14 @@ export default async function WikiPage({
         }
         actions={
           <>
+            <form action="/docs/wiki/search" className="relative hidden sm:block">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                name="q"
+                placeholder="搜索知识库"
+                className="w-40 rounded-lg border border-foreground/12 bg-background/60 py-1.5 pl-7 pr-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60 md:w-56"
+              />
+            </form>
             <WikiImportButton />
             <WikiClipButton />
             <IndexRebuildButton />

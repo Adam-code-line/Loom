@@ -1,0 +1,285 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
+import { FileSearch, Search } from "lucide-react";
+
+import { ActivityBell } from "@/components/docs/ActivityBell";
+import { AppHeader } from "@/components/layout/AppHeader";
+import { AppShell } from "@/components/layout/AppShell";
+import { CategoryMark } from "@/components/wiki/CategoryMark";
+import { StatusDot } from "@/components/wiki/TopicStatusMark";
+import { WikiClipButton } from "@/components/wiki/WikiClip";
+import { WikiImportButton } from "@/components/wiki/WikiImport";
+import { WikiRail } from "@/components/wiki/WikiRail";
+import { WikiShell } from "@/components/wiki/WikiShell";
+import { prisma } from "@/lib/db";
+import { searchDocumentIds } from "@/lib/documents/search";
+import { formatRelativeTime } from "@/lib/format";
+import { sessionUser } from "@/lib/session";
+import {
+  buildRecentUpdates,
+  buildSpaces,
+  categoriesForSpace,
+  categoryHref,
+  parseWikiQuery,
+  pickCommonPages,
+  topicsForSpace,
+  wikiHref,
+} from "@/lib/wiki/navigation";
+import { loadTopicIndex } from "@/lib/wiki/load";
+
+/**
+ * Wiki 范围搜索 /docs/wiki/search?q=（docs/Wiki主界面重构方案.md §9.3）。
+ *
+ * 复用文档混合检索（词法 + 向量 RRF），结果按「分类 / 主题页 / 文档」分组。
+ * 顶部搜索框提交到本路由，不劫持全局命令面板。
+ */
+export const dynamic = "force-dynamic";
+
+const RESULT_LIMIT = 50;
+
+export default async function WikiSearchPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; space?: string; cat?: string }>;
+}) {
+  const params = await searchParams;
+  const q = (params.q ?? "").trim();
+  const user = await sessionUser();
+  if (!user) {
+    redirect(`/login?next=${encodeURIComponent(`/docs/wiki/search?q=${encodeURIComponent(q)}`)}`);
+  }
+
+  const bundle = await loadTopicIndex(user.id);
+  const index = bundle.index;
+  const query = parseWikiQuery(params, index.categories);
+  const spaces = buildSpaces(index.categories);
+  const spaceCategories = categoriesForSpace(index.categories, query.space);
+  const spaceTopics = topicsForSpace(index.topics, index.categories, query.space);
+  const spaceKeys = new Set(spaceCategories.map((category) => category.key));
+  const commonPages = pickCommonPages(spaceTopics, 5);
+  const recentUpdates = buildRecentUpdates(spaceTopics, 8);
+  const indexPages = bundle.indexes.map((page) => ({ id: page.id, title: page.title }));
+
+  const found = q
+    ? await searchDocumentIds(
+        q,
+        { ownerId: user.id, inbox: false },
+        { skip: 0, take: RESULT_LIMIT, sort: "relevance" },
+      )
+    : null;
+  const rows =
+    found && found.ids.length > 0
+      ? await prisma.document.findMany({
+          where: { id: { in: found.ids }, ownerId: user.id },
+          select: { id: true, title: true, docKind: true, updatedAt: true },
+        })
+      : [];
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+
+  const topicById = new Map(index.topics.map((card) => [card.id, card]));
+  const topicResults = found
+    ? found.ids.flatMap((id) => {
+        const card = topicById.get(id);
+        if (!card) return [];
+        if (query.space !== "all" && !spaceKeys.has(card.categoryKey)) return [];
+        return [card];
+      })
+    : [];
+  const docResults = found
+    ? found.ids.flatMap((id) => {
+        const row = rowById.get(id);
+        if (!row || row.docKind === "synthesis") return [];
+        return [
+          {
+            id: row.id,
+            title: row.title,
+            docKind: row.docKind,
+            updatedAt: row.updatedAt.getTime(),
+            snippet: found.chunks?.[id]?.[0]?.text ?? "",
+          },
+        ];
+      })
+    : [];
+  const lowered = q.toLowerCase();
+  const categoryResults = q
+    ? spaceCategories.filter((category) => category.name.toLowerCase().includes(lowered))
+    : [];
+  const totalResults = topicResults.length + docResults.length + categoryResults.length;
+
+  return (
+    <AppShell>
+      <AppHeader
+        back={{ href: wikiHref({ space: query.space }), title: "回到知识库" }}
+        title="搜索知识库"
+        maxWidth="max-w-[1440px]"
+        titleExtra={
+          q ? <span className="shrink-0 text-xs text-muted-foreground">{totalResults} 个结果</span> : null
+        }
+        actions={
+          <>
+            <form action="/docs/wiki/search" className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                name="q"
+                defaultValue={q}
+                placeholder="搜索主题与文档"
+                className="w-44 rounded-lg border border-foreground/12 bg-background/60 py-1.5 pl-7 pr-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60 sm:w-64"
+              />
+            </form>
+            <WikiImportButton />
+            <WikiClipButton />
+            <ActivityBell />
+          </>
+        }
+      />
+      <WikiShell
+        spaces={spaces}
+        activeSpace={query.space}
+        categories={spaceCategories}
+        view="portal"
+        commonPages={commonPages}
+        indexPages={indexPages}
+        pendingCount={index.pending.length}
+        unfiledCount={index.stats.unfiledCount}
+        rail={
+          <WikiRail
+            stats={index.stats}
+            recentUpdates={recentUpdates}
+            pending={index.pending}
+            draftCount={index.stats.draftCount}
+            staleCount={spaceTopics.filter((card) => card.status === "stale").length}
+            indexPages={indexPages}
+          />
+        }
+      >
+        <div className="space-y-5">
+          {!q ? (
+            <section className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center">
+              <FileSearch className="mx-auto size-5 text-muted-foreground" />
+              <p className="mt-3 text-sm text-muted-foreground">
+                输入关键词，搜索知识库里的主题页、索引页与文档。
+              </p>
+            </section>
+          ) : totalResults === 0 ? (
+            <section className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center">
+              <p className="text-sm text-muted-foreground">没有找到与「{q}」匹配的内容。</p>
+              <Link
+                href="/docs/all"
+                className="mt-3 inline-flex text-2xs text-brand hover:underline"
+              >
+                去全部文档里找找 →
+              </Link>
+            </section>
+          ) : (
+            <>
+              {categoryResults.length > 0 ? (
+                <ResultSection title="分类" count={categoryResults.length}>
+                  {categoryResults.map((category) => (
+                    <li key={category.key}>
+                      <Link
+                        href={categoryHref(category.key)}
+                        className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 transition hover:bg-secondary/50"
+                      >
+                        <CategoryMark
+                          categoryKey={category.key}
+                          categoryName={category.name}
+                          className="size-5 rounded"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                          {category.name}
+                        </span>
+                        <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
+                          {category.docCount} 个主题
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ResultSection>
+              ) : null}
+
+              {topicResults.length > 0 ? (
+                <ResultSection title="主题页" count={topicResults.length}>
+                  {topicResults.map((card) => (
+                    <li key={card.id}>
+                      <Link
+                        href={`/docs/${card.id}`}
+                        className="flex min-w-0 items-start gap-2 rounded-lg px-1.5 py-1.5 transition hover:bg-secondary/50"
+                      >
+                        <CategoryMark
+                          categoryKey={card.categoryKey}
+                          categoryName={card.categoryName}
+                          className="mt-0.5 size-5 rounded"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-medium text-foreground">
+                            {card.title}
+                          </span>
+                          <span className="mt-0.5 line-clamp-2 block text-3xs text-muted-foreground">
+                            {card.lead}
+                          </span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1 text-3xs text-muted-foreground">
+                          {formatRelativeTime(card.updatedAt)}
+                          <StatusDot status={card.status} />
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ResultSection>
+              ) : null}
+
+              {docResults.length > 0 ? (
+                <ResultSection title="文档" count={docResults.length}>
+                  {docResults.map((row) => (
+                    <li key={row.id}>
+                      <Link
+                        href={`/docs/${row.id}`}
+                        className="flex min-w-0 items-start gap-2 rounded-lg px-1.5 py-1.5 transition hover:bg-secondary/50"
+                      >
+                        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded bg-secondary/60 text-3xs text-muted-foreground">
+                          {row.docKind === "index" ? "索" : "文"}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs text-foreground">{row.title}</span>
+                          {row.snippet ? (
+                            <span className="mt-0.5 line-clamp-2 block text-3xs text-muted-foreground">
+                              {row.snippet}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="shrink-0 text-3xs text-muted-foreground">
+                          {formatRelativeTime(row.updatedAt)}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ResultSection>
+              ) : null}
+            </>
+          )}
+        </div>
+      </WikiShell>
+    </AppShell>
+  );
+}
+
+function ResultSection({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <section>
+      <h2 className="flex items-baseline gap-2 text-sm font-semibold tracking-tight text-foreground">
+        {title}
+        <span className="text-3xs font-normal tabular-nums text-muted-foreground">{count}</span>
+      </h2>
+      <ul className="mt-2 space-y-0.5">{children}</ul>
+    </section>
+  );
+}

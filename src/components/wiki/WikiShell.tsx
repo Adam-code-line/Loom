@@ -46,10 +46,10 @@ export function WikiShell({
   return (
     <>
       <WikiSpaceTabs spaces={spaces} activeSpace={activeSpace} />
-      <main className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-4">
+      <main className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-4 print:max-w-none print:px-0 print:pb-0">
         <div
           className={cn(
-            "grid gap-6",
+            "grid gap-6 print:block",
             rail
               ? "lg:grid-cols-[minmax(0,1fr)_288px] xl:grid-cols-[208px_minmax(0,1fr)_288px]"
               : "xl:grid-cols-[208px_minmax(0,1fr)]",

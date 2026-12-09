@@ -37,8 +37,8 @@ export function WikiArticleShell({
   return (
     <>
       <WikiSpaceTabs spaces={spaces} activeSpace={activeSpace} />
-      <div className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-4">
-        <div className="grid gap-6 xl:grid-cols-[208px_minmax(0,1fr)]">
+      <div className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-4 print:max-w-none print:px-0 print:pb-0">
+        <div className="grid gap-6 xl:grid-cols-[208px_minmax(0,1fr)] print:block">
           <WikiSidebar
             space={activeSpace}
             categories={categories}

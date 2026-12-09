@@ -7,6 +7,7 @@ import { notifyActivity } from "@/lib/documents/activity";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
+import { ensureIndexPage } from "@/lib/wiki/ensure-index";
 
 import {
   MAX_EDIT_CONTENT,
@@ -146,6 +147,8 @@ export async function acceptProposal(
     // 事务外的派生：语义排程 / 双链重算（与 POST /api/documents 的直写路径同款）。
     scheduleSemantics(created.id, 0);
     await syncDocumentLinks(created.id, ownerId, doc.content);
+    // 索引页跟着主题页走（P1-1）：签收一篇 synthesis 后重建目录。
+    if ((p.docKind ?? "") === "synthesis") await ensureIndexPage(ownerId);
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed({ status: "accepted", docId: created.id });
   }
@@ -426,6 +429,7 @@ async function loadEditableDoc(ownerId: string, docId: string | null) {
       content: true,
       summary: true,
       tags: true,
+      docKind: true,
       ownerId: true,
       updatedAt: true,
     },
@@ -440,7 +444,7 @@ async function loadEditableDoc(ownerId: string, docId: string | null) {
 async function applyContentProposal(input: {
   proposalId: string;
   kind: string;
-  doc: { id: string; title: string; ownerId: string; summary: string; tags: string };
+  doc: { id: string; title: string; ownerId: string; summary: string; tags: string; docKind: string };
   newTitle: string;
   newContent: string;
   reviewerId: string;
@@ -485,6 +489,8 @@ async function applyContentProposal(input: {
   // 事务外派生（与 PATCH 一致）：语义重生成 + 双链重算（按文档 owner 的库解析标题）。
   scheduleSemantics(input.doc.id, 0);
   await syncDocumentLinks(input.doc.id, input.doc.ownerId, input.newContent);
+  // 索引页跟着主题页走（P1-1）：主题页正文被签收改动后重建目录。
+  if (input.doc.docKind === "synthesis") await ensureIndexPage(input.doc.ownerId);
   // 活动流合流（方案 §M6.3）：改的是别人的共享文档 → 通知 owner（与 PATCH 同款）。
   if (input.doc.ownerId !== input.reviewerId) {
     await notifyActivity({

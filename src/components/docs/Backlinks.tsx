@@ -36,7 +36,9 @@ export async function Backlinks({
   if (sourceIds.length === 0) return null;
 
   const rows = await prisma.document.findMany({
-    where: { id: { in: sourceIds }, inbox: false, ...docVisibleWhere(vis) },
+    // 索引页会自动链到全部主题页：把它排除，否则每篇主题页的反链里都有一条
+    // 「知识库索引」，纯噪音（P1-1）。
+    where: { id: { in: sourceIds }, inbox: false, docKind: { not: "index" }, ...docVisibleWhere(vis) },
     orderBy: { updatedAt: "desc" },
     take: 50,
   });

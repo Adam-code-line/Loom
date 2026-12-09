@@ -25,10 +25,13 @@ import {
   findConflictSuspects,
   findMissingLinks,
   ghostLinkReasons,
+  indexManualReasons,
   lintWiki,
   orphanReasons,
   semanticReasons,
   titleSimilarity,
+  topicPageSchemaReasons,
+  TOPIC_PAGE_SECTIONS,
 } from "../src/lib/wiki/lint";
 import type { LintDocInput } from "../src/lib/wiki/lint";
 
@@ -239,6 +242,43 @@ describe("疑似矛盾（P0-3）", () => {
   });
 });
 
+describe("索引页人改冻结（P1-1）", () => {
+  const content = "> 自动生成的索引\n";
+  const hash = contentHash(content);
+
+  it("哈希一致 → 不报；哈希不一致 → 报人工编辑", () => {
+    const auto = healthy({ docKind: "index", content, derivedHash: hash });
+    expect(indexManualReasons(auto)).toEqual([]);
+
+    const edited = healthy({ docKind: "index", content: content + "\n我加了一行", derivedHash: hash });
+    expect(indexManualReasons(edited)[0]).toContain("人工编辑");
+  });
+
+  it("没有 derivedHash 但有正文 → 旧页/人工页；空正文不报", () => {
+    expect(indexManualReasons(healthy({ docKind: "index", content, derivedHash: "" }))).toHaveLength(1);
+    expect(indexManualReasons(healthy({ docKind: "index", content: "", derivedHash: "" }))).toEqual([]);
+    // 非索引页不参与
+    expect(indexManualReasons(healthy({ docKind: "note", derivedHash: "" }))).toEqual([]);
+  });
+});
+
+describe("主题页结构校验（P1-2）", () => {
+  it("四个必备小节齐全 → 不报", () => {
+    const content = TOPIC_PAGE_SECTIONS.map((heading) => `${heading}\n内容`).join("\n\n");
+    expect(topicPageSchemaReasons(healthy({ docKind: "synthesis", content }))).toEqual([]);
+  });
+
+  it("缺小节 → 报出缺了哪些；普通文档不报", () => {
+    const reasons = topicPageSchemaReasons(
+      healthy({ docKind: "synthesis", content: "## 结论\n只有结论" }),
+    );
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("## 依据");
+    expect(reasons[0]).toContain("## 相关主题");
+    expect(topicPageSchemaReasons(healthy({ docKind: "note", content: "随便" }))).toEqual([]);
+  });
+});
+
 describe("lintWiki 汇总", () => {
   it("各清单一次算完，checked 计数正确", () => {
     const existing = new Set(["doc_a"]);
@@ -249,7 +289,13 @@ describe("lintWiki 汇总", () => {
         healthy({ id: "doc_3", tags: ["t3"], semanticsStatus: "failed", content: "正文三" }),
         healthy({ id: "doc_4", tags: ["t4"], sourceDocIds: ["doc_a", "doc_gone"], content: "正文四" }),
         healthy({ id: "doc_5", tags: ["t5"], ghostLinkTitles: ["幽灵页"], content: "正文五" }),
-        healthy({ id: "doc_6", tags: ["t6"], docKind: "synthesis", sourceDocIds: [], content: "正文六" }),
+        healthy({
+          id: "doc_6",
+          tags: ["t6"],
+          docKind: "synthesis",
+          sourceDocIds: [],
+          content: "## 结论\n正文六\n\n## 依据\n[d1]\n\n## 待确认\n无\n\n## 相关主题\n无",
+        }),
       ],
       existing,
     );

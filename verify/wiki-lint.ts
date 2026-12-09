@@ -38,6 +38,8 @@ const KIND_LABELS: Record<string, string> = {
   duplicate_topic: "重复主题页",
   missing_link: "缺失互链",
   conflict_suspect: "疑似矛盾",
+  index_manual: "索引页人工编辑",
+  page_schema: "主题页结构缺失",
 };
 
 const KIND_ORDER = [
@@ -49,6 +51,8 @@ const KIND_ORDER = [
   "duplicate_topic",
   "missing_link",
   "conflict_suspect",
+  "index_manual",
+  "page_schema",
 ] as const;
 
 /** docEmbedding 列（JSON 字符串）安全解析。 */
@@ -80,6 +84,7 @@ async function main(): Promise<void> {
         sourceDocIds: true,
         semanticsStatus: true,
         semanticsHash: true,
+        derivedHash: true,
         content: true,
         shareId: true,
         publishedAt: true,
@@ -117,6 +122,7 @@ async function main(): Promise<void> {
     shared: Boolean(d.shareId && d.publishedAt) || sharedIds.has(d.id),
     semanticsStatus: d.semanticsStatus,
     semanticsHash: d.semanticsHash,
+    derivedHash: d.derivedHash,
     content: d.content,
     sourceDocIds: JSON.parse(d.sourceDocIds ?? "[]") as string[],
     ghostLinkTitles: ghostByDoc.get(d.id) ?? [],
@@ -135,6 +141,8 @@ async function main(): Promise<void> {
     duplicate_topic: report.issues.filter((i) => i.kind === "duplicate_topic").length,
     missing_link: report.issues.filter((i) => i.kind === "missing_link").length,
     conflict_suspect: report.issues.filter((i) => i.kind === "conflict_suspect").length,
+    index_manual: report.issues.filter((i) => i.kind === "index_manual").length,
+    page_schema: report.issues.filter((i) => i.kind === "page_schema").length,
   };
   logEvent("wiki.lint", { checked: report.checked, ...counts });
 
@@ -143,7 +151,8 @@ async function main(): Promise<void> {
   console.log(
     `  孤儿 ${counts.orphan} ｜ 语义缺失 ${counts.semantic} ｜ 引用失效 ${counts.dangling_source}` +
       ` ｜ 幽灵双链 ${counts.ghost_link} ｜ 空壳主题 ${counts.empty_topic} ｜ 重复主题 ${counts.duplicate_topic}` +
-      ` ｜ 缺失互链 ${counts.missing_link} ｜ 疑似矛盾 ${counts.conflict_suspect}\n`,
+      ` ｜ 缺失互链 ${counts.missing_link} ｜ 疑似矛盾 ${counts.conflict_suspect}` +
+      ` ｜ 索引人工编辑 ${counts.index_manual} ｜ 主题页结构 ${counts.page_schema}\n`,
   );
 
   for (const kind of KIND_ORDER) {

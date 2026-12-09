@@ -87,6 +87,11 @@ export type LoomEvent =
    */
   | "wiki.ingest"
   /**
+   * 索引页自动维护（Wiki 能力补强 P1-1）：created / updated / unchanged /
+   * frozen（人改已冻结）/ empty。frozen 是"自动维护真的停下来了"的唯一证据。
+   */
+  | "wiki.index"
+  /**
    * Markdown 批量导入（可感知方案 阶段四，/api/wiki/import）：一次一条汇总——
    * requested / imported / rejected / bytes。导入量是"冷启动转化"的核心指标，
    * rejected 里 not-markdown 占比能反过来指导"要不要支持 txt"。
@@ -336,6 +341,7 @@ function defaultLevel(
       // 只有降级才打（见事件清单注释），都是 warn。
       return "warn";
     case "wiki.ingest":
+    case "wiki.index":
     case "wiki.import":
     case "wiki.lint":
       // 智库事件都是低频正常路径：debug 够用（noop 也走这里——它是好消息）。

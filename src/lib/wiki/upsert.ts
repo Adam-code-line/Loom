@@ -4,6 +4,7 @@ import { docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { appendSection } from "@/lib/documents/compose";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
+import { ensureIndexPage } from "./ensure-index";
 import { conflictMarker, detectConflict, type ParagraphConflict } from "./conflict";
 import { splitParagraphs, tokenOverlap, tokenSet } from "./text-similarity";
 import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
@@ -351,6 +352,10 @@ export async function wikiUpsert(
   // 事务外：双链派生表重算（独立表，失败静默不挡正文——既有规矩）。
   if (result.docId && result.content) {
     await syncDocumentLinks(result.docId, ctx.ownerId, result.content).catch(() => null);
+    // 索引页跟着主题页走（P1-1）：草稿不改变已发布主题集合，ensure 内部会判 unchanged。
+    if (result.meta.outcome === "created" || result.meta.outcome === "merged") {
+      await ensureIndexPage(ctx.ownerId);
+    }
   }
 
   logEvent("wiki.ingest", {

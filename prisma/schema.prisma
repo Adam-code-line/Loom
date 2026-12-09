@@ -340,6 +340,10 @@ model Document {
   /// 生成这些字段时的 content 哈希（sha1 前 16 位）。
   /// 与当前 content 不一致 = AI 建议已过期（UI 提示可重新生成，检索用旧值照常工作）。
   semanticsHash String  @default("")
+  /// 自动维护类文档（目前只有索引页）上次生成时的 content 哈希。
+  /// 与当前 content 不一致 = 人工改过，自动维护停止覆盖（P1-1 人改即冻结）；
+  /// 空串 = 非自动生成（旧索引页/人工建的索引页），同样不覆盖。
+  derivedHash   String  @default("")
   summaryManual     Boolean @default(false)
   aiTagsManual      Boolean @default(false)
   docKindManual     Boolean @default(false)

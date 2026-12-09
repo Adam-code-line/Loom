@@ -58,6 +58,8 @@ export interface LintDocInput {
   ghostLinkTitles?: string[];
   /** 文档代表向量（重复主题页判定用；缺失则只按标题判断）。 */
   docEmbedding?: number[] | null;
+  /** 自动维护类文档（索引页）上次生成时的 content 哈希（P1-1 人改冻结）。 */
+  derivedHash?: string;
 }
 
 export type LintIssueKind =
@@ -68,7 +70,9 @@ export type LintIssueKind =
   | "empty_topic"
   | "duplicate_topic"
   | "missing_link"
-  | "conflict_suspect";
+  | "conflict_suspect"
+  | "index_manual"
+  | "page_schema";
 
 
 export interface LintIssue {
@@ -125,6 +129,38 @@ export function semanticReasons(input: LintDocInput): string[] {
 /** 引用失效：sourceDocIds 里已不存在的源文档 id（顺序保持落库顺序）。 */
 export function danglingSourceIds(input: LintDocInput, existingIds: ReadonlySet<string>): string[] {
   return input.sourceDocIds.filter((id) => !existingIds.has(id));
+}
+
+/**
+ * 索引页人改冻结判据（P1-1）：有 derivedHash 但内容哈希不一致 = 人工编辑过；
+ * 没有 derivedHash 却有正文 = 旧页/人工页，自动维护同样不会覆盖。
+ * 这不是"错误"，是自动维护停下来的信号，值得出现在体检报告里。
+ */
+export function indexManualReasons(input: LintDocInput): string[] {
+  if (input.docKind !== "index") return [];
+  if (!input.derivedHash) {
+    return input.content.trim()
+      ? ["索引页不是自动生成的（旧页或人工创建），自动维护不会覆盖"]
+      : [];
+  }
+  if (input.derivedHash !== contentHash(input.content)) {
+    return ["索引页已被人工编辑，自动维护已暂停（可在 Wiki 首页恢复自动维护）"];
+  }
+  return [];
+}
+
+/** 主题页结构约定的必备小节（P1-2）：结论 / 依据 / 待确认 / 相关主题。 */
+export const TOPIC_PAGE_SECTIONS = ["## 结论", "## 依据", "## 待确认", "## 相关主题"] as const;
+
+/**
+ * 主题页结构校验（P1-2）：只查必备小节是否齐全，不判断内容质量、
+ * 不改正文、不阻断保存。缺失项直接进体检报告，修复走 propose_edit。
+ */
+export function topicPageSchemaReasons(input: LintDocInput): string[] {
+  if (input.docKind !== "synthesis") return [];
+  const missing = TOPIC_PAGE_SECTIONS.filter((heading) => !input.content.includes(heading));
+  if (missing.length === 0) return [];
+  return [`主题页缺少必备小节：${missing.join(" / ")}（约定见主题页写作规范）`];
 }
 
 /* ---------------------- A2 新增规则：幽灵双链 / 空壳主题 / 重复主题 ---------------------- */
@@ -365,6 +401,26 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         title: input.title,
         ownerId: input.ownerId,
         reasons: empty,
+      });
+    }
+    const indexManual = indexManualReasons(input);
+    if (indexManual.length > 0) {
+      issues.push({
+        kind: "index_manual",
+        docId: input.id,
+        title: input.title,
+        ownerId: input.ownerId,
+        reasons: indexManual,
+      });
+    }
+    const schema = topicPageSchemaReasons(input);
+    if (schema.length > 0) {
+      issues.push({
+        kind: "page_schema",
+        docId: input.id,
+        title: input.title,
+        ownerId: input.ownerId,
+        reasons: schema,
       });
     }
   }

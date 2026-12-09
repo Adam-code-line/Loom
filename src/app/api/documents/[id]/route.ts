@@ -12,6 +12,7 @@ import {
 } from "@/lib/context/semantics";
 import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
+import { ensureIndexPage } from "@/lib/wiki/ensure-index";
 
 /**
  * /api/documents/[id]
@@ -194,6 +195,15 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     // 正文变了 → 双链派生表重算（P3）。**用库里合并后的 content**（PATCH 可能
     // 只带部分字段，标题改名会改变链接解析结果）。
     await syncDocumentLinks(id, current.ownerId, row.content);
+    // 索引页跟着主题页走（P1-1）：标题/正文/转正/类型变化都可能改变目录。
+    const touchesWiki =
+      typeof body?.title === "string" ||
+      typeof body?.content === "string" ||
+      typeof body?.inbox === "boolean" ||
+      typeof body?.docKind === "string";
+    if (touchesWiki && (row.docKind === "synthesis" || current.docKind === "synthesis")) {
+      await ensureIndexPage(row.ownerId);
+    }
     // 活动流（§5.2 写入点）：接收者改了正文 → 通知 owner。owner 自己编辑
     // 不发（target === actor 跳过）；标题等元信息变更不进活动流（太碎）。
     if (typeof body?.content === "string" && body.content !== current.content) {
@@ -221,7 +231,13 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
 export const DELETE = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
+  const current = await prisma.document.findFirst({
+    where: { id, ownerId: user.id },
+    select: { docKind: true },
+  });
   const result = await prisma.document.deleteMany({ where: { id, ownerId: user.id } });
   if (result.count === 0) return jsonError(`文档不存在：${id}`, 404);
+  // 删掉主题页 → 索引目录同步移除该条（P1-1）。
+  if (current?.docKind === "synthesis") await ensureIndexPage(user.id);
   return Response.json({ ok: true });
 });

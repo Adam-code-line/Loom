@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
  * 分类门户页的正身与右栏（docs/Wiki主界面重构方案.md §6.5）。
  *
  * 一个分类一张完整落地页：头部统计 + 状态筛选 + 主题墙；
- * 右栏给同空间其它分类与本分类更新流，左栏由 WikiShell 常驻。
+ * 右栏给同空间其它分类与本分类更新流，左栏由 KnowledgeShell 常驻。
  */
 export function WikiCategoryPortal({
   category,

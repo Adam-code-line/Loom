@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -37,12 +37,17 @@ export function KnowledgeShell({
           "mx-auto w-full max-w-[1440px] px-4 print:max-w-none print:px-0 print:pb-0",
           fill ? "flex min-h-0 flex-1 flex-col pb-0 pt-3" : "pb-12 pt-4",
         )}
+        style={
+          {
+            "--knowledge-sticky-top": spaceTabs ? "122px" : fill ? "69px" : "73px",
+          } as CSSProperties
+        }
       >
         <div
           className={cn(
             "gap-6 print:block",
             fill
-              ? "flex min-h-0 flex-1"
+              ? "flex min-h-0 flex-1 flex-col xl:flex-row"
               : rail
                 ? "grid lg:grid-cols-[minmax(0,1fr)_288px] xl:grid-cols-[208px_minmax(0,1fr)_288px]"
                 : "grid xl:grid-cols-[208px_minmax(0,1fr)]",

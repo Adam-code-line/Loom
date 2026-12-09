@@ -427,9 +427,6 @@ export default async function DocsPage({
                   <span>{drafts.length} 份草稿</span>
                 </>
               ) : null}
-              <Link href="/docs/wiki" className="ml-auto hover:text-foreground">
-                ← 知识库
-              </Link>
             </div>
 
             {/* 编译知识快捷筛选 + 网格/列表切换。行常驻：没编过知识时 chips 自隐藏；

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  */
 export function KnowledgeRail({ children }: { children: ReactNode }) {
   return (
-    <aside className="min-w-0 self-start print:hidden lg:sticky lg:top-[122px] lg:flex lg:max-h-[calc(100dvh-122px)] lg:flex-col">
+    <aside className="min-w-0 self-start print:hidden lg:sticky lg:top-[var(--knowledge-sticky-top,122px)] lg:flex lg:max-h-[calc(100dvh_-_var(--knowledge-sticky-top,122px))] lg:flex-col">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
         {children}
       </div>

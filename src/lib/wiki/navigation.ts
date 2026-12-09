@@ -79,6 +79,25 @@ export function buildSpaces(categories: TopicCategory[]): WikiSpace[] {
   return spaces;
 }
 
+/**
+ * 空间选择器的选项：只含真实根目录空间。
+ *
+ * 「全部主题」是导航条目、「未归类」是折叠分组，都不再作为空间出现。
+ * `buildSpaces` 仍保留「全部 / 其他」以兼容旧 URL 与既有测试；
+ * 侧栏与面包屑改用本函数，避免把虚拟项摆进选择器。
+ */
+export function buildSpaceOptions(categories: TopicCategory[]): WikiSpace[] {
+  return categories
+    .filter((category) => category.key.startsWith("folder:"))
+    .map((category) => ({ key: category.key, name: category.name, topicCount: category.docCount }))
+    .sort((a, b) => b.topicCount - a.topicCount || a.name.localeCompare(b.name, "zh"));
+}
+
+/** 空间 key → 可读名称；未知空间（含「全部 / 其他」）返回 undefined。 */
+export function spaceLabel(categories: TopicCategory[], spaceKey: string): string | undefined {
+  return buildSpaceOptions(categories).find((space) => space.key === spaceKey)?.name;
+}
+
 /** 空间内的分类（「全部」= 全部分类）。 */
 export function categoriesForSpace(
   categories: TopicCategory[],

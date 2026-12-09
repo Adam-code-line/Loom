@@ -3,25 +3,26 @@ import { redirect } from "next/navigation";
 import { Clock } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
+import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { AppHeader } from "@/components/layout/AppHeader";
+import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
-import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import { formatRelativeTime } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
 import {
   ALL_SPACE_KEY,
   buildRecentUpdates,
-  buildSpaces,
+  buildSpaceOptions,
   categoriesForSpace,
   parseWikiQuery,
   pickCommonPages,
+  spaceLabel,
   topicsForSpace,
 } from "@/lib/wiki/navigation";
 import { loadTopicIndex } from "@/lib/wiki/load";
@@ -49,7 +50,8 @@ export default async function WikiUpdatesPage({
   const bundle = await loadTopicIndex(user.id);
   const index = bundle.index;
   const query = parseWikiQuery(params, index.categories);
-  const spaces = buildSpaces(index.categories);
+  const spaceOptions = buildSpaceOptions(index.categories);
+  const currentSpace = spaceLabel(index.categories, query.space);
   const categories = categoriesForSpace(index.categories, query.space);
   const spaceTopics = topicsForSpace(index.topics, index.categories, query.space);
   const activeCategory = query.category
@@ -65,14 +67,15 @@ export default async function WikiUpdatesPage({
 
   return (
     <AppShell>
-      <AppHeader
-        title="知识库"
-        titleExtra={
-          <span className="shrink-0 text-xs text-muted-foreground">
-            最近更改 · {updates.length} 条
-          </span>
+      <KnowledgeChrome
+        breadcrumb={[
+          { label: "知识库", href: "/docs/wiki" },
+          ...(currentSpace ? [{ label: currentSpace }] : []),
+          { label: "最近更改" },
+        ]}
+        meta={
+          <span className="shrink-0 text-xs text-muted-foreground">{updates.length} 条</span>
         }
-        maxWidth="max-w-[1440px]"
         actions={
           <>
             <WikiImportButton />
@@ -82,9 +85,15 @@ export default async function WikiUpdatesPage({
         }
       />
       <KnowledgeShell
-        spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={query.space} />}
         sidebar={
           <KnowledgeSidebar
+            header={
+              <SpaceSwitcher
+                spaces={spaceOptions}
+                activeSpace={query.space}
+                totalTopics={index.stats.topicCount}
+              />
+            }
             space={query.space}
             view="updates"
             categories={categories}

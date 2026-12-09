@@ -1,19 +1,19 @@
 import { notFound, redirect } from "next/navigation";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
+import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { AppHeader } from "@/components/layout/AppHeader";
+import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiCategoryPortal, WikiCategoryRail } from "@/components/wiki/WikiCategoryPortal";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
-import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import { sessionUser } from "@/lib/session";
 import {
   buildRecentUpdates,
-  buildSpaces,
+  buildSpaceOptions,
   categoriesForSpace,
   categoryHref,
   pickCommonPages,
@@ -56,7 +56,8 @@ export default async function WikiCategoryPage({
   if (!category) notFound();
 
   const space = spaceKeyForCategory(category.key);
-  const spaces = buildSpaces(index.categories);
+  const spaceOptions = buildSpaceOptions(index.categories);
+  const currentSpace = spaceOptions.find((item) => item.key === space)?.name;
   const spaceCategories = categoriesForSpace(index.categories, space);
   const spaceTopics = topicsForSpace(index.topics, index.categories, space);
   const categoryTopics = spaceTopics.filter((card) => card.categoryKey === category.key);
@@ -85,14 +86,17 @@ export default async function WikiCategoryPage({
 
   return (
     <AppShell>
-      <AppHeader
-        title="知识库"
-        titleExtra={
+      <KnowledgeChrome
+        breadcrumb={[
+          { label: "知识库", href: "/docs/wiki" },
+          ...(currentSpace ? [{ label: currentSpace }] : []),
+          { label: category.name },
+        ]}
+        meta={
           <span className="shrink-0 text-xs text-muted-foreground">
-            {category.name} · {categoryTopics.length} 个主题
+            {categoryTopics.length} 个主题
           </span>
         }
-        maxWidth="max-w-[1440px]"
         actions={
           <>
             <WikiImportButton />
@@ -103,9 +107,15 @@ export default async function WikiCategoryPage({
         }
       />
       <KnowledgeShell
-        spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={space} />}
         sidebar={
           <KnowledgeSidebar
+            header={
+              <SpaceSwitcher
+                spaces={spaceOptions}
+                activeSpace={space}
+                totalTopics={index.stats.topicCount}
+              />
+            }
             space={space}
             view="topics"
             categories={spaceCategories}

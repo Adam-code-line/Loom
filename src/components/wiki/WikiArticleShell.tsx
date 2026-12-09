@@ -2,21 +2,22 @@ import type { ReactNode } from "react";
 
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
+import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
 import type { WikiCatalogPage } from "@/components/wiki/types";
 import type { WikiSpace } from "@/lib/wiki/navigation";
 import type { TopicCard, TopicCategory } from "@/lib/wiki/topics";
 
 /**
- * 文章阅读页的 Wiki 壳（docs/Wiki主界面重构方案.md §6.6）。
+ * 文章阅读页的 Wiki 壳（过渡形态）。
  *
- * 只加「空间 Tab + 常驻左栏」，**不加右栏**——编辑器自身已有评论旁注栏，
- * 同一侧叠两套右栏会把正文挤没。页面工具（来源、相关文档、反链）
- * 继续放在正文之后。note 文档不套这一层。
+ * 只加「常驻左栏」，**不加右栏**——编辑器自身已有评论旁注栏，
+ * 同一侧叠两套右栏会把正文挤没。空间不再占顶部 Tab，改为左栏顶部选择器。
+ * 下一步（阅读镜头）会把这层换成「目录 / 同空间」的阅读左栏。
  */
 export function WikiArticleShell({
   spaces,
   activeSpace,
+  totalTopics,
   categories,
   activeCategory,
   commonPages,
@@ -27,6 +28,7 @@ export function WikiArticleShell({
 }: {
   spaces: WikiSpace[];
   activeSpace: string;
+  totalTopics: number;
   categories: TopicCategory[];
   activeCategory?: string;
   commonPages: TopicCard[];
@@ -37,9 +39,15 @@ export function WikiArticleShell({
 }) {
   return (
     <KnowledgeShell
-      spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={activeSpace} />}
       sidebar={
         <KnowledgeSidebar
+          header={
+            <SpaceSwitcher
+              spaces={spaces}
+              activeSpace={activeSpace}
+              totalTopics={totalTopics}
+            />
+          }
           space={activeSpace}
           view="home"
           categories={categories}
@@ -51,7 +59,7 @@ export function WikiArticleShell({
         />
       }
     >
-      <div className="min-w-0 [--doc-rail-top:106px] [--doc-sticky-top:106px]">{children}</div>
+      <div className="min-w-0 [--doc-rail-top:73px] [--doc-sticky-top:73px]">{children}</div>
     </KnowledgeShell>
   );
 }

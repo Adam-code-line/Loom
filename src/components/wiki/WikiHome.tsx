@@ -3,6 +3,7 @@ import { ArrowRight, FileText, Sparkles } from "lucide-react";
 
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
+import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
 import { DedupBriefButton } from "@/components/tasks/DedupBriefButton";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TopicWall } from "@/components/wiki/TopicWall";
@@ -14,12 +15,11 @@ import {
   WikiRecentUpdates,
 } from "@/components/wiki/WikiHomeSections";
 import { WikiRail } from "@/components/wiki/WikiRail";
-import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import type { WikiBriefView, WikiCatalogPage } from "@/components/wiki/types";
 import { formatRelativeTime } from "@/lib/format";
 import {
   buildRecentUpdates,
-  buildSpaces,
+  buildSpaceOptions,
   categoriesForSpace,
   countTopicsByStatus,
   groupCategoryPortals,
@@ -33,7 +33,7 @@ import type { TopicCard, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
 /**
  * Wiki 首页主体（docs/Wiki主界面重构方案.md §6）。
  *
- * 空间 Tab + 常驻左栏 + 中栏门户（精选主题 / 分类门户 / 最近更新）
+ * 空间选择器 + 常驻左栏 + 中栏门户（精选主题 / 分类门户 / 最近更新）
  * + 右栏（概况 / 更新流 / 待处理 / 维护）。
  * `?cat=` 旧链接退化为「单分类聚焦」；`?view=all` 展示当前空间全部主题墙。
  * 所有数字来自 RSC 传入的 TopicIndex，组件只做纯派生。
@@ -52,7 +52,7 @@ export function WikiHome({
   indexPages?: WikiCatalogPage[];
 }) {
   const { stats } = index;
-  const spaces = buildSpaces(index.categories);
+  const spaceOptions = buildSpaceOptions(index.categories);
   const space = query.space;
   const categories = categoriesForSpace(index.categories, space);
   const spaceTopics = topicsForSpace(index.topics, index.categories, space);
@@ -83,9 +83,15 @@ export function WikiHome({
     <>
       <TaskAutoRefresh active={brief.state === "active"} />
       <KnowledgeShell
-        spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={space} />}
         sidebar={
           <KnowledgeSidebar
+            header={
+              <SpaceSwitcher
+                spaces={spaceOptions}
+                activeSpace={space}
+                totalTopics={stats.topicCount}
+              />
+            }
             space={space}
             view={activeCategory || query.view === "all" ? "topics" : "home"}
             categories={categories}

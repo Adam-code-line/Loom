@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
-import { AppHeader } from "@/components/layout/AppHeader";
+import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { AppShell } from "@/components/layout/AppShell";
 import { DocAgentActions } from "@/components/docs/DocAgentActions";
 import { DocEditor } from "@/components/docs/DocEditor";
@@ -25,7 +25,7 @@ import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
 import {
   ALL_SPACE_KEY,
-  buildSpaces,
+  buildSpaceOptions,
   categoriesForSpace,
   pickCommonPages,
   spaceKeyForCategory,
@@ -165,8 +165,9 @@ export default async function DocPage({
         const space = card ? spaceKeyForCategory(card.categoryKey) : ALL_SPACE_KEY;
         return {
           index: topicIndex,
-          spaces: buildSpaces(topicIndex.categories),
+          spaces: buildSpaceOptions(topicIndex.categories),
           space,
+          spaceName: buildSpaceOptions(topicIndex.categories).find((item) => item.key === space)?.name,
           categories: categoriesForSpace(topicIndex.categories, space),
           commonPages: pickCommonPages(
             topicsForSpace(topicIndex.topics, topicIndex.categories, space),
@@ -249,11 +250,15 @@ export default async function DocPage({
 
   return (
     <AppShell>
-      <AppHeader
-        back={{ href: "/docs/wiki", title: "回到知识库" }}
-        title="文档"
-        maxWidth={wiki ? "max-w-[1440px]" : "max-w-6xl"}
-        titleExtra={
+      <KnowledgeChrome
+        breadcrumb={[
+          { label: "知识库", href: "/docs/wiki" },
+          wiki?.spaceName
+            ? { label: wiki.spaceName }
+            : { label: doc.inbox ? "草稿" : "全部文档", href: doc.inbox ? undefined : "/docs/all" },
+          { label: doc.title },
+        ]}
+        meta={
           <>
             {doc.inbox ? (
               <span className="shrink-0 rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs text-muted-foreground">
@@ -261,14 +266,6 @@ export default async function DocPage({
               </span>
             ) : null}
             {doc.pinned ? <span className="shrink-0 text-3xs text-brand">置顶</span> : null}
-            {row.docKind === "synthesis" && !doc.inbox ? (
-              <Link
-                href="/docs/wiki"
-                className="shrink-0 text-3xs text-brand transition hover:underline"
-              >
-                知识库
-              </Link>
-            ) : null}
           </>
         }
         actions={
@@ -311,6 +308,7 @@ export default async function DocPage({
         <WikiArticleShell
           spaces={wiki.spaces}
           activeSpace={wiki.space}
+          totalTopics={wiki.index.stats.topicCount}
           categories={wiki.categories}
           activeCategory={wiki.activeCategory}
           commonPages={wiki.commonPages}

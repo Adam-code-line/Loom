@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { Search } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
-import { AppHeader } from "@/components/layout/AppHeader";
+import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
@@ -15,7 +15,7 @@ import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { BRIEF_TITLE_PREFIX, isBriefPayload } from "@/lib/agent/brief";
 import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
 import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
-import { parseWikiQuery } from "@/lib/wiki/navigation";
+import { parseWikiQuery, spaceLabel } from "@/lib/wiki/navigation";
 import { loadTopicIndex } from "@/lib/wiki/load";
 
 /**
@@ -121,13 +121,21 @@ export default async function WikiPage({
     ).length;
 
   const query = parseWikiQuery(params, index.categories);
+  const currentSpace = spaceLabel(index.categories, query.space);
+  const currentCategory = query.category
+    ? index.categories.find((category) => category.key === query.category)?.name
+    : undefined;
+  const breadcrumb = [
+    { label: "知识库", href: "/docs/wiki" },
+    ...(currentSpace ? [{ label: currentSpace }] : []),
+    ...(currentCategory ? [{ label: currentCategory }] : []),
+  ];
 
   return (
     <AppShell>
-      <AppHeader
-        title="知识库"
-        maxWidth="max-w-[1440px]"
-        titleExtra={
+      <KnowledgeChrome
+        breadcrumb={breadcrumb}
+        meta={
           <span className="shrink-0 text-xs text-muted-foreground">
             {index.stats.topicCount} 个主题
           </span>

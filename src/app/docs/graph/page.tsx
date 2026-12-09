@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
+import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiGraph } from "@/components/wiki/WikiGraph";
 import { sessionUser } from "@/lib/session";
@@ -29,10 +29,8 @@ export default async function WikiGraphPage() {
   }
   return (
     <AppShell>
-      <AppHeader
-        title="知识库"
-        titleExtra={<span className="shrink-0 text-xs text-muted-foreground">图谱</span>}
-        maxWidth="max-w-[1440px]"
+      <KnowledgeChrome
+        breadcrumb={[{ label: "知识库", href: "/docs/wiki" }, { label: "图谱" }]}
         actions={<ActivityBell />}
       />
       <KnowledgeShell fill sidebar={<KnowledgeSidebar view="graph" />}>

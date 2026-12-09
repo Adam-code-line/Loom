@@ -66,13 +66,16 @@ const docsPageSrc = readFileSync("src/app/docs/all/page.tsx", "utf8");
 const docPageSrc = readFileSync("src/app/docs/[id]/page.tsx", "utf8");
 const settingsSrc = readFileSync("src/app/settings/page.tsx", "utf8");
 check(
-  "三个 app 页收编（不再手写 header 壳），对话页留自己的形态",
-  docsPageSrc.includes("<AppHeader") && docPageSrc.includes("<AppHeader") && settingsSrc.includes("<AppHeader") && !readFileSync("src/components/chat/ChatPanel.tsx", "utf8").includes("<AppHeader"),
+  "知识区页面收编到统一顶栏（KnowledgeChrome），设置页仍用 AppHeader，对话页留自己的形态",
+  docsPageSrc.includes("<KnowledgeChrome") &&
+    docPageSrc.includes("<KnowledgeChrome") &&
+    settingsSrc.includes("<AppHeader") &&
+    !readFileSync("src/components/chat/ChatPanel.tsx", "utf8").includes("<AppHeader"),
 );
 check(
-  "设置页返回走历史回退（无唯一父级，从任意页经用户菜单进入；外链直落回落兜底路由），文档两处父级明确仍用固定 Link",
+  "设置页返回走历史回退（无唯一父级，从任意页经用户菜单进入；外链直落回落兜底路由），阅读页面包屑固定回知识库",
   settingsSrc.includes("history: true") &&
     readFileSync("src/components/layout/BackButton.tsx", "utf8").includes("router.back()") &&
-    docPageSrc.includes('back={{ href: "/docs/wiki"') &&
+    docPageSrc.includes('{ label: "知识库", href: "/docs/wiki" }') &&
     !headerSrc.includes("router.back()"),
 );

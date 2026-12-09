@@ -3,24 +3,22 @@ import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * 知识区统一外壳（知识库 / 全部文档 / 图谱共用）。
+ * 知识区统一外壳（知识库 / 全部文档共用）。
  *
  * 统一容器宽度（1440）、左右栏宽度（208 / 288）与断点：
  * - ≥1280px：左导航常驻；有右栏时三栏，无右栏时两栏；
  * - 1024–1279px：左导航收进侧栏自带的折叠导航，右栏保留；
  * - <1024px：单栏，折叠导航在内容之上。
  *
- * `fill` 变体给图谱：不出现整页滚动，中栏撑满视口剩余高度。
+ * 空间不再占顶部一整行 Tab：顶栏由 `KnowledgeChrome` 提供，外壳只从
+ * 顶栏下方开始排版，吸顶位置因此固定（不再随 Tab 有无变化）。
  */
 export function KnowledgeShell({
-  spaceTabs,
   sidebar,
   rail,
   fill = false,
   children,
 }: {
-  /** 空间 Tab；只有知识库语境传，全部文档 / 图谱不传。 */
-  spaceTabs?: ReactNode;
   /** 左侧知识导航（含 <1280px 的折叠导航）。 */
   sidebar: ReactNode;
   /** 右侧信息栏；图谱与文章页不传。 */
@@ -31,7 +29,6 @@ export function KnowledgeShell({
 }) {
   return (
     <>
-      {spaceTabs}
       <main
         className={cn(
           "mx-auto w-full max-w-[1440px] px-4 print:max-w-none print:px-0 print:pb-0",
@@ -39,7 +36,7 @@ export function KnowledgeShell({
         )}
         style={
           {
-            "--knowledge-sticky-top": spaceTabs ? "122px" : fill ? "69px" : "73px",
+            "--knowledge-sticky-top": fill ? "69px" : "73px",
           } as CSSProperties
         }
       >

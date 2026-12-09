@@ -9,6 +9,7 @@ import { DocRowActions } from "@/components/docs/DocRowActions";
 import { DocViewToggle } from "@/components/docs/DocViewToggle";
 import { DocsRail } from "@/components/docs/DocsRail";
 import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
+import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { prisma } from "@/lib/db";
@@ -16,7 +17,6 @@ import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
 import { DOC_KINDS } from "@/lib/context/semantics";
 import { sessionUser } from "@/lib/session";
 import { ActivityBell } from "@/components/docs/ActivityBell";
-import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
@@ -295,10 +295,9 @@ export default async function DocsPage({
 
   return (
     <AppShell>
-      <AppHeader
-        title="知识库"
-        maxWidth="max-w-[1440px]"
-        titleExtra={<span className="shrink-0 text-xs text-muted-foreground">全部文档 · {formalTotal} 份</span>}
+      <KnowledgeChrome
+        breadcrumb={[{ label: "知识库", href: "/docs/wiki" }, { label: "全部文档" }]}
+        meta={<span className="shrink-0 text-xs text-muted-foreground">{formalTotal} 份</span>}
         actions={
           <>
             {/* 搜索用原生 GET 表单：回车即提交，URL 可分享、可后退，不需要客户端状态。

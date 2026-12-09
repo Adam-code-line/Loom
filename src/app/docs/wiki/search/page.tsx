@@ -4,27 +4,28 @@ import type { ReactNode } from "react";
 import { FileSearch, Search } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
+import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { AppHeader } from "@/components/layout/AppHeader";
+import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
-import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import { prisma } from "@/lib/db";
 import { searchDocumentIds } from "@/lib/documents/search";
 import { formatRelativeTime } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
 import {
   buildRecentUpdates,
-  buildSpaces,
+  buildSpaceOptions,
   categoriesForSpace,
   categoryHref,
   parseWikiQuery,
   pickCommonPages,
+  spaceLabel,
   topicsForSpace,
 } from "@/lib/wiki/navigation";
 import { loadTopicIndex } from "@/lib/wiki/load";
@@ -54,7 +55,8 @@ export default async function WikiSearchPage({
   const bundle = await loadTopicIndex(user.id);
   const index = bundle.index;
   const query = parseWikiQuery(params, index.categories);
-  const spaces = buildSpaces(index.categories);
+  const spaceOptions = buildSpaceOptions(index.categories);
+  const currentSpace = spaceLabel(index.categories, query.space);
   const spaceCategories = categoriesForSpace(index.categories, query.space);
   const spaceTopics = topicsForSpace(index.topics, index.categories, query.space);
   const spaceKeys = new Set(spaceCategories.map((category) => category.key));
@@ -110,14 +112,17 @@ export default async function WikiSearchPage({
 
   return (
     <AppShell>
-      <AppHeader
-        title="知识库"
-        titleExtra={
+      <KnowledgeChrome
+        breadcrumb={[
+          { label: "知识库", href: "/docs/wiki" },
+          ...(currentSpace ? [{ label: currentSpace }] : []),
+          { label: "搜索" },
+        ]}
+        meta={
           <span className="shrink-0 text-xs text-muted-foreground">
-            搜索{q ? ` · ${totalResults} 个结果` : ""}
+            {q ? `${totalResults} 个结果` : "搜索主题与文档"}
           </span>
         }
-        maxWidth="max-w-[1440px]"
         actions={
           <>
             <form action="/docs/wiki/search" className="relative">
@@ -136,9 +141,15 @@ export default async function WikiSearchPage({
         }
       />
       <KnowledgeShell
-        spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={query.space} />}
         sidebar={
           <KnowledgeSidebar
+            header={
+              <SpaceSwitcher
+                spaces={spaceOptions}
+                activeSpace={query.space}
+                totalTopics={index.stats.topicCount}
+              />
+            }
             space={query.space}
             view="search"
             categories={spaceCategories}

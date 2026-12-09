@@ -33,6 +33,7 @@ export type KnowledgeView = "home" | "topics" | "docs" | "graph" | "search" | "u
  * ≥1280px 常驻吸顶；更窄时收进「浏览导航」折叠条。
  */
 export function KnowledgeSidebar({
+  header,
   space,
   view,
   categories,
@@ -45,6 +46,8 @@ export function KnowledgeSidebar({
   pendingCount = 0,
   unfiledCount = 0,
 }: {
+  /** 左栏顶部的上下文控件（知识库传空间选择器）。 */
+  header?: ReactNode;
   /** 当前知识空间；全部文档 / 图谱可不传。 */
   space?: string;
   view: KnowledgeView;
@@ -67,6 +70,7 @@ export function KnowledgeSidebar({
           aria-label="知识区导航"
           className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-6 pr-1 [scrollbar-gutter:stable]"
         >
+          {header ? <div>{header}</div> : null}
           <SidebarGroup title="探索" icon={<Compass className="size-3.5" />}>
             <SidebarLink
               href={wikiHref({ space })}
@@ -219,6 +223,7 @@ export function KnowledgeSidebar({
           </span>
         </summary>
         <div className="space-y-2.5 border-t border-foreground/[0.08] px-3 py-2.5">
+          {header ? <div>{header}</div> : null}
           <div className="flex flex-wrap gap-1.5">
             <MobileLink href={wikiHref({ space })} label="首页" active={view === "home"} />
             <MobileLink

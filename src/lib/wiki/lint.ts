@@ -22,10 +22,12 @@ export { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD };
  *   5. **空壳主题页**：synthesis 页来源 ≤ 1 篇，大概率是空泛转述；
  *   6. **重复主题页**：标题近似（Dice ≥ 0.75）且（有向量时）向量 ≥ 0.9。
  *
- * P0 增两条（Wiki 知识库能力补强方案）：
+ * P0/P1 增四条（Wiki 知识库能力补强方案）：
  *   7. **缺失互链**：共享标签/向量近邻但正文没有 [[对方]]，修复走 propose_links；
  *   8. **疑似矛盾**：共享标签的两篇文档里出现数值/极性/反义相反的说法，
- *      复用摄入侧同一个 detectConflict 判据（只报告，不裁决）。
+ *      复用摄入侧同一个 detectConflict 判据（只报告，不裁决）；
+ *   9. **索引页人工编辑**：derivedHash 与内容哈希不一致，自动维护已暂停；
+ *  10. **主题页结构缺失**：结论/依据/待确认/相关主题小节不齐。
  *
  * 只诊断、不开药：本模块不写任何数据（调用方是 wiki-lint 脚本与 Agent
  * runner 的预计算；修复一律走 propose_* / 人签收）。
@@ -354,7 +356,7 @@ export function findConflictSuspects(inputs: readonly LintDocInput[]): ConflictS
   return out;
 }
 
-/** 全量体检：八张清单一次算完，不碰库。 */
+/** 全量体检：十张清单一次算完，不碰库。 */
 export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string>): LintReport {
   const issues: LintIssue[] = [];
   for (const input of inputs) {

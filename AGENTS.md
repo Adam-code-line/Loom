@@ -770,7 +770,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 | `docs/智库理念与LLM-Wiki融合.md` | **三条产品理念的权威出处 + LLM Wiki 方向**（前置编译/长效沉淀/动态迭代/零检索查询，与现有 RAG 互补：RAG 管长尾、Wiki 管高频，§五 五操作与 Loom 对位、§七 落地路径、§八 已拍板决策）。做 AI 整理归档/主题页/文档相关联功能前必读 |
 | `docs/智库实施方案.md` | **智库能力层 P0–P3（已实施）**：主题页/索引页 docKind、QUERY 三级注入、`wiki_upsert` 整理进 Inbox、SAVE 段落去重并入、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱。动 `src/lib/wiki/*`、source 块、docKind 前必读 |
 | `docs/智库可感知方案.md` | **感知层四阶段（已实施）**：模板卡/状态行/演示种子、知识图谱 2D/3D、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入。动 `/docs/graph`、整理状态帧、导入管线前必读 |
-| `docs/Wiki知识库能力补强方案.md` | **Wiki 能力补强（评审稿，未实施 2026-12-09）**：现状盘点 INGEST/QUERY/LINT 与三层 Schema、12 条差距（矛盾检测缺失、索引页空转、摄入归并无约束、编译页只注入片段等）、P0–P3 改进方案与开源参考（LLM Wiki / Mem0 / Graphiti / Foam / small-to-big）。动 `src/lib/wiki/*`、`context-pack*`、`lint` 相关链路前必读 |
+| `docs/Wiki知识库能力补强方案.md` | **Wiki 能力补强（已实施 2026-12-09）**：P0 摄入归并/矛盾标记/缺失互链/疑似矛盾，P1 索引页自动维护与人改冻结、主题页结构校验，P2 编译页整页注入与规模导航，P3 自动体检开关与高频引用信号。动 `src/lib/wiki/*`、`context-pack*`、`lint`/`signals` 相关链路前必读 |
 | `docs/主题视图与分层知识图谱方案.md` | **wiki 可视化（P0–P2 已实施 2026-12-07）**：`/docs/wiki` 统一主题页（今日上下文从工作台迁入、重要主题、分类导航、主题卡/待编译红链/未归档/派生目录）+ 知识图谱改"主题外层 + 文档内层"（默认主题概览、文档弱化、文档间边默认隐藏）。动 `/docs` 视图、`/today` 简报块、`/api/wiki/graph`、`src/lib/wiki/{topics,topic-graph,load}.ts`、`src/lib/agent/clusters.ts` 前必读 |
 | `docs/知识视图布局优化方案.md` | **布局体验优化（L0–L4 已实施 2026-12-07）**：Wiki 首页三栏 + 瓦片矩阵 + 未归档折叠；文档列表按天分组网格/列表双视图 + 右栏；文档详情元信息前置信息带（因编辑器已有右侧旁注栏，未再加第三栏）；动效与降级规范。动 `WikiHome.tsx`、`DocCardGrid.tsx`、`/docs/[id]` 排版前必读；§十三 是实施记录与偏差 |
 | `docs/Agent编排方案.md` | **阶段六方案（A0–A4 已实施 2026-12-03）**：Agent 任务（指令）/ 提案 / 签收三层；`AgentTask`+`AgentProposal` 数据模型、worker 运行时、KB 工具面、四类任务（收件箱整理/体检/简报/主题页编译）、调度与预算、开源参考。**Agent 永不直接改定稿文档，只产提案**；§十三有 A0–A4 实施记录、验收数据与偏差清单 |

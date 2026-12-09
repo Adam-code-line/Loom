@@ -24,7 +24,8 @@ export type SignalKind =
   | "inbox_backlog"
   | "proposal_backlog"
   | "stale_topic"
-  | "unread_comments";
+  | "unread_comments"
+  | "hot_topic";
 
 /** 信号可直接下发的任务模板（与 SuggestionBar 的按钮口径一致）。 */
 export type SignalAction = "inbox_triage" | "wiki_compile";
@@ -43,6 +44,8 @@ export interface SignalSnapshot {
   pendingProposals: number;
   unreadComments: number;
   staleTopics: number;
+  /** 近 30 天反复被引用、但还没有主题页覆盖的标签数（P3-2）。 */
+  hotTopics?: number;
   lastLintAt: Date | null;
 }
 
@@ -73,6 +76,14 @@ export function deriveSignals(snapshot: SignalSnapshot): AgentSignal[] {
       action: "wiki_compile",
     });
   }
+  if ((snapshot.hotTopics ?? 0) > 0) {
+    signals.push({
+      kind: "hot_topic",
+      label: `${snapshot.hotTopics} 个高频主题还没有主题页`,
+      hint: "近 30 天被反复引用——整理成主题页后，回答不用每次从片段里重新拼",
+      action: "wiki_compile",
+    });
+  }
   if (snapshot.unreadComments > 0) {
     signals.push({
       kind: "unread_comments",
@@ -85,6 +96,71 @@ export function deriveSignals(snapshot: SignalSnapshot): AgentSignal[] {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/* ── P3-2：命中驱动的编译建议（纯函数，verify 直测） ───────────────── */
+
+/** 同一主题近 30 天被引用多少次才建议编译。 */
+export const HOT_TOPIC_MIN_HITS = 3;
+/** 统计窗口（天）。 */
+export const HOT_TOPIC_WINDOW_DAYS = 30;
+
+export interface HotTopicCandidate {
+  tag: string;
+  hits: number;
+  docIds: string[];
+}
+
+function normalizeTag(tag: string): string {
+  return tag.trim().toLowerCase();
+}
+
+/** 从助手消息正文里数 source 块声明的 docId（只认 `"docId":"..."`）。 */
+export function countSourceHits(contents: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const content of contents) {
+    if (!content.includes("source")) continue;
+    const re = /"docId"\s*:\s*"([A-Za-z0-9_-]{4,64})"/g;
+    for (const match of content.matchAll(re)) {
+      counts.set(match[1], (counts.get(match[1]) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/**
+ * 高频且未被主题页覆盖的标签。
+ *
+ * 只做"提示"：按标签聚合命中次数，排除已有正式主题页覆盖的标签
+ * （coveredTags = 所有 synthesis 页的人工 ∪ AI 标签），达阈值才列出。
+ */
+export function hotUncoveredTopics(
+  docs: ReadonlyArray<{ id: string; tags: string[] }>,
+  hitCounts: ReadonlyMap<string, number>,
+  coveredTags: ReadonlySet<string>,
+  minHits: number = HOT_TOPIC_MIN_HITS,
+): HotTopicCandidate[] {
+  const tagHits = new Map<string, number>();
+  const tagDocs = new Map<string, Set<string>>();
+  const covered = new Set([...coveredTags].map(normalizeTag));
+
+  for (const doc of docs) {
+    const hits = hitCounts.get(doc.id) ?? 0;
+    if (hits <= 0) continue;
+    for (const raw of new Set(doc.tags)) {
+      const tag = normalizeTag(raw);
+      if (!tag || covered.has(tag)) continue;
+      tagHits.set(tag, (tagHits.get(tag) ?? 0) + hits);
+      const ids = tagDocs.get(tag) ?? new Set<string>();
+      ids.add(doc.id);
+      tagDocs.set(tag, ids);
+    }
+  }
+
+  return [...tagHits.entries()]
+    .filter(([, hits]) => hits >= minHits)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh"))
+    .map(([tag, hits]) => ({ tag, hits, docIds: [...(tagDocs.get(tag) ?? [])] }));
+}
 
 /**
  * 读取一次信号快照（4 次查询，全部确定性；页面并行调用）。
@@ -150,13 +226,65 @@ export async function loadAgentSignals(ownerId: string): Promise<SignalSnapshot>
     return seen !== undefined && comment.createdAt.getTime() > seen;
   }).length;
 
+  const hotTopics = await loadHotTopicCount(ownerId, vis);
+
   return {
     inboxCount,
     pendingProposals,
     unreadComments,
     staleTopics,
+    hotTopics,
     lastLintAt: lastLint?.createdAt ?? null,
   };
+}
+
+/**
+ * 近 30 天 source 块声明的高频文档 → 标签 → 未被主题页覆盖的簇数。
+ * 限量（300 条消息 / 100 篇文档），不新建统计表——这是"提示"，不是精确报表。
+ */
+async function loadHotTopicCount(
+  ownerId: string,
+  vis: Awaited<ReturnType<typeof loadVisibility>>,
+): Promise<number> {
+  const since = new Date(Date.now() - HOT_TOPIC_WINDOW_DAYS * DAY_MS);
+  const messages = await prisma.message.findMany({
+    where: {
+      role: "assistant",
+      createdAt: { gte: since },
+      content: { contains: "source" },
+      conversation: { ownerId },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 300,
+    select: { content: true },
+  });
+  const hits = countSourceHits(messages.map((message) => message.content));
+  if (hits.size === 0) return 0;
+
+  const docIds = [...hits.keys()].slice(0, 100);
+  const [docs, topics] = await Promise.all([
+    prisma.document.findMany({
+      where: { id: { in: docIds }, inbox: false, ...docVisibleWhere(vis) },
+      select: { id: true, tags: true, aiTags: true },
+    }),
+    prisma.document.findMany({
+      where: { ownerId, docKind: "synthesis", inbox: false },
+      select: { tags: true, aiTags: true },
+      take: 500,
+    }),
+  ]);
+
+  const coveredTags = new Set(
+    topics.flatMap((topic) => [
+      ...parseStringArray(topic.tags),
+      ...parseStringArray(topic.aiTags),
+    ]),
+  );
+  const inputDocs = docs.map((doc) => ({
+    id: doc.id,
+    tags: [...parseStringArray(doc.tags), ...parseStringArray(doc.aiTags)],
+  }));
+  return hotUncoveredTopics(inputDocs, hits, coveredTags).length;
 }
 
 /** "距上次体检 N 天"（null = 从没跑过）。供页面建议条复用。 */

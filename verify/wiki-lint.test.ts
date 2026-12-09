@@ -260,6 +260,26 @@ describe("索引页人改冻结（P1-1）", () => {
     // 非索引页不参与
     expect(indexManualReasons(healthy({ docKind: "note", derivedHash: "" }))).toEqual([]);
   });
+  it("索引页不参与孤儿/语义/关系规则（派生目录不是待整理文档）", () => {
+    const index = healthy({
+      id: "idx",
+      title: "知识库索引",
+      docKind: "index",
+      tags: [],
+      shared: false,
+      content: "- [[甲]]",
+      derivedHash: "",
+    });
+    const peer = healthy({ id: "p", title: "甲", tags: [], content: "正文", shared: false });
+    peer.sourceConversationId = "conv_1";
+    const report = lintWiki([index, peer], new Set(["idx", "p"]));
+    const kinds = report.issues.filter((issue) => issue.docId === "idx").map((issue) => issue.kind);
+    expect(kinds).not.toContain("orphan");
+    expect(kinds).not.toContain("semantic");
+    expect(kinds).not.toContain("missing_link");
+    // 索引页仍单独报"人工编辑/旧页"，这是设计内的提示。
+    expect(kinds).toContain("index_manual");
+  });
 });
 
 describe("主题页结构校验（P1-2）", () => {

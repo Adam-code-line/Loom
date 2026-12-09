@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { getAgentPrefs } from "@/lib/preferences/server";
 import { logEvent } from "@/lib/observability";
 
 import { BRIEF_TITLE_PREFIX, isBriefPayload } from "./brief";
@@ -147,10 +148,16 @@ export async function runScheduledTick(
       lastRunForKind(ownerId, "daily_brief"),
       lastRunForKind(ownerId, "lint_audit"),
     ]);
-    const due = dueSchedules(now, config, {
+    let due = dueSchedules(now, config, {
       daily_brief: dailyLast,
       lint_audit: lintLast,
     });
+    // P3-1：每周体检默认关，用户在设置里显式开启才跑；环境开关仍是总闸
+    // （config.enabled 为 false 时 dueSchedules 已经返回空）。
+    if (due.some((fire) => fire.kind === "lint_audit")) {
+      const prefs = await getAgentPrefs(ownerId);
+      if (!prefs.autoLintWeekly) due = due.filter((fire) => fire.kind !== "lint_audit");
+    }
     for (const fire of due) {
       const goal = DEFAULT_GOALS[fire.kind];
       if (!goal) continue;

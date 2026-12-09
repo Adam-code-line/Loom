@@ -7,6 +7,8 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AppearancePanel } from "@/components/settings/AppearancePanel";
 import { BlockPrefsPanel } from "@/components/settings/BlockPrefsPanel";
 import { MascotPanel } from "@/components/settings/MascotPanel";
+import { WikiAutomationPanel } from "@/components/settings/WikiAutomationPanel";
+import { getAgentPrefs } from "@/lib/preferences/server";
 import { sessionUser } from "@/lib/session";
 
 /**
@@ -19,6 +21,8 @@ export const dynamic = "force-dynamic";
 export default async function SettingsPage() {
   const user = await sessionUser();
   if (!user) redirect("/login");
+
+  const agentPrefs = await getAgentPrefs(user.id);
 
   const sections = [
     {
@@ -83,6 +87,14 @@ export default async function SettingsPage() {
         {/* 鲁姆显隐 / 专注模式：dock 上「隐藏」的恢复入口（方案 §4）。 */}
         <div className="mt-4">
           <MascotPanel />
+        </div>
+
+        {/* Agent 自动化：每周体检开关（P3-1，默认关）。 */}
+        <div className="mt-4">
+          <WikiAutomationPanel
+            initialAutoLint={agentPrefs.autoLintWeekly}
+            deployEnabled={process.env.LOOM_AGENT_AUTO === "1"}
+          />
         </div>
 
         <div className="mt-4 space-y-3">

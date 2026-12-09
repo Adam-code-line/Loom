@@ -99,6 +99,8 @@ export const ORPHAN_MIN_REASONS = 2;
  * 无标签 / 未分类 / 无溯源 / 无共享，全中的文档也不一定是问题——所以占二才报。
  */
 export function orphanReasons(input: LintDocInput): string[] {
+  // 索引页是自动维护的派生目录：没有标签/溯源是设计使然，不是孤儿。
+  if (input.docKind === "index") return [];
   const reasons: string[] = [];
   if (input.tags.length === 0) reasons.push("无标签");
   if (!input.docKind) reasons.push("未分类");
@@ -116,6 +118,8 @@ export function orphanReasons(input: LintDocInput): string[] {
  */
 export function semanticReasons(input: LintDocInput): string[] {
   if (input.inbox) return [];
+  // 索引页是纯派生内容，不排 AI 语义生成；"语义尚未生成"对它永远是误报。
+  if (input.docKind === "index") return [];
   const reasons: string[] = [];
   if (input.semanticsStatus === "failed") reasons.push("语义生成失败");
   if (!input.semanticsHash) {
@@ -280,7 +284,9 @@ export interface MissingLink {
  * 只建议、不写入；修复走既有 `propose_links`（写入文末「## 相关主题」）。
  */
 export function findMissingLinks(inputs: readonly LintDocInput[]): MissingLink[] {
-  const docs = inputs.filter((doc) => !doc.inbox).slice(0, MAX_RELATION_DOCS);
+  const docs = inputs
+    .filter((doc) => !doc.inbox && doc.docKind !== "index")
+    .slice(0, MAX_RELATION_DOCS);
   const out: MissingLink[] = [];
   for (let i = 0; i < docs.length; i += 1) {
     for (let j = i + 1; j < docs.length; j += 1) {
@@ -317,7 +323,7 @@ export interface ConflictSuspect {
  */
 export function findConflictSuspects(inputs: readonly LintDocInput[]): ConflictSuspect[] {
   const docs = inputs
-    .filter((doc) => !doc.inbox && doc.content.trim().length > 0)
+    .filter((doc) => !doc.inbox && doc.docKind !== "index" && doc.content.trim().length > 0)
     .slice(0, MAX_RELATION_DOCS);
   const out: ConflictSuspect[] = [];
   for (let i = 0; i < docs.length; i += 1) {

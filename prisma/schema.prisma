@@ -217,6 +217,8 @@ model Message {
   blocks         Block[]
 
   @@index([conversationId, createdAt])
+  /// P3-2：高频引用统计按 role + 时间窗口扫最近助手消息（避免全表扫）。
+  @@index([role, createdAt])
 }
 
 /// 消息里的富内容块（chart / canvas / artifact / component）。

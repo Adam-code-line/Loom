@@ -6,7 +6,8 @@ import { appearanceCss } from "@/lib/theme/tokens";
  *
  * 一张 `UserPref` 表两个用途，scope 区分：
  *   - "appearance"：主题覆写（品牌色板等，期③的落点）；
- *   - "block:<kind>"：块偏好（对应方案 §3 的 BlockPrefs.kinds[kind]）。
+ *   - "block:<kind>"：块偏好（对应方案 §3 的 BlockPrefs.kinds[kind]）；
+ *   - "agent"：Agent 自动化偏好（P3-1：每周自动体检开关，默认关）。
  *
  * 约定：
  *   - **source of truth 在这张表**；客户端 zustand store（`./store.ts`）
@@ -18,9 +19,9 @@ import { appearanceCss } from "@/lib/theme/tokens";
  *     component/scene3d 全部落在这个集合里）。
  */
 
-/** scope 语法：appearance 或 block:<kind>。 */
+/** scope 语法：appearance、agent 或 block:<kind>。 */
 export function isValidPrefScope(scope: string): boolean {
-  return scope === "appearance" || /^block:[a-z0-9_-]+$/.test(scope);
+  return scope === "appearance" || scope === "agent" || /^block:[a-z0-9_-]+$/.test(scope);
 }
 
 export interface PrefRow {
@@ -74,6 +75,35 @@ export async function getAppearanceCssFor(userId: string): Promise<string | null
   } catch {
     return null;
   }
+}
+
+/* ── Agent 自动化偏好（P3-1）───────────────────────────────────── */
+
+export const AGENT_PREF_SCOPE = "agent";
+
+export interface AgentPrefs {
+  /** 每周自动体检（只产报告与提案，不自动改文档）。默认关。 */
+  autoLintWeekly: boolean;
+}
+
+/** 坏 json / 旧数据一律回落到"全关"，自动化默认不打扰。 */
+export function parseAgentPrefs(json: string | null | undefined): AgentPrefs {
+  const fallback: AgentPrefs = { autoLintWeekly: false };
+  if (!json) return fallback;
+  try {
+    const v = JSON.parse(json) as { autoLintWeekly?: unknown };
+    return { autoLintWeekly: v.autoLintWeekly === true };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function getAgentPrefs(userId: string): Promise<AgentPrefs> {
+  const row = await prisma.userPref.findUnique({
+    where: { userId_scope: { userId, scope: AGENT_PREF_SCOPE } },
+    select: { json: true },
+  });
+  return parseAgentPrefs(row?.json);
 }
 
 /* ── 快照冻结偏好（§6，期⑤）──────────────────────────────────────── */

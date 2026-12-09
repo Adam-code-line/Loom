@@ -52,7 +52,18 @@ function askQuoteFor(block: ParsedBlock): { label: string; quote: string } | nul
  * 浮层，面板也是浮层（见下），两者与块本体不是同一个容器层级。
  * 编辑与追问互斥——同一个槽位，一次只显示一个。
  */
-export function ChatBlock({ block }: { block: ParsedBlock }) {
+export function ChatBlock({
+  block,
+  showActions = true,
+}: {
+  block: ParsedBlock;
+  /**
+   * 是否渲染块级悬浮操作条。纯文字回答（整条消息只有一个 markdown 块）时
+   * 由气泡层传 false：那一套「追问 / 存为文档」与气泡底部动作行完全重复，
+   * 且绝对定位的悬浮条会盖住正文首行。
+   */
+  showActions?: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   const canEdit = editableProps(block) !== null;
@@ -69,27 +80,29 @@ export function ChatBlock({ block }: { block: ParsedBlock }) {
       }
     >
       <BlockScheduler block={block} />
-      <BlockActions
-        block={block}
-        editing={editing}
-        asking={asking}
-        onToggleEdit={
-          canEdit
-            ? () => {
-                setAsking(false);
-                setEditing((v) => !v);
-              }
-            : undefined
-        }
-        onToggleAsk={
-          canAsk
-            ? () => {
-                setEditing(false);
-                setAsking((v) => !v);
-              }
-            : undefined
-        }
-      />
+      {showActions ? (
+        <BlockActions
+          block={block}
+          editing={editing}
+          asking={asking}
+          onToggleEdit={
+            canEdit
+              ? () => {
+                  setAsking(false);
+                  setEditing((v) => !v);
+                }
+              : undefined
+          }
+          onToggleAsk={
+            canAsk
+              ? () => {
+                  setEditing(false);
+                  setAsking((v) => !v);
+                }
+              : undefined
+          }
+        />
+      ) : null}
       {editing || asking ? (
         /* 锚定浮层（方案 docs/块编辑方案.md §5）：不作为流内元素把后面的内容顶下去。
            小屏覆盖在块右下（与文档页 DocBlock 同款）；2xl+ 与气泡**并排**——

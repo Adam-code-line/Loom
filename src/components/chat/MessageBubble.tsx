@@ -1,11 +1,13 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { MessageSquareText, User2 } from "lucide-react";
+import { MessageSquareText, Pencil, User2, X } from "lucide-react";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
+import { editableProps } from "@/lib/chat/block-patch";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import { useMascotStore } from "@/lib/mascot/store";
 import { useBlockContext } from "@/components/render/block-context";
+import { BlockEditPanel } from "@/components/render/BlockEditPanel";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { MessageCopyButton, MessageToDocButton } from "./BlockActions";
 import { WikiIngestButton } from "./WikiIngestButton";
@@ -132,6 +134,7 @@ function AssistantBody({
 }) {
   const ctx = useBlockContext();
   const [asking, setAsking] = useState(false);
+  const [editing, setEditing] = useState(false);
   const canAsk = Boolean(ctx.sendFollowUp) && ctx.canAsk;
   // 整段追问**不贴全文**：上一轮问答本来就在对话历史里（每次发送都带上），
   // 再贴一遍只是浪费 token。引用的语义由一句引导语承担，问题在面板里补。
@@ -177,6 +180,11 @@ function AssistantBody({
   // 简化路径：只剩 1 个 markdown 块时，沿用 Markdown 组件以享受 react-markdown + remark-gfm 的语法覆盖。
   const singleMarkdown =
     bodyBlocks.length === 1 && bodyBlocks[0].kind === "markdown";
+  // 纯文字回答：块级悬浮条与底部动作行功能重复且会盖住正文，
+  // 所以块级操作条让位，编辑入口并入底部动作行。
+  const singleBlock = singleMarkdown ? bodyBlocks[0] : null;
+  const canEditSingle =
+    Boolean(onPatchBlock) && singleBlock !== null && editableProps(singleBlock) !== null;
 
   // 这条回答引用了用户文档（有 source 块）→ 有"值得整理"的素材，才给
   // 「整理为主题页」入口（智库 P1 任务 1.2b）。预览/分享页没有 sendFollowUp，自然降级。
@@ -215,9 +223,9 @@ function AssistantBody({
             <div className={singleMarkdown ? "" : "space-y-2"}>
               {bodyBlocks.map((b) => (
                 // ChatBlock 一个块一层 group/block：悬停只亮"这一块"的操作条，
-                // 不会整条消息一起亮起来。单块（纯文字回复）同样走它——
-                // 一段话也能就地编辑、也能单独存成文档。
-                <ChatBlock key={b.id} block={b} />
+                // 不会整条消息一起亮起来。纯文字回答不挂块级操作条（与底部
+                // 动作行重复且遮挡正文），其余多块回答仍逐块给入口。
+                <ChatBlock key={b.id} block={b} showActions={!singleMarkdown} />
               ))}
             </div>
             {!message.done && (
@@ -231,14 +239,35 @@ function AssistantBody({
             {message.done ? (
               <div
                 className={`relative mt-2 flex flex-wrap items-center gap-2 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100 ${
-                  asking ? "block-aside opacity-100" : "opacity-0"
+                  asking || editing ? "block-aside opacity-100" : "opacity-0"
                 }`}
               >
                 <MessageCopyButton text={message.content} />
+                {canEditSingle ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAsking(false);
+                      setEditing((v) => !v);
+                    }}
+                    title={
+                      editing
+                        ? "收起编辑面板"
+                        : "就地改这条回答的内容（改完写回消息，下一轮 AI 也能看到）"
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-xs font-medium text-foreground shadow-panel transition hover:border-foreground/25"
+                  >
+                    {editing ? <X className="size-3" /> : <Pencil className="size-3" />}
+                    {editing ? "收起" : "编辑"}
+                  </button>
+                ) : null}
                 {canAsk ? (
                   <button
                     type="button"
-                    onClick={() => setAsking((v) => !v)}
+                    onClick={() => {
+                      setEditing(false);
+                      setAsking((v) => !v);
+                    }}
                     title={
                       asking
                         ? "收起追问面板"
@@ -256,6 +285,16 @@ function AssistantBody({
                     disabled={!ctx.canAsk}
                     onSend={(prompt) => ctx.sendFollowUp?.(prompt)}
                   />
+                ) : null}
+                {editing && singleBlock ? (
+                  <div className="panel-pop absolute right-0 top-8 z-30 w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:top-0 2xl:ml-6 2xl:w-full">
+                    <BlockEditPanel
+                      variant="popover"
+                      block={singleBlock}
+                      onClose={() => setEditing(false)}
+                      onSave={(props) => onPatchBlock?.(message.id, singleBlock.id, props)}
+                    />
+                  </div>
                 ) : null}
                 {asking ? (
                   <div className="panel-pop absolute right-0 top-8 z-30 w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:top-0 2xl:ml-6 2xl:w-full">

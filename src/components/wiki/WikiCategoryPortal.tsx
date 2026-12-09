@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { BookOpen, Boxes, Clock, FolderTree, Wrench } from "lucide-react";
 
+import { KnowledgeFact, KnowledgeRail, KnowledgeRailSection } from "@/components/knowledge/KnowledgeRail";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
@@ -137,23 +137,21 @@ export function WikiCategoryRail({
   latestUpdatedAt: number | null;
 }) {
   return (
-    // 同 WikiRail：max-h 面板，短页面不被撑出滚动条。
-    <aside className="min-w-0 self-start print:hidden lg:sticky lg:top-[122px] lg:flex lg:max-h-[calc(100dvh-122px)] lg:flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
-        <RailSection title="分类概况" icon={<Boxes className="size-3.5 text-muted-foreground" />}>
+    <KnowledgeRail>
+      <KnowledgeRailSection title="分类概况" icon={<Boxes className="size-3.5 text-muted-foreground" />}>
           <dl className="grid grid-cols-2 gap-1.5 text-2xs">
-            <Fact label="主题" value={totalCount} />
-            <Fact label="来源文档" value={sourceCount} />
+            <KnowledgeFact label="主题" value={totalCount} />
+            <KnowledgeFact label="来源文档" value={sourceCount} />
           </dl>
           {latestUpdatedAt ? (
             <p className="mt-2 text-3xs text-muted-foreground">
               最近更新 {formatRelativeTime(latestUpdatedAt)}
             </p>
           ) : null}
-        </RailSection>
+        </KnowledgeRailSection>
 
         {recentUpdates.length > 0 ? (
-          <RailSection title="本分类更新" icon={<Clock className="size-3.5 text-brand" />}>
+          <KnowledgeRailSection title="本分类更新" icon={<Clock className="size-3.5 text-brand" />}>
             <ol className="relative space-y-1 border-l border-foreground/10 pl-3">
               {recentUpdates.map((update) => (
                 <li key={update.id} className="relative">
@@ -175,11 +173,11 @@ export function WikiCategoryRail({
                 </li>
               ))}
             </ol>
-          </RailSection>
+          </KnowledgeRailSection>
         ) : null}
 
         {siblings.length > 0 ? (
-          <RailSection title="同空间分类" icon={<FolderTree className="size-3.5 text-muted-foreground" />}>
+          <KnowledgeRailSection title="同空间分类" icon={<FolderTree className="size-3.5 text-muted-foreground" />}>
             <ul className="space-y-0.5">
               {siblings.map((item) => (
                 <li key={item.key}>
@@ -198,10 +196,10 @@ export function WikiCategoryRail({
                 </li>
               ))}
             </ul>
-          </RailSection>
+          </KnowledgeRailSection>
         ) : null}
 
-        <RailSection title="维护" icon={<Wrench className="size-3.5 text-muted-foreground" />}>
+        <KnowledgeRailSection title="维护" icon={<Wrench className="size-3.5 text-muted-foreground" />}>
           {indexPages.length > 0 ? (
             <ul className="space-y-0.5">
               {indexPages.map((page) => (
@@ -222,9 +220,8 @@ export function WikiCategoryRail({
           <div className="mt-2">
             <IndexRebuildButton className="w-full justify-center" />
           </div>
-        </RailSection>
-      </div>
-    </aside>
+        </KnowledgeRailSection>
+    </KnowledgeRail>
   );
 }
 
@@ -235,32 +232,3 @@ const STATUS_LABEL: Record<TopicStatus, string> = {
   broken: "引用失效",
   empty: "来源不足",
 };
-
-function Fact({ label, value }: { label: string; value: number | string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-2 rounded-lg bg-secondary/40 px-2 py-1">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="tabular-nums text-foreground">{value}</dd>
-    </div>
-  );
-}
-
-function RailSection({
-  title,
-  icon,
-  children,
-}: {
-  title: string;
-  icon: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="rise-in rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel">
-      <h2 className="flex items-center gap-1.5 text-2xs font-medium text-foreground">
-        {icon}
-        {title}
-      </h2>
-      <div className="mt-2.5">{children}</div>
-    </section>
-  );
-}

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -10,11 +9,11 @@ import {
   Wrench,
 } from "lucide-react";
 
-import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { CompileTopicButton } from "@/components/wiki/CompileTopicButton";
 import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import type { WikiCatalogPage } from "@/components/wiki/types";
+import { KnowledgeFact, KnowledgeRail, KnowledgeRailSection } from "@/components/knowledge/KnowledgeRail";
 import { formatRelativeTime } from "@/lib/format";
 import type { WikiRecentUpdate } from "@/lib/wiki/navigation";
 import type { PendingTopic, TopicIndex } from "@/lib/wiki/topics";
@@ -42,26 +41,23 @@ export function WikiRail({
   indexPages: WikiCatalogPage[];
 }) {
   return (
-    // 与左栏同口径：max-h 面板，内容短时跟随内容高度，不把短页面撑出滚动条；
-    // top 与壳的真实初始位置（122px）对齐。
-    <aside className="min-w-0 self-start print:hidden lg:sticky lg:top-[122px] lg:flex lg:max-h-[calc(100dvh-122px)] lg:flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
-        <RailSection title="知识库概况" icon={<Boxes className="size-3.5 text-muted-foreground" />}>
+    <KnowledgeRail>
+      <KnowledgeRailSection title="知识库概况" icon={<Boxes className="size-3.5 text-muted-foreground" />}>
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-2xs">
-            <Fact label="主题" value={stats.topicCount} />
-            <Fact label="覆盖文档" value={`${stats.coveredDocs}/${stats.totalDocs}`} />
-            <Fact label="待编译" value={stats.pendingCount} />
-            <Fact label="草稿" value={draftCount} />
+            <KnowledgeFact label="主题" value={stats.topicCount} />
+            <KnowledgeFact label="覆盖文档" value={`${stats.coveredDocs}/${stats.totalDocs}`} />
+            <KnowledgeFact label="待编译" value={stats.pendingCount} />
+            <KnowledgeFact label="草稿" value={draftCount} />
           </dl>
           {stats.lastCompiledAt ? (
             <p className="mt-2 text-3xs text-muted-foreground">
               最近编译 {formatRelativeTime(stats.lastCompiledAt)}
             </p>
           ) : null}
-        </RailSection>
+        </KnowledgeRailSection>
 
         {recentUpdates.length > 0 ? (
-          <RailSection title="最新主题更新" icon={<Clock className="size-3.5 text-brand" />}>
+          <KnowledgeRailSection title="最新主题更新" icon={<Clock className="size-3.5 text-brand" />}>
             <ol className="relative space-y-1 border-l border-foreground/10 pl-3">
               {recentUpdates.slice(0, 8).map((update) => (
                 <li key={update.id} className="relative">
@@ -89,10 +85,10 @@ export function WikiRail({
             >
               全部更新 →
             </Link>
-          </RailSection>
+          </KnowledgeRailSection>
         ) : null}
 
-        <RailSection title="待处理" icon={<AlertCircle className="size-3.5 text-brand" />}>
+        <KnowledgeRailSection title="待处理" icon={<AlertCircle className="size-3.5 text-brand" />}>
           <ul className="space-y-1 text-2xs">
             <PendingLine href="/docs/all" label="草稿" count={draftCount} />
             <PendingLine href="/docs/wiki/updates" label="可能过期" count={staleCount} />
@@ -115,9 +111,9 @@ export function WikiRail({
               ))}
             </ul>
           ) : null}
-        </RailSection>
+        </KnowledgeRailSection>
 
-        <RailSection title="维护" icon={<Wrench className="size-3.5 text-muted-foreground" />}>
+        <KnowledgeRailSection title="维护" icon={<Wrench className="size-3.5 text-muted-foreground" />}>
           {indexPages.length > 0 ? (
             <ul className="space-y-0.5">
               {indexPages.map((page) => (
@@ -142,18 +138,8 @@ export function WikiRail({
             </Link>
             <IndexRebuildButton className="w-full justify-center px-2 py-2 text-2xs" />
           </div>
-        </RailSection>
-      </div>
-    </aside>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: number | string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-2 rounded-lg bg-secondary/40 px-2 py-1">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="tabular-nums text-foreground">{value}</dd>
-    </div>
+        </KnowledgeRailSection>
+    </KnowledgeRail>
   );
 }
 
@@ -173,23 +159,3 @@ function PendingLine({ href, label, count }: { href: string; label: string; coun
 
 const TOOL_CLASS =
   "flex items-center justify-center gap-1.5 rounded-lg border border-foreground/10 bg-card px-2 py-2 text-2xs text-foreground transition hover:border-brand/40 hover:text-brand";
-
-function RailSection({
-  title,
-  icon,
-  children,
-}: {
-  title: string;
-  icon: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="rise-in rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel">
-      <h2 className="flex items-center gap-1.5 text-2xs font-medium text-foreground">
-        {icon}
-        {title}
-      </h2>
-      <div className="mt-2.5">{children}</div>
-    </section>
-  );
-}

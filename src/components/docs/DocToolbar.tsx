@@ -24,8 +24,6 @@ export interface DocToolbarProps {
   blocksCount: number;
   canViewComments: boolean;
   commentsOpen: boolean;
-  /** 当前侧栏 tab（D1）：评论按钮在"右栏开着但停在大纲"时点一下应切回评论。 */
-  railTab: "comments" | "outline";
   unresolvedCount: number;
   /** 别人发的、我还没看过的评论数（C2）；面板关闭时优先展示它。 */
   unreadCount: number;
@@ -53,7 +51,6 @@ export function DocToolbar({
   blocksCount,
   canViewComments,
   commentsOpen,
-  railTab,
   unresolvedCount,
   unreadCount,
   onToggleComments,
@@ -111,17 +108,13 @@ export function DocToolbar({
       ) : null}
 
       <div className="flex items-center gap-2">
-        {/* 大纲入口（D1）：所有可见者都能用；与评论共用右栏的 tab，不新开浮层。 */}
+        {/* 大纲入口（D1）：目录已迁到阅读左栏，这里只负责聚焦它；
+            窄屏会同时打开导航抽屉。 */}
         <button
           type="button"
           onClick={onToggleOutline}
-          title="文档大纲"
-          aria-expanded={commentsOpen && railTab === "outline"}
-          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
-            commentsOpen && railTab === "outline"
-              ? "border-brand/50 bg-brand/10 text-foreground"
-              : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
-          }`}
+          title="文档大纲（左侧目录）"
+          className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground"
         >
           <ListTree className="size-3" />
           大纲
@@ -140,16 +133,16 @@ export function DocToolbar({
             type="button"
             onClick={onToggleComments}
             title={unreadCount > 0 ? `评论（${unreadCount} 条未读）` : "块级评论"}
-            aria-expanded={commentsOpen && railTab === "comments"}
+            aria-expanded={commentsOpen}
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
-              commentsOpen && railTab === "comments"
+              commentsOpen
                 ? "border-brand/50 bg-brand/10 text-foreground"
                 : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
             }`}
           >
             <MessageSquare className="size-3" />
             评论
-            {commentsOpen && railTab === "comments" ? (
+            {commentsOpen ? (
               unresolvedCount > 0 ? (
                 <span className="rounded-full bg-brand/15 px-1.5 text-3xs text-foreground">
                   {unresolvedCount}

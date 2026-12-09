@@ -4,6 +4,7 @@ import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
+import { ReaderFrame } from "@/components/knowledge/ReaderFrame";
 import { AppShell } from "@/components/layout/AppShell";
 import { DocAgentActions } from "@/components/docs/DocAgentActions";
 import { DocEditor } from "@/components/docs/DocEditor";
@@ -17,20 +18,17 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { Backlinks } from "@/components/docs/Backlinks";
 import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
-import { WikiArticleShell } from "@/components/wiki/WikiArticleShell";
 import { TopicSources } from "@/components/wiki/TopicContext";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
+import {
+  buildWikiReaderNav,
+  loadFolderReaderNav,
+  type ReaderNav,
+} from "@/lib/documents/reader-nav";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
-import {
-  ALL_SPACE_KEY,
-  buildSpaceOptions,
-  categoriesForSpace,
-  pickCommonPages,
-  spaceKeyForCategory,
-  topicsForSpace,
-} from "@/lib/wiki/navigation";
+import { spaceKeyForCategory, spaceLabel } from "@/lib/wiki/navigation";
 import { loadTopicIndex } from "@/lib/wiki/load";
 
 /**
@@ -154,30 +152,25 @@ export default async function DocPage({
           }
         : null;
 
-  // synthesis / index 文章套 Wiki 壳：空间 Tab + 左栏常驻；右栏留给编辑器评论旁注，
-  // 避免同一侧叠两套栏（方案 §6.6）。note 文档保持原编辑器布局。
+  // 阅读镜头：所有文档（主题页 / 索引页 / 普通文档 / 草稿）都有左栏。
+  // - Wiki 文章按主题分类归组（复用 TopicIndex，口径与知识库一致）；
+  // - 普通文档按目录归组，用轻量查询，不加载完整 TopicIndex；
+  // - 「与我共享」的接收者不做同空间导航：不把他人库里的文档标题带出去。
   const isWikiDoc = !doc.inbox && (row.docKind === "synthesis" || row.docKind === "index");
-  const wikiNav = isWikiDoc ? await loadTopicIndex(user.id) : null;
-  const wiki = wikiNav
-    ? (() => {
-        const topicIndex = wikiNav.index;
-        const card = topicIndex.topics.find((item) => item.id === doc.id);
-        const space = card ? spaceKeyForCategory(card.categoryKey) : ALL_SPACE_KEY;
-        return {
-          index: topicIndex,
-          spaces: buildSpaceOptions(topicIndex.categories),
-          space,
-          spaceName: buildSpaceOptions(topicIndex.categories).find((item) => item.key === space)?.name,
-          categories: categoriesForSpace(topicIndex.categories, space),
-          commonPages: pickCommonPages(
-            topicsForSpace(topicIndex.topics, topicIndex.categories, space),
-            5,
-          ),
-          activeCategory: card?.categoryKey,
-          indexPages: wikiNav.indexes.map((page) => ({ id: page.id, title: page.title })),
-        };
-      })()
-    : null;
+  const topicBundle = isWikiDoc && isOwner ? await loadTopicIndex(user.id) : null;
+  const topicCard = topicBundle?.index.topics.find((item) => item.id === doc.id);
+  const spaceKey = topicCard ? spaceKeyForCategory(topicCard.categoryKey) : undefined;
+  const spaceName =
+    topicCard && topicBundle ? spaceLabel(topicBundle.index.categories, spaceKey!) : undefined;
+
+  let readerNav: ReaderNav;
+  if (!isOwner) {
+    readerNav = { items: [] };
+  } else if (topicBundle && topicCard) {
+    readerNav = buildWikiReaderNav(topicBundle.index.topics, topicBundle.index.categories, doc.id);
+  } else {
+    readerNav = await loadFolderReaderNav(user.id, doc.id, row.folderId);
+  }
 
   const content = (
     <>
@@ -231,9 +224,10 @@ export default async function DocPage({
         <TopicSources docId={doc.id} sourceDocIds={row.sourceDocIds} viewer={vis} />
       ) : null}
 
-      {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。 */}
+      {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。
+          阅读左栏「关系」直接锚到这里。 */}
       {!doc.inbox ? (
-        <div className="mt-12">
+        <div id="related-docs" className="mt-12 scroll-mt-24">
           <RelatedDocs id={doc.id} />
         </div>
       ) : null}
@@ -241,7 +235,7 @@ export default async function DocPage({
       {/* 反链区（P3）：谁的双链指向这里。RSC 内联直查、可见性过闸，
           空列表静默收起。草稿不显示（同 RelatedDocs 口径）。 */}
       {!doc.inbox ? (
-        <div className="mt-12">
+        <div id="backlinks" className="mt-12 scroll-mt-24">
           <Backlinks id={doc.id} viewerId={user.id} />
         </div>
       ) : null}
@@ -253,8 +247,8 @@ export default async function DocPage({
       <KnowledgeChrome
         breadcrumb={[
           { label: "知识库", href: "/docs/wiki" },
-          wiki?.spaceName
-            ? { label: wiki.spaceName }
+          spaceName
+            ? { label: spaceName }
             : { label: doc.inbox ? "草稿" : "全部文档", href: doc.inbox ? undefined : "/docs/all" },
           { label: doc.title },
         ]}
@@ -304,25 +298,9 @@ export default async function DocPage({
         }
       />
 
-      {wiki ? (
-        <WikiArticleShell
-          spaces={wiki.spaces}
-          activeSpace={wiki.space}
-          totalTopics={wiki.index.stats.topicCount}
-          categories={wiki.categories}
-          activeCategory={wiki.activeCategory}
-          commonPages={wiki.commonPages}
-          indexPages={wiki.indexPages}
-          pendingCount={wiki.index.pending.length}
-          unfiledCount={wiki.index.stats.unfiledCount}
-        >
-          {/* xl 起加宽版心：编辑区改成「正文 + 17.5rem 评论旁注栏」两栏后，
-              3xl 的正文宽度才留得住；套 Wiki 壳时内容列更宽，仍居中限宽。 */}
-          <main className="mx-auto max-w-3xl px-4 py-6 xl:max-w-5xl">{content}</main>
-        </WikiArticleShell>
-      ) : (
-        <main className="mx-auto max-w-3xl px-4 py-10 xl:max-w-5xl">{content}</main>
-      )}
+      <ReaderFrame docId={doc.id} nav={readerNav}>
+        {content}
+      </ReaderFrame>
     </AppShell>
   );
 }

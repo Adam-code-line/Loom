@@ -23,8 +23,13 @@ const toolbar = readFileSync("src/components/docs/DocToolbar.tsx", "utf8");
 check("工具条有可发现的快捷键入口", toolbar.includes('aria-label="键盘快捷键"'));
 
 const rail = readFileSync("src/components/docs/DocRail.tsx", "utf8");
-check("右栏 tab 有完整 ARIA 关系", rail.includes('role="tablist"') && rail.includes("aria-selected") && rail.includes("aria-controls"));
-check("tab 支持左右方向键", rail.includes('event.key !== "ArrowLeft"') && rail.includes("requestAnimationFrame"));
+check("右栏回归评论旁注（不再承载大纲 Tab）", rail.includes('aria-label="文档评论"') && !rail.includes('role="tablist"'));
+
+const readerSidebar = readFileSync("src/components/knowledge/ReaderSidebar.tsx", "utf8");
+check(
+  "阅读左栏三视图有 ARIA tablist 关系",
+  readerSidebar.includes('role="tablist"') && readerSidebar.includes("aria-selected"),
+);
 
 const codeBlock = readFileSync("src/components/render/CodeBlock.tsx", "utf8");
 check("代码块有可访问分组名", codeBlock.includes('role="group"') && codeBlock.includes("代码块"));

@@ -12,8 +12,9 @@ import {
   type RefObject,
 } from "react";
 import dynamic from "next/dynamic";
-import { ListTree, Loader2, MessageSquare } from "lucide-react";
+import { Loader2, MessageSquare } from "lucide-react";
 
+import { useReaderContext } from "@/components/knowledge/ReaderContext";
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
@@ -33,7 +34,7 @@ import { mascotSend } from "@/lib/mascot/store";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 import { DocConflictBanner } from "./DocConflictBanner";
-import { DocRail, type DocRailTab } from "./DocRail";
+import { DocRail } from "./DocRail";
 import { DocShortcutsDialog } from "./DocShortcutsDialog";
 import { DocToolbar } from "./DocToolbar";
 import { useDocCommentsController } from "./useDocCommentsController";
@@ -318,6 +319,14 @@ export function DocEditor({
     [outline],
   );
 
+  // 阅读左栏（目录）：把正文派生的大纲发布给 ReaderFrame。
+  // 不在阅读镜头里（无 Provider）时静默跳过，组件仍可独立复用。
+  const reader = useReaderContext();
+  const publishOutline = reader?.publishOutline;
+  useEffect(() => {
+    publishOutline?.(outline, outlineSignature);
+  }, [outline, outlineSignature, publishOutline]);
+
   // 评论副作用（开合 / 断点 / 偏好 / 数据源 / 锚点映射 / 快捷发表）收在 hook 里。
   const {
     commentsOpen,
@@ -373,15 +382,8 @@ export function DocEditor({
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollbarInset = useScrollbarInset(rootRef);
 
-  /**
-   * 右栏/抽屉当前 tab（D1）。打开评论面时强制回到评论 tab，
-   * 打开大纲时强制回到大纲 tab——入口与内容必须对得上，不能"点了大纲
-   * 却看到上次留下的评论列表"。
-   */
-  const [railTab, setRailTab] = useState<DocRailTab>("comments");
   const openCommentsWithDraft = useCallback(
     (draft: CommentAnchorDraft) => {
-      setRailTab("comments");
       commentAnchor(draft);
     },
     [commentAnchor],
@@ -456,10 +458,11 @@ export function DocEditor({
     },
     [openSelectionComposer],
   );
+  /** 工具条「大纲」：聚焦阅读左栏的目录；窄屏由 ReaderFrame 打开抽屉。 */
+  const focusReaderOutline = reader?.focusOutline;
   const openOutline = useCallback(() => {
-    setRailTab("outline");
-    setCommentsOpenPersist(true);
-  }, [setCommentsOpenPersist]);
+    focusReaderOutline?.();
+  }, [focusReaderOutline]);
 
   /**
    * 快捷键帮助（D8）：`?`（Shift+/）在正文外打开。输入框 / 可编辑区 /
@@ -612,7 +615,6 @@ export function DocEditor({
             blocksCount={blocks.length}
             canViewComments={canViewComments}
             commentsOpen={commentsOpen}
-            railTab={railTab}
             unresolvedCount={unresolvedCount}
             unreadCount={unreadCount}
             presenceSlot={
@@ -621,14 +623,11 @@ export function DocEditor({
               ) : null
             }
             onToggleComments={() => {
-              if (commentsOpen && railTab === "comments") setCommentsOpenPersist(false);
+              if (commentsOpen) setCommentsOpenPersist(false);
               else openComments(null);
             }}
             outlineCount={outline.length}
-            onToggleOutline={() => {
-              if (commentsOpen && railTab === "outline") setCommentsOpenPersist(false);
-              else openOutline();
-            }}
+            onToggleOutline={openOutline}
             onOpenShortcuts={() => setShortcutsOpen(true)}
             historySlot={
               <DocHistoryPanel
@@ -814,12 +813,8 @@ export function DocEditor({
               title="收起侧栏"
               className="absolute -left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-1 rounded-l-lg border border-r-0 border-foreground/12 bg-card px-1 py-2 text-3xs text-muted-foreground shadow-panel transition hover:text-foreground"
             >
-              {railTab === "outline" ? (
-                <ListTree className="size-3" />
-              ) : (
-                <MessageSquare className="size-3" />
-              )}
-              {railTab === "comments" && unresolvedCount > 0 ? (
+              <MessageSquare className="size-3" />
+              {unresolvedCount > 0 ? (
                 <span className="rounded-full bg-brand/15 px-1 text-foreground">
                   {unresolvedCount}
                 </span>
@@ -831,11 +826,7 @@ export function DocEditor({
             <div className="rail-in xl:sticky xl:top-[var(--doc-rail-top,5rem)] xl:flex xl:h-[calc(100dvh-var(--doc-rail-top,5rem)-1.5rem)] xl:min-h-0 xl:flex-col">
               <DocRail
                 variant="rail"
-                tab={railTab}
-                onTabChange={setRailTab}
                 onClose={() => setCommentsOpenPersist(false)}
-                outline={outline}
-                outlineSignature={outlineSignature}
                 commentProps={{
                   docId,
                   canEdit: !readOnly,
@@ -907,11 +898,7 @@ export function DocEditor({
           >
             <DocRail
               variant="drawer"
-              tab={railTab}
-              onTabChange={setRailTab}
               onClose={closeCommentDrawer}
-              outline={outline}
-              outlineSignature={outlineSignature}
               commentProps={{
                 docId,
                 canEdit: !readOnly,

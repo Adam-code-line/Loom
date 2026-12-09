@@ -16,7 +16,7 @@ import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
 import type { WikiCatalogPage } from "@/components/wiki/types";
 import { categoryAccentVar } from "@/lib/wiki/style";
-import { wikiHref } from "@/lib/wiki/navigation";
+import { categoryHref, wikiHref } from "@/lib/wiki/navigation";
 import type { TopicCard, TopicCategory } from "@/lib/wiki/topics";
 import { cn } from "@/lib/utils";
 
@@ -90,7 +90,7 @@ export function WikiSidebar({
               return (
                 <li key={category.key}>
                   <Link
-                    href={wikiHref({ space, category: category.key })}
+                    href={categoryHref(category.key)}
                     aria-current={active ? "page" : undefined}
                     className={navItemClass(active)}
                   >

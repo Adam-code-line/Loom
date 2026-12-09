@@ -5,7 +5,7 @@ import { ChevronDown, Compass, FileText, FolderTree, Home, Inbox, Network } from
 import { WikiSidebar } from "@/components/wiki/WikiSidebar";
 import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import type { WikiCatalogPage } from "@/components/wiki/types";
-import { wikiHref, type WikiSpace } from "@/lib/wiki/navigation";
+import { wikiHref, categoryHref, type WikiSpace } from "@/lib/wiki/navigation";
 import type { TopicCard, TopicCategory } from "@/lib/wiki/topics";
 import { categoryAccentVar } from "@/lib/wiki/style";
 import { cn } from "@/lib/utils";
@@ -39,14 +39,22 @@ export function WikiShell({
   indexPages: WikiCatalogPage[];
   pendingCount: number;
   unfiledCount: number;
-  rail: ReactNode;
+  /** 信息栏；文章页不传，避免与编辑器右侧评论栏叠成两套右栏。 */
+  rail?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <>
       <WikiSpaceTabs spaces={spaces} activeSpace={activeSpace} />
       <main className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-4">
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_288px] xl:grid-cols-[208px_minmax(0,1fr)_288px]">
+        <div
+          className={cn(
+            "grid gap-6",
+            rail
+              ? "lg:grid-cols-[minmax(0,1fr)_288px] xl:grid-cols-[208px_minmax(0,1fr)_288px]"
+              : "xl:grid-cols-[208px_minmax(0,1fr)]",
+          )}
+        >
           <WikiSidebar
             space={activeSpace}
             categories={categories}
@@ -69,7 +77,7 @@ export function WikiShell({
             {children}
           </div>
 
-          <div className="min-w-0">{rail}</div>
+          {rail ? <div className="min-w-0">{rail}</div> : null}
         </div>
       </main>
     </>
@@ -120,7 +128,7 @@ function WikiMobileNav({
             {categories.map((category) => (
               <MobileCategory
                 key={category.key}
-                href={wikiHref({ space, category: category.key })}
+                href={categoryHref(category.key)}
                 label={category.name}
                 count={category.docCount}
                 accent={categoryAccentVar(category.key)}

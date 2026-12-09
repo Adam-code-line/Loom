@@ -4,7 +4,7 @@ import { ArrowRight, Clock, Star } from "lucide-react";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { formatRelativeTime } from "@/lib/format";
-import { wikiHref, type WikiPortal, type WikiRecentUpdate } from "@/lib/wiki/navigation";
+import { categoryHref, wikiHref, type WikiPortal, type WikiRecentUpdate } from "@/lib/wiki/navigation";
 import { categoryAccentVar } from "@/lib/wiki/style";
 import type { TopicCard } from "@/lib/wiki/topics";
 
@@ -111,7 +111,7 @@ export function WikiCategoryPortals({
       <SectionHeading title="分类门户" hint="按分类浏览主题入口" />
       <div className="mt-2.5 grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
         {portals.map((portal) => {
-          const href = wikiHref({ space, category: portal.category.key });
+          const href = categoryHref(portal.category.key);
           const accent = categoryAccentVar(portal.category.key);
           return (
             <div

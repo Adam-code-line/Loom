@@ -190,6 +190,11 @@ export function countTopicsByStatus(topics: TopicCard[], status: TopicStatus): n
   return topics.filter((card) => card.status === status).length;
 }
 
+/** 分类门户页地址：分类 key 原样编码进路径，可分享、可后退。 */
+export function categoryHref(categoryKey: string): string {
+  return `/docs/wiki/c/${encodeURIComponent(categoryKey)}`;
+}
+
 /** 生成 Wiki 站内链接：只写非默认参数，保证可分享、可后退。 */
 export function wikiHref(params: {
   space?: string;

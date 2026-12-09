@@ -17,11 +17,21 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { Backlinks } from "@/components/docs/Backlinks";
 import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
+import { WikiArticleShell } from "@/components/wiki/WikiArticleShell";
 import { TopicSources } from "@/components/wiki/TopicContext";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
+import {
+  ALL_SPACE_KEY,
+  buildSpaces,
+  categoriesForSpace,
+  pickCommonPages,
+  spaceKeyForCategory,
+  topicsForSpace,
+} from "@/lib/wiki/navigation";
+import { loadTopicIndex } from "@/lib/wiki/load";
 
 /**
  * 文档页 /docs/[id]（P1：可写）
@@ -144,11 +154,105 @@ export default async function DocPage({
           }
         : null;
 
+  // synthesis / index 文章套 Wiki 壳：空间 Tab + 左栏常驻；右栏留给编辑器评论旁注，
+  // 避免同一侧叠两套栏（方案 §6.6）。note 文档保持原编辑器布局。
+  const isWikiDoc = !doc.inbox && (row.docKind === "synthesis" || row.docKind === "index");
+  const wikiNav = isWikiDoc ? await loadTopicIndex(user.id) : null;
+  const wiki = wikiNav
+    ? (() => {
+        const topicIndex = wikiNav.index;
+        const card = topicIndex.topics.find((item) => item.id === doc.id);
+        const space = card ? spaceKeyForCategory(card.categoryKey) : ALL_SPACE_KEY;
+        return {
+          index: topicIndex,
+          spaces: buildSpaces(topicIndex.categories),
+          space,
+          categories: categoriesForSpace(topicIndex.categories, space),
+          commonPages: pickCommonPages(
+            topicsForSpace(topicIndex.topics, topicIndex.categories, space),
+            5,
+          ),
+          activeCategory: card?.categoryKey,
+          indexPages: wikiNav.indexes.map((page) => ({ id: page.id, title: page.title })),
+        };
+      })()
+    : null;
+
+  const content = (
+    <>
+      <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />
+
+      {/* AI 语义面板（P0）：摘要 / 类型 / 建议标签。草稿不生成，不渲染；
+          人工修改类动作随 canEdit 收敛（P1）。 */}
+      {doc.semantics && !doc.inbox ? (
+        <DocSemanticsPanel
+          id={doc.id}
+          semantics={doc.semantics}
+          tags={doc.tags}
+          inbox={doc.inbox}
+          canEdit={canEdit}
+        />
+      ) : null}
+
+      <DocMetaCard
+        docId={doc.id}
+        updatedAt={doc.updatedAt}
+        tags={doc.tags}
+        canEdit={canEdit}
+        viewer={vis}
+        kindLabel={kindLabel}
+        source={sourceMeta}
+        showTopics={!doc.inbox}
+      />
+
+      {/* 待签收提案（A2）：AI 想改这篇哪里，就地签收；diff 预览在任务台。 */}
+      <DocProposalStrip proposals={docProposals} />
+
+      {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
+      {canEdit ? <DocAgentActions docId={doc.id} /> : null}
+
+      <div className="mt-8">
+        <WikiLinkProvider map={wikiLinkMap}>
+          <DocEditor
+            docId={doc.id}
+            initialContent={doc.content}
+            initialUpdatedAt={doc.updatedAt}
+            readOnly={!canEdit}
+            canComment={canComment}
+            canViewComments
+            linkTargets={canEdit ? linkTargets : undefined}
+          />
+        </WikiLinkProvider>
+      </div>
+
+      {/* 主题页来源区（P2）：浓缩结论下钻到依据。 */}
+      {!doc.inbox && row.docKind === "synthesis" ? (
+        <TopicSources docId={doc.id} sourceDocIds={row.sourceDocIds} viewer={vis} />
+      ) : null}
+
+      {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。 */}
+      {!doc.inbox ? (
+        <div className="mt-12">
+          <RelatedDocs id={doc.id} />
+        </div>
+      ) : null}
+
+      {/* 反链区（P3）：谁的双链指向这里。RSC 内联直查、可见性过闸，
+          空列表静默收起。草稿不显示（同 RelatedDocs 口径）。 */}
+      {!doc.inbox ? (
+        <div className="mt-12">
+          <Backlinks id={doc.id} viewerId={user.id} />
+        </div>
+      ) : null}
+    </>
+  );
+
   return (
     <AppShell>
       <AppHeader
         back={{ href: "/docs/wiki", title: "回到知识库" }}
         title="文档"
+        maxWidth={wiki ? "max-w-[1440px]" : "max-w-6xl"}
         titleExtra={
           <>
             {doc.inbox ? (
@@ -162,7 +266,7 @@ export default async function DocPage({
                 href="/docs/wiki"
                 className="shrink-0 text-3xs text-brand transition hover:underline"
               >
-                Wiki
+                知识库
               </Link>
             ) : null}
           </>
@@ -203,74 +307,24 @@ export default async function DocPage({
         }
       />
 
-      {/* xl 起加宽版心：编辑区改成「正文 + 17.5rem 评论旁注栏」两栏后，
-          3xl 的正文宽度才留得住（窄屏仍是 3xl）。 */}
-      <main className="mx-auto max-w-3xl px-4 py-10 xl:max-w-5xl">
-        <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />
-
-        {/* AI 语义面板（P0）：摘要 / 类型 / 建议标签。草稿不生成，不渲染；
-            人工修改类动作随 canEdit 收敛（P1）。 */}
-        {doc.semantics && !doc.inbox ? (
-          <DocSemanticsPanel
-            id={doc.id}
-            semantics={doc.semantics}
-            tags={doc.tags}
-            inbox={doc.inbox}
-            canEdit={canEdit}
-          />
-        ) : null}
-
-        <DocMetaCard
-          docId={doc.id}
-          updatedAt={doc.updatedAt}
-          tags={doc.tags}
-          canEdit={canEdit}
-          viewer={vis}
-          kindLabel={kindLabel}
-          source={sourceMeta}
-          showTopics={!doc.inbox}
-        />
-
-        {/* 待签收提案（A2）：AI 想改这篇哪里，就地签收；diff 预览在任务台。 */}
-        <DocProposalStrip proposals={docProposals} />
-
-        {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
-        {canEdit ? <DocAgentActions docId={doc.id} /> : null}
-
-        <div className="mt-8">
-          <WikiLinkProvider map={wikiLinkMap}>
-            <DocEditor
-              docId={doc.id}
-              initialContent={doc.content}
-              initialUpdatedAt={doc.updatedAt}
-              readOnly={!canEdit}
-              canComment={canComment}
-              canViewComments
-              linkTargets={canEdit ? linkTargets : undefined}
-            />
-          </WikiLinkProvider>
-        </div>
-
-        {/* 主题页来源区（P2）：浓缩结论下钻到依据。 */}
-        {!doc.inbox && row.docKind === "synthesis" ? (
-          <TopicSources docId={doc.id} sourceDocIds={row.sourceDocIds} viewer={vis} />
-        ) : null}
-
-        {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。 */}
-        {!doc.inbox ? (
-          <div className="mt-12">
-            <RelatedDocs id={doc.id} />
-          </div>
-        ) : null}
-
-        {/* 反链区（P3）：谁的双链指向这里。RSC 内联直查、可见性过闸，
-            空列表静默收起。草稿不显示（同 RelatedDocs 口径）。 */}
-        {!doc.inbox ? (
-          <div className="mt-12">
-            <Backlinks id={doc.id} viewerId={user.id} />
-          </div>
-        ) : null}
-      </main>
+      {wiki ? (
+        <WikiArticleShell
+          spaces={wiki.spaces}
+          activeSpace={wiki.space}
+          categories={wiki.categories}
+          activeCategory={wiki.activeCategory}
+          commonPages={wiki.commonPages}
+          indexPages={wiki.indexPages}
+          pendingCount={wiki.index.pending.length}
+          unfiledCount={wiki.index.stats.unfiledCount}
+        >
+          {/* xl 起加宽版心：编辑区改成「正文 + 17.5rem 评论旁注栏」两栏后，
+              3xl 的正文宽度才留得住；套 Wiki 壳时内容列更宽，仍居中限宽。 */}
+          <main className="mx-auto max-w-3xl px-4 py-6 xl:max-w-5xl">{content}</main>
+        </WikiArticleShell>
+      ) : (
+        <main className="mx-auto max-w-3xl px-4 py-10 xl:max-w-5xl">{content}</main>
+      )}
     </AppShell>
   );
 }

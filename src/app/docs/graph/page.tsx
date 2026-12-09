@@ -1,17 +1,20 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { sessionUser } from "@/lib/session";
-import { prisma } from "@/lib/db";
+import { ActivityBell } from "@/components/docs/ActivityBell";
+import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
+import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
+import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
-import { DocsViewTabs } from "@/components/docs/DocsViewTabs";
 import { WikiGraph } from "@/components/wiki/WikiGraph";
+import { sessionUser } from "@/lib/session";
 
 /**
  * 知识图谱 /docs/graph（智库可感知方案 阶段二）。
  *
- * 薄壳：过登录闸后整页交给客户端组件（数据走 /api/wiki/graph，
- * 画布依赖 window 必须 CSR）。会话失效送登录页，与 /docs 同口径。
+ * 与知识库、全部文档共用 KnowledgeShell：顶栏在页面级，左栏常驻，
+ * 画布撑满中栏。数据走 /api/wiki/graph（画布依赖 window，必须 CSR）。
+ * 会话失效送登录页，与 /docs 同口径。
  */
 export const dynamic = "force-dynamic";
 
@@ -24,21 +27,17 @@ export default async function WikiGraphPage() {
   if (!user) {
     redirect("/login?next=" + encodeURIComponent("/docs/graph"));
   }
-  const topicCount = await prisma.document.count({
-    where: { ownerId: user.id, inbox: false, docKind: "synthesis" },
-  });
   return (
     <AppShell>
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="shrink-0 px-4 pt-4">
-          <div className="mx-auto w-full max-w-6xl">
-            <DocsViewTabs active="graph" topicCount={topicCount} />
-          </div>
-        </div>
-        <div className="min-h-0 flex-1">
-          <WikiGraph />
-        </div>
-      </div>
+      <AppHeader
+        title="知识库"
+        titleExtra={<span className="shrink-0 text-xs text-muted-foreground">图谱</span>}
+        maxWidth="max-w-[1440px]"
+        actions={<ActivityBell />}
+      />
+      <KnowledgeShell fill sidebar={<KnowledgeSidebar view="graph" />}>
+        <WikiGraph />
+      </KnowledgeShell>
     </AppShell>
   );
 }

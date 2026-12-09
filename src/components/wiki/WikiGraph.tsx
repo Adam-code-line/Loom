@@ -8,7 +8,6 @@ import { Boxes, Loader2 } from "lucide-react";
 import { CompileTopicButton } from "@/components/wiki/CompileTopicButton";
 import type { GraphLink, GraphNode, WikiGraph as GraphData } from "@/lib/wiki/graph";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
-import { AppHeader } from "@/components/layout/AppHeader";
 import { LABEL_ALL_MAX } from "./graph-constants";
 
 /**
@@ -295,73 +294,67 @@ export function WikiGraph() {
       : ["synthesis", "index", "doc", "draft"];
 
   return (
-    <div className="flex h-full flex-col">
-      <AppHeader
-        back={{ href: "/docs/all", title: "回到全部文档" }}
-        title="知识图谱"
-        titleExtra={
-          data ? (
-            <span className="shrink-0 text-2xs text-muted-foreground">
-              {view === "topics" && data.stats
-                ? `${data.stats.topics} 个主题 · ${data.stats.docs} 篇文档 · ${data.links.length} 条关联`
-                : `${data.nodes.length} 篇 · ${data.links.length} 条关联`}
-            </span>
-          ) : null
-        }
-        actions={
-          <div className="flex items-center gap-1.5">
-            <div className="inline-flex rounded-md border border-foreground/12 bg-card p-0.5 text-2xs">
-              <button
-                type="button"
-                onClick={() => setView("topics")}
-                className={`rounded px-2 py-0.5 transition ${
-                  view === "topics"
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                主题
-              </button>
-              <button
-                type="button"
-                onClick={() => setView("docs")}
-                className={`rounded px-2 py-0.5 transition ${
-                  view === "docs"
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                文档层
-              </button>
-            </div>
-            {view === "topics" ? (
-              <button
-                type="button"
-                onClick={() => setIncludeDocLinks((value) => !value)}
-                aria-pressed={includeDocLinks}
-                title="为聚焦主题补上文档之间的引用 / 标签 / 相似 / 双链边"
-                className={`hidden rounded-md border px-2 py-1 text-2xs transition sm:inline-flex ${
-                  includeDocLinks
-                    ? "border-brand/40 bg-brand/10 text-brand"
-                    : "border-foreground/12 bg-card text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                文档间关联
-              </button>
-            ) : null}
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
+        <p className="text-2xs text-muted-foreground">
+          {data
+            ? view === "topics" && data.stats
+              ? `${data.stats.topics} 个主题 · ${data.stats.docs} 篇文档 · ${data.links.length} 条关联`
+              : `${data.nodes.length} 篇 · ${data.links.length} 条关联`
+            : "正在载入图谱…"}
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex rounded-md border border-foreground/12 bg-card p-0.5 text-2xs">
             <button
               type="button"
-              onClick={() => setMode(mode === "2d" ? "3d" : "2d")}
-              disabled={!data || data.nodes.length === 0}
-              title="切换星系模式（WebGL 3D，首次切换才加载分包）"
-              className="inline-flex items-center gap-1.5 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+              onClick={() => setView("topics")}
+              className={`rounded px-2 py-0.5 transition ${
+                view === "topics"
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
             >
-              <Boxes className="size-3.5" />
-              {mode === "2d" ? "星系模式" : "回到平面"}
+              主题
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("docs")}
+              className={`rounded px-2 py-0.5 transition ${
+                view === "docs"
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              文档层
             </button>
           </div>
-        }
-      />
+          {view === "topics" ? (
+            <button
+              type="button"
+              onClick={() => setIncludeDocLinks((value) => !value)}
+              aria-pressed={includeDocLinks}
+              title="为聚焦主题补上文档之间的引用 / 标签 / 相似 / 双链边"
+              className={`hidden rounded-md border px-2 py-1 text-2xs transition sm:inline-flex ${
+                includeDocLinks
+                  ? "border-brand/40 bg-brand/10 text-brand"
+                  : "border-foreground/12 bg-card text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              文档间关联
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setMode(mode === "2d" ? "3d" : "2d")}
+            disabled={!data || data.nodes.length === 0}
+            title="切换星系模式（WebGL 3D，首次切换才加载分包）"
+            className="inline-flex items-center gap-1.5 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Boxes className="size-3.5" />
+            {mode === "2d" ? "星系模式" : "回到平面"}
+          </button>
+        </div>
+      </div>
 
       <div ref={wrapRef} className="relative min-h-0 flex-1">
         {error ? (

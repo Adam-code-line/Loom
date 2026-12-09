@@ -3,7 +3,7 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Boxes, Loader2 } from "lucide-react";
+import { ArrowLeft, Boxes, Loader2 } from "lucide-react";
 
 import { CompileTopicButton } from "@/components/wiki/CompileTopicButton";
 import type { GraphLink, GraphNode, WikiGraph as GraphData } from "@/lib/wiki/graph";
@@ -19,6 +19,7 @@ import { LABEL_ALL_MAX } from "./graph-constants";
  *
  * 数据来自 /api/wiki/graph，两种视图共用同一份派生口径；组件不造任何假数据。
  * 交互：悬停/点击主题只改透明度与标签，不重启力模拟；点击节点开抽屉，不跳页。
+ * 图谱不挂常驻左栏：操作收进画布顶部的浮动工具条，`fromHref` 负责回到来源镜头。
  *
  * 颜色规范：节点色全部读 `--chart-*` 主题变量（theme/tokens.ts 是唯一来源）。
  * Canvas/WebGL 吃不了 CSS var，运行时读 computed style，明暗切换靠 MutationObserver。
@@ -120,7 +121,7 @@ interface MutNode extends GraphNode {
   fz?: number;
 }
 
-export function WikiGraph() {
+export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
   const [view, setView] = useState<ViewMode>("topics");
   const [includeDocLinks, setIncludeDocLinks] = useState(false);
   const [data, setData] = useState<GraphResponse | null>(null);
@@ -294,16 +295,28 @@ export function WikiGraph() {
       : ["synthesis", "index", "doc", "draft"];
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
-        <p className="text-2xs text-muted-foreground">
-          {data
-            ? view === "topics" && data.stats
-              ? `${data.stats.topics} 个主题 · ${data.stats.docs} 篇文档 · ${data.links.length} 条关联`
-              : `${data.nodes.length} 篇 · ${data.links.length} 条关联`
-            : "正在载入图谱…"}
-        </p>
-        <div className="flex flex-wrap items-center gap-1.5">
+    <div className="relative h-full min-h-0 overflow-hidden rounded-2xl border border-foreground/10 bg-card/20">
+      {/* 浮动工具条：图谱是沉浸式镜头，没有常驻左栏；操作全部收在这里。 */}
+      <div className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-wrap items-start justify-between gap-2">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-foreground/10 bg-background/85 px-1.5 py-1.5 shadow-panel backdrop-blur">
+          <Link
+            href={fromHref}
+            title="返回进入图谱前的页面"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-medium text-muted-foreground transition hover:bg-foreground/[0.05] hover:text-foreground"
+          >
+            <ArrowLeft className="size-3.5" aria-hidden />
+            返回
+          </Link>
+          <span className="h-3 w-px bg-foreground/10" aria-hidden />
+          <p className="px-1 text-2xs text-muted-foreground">
+            {data
+              ? view === "topics" && data.stats
+                ? `${data.stats.topics} 个主题 · ${data.stats.docs} 篇文档 · ${data.links.length} 条关联`
+                : `${data.nodes.length} 篇 · ${data.links.length} 条关联`
+              : "正在载入图谱…"}
+          </p>
+        </div>
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1.5 rounded-lg border border-foreground/10 bg-background/85 px-1.5 py-1.5 shadow-panel backdrop-blur">
           <div className="inline-flex rounded-md border border-foreground/12 bg-card p-0.5 text-2xs">
             <button
               type="button"
@@ -356,7 +369,7 @@ export function WikiGraph() {
         </div>
       </div>
 
-      <div ref={wrapRef} className="relative min-h-0 flex-1">
+      <div ref={wrapRef} className="absolute inset-0">
         {error ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
             图谱没能载入：{error}
@@ -420,7 +433,7 @@ export function WikiGraph() {
 
         {/* 零连线提示条：边是真实派生的，小库没有关联是常态。 */}
         {canRender && data?.links.length === 0 ? (
-          <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-lg border border-foreground/10 bg-background/85 px-3 py-2 text-center text-2xs leading-relaxed text-muted-foreground backdrop-blur">
+          <div className="pointer-events-none absolute left-1/2 top-16 z-10 max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-lg border border-foreground/10 bg-background/85 px-3 py-2 text-center text-2xs leading-relaxed text-muted-foreground backdrop-blur">
             {view === "topics" ? (
               <>
                 主题之间还没有连线。图谱的边来自真实关联：主题的
@@ -472,7 +485,7 @@ export function WikiGraph() {
 
         {/* 节点抽屉：点击滑出，不跳页（理念③） */}
         {selected ? (
-          <aside className="absolute right-3 top-3 z-20 w-72 rounded-xl border border-foreground/10 bg-card p-4 shadow-panel-lg">
+          <aside className="absolute right-3 top-16 z-20 w-72 max-w-[calc(100%-1.5rem)] rounded-xl border border-foreground/10 bg-card p-4 shadow-panel-lg">
             <div className="flex items-center justify-between gap-2">
               <span className="rounded border border-foreground/15 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground">
                 {KIND_LABEL[selected.kind]}

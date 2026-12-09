@@ -1,4 +1,10 @@
 import { contentHash } from "./content-hash";
+import { detectConflict } from "./conflict";
+import { splitParagraphs } from "./text-similarity";
+import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
+
+export { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD };
+
 
 /**
  * 文档体检的纯逻辑（智库实施方案 P2，LINT 先事件留痕的拍板；A2 增三规则）。
@@ -16,6 +22,11 @@ import { contentHash } from "./content-hash";
  *   5. **空壳主题页**：synthesis 页来源 ≤ 1 篇，大概率是空泛转述；
  *   6. **重复主题页**：标题近似（Dice ≥ 0.75）且（有向量时）向量 ≥ 0.9。
  *
+ * P0 增两条（Wiki 知识库能力补强方案）：
+ *   7. **缺失互链**：共享标签/向量近邻但正文没有 [[对方]]，修复走 propose_links；
+ *   8. **疑似矛盾**：共享标签的两篇文档里出现数值/极性/反义相反的说法，
+ *      复用摄入侧同一个 detectConflict 判据（只报告，不裁决）。
+ *
  * 只诊断、不开药：本模块不写任何数据（调用方是 wiki-lint 脚本与 Agent
  * runner 的预计算；修复一律走 propose_* / 人签收）。
  *
@@ -32,6 +43,8 @@ export interface LintDocInput {
   docKind: string;
   /** 人工标签——AI 建议标签（aiTags）不算：建议不是承诺，不构成"有人认领"。 */
   tags: string[];
+  /** AI 建议标签（仅"缺失互链"的候选判定用；不参与孤儿判据）。 */
+  aiTags?: string[];
   sourceConversationId?: string | null;
   sourceMessageIds: string[];
   /** 已共享：发布（shareId）或存在 DocumentShare 授权行，任一即真。 */
@@ -53,7 +66,10 @@ export type LintIssueKind =
   | "dangling_source"
   | "ghost_link"
   | "empty_topic"
-  | "duplicate_topic";
+  | "duplicate_topic"
+  | "missing_link"
+  | "conflict_suspect";
+
 
 export interface LintIssue {
   kind: LintIssueKind;
@@ -128,37 +144,8 @@ export function emptyTopicReasons(input: LintDocInput): string[] {
   return [`主题页只有 ${input.sourceDocIds.length} 个来源文档（至少 2 篇才算有支撑）`];
 }
 
-/** 标题相似度门槛（Dice 系数；归一化后相同直接记 1）。 */
-export const TITLE_DUPLICATE_THRESHOLD = 0.75;
-
 /** 重复主题页的向量门槛（方案 §6.2：标题近似 + 向量 ≥ 0.9）。 */
 export const DUPLICATE_TOPIC_VECTOR_MIN = 0.9;
-
-function normalizeTitle(title: string): string {
-  return title.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
-}
-
-/**
- * 标题相似度：归一化后相同记 1；否则按字符 bigram 的 Dice 系数。
- * 单字标题没有 bigram，退化为 0（避免"前"与"钱"被报成重复）。
- */
-export function titleSimilarity(a: string, b: string): number {
-  const na = normalizeTitle(a);
-  const nb = normalizeTitle(b);
-  if (!na || !nb) return 0;
-  if (na === nb) return 1;
-  const grams = (s: string): Set<string> => {
-    const out = new Set<string>();
-    for (let i = 0; i < s.length - 1; i += 1) out.add(s.slice(i, i + 2));
-    return out;
-  };
-  const ga = grams(na);
-  const gb = grams(nb);
-  if (ga.size === 0 || gb.size === 0) return 0;
-  let inter = 0;
-  for (const g of ga) if (gb.has(g)) inter += 1;
-  return (2 * inter) / (ga.size + gb.size);
-}
 
 /** 余弦相似度（维度不一致 / 全零向量记 0——向量坏了不该误报重复）。 */
 export function cosineSimilarity(a: readonly number[], b: readonly number[]): number {
@@ -211,7 +198,121 @@ export function findDuplicateTopics(inputs: readonly LintDocInput[]): TopicDupli
   return out;
 }
 
-/** 全量体检：六张清单一次算完，不碰库。 */
+/* ---------- P0 新增：缺失互链 / 疑似矛盾（Wiki 能力补强方案） ---------- */
+
+/** 缺失互链的向量门槛：近邻足够像才建议互链（共享标签不受此限）。 */
+export const MISSING_LINK_VECTOR_MIN = 0.82;
+/** 关系类规则的参与文档上限：个人规模足够，避免 O(n²) 在异常库上失控。 */
+export const MAX_RELATION_DOCS = 200;
+/** 矛盾检测每篇最多比较的段落数（正文开头为主，结论通常在前部）。 */
+const MAX_CONFLICT_PARAGRAPHS = 60;
+
+function documentTags(doc: LintDocInput): string[] {
+  const set = new Set<string>();
+  for (const raw of [...doc.tags, ...(doc.aiTags ?? [])]) {
+    const tag = raw.trim().toLowerCase();
+    if (tag) set.add(tag);
+  }
+  return [...set];
+}
+
+/** 正文里是否已经出现指向该标题的双链（含别名/锚点写法）。 */
+function hasWikiLink(content: string, title: string): boolean {
+  const target = title.trim();
+  if (!target) return false;
+  return (
+    content.includes(`[[${target}]]`) ||
+    content.includes(`[[${target}|`) ||
+    content.includes(`[[${target}#`)
+  );
+}
+
+export interface MissingLink {
+  aId: string;
+  aTitle: string;
+  bId: string;
+  bTitle: string;
+  sharedTags: string[];
+  /** null = 至少一侧没有向量，仅按共享标签判断。 */
+  vectorScore: number | null;
+}
+
+/**
+ * 缺失互链：两篇正式文档明显相关（共享主题标签，或向量 ≥ 0.82），
+ * 但任一方向都没有 `[[对方标题]]`。
+ *
+ * 只建议、不写入；修复走既有 `propose_links`（写入文末「## 相关主题」）。
+ */
+export function findMissingLinks(inputs: readonly LintDocInput[]): MissingLink[] {
+  const docs = inputs.filter((doc) => !doc.inbox).slice(0, MAX_RELATION_DOCS);
+  const out: MissingLink[] = [];
+  for (let i = 0; i < docs.length; i += 1) {
+    for (let j = i + 1; j < docs.length; j += 1) {
+      const a = docs[i];
+      const b = docs[j];
+      if (a.id === b.id || a.title.trim() === b.title.trim()) continue;
+      const tagsA = new Set(documentTags(a));
+      const sharedTags = documentTags(b).filter((tag) => tagsA.has(tag));
+      let vectorScore: number | null = null;
+      if (a.docEmbedding?.length && b.docEmbedding?.length) {
+        vectorScore = cosineSimilarity(a.docEmbedding, b.docEmbedding);
+      }
+      const related =
+        sharedTags.length > 0 || (vectorScore !== null && vectorScore >= MISSING_LINK_VECTOR_MIN);
+      if (!related) continue;
+      if (hasWikiLink(a.content, b.title) || hasWikiLink(b.content, a.title)) continue;
+      out.push({ aId: a.id, aTitle: a.title, bId: b.id, bTitle: b.title, sharedTags, vectorScore });
+    }
+  }
+  return out;
+}
+
+export interface ConflictSuspect {
+  aId: string;
+  aTitle: string;
+  bId: string;
+  bTitle: string;
+  detail: string;
+}
+
+/**
+ * 疑似矛盾：只在「共享主题标签」的正式文档之间比段落（成本可控）。
+ * 复用摄入侧同一个 `detectConflict`，避免"摄入时判矛盾、体检时判不出"的口径漂移。
+ */
+export function findConflictSuspects(inputs: readonly LintDocInput[]): ConflictSuspect[] {
+  const docs = inputs
+    .filter((doc) => !doc.inbox && doc.content.trim().length > 0)
+    .slice(0, MAX_RELATION_DOCS);
+  const out: ConflictSuspect[] = [];
+  for (let i = 0; i < docs.length; i += 1) {
+    for (let j = i + 1; j < docs.length; j += 1) {
+      const a = docs[i];
+      const b = docs[j];
+      if (a.id === b.id) continue;
+      const tagsA = new Set(documentTags(a));
+      if (!documentTags(b).some((tag) => tagsA.has(tag))) continue;
+      const parasA = splitParagraphs(a.content).slice(0, MAX_CONFLICT_PARAGRAPHS);
+      const parasB = splitParagraphs(b.content).slice(0, MAX_CONFLICT_PARAGRAPHS);
+      let found: string | null = null;
+      for (const pa of parasA) {
+        for (const pb of parasB) {
+          const signal = detectConflict(pa, pb);
+          if (signal) {
+            found = signal.detail;
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (found) {
+        out.push({ aId: a.id, aTitle: a.title, bId: b.id, bTitle: b.title, detail: found });
+      }
+    }
+  }
+  return out;
+}
+
+/** 全量体检：八张清单一次算完，不碰库。 */
 export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string>): LintReport {
   const issues: LintIssue[] = [];
   for (const input of inputs) {
@@ -289,5 +390,47 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
       });
     }
   }
+  // 缺失互链：成对关系，两侧各记一条；修复走 propose_links（不自动写）。
+  for (const link of findMissingLinks(inputs)) {
+    const evidence =
+      link.sharedTags.length > 0
+        ? `共享标签「${link.sharedTags.slice(0, 3).join("、")}」`
+        : `向量相似 ${link.vectorScore?.toFixed(2) ?? "—"}`;
+    for (const [self, otherId, otherTitle] of [
+      [link.aId, link.bId, link.bTitle] as const,
+      [link.bId, link.aId, link.aTitle] as const,
+    ]) {
+      const input = byId.get(self);
+      if (!input) continue;
+      issues.push({
+        kind: "missing_link",
+        docId: input.id,
+        title: input.title,
+        ownerId: input.ownerId,
+        reasons: [
+          `与《${otherTitle}》（${otherId}）${evidence}，但正文没有互链（建议在「## 相关主题」补 [[${otherTitle}]]）`,
+        ],
+      });
+    }
+  }
+
+  // 疑似矛盾：只在共享标签的正式文档之间比段落，两侧各记一条。
+  for (const suspect of findConflictSuspects(inputs)) {
+    for (const [self, otherId, otherTitle] of [
+      [suspect.aId, suspect.bId, suspect.bTitle] as const,
+      [suspect.bId, suspect.aId, suspect.aTitle] as const,
+    ]) {
+      const input = byId.get(self);
+      if (!input) continue;
+      issues.push({
+        kind: "conflict_suspect",
+        docId: input.id,
+        title: input.title,
+        ownerId: input.ownerId,
+        reasons: [`与《${otherTitle}》（${otherId}）可能存在矛盾：${suspect.detail}`],
+      });
+    }
+  }
+
   return { checked: inputs.length, issues };
 }

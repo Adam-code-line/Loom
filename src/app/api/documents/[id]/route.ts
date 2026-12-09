@@ -140,6 +140,38 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     }
   }
 
+  /**
+   * 主题页标题唯一性（Wiki 能力补强 P0-1）：synthesis 页的标题是摄入归并的键，
+   * 改名撞上另一篇主题页时，必须让人先决定"并入哪篇"，不能落下两篇同名页。
+   * 普通文档不拦（同名笔记是合法场景）。
+   */
+  const nextTitle = typeof data.title === "string" ? data.title : current.title;
+  const nextKind = typeof data.docKind === "string" ? data.docKind : current.docKind;
+  if (
+    nextKind === "synthesis" &&
+    ((typeof body?.title === "string" && nextTitle !== current.title) ||
+      (typeof body?.docKind === "string" && nextKind !== current.docKind))
+  ) {
+    const clash = await prisma.document.findFirst({
+      where: {
+        ownerId: current.ownerId,
+        docKind: "synthesis",
+        title: nextTitle,
+        id: { not: id },
+      },
+      select: { id: true, title: true, inbox: true },
+    });
+    if (clash) {
+      return Response.json(
+        {
+          error: `已存在同名主题页《${clash.title}》，请先决定并入哪一篇`,
+          conflict: { docId: clash.id, title: clash.title, inbox: clash.inbox },
+        },
+        { status: 409 },
+      );
+    }
+  }
+
   if (current && touchesSearch) {
     data.searchText = buildSearchText({
       title: typeof data.title === "string" ? data.title : current.title,

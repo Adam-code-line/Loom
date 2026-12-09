@@ -36,6 +36,8 @@ const KIND_LABELS: Record<string, string> = {
   ghost_link: "幽灵双链",
   empty_topic: "空壳主题页",
   duplicate_topic: "重复主题页",
+  missing_link: "缺失互链",
+  conflict_suspect: "疑似矛盾",
 };
 
 const KIND_ORDER = [
@@ -45,6 +47,8 @@ const KIND_ORDER = [
   "ghost_link",
   "empty_topic",
   "duplicate_topic",
+  "missing_link",
+  "conflict_suspect",
 ] as const;
 
 /** docEmbedding 列（JSON 字符串）安全解析。 */
@@ -70,6 +74,7 @@ async function main(): Promise<void> {
         inbox: true,
         docKind: true,
         tags: true,
+        aiTags: true,
         sourceConversationId: true,
         sourceMessageIds: true,
         sourceDocIds: true,
@@ -106,6 +111,7 @@ async function main(): Promise<void> {
     inbox: d.inbox,
     docKind: d.docKind,
     tags: JSON.parse(d.tags) as string[],
+    aiTags: JSON.parse(d.aiTags ?? "[]") as string[],
     sourceConversationId: d.sourceConversationId,
     sourceMessageIds: JSON.parse(d.sourceMessageIds) as string[],
     shared: Boolean(d.shareId && d.publishedAt) || sharedIds.has(d.id),
@@ -127,6 +133,8 @@ async function main(): Promise<void> {
     ghost_link: report.issues.filter((i) => i.kind === "ghost_link").length,
     empty_topic: report.issues.filter((i) => i.kind === "empty_topic").length,
     duplicate_topic: report.issues.filter((i) => i.kind === "duplicate_topic").length,
+    missing_link: report.issues.filter((i) => i.kind === "missing_link").length,
+    conflict_suspect: report.issues.filter((i) => i.kind === "conflict_suspect").length,
   };
   logEvent("wiki.lint", { checked: report.checked, ...counts });
 
@@ -134,7 +142,8 @@ async function main(): Promise<void> {
   console.log(`\n文档体检：共 ${report.checked} 份，问题 ${report.issues.length} 项`);
   console.log(
     `  孤儿 ${counts.orphan} ｜ 语义缺失 ${counts.semantic} ｜ 引用失效 ${counts.dangling_source}` +
-      ` ｜ 幽灵双链 ${counts.ghost_link} ｜ 空壳主题 ${counts.empty_topic} ｜ 重复主题 ${counts.duplicate_topic}\n`,
+      ` ｜ 幽灵双链 ${counts.ghost_link} ｜ 空壳主题 ${counts.empty_topic} ｜ 重复主题 ${counts.duplicate_topic}` +
+      ` ｜ 缺失互链 ${counts.missing_link} ｜ 疑似矛盾 ${counts.conflict_suspect}\n`,
   );
 
   for (const kind of KIND_ORDER) {

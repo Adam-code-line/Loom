@@ -22,6 +22,8 @@ import {
   danglingSourceIds,
   emptyTopicReasons,
   findDuplicateTopics,
+  findConflictSuspects,
+  findMissingLinks,
   ghostLinkReasons,
   lintWiki,
   orphanReasons,
@@ -183,17 +185,71 @@ describe("重复主题页（A2：标题近似 + 向量否决）", () => {
   });
 });
 
+describe("缺失互链（P0-3）", () => {
+  it("共享标签且正文没有互链 → 成对报；一侧已链则不报", () => {
+    const a = healthy({ id: "a", title: "定价策略", tags: ["定价"], content: "正文甲" });
+    const b = healthy({ id: "b", title: "渠道管理", tags: ["定价"], content: "正文乙" });
+    const pairs = findMissingLinks([a, b]);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0].sharedTags).toEqual(["定价"]);
+
+    const linked = healthy({
+      id: "b",
+      title: "渠道管理",
+      tags: ["定价"],
+      content: "正文乙，参见 [[定价策略]]。",
+    });
+    expect(findMissingLinks([a, linked])).toHaveLength(0);
+  });
+
+  it("草稿不参与；无共享标签也无向量 → 不报", () => {
+    const a = healthy({ id: "a", title: "甲", tags: ["x"], content: "正文甲" });
+    const b = healthy({ id: "b", title: "乙", tags: ["y"], content: "正文乙" });
+    expect(findMissingLinks([a, b])).toHaveLength(0);
+    expect(findMissingLinks([a, { ...b, tags: ["x"], inbox: true }])).toHaveLength(0);
+  });
+
+  it("向量近邻可触发（无共享标签）", () => {
+    const a = healthy({ id: "a", title: "甲", tags: [], docEmbedding: [1, 0] });
+    const b = healthy({ id: "b", title: "乙", tags: [], docEmbedding: [1, 0.05] });
+    expect(findMissingLinks([a, b])).toHaveLength(1);
+  });
+});
+
+describe("疑似矛盾（P0-3）", () => {
+  it("共享标签 + 相反数值 → 成对报，原因带数值差异", () => {
+    const a = healthy({ id: "a", title: "甲", tags: ["营收"], content: "2024 年团队营收是 100 万。" });
+    const b = healthy({ id: "b", title: "乙", tags: ["营收"], content: "2024 年团队营收是 200 万。" });
+    const suspects = findConflictSuspects([a, b]);
+    expect(suspects).toHaveLength(1);
+    expect(suspects[0].detail).toContain("100");
+
+    const report = lintWiki([a, b], new Set(["a", "b"]));
+    expect(report.issues.filter((i) => i.kind === "conflict_suspect")).toHaveLength(2);
+  });
+
+  it("无共享标签 / 草稿 / 一致结论 → 不报", () => {
+    const a = healthy({ id: "a", title: "甲", tags: ["营收"], content: "营收 100 万。" });
+    const b = healthy({ id: "b", title: "乙", tags: ["其他"], content: "营收 200 万。" });
+    expect(findConflictSuspects([a, b])).toHaveLength(0);
+    expect(findConflictSuspects([a, { ...b, tags: ["营收"], inbox: true }])).toHaveLength(0);
+
+    const same = healthy({ id: "c", title: "丙", tags: ["营收"], content: "营收 100 万。" });
+    expect(findConflictSuspects([a, same])).toHaveLength(0);
+  });
+});
+
 describe("lintWiki 汇总", () => {
   it("各清单一次算完，checked 计数正确", () => {
     const existing = new Set(["doc_a"]);
     const report = lintWiki(
       [
-        healthy({ id: "doc_1", content: "正文一" }),
+        healthy({ id: "doc_1", tags: ["t1"], content: "正文一" }),
         healthy({ id: "doc_2", tags: [], shared: false, content: "正文二" }),
-        healthy({ id: "doc_3", semanticsStatus: "failed", content: "正文三" }),
-        healthy({ id: "doc_4", sourceDocIds: ["doc_a", "doc_gone"], content: "正文四" }),
-        healthy({ id: "doc_5", ghostLinkTitles: ["幽灵页"], content: "正文五" }),
-        healthy({ id: "doc_6", docKind: "synthesis", sourceDocIds: [], content: "正文六" }),
+        healthy({ id: "doc_3", tags: ["t3"], semanticsStatus: "failed", content: "正文三" }),
+        healthy({ id: "doc_4", tags: ["t4"], sourceDocIds: ["doc_a", "doc_gone"], content: "正文四" }),
+        healthy({ id: "doc_5", tags: ["t5"], ghostLinkTitles: ["幽灵页"], content: "正文五" }),
+        healthy({ id: "doc_6", tags: ["t6"], docKind: "synthesis", sourceDocIds: [], content: "正文六" }),
       ],
       existing,
     );

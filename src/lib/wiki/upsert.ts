@@ -4,11 +4,14 @@ import { docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { appendSection } from "@/lib/documents/compose";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
-import { uniqueTokens } from "@/lib/search/tokenize";
+import { conflictMarker, detectConflict, type ParagraphConflict } from "./conflict";
+import { splitParagraphs, tokenOverlap, tokenSet } from "./text-similarity";
+import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
 import type { ToolExecContext } from "@/lib/extensions/types";
 
 /**
- * wiki_upsert 的核心逻辑（智库实施方案 任务 1.1/1.3）：AI 整理归档的服务端落点。
+ * wiki_upsert 的核心逻辑（智库实施方案 任务 1.1/1.3 + Wiki 能力补强 P0）：
+ * AI 整理归档的服务端落点。
  *
  * 防幻觉沉淀的机制设计：整理产物**先进 Inbox 草稿**，人审后转正（拍板⑤）。
  * 真实落点：
@@ -17,13 +20,16 @@ import type { ToolExecContext } from "@/lib/extensions/types";
  *   - 命中同名 synthesis 页 → 段落级去重后追加。那页已经被人确认过（或同为
  *     草稿），追加保持它原有的 inbox 状态；重复内容只跳过、不重复灌（任务 1.3）。
  *
- * 纯函数（splitParagraphs / jaccard / filterDuplicateParagraphs）独立导出，
- * verify 直测不拉数据库。
+ * P0 补强：
+ *   1. **近似标题归并**：精确同名之外，标题 Dice ≥ 0.75 时不静默新建——
+ *      返回候选清单让用户先选（`outcome="needs_choice"`）；
+ *   2. **并发保护**：读-改-写包在事务里，并按 owner+标题取 advisory lock，
+ *      两个整理请求不会互相覆盖或建出两页；
+ *   3. **矛盾标记**：新段落与已有段落词面高度重合但数值/极性/反义方向相反时，
+ *      照常写入但在段末加「待确认」标记，不覆盖旧结论（P0-2）。
  *
- * 阶段三 E（智库可感知方案）补充：返回从纯 text 升级为 `{ text, meta }`——
- * text 给模型转述；meta（outcome/docId/kept/dropped）经 ToolResult 附言通道
- * 交给 /api/chat 写状态帧，整理完成卡的"✓ 已放入收件箱 + 去确认"由
- * **真实落库结果**驱动，不从转述文字里猜。
+ * 纯函数（splitParagraphs / tokenOverlap / filterDuplicateParagraphs）独立导出，
+ * verify 直测不拉数据库。
  */
 
 export interface WikiUpsertInput {
@@ -37,73 +43,96 @@ export interface WikiUpsertInput {
   sourceDocIds: string[];
 }
 
+/** 近似标题候选（needs_choice 时给模型转问用户）。 */
+export interface WikiUpsertCandidate {
+  docId: string;
+  title: string;
+  sourceCount: number;
+  inbox: boolean;
+}
+
 /** 整理结果的结构化附言（给状态帧 / 整理完成卡，阶段三 E）。 */
 export type WikiUpsertMeta = {
-  outcome: "created" | "merged" | "noop";
+  outcome: "created" | "merged" | "noop" | "needs_choice";
   title: string;
-  /** 落库文档 id（noop 时是已有页 id，其余是新写/并入的页 id）。 */
+  /** 落库文档 id（noop / needs_choice 时可能缺省）。 */
   docId?: string;
   kept?: number;
   dropped?: number;
   /** 模型声明引用的源文档数。 */
   sources: number;
-}
+  /** 本次命中的疑似矛盾段数（已写入「待确认」标记）。 */
+  conflicts?: number;
+  /** needs_choice：近似标题候选（最多 3 个）。 */
+  candidates?: WikiUpsertCandidate[];
+};
 
 /* --------------------------- 段落级词法去重（任务 1.3） --------------------------- */
-
-/** markdown 空行分节；首尾空白段落丢弃。 */
-export function splitParagraphs(text: string): string[] {
-  return text
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-}
-
-function tokenSet(text: string): Set<string> {
-  return new Set(uniqueTokens(text));
-}
-
-/**
- * 相似度：Jaccard 对"复述时多说几个字"太苛刻（bigram 并集随措辞膨胀，
- * 复述句往往落不进阈值），这里用 **overlap 系数**（交集 / 较小集合）——
- * 短的那段基本被长的那段覆盖即判重，对长度差稳健。空集合记 0。
- */
-export function tokenOverlap(a: Set<string>, b: Set<string>): number {
-  if (a.size === 0 || b.size === 0) return 0;
-  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
-  let inter = 0;
-  for (const t of small) if (large.has(t)) inter += 1;
-  return inter / small.size;
-}
 
 /** 相似度阈值：0.7 以上视为"同一段内容换了个说法"。实测定，先给保守值。 */
 export const WIKI_DUP_THRESHOLD = 0.7;
 
+export { splitParagraphs, tokenOverlap };
+
+export interface DuplicateFilterResult {
+  content: string;
+  dropped: number;
+  kept: number;
+  /** 被判为"疑似矛盾"的段落（已保留并加标记，不覆盖旧结论）。 */
+  conflicts: ParagraphConflict[];
+}
+
 /**
- * 把 incoming 相对 existing 做段落级去重：与已有段落（或本批已保留段落）
- * 相似度 ≥ 阈值的直接丢——重复整理不重复追加，是 SAVE"并入而非另存"的底线。
- * 纯函数：测试覆盖 全新/全重复/混合/批内自重复/阈值行为。
+ * 把 incoming 相对 existing 做段落级去重：
+ *   - 与已有段落（或本批已保留段落）相似度 ≥ 阈值、且**没有矛盾信号** → 丢弃；
+ *   - 相似但命中矛盾信号（数值/极性/反义）→ 保留，段末加「待确认」标记，
+ *     并记入 conflicts——这是"发现矛盾时标记"的落点，不静默覆盖；
+ *   - 不相似 → 保留。
+ * 纯函数：测试覆盖 全新/全重复/混合/批内自重复/阈值行为/矛盾标记。
  */
 export function filterDuplicateParagraphs(
   existing: string,
   incoming: string,
   threshold: number = WIKI_DUP_THRESHOLD,
-): { content: string; dropped: number; kept: number } {
-  const existingSets = splitParagraphs(existing).map(tokenSet);
+): DuplicateFilterResult {
+  const existingParagraphs = splitParagraphs(existing);
+  const existingSets = existingParagraphs.map(tokenSet);
   const kept: string[] = [];
+  const conflicts: ParagraphConflict[] = [];
   let dropped = 0;
+
   for (const para of splitParagraphs(incoming)) {
     const set = tokenSet(para);
-    const dup = existingSets.some((es) => tokenOverlap(es, set) >= threshold);
-    if (dup) {
+    let bestIdx = -1;
+    let bestScore = 0;
+    for (let i = 0; i < existingSets.length; i += 1) {
+      const score = tokenOverlap(existingSets[i], set);
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+
+    // 相似 → 判重；但先看是否矛盾：矛盾必须留下证据，不能当重复丢掉。
+    if (bestScore >= threshold && bestIdx >= 0) {
+      const signal = detectConflict(existingParagraphs[bestIdx], para);
+      if (signal) {
+        kept.push(`${para}\n\n${conflictMarker(signal)}`);
+        conflicts.push({ ...signal, existing: existingParagraphs[bestIdx], incoming: para });
+        existingParagraphs.push(para);
+        existingSets.push(set);
+        continue;
+      }
       dropped += 1;
       continue;
     }
+
     // 本批内也要去重：incoming 里两段互为复述时只留第一段。
+    existingParagraphs.push(para);
     existingSets.push(set);
     kept.push(para);
   }
-  return { content: kept.join("\n\n"), dropped, kept: kept.length };
+  return { content: kept.join("\n\n"), dropped, kept: kept.length, conflicts };
 }
 
 /* ------------------------------- 落库（IO 层） ------------------------------- */
@@ -122,11 +151,49 @@ export function unionIds(existing: string[], incoming: string[]): string[] {
   return [...new Set([...existing, ...incoming])];
 }
 
+/** 近似标题候选：排除归一后完全相同的（相同按精确命中处理）。 */
+interface SynthesisRow {
+  id: string;
+  title: string;
+  inbox: boolean;
+  sourceDocIds: string;
+}
+
+function nearTitleCandidates(rows: SynthesisRow[], page: string): SynthesisRow[] {
+  const target = normalizeTitle(page);
+  const scored = rows
+    .filter((row) => normalizeTitle(row.title) !== target)
+    .map((row) => ({ row, score: titleSimilarity(row.title, page) }))
+    .filter((item) => item.score >= TITLE_DUPLICATE_THRESHOLD)
+    .sort((a, b) => b.score - a.score || a.row.title.localeCompare(b.row.title, "zh"))
+    .slice(0, 3);
+  return scored.map((item) => item.row);
+}
+
+function toCandidate(row: SynthesisRow): WikiUpsertCandidate {
+  return {
+    docId: row.id,
+    title: row.title,
+    sourceCount: parseStringArray(row.sourceDocIds ?? "[]").length,
+    inbox: row.inbox,
+  };
+}
+
+/** 事务内的「查-并/建」；返回值交给事务外做双链重算与事件。 */
+interface UpsertTxResult {
+  meta: WikiUpsertMeta;
+  /** 写入后的正文（供事务外 syncDocumentLinks）；needs_choice 时为空。 */
+  content: string;
+  text: string;
+  docId?: string;
+  reason: "created" | "merged" | "noop" | "near_title";
+}
+
 /**
  * 整理归档的唯一入口（wiki_upsert 工具的 execute 调这里）。
  *
- * 返回给模型的文字必须交代清楚：并入了哪页、去重了几段、草稿等人转正——
- * 模型据此用一两句话转告用户，不要复述整理全文。
+ * 返回给模型的文字必须交代清楚：并入了哪页、去重了几段、有没有疑似矛盾、
+ * 草稿等人转正——模型据此用一两句话转告用户，不要复述整理全文。
  * 任何失败由 runTool 的 catch 兜底（错误回传模型，不带崩回复流）。
  */
 export async function wikiUpsert(
@@ -135,97 +202,166 @@ export async function wikiUpsert(
 ): Promise<{ text: string; meta: WikiUpsertMeta }> {
   const page = input.page.trim() || "未命名主题页";
   const sources = input.sourceDocIds.length;
+  const lockKey = `${ctx.ownerId}:${normalizeTitle(page)}`;
 
-  const existing = await prisma.document.findFirst({
-    where: { ownerId: ctx.ownerId, docKind: "synthesis", title: page },
-    orderBy: { updatedAt: "desc" },
-    select: { id: true, content: true, inbox: true, sourceMessageIds: true, sourceDocIds: true },
-  });
+  const result = await prisma.$transaction(async (tx) => {
+    // 并发保护：同一 owner + 目标页的整理串行化（事务结束自动释放）。
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
 
-  if (existing) {
-    const filtered = filterDuplicateParagraphs(existing.content, input.content);
-    if (filtered.kept === 0) {
-      logEvent("wiki.ingest", {
-        outcome: "noop",
-        docId: existing.id.slice(0, 8),
-        dropped: filtered.dropped,
-        sources,
+    const rows = await tx.document.findMany({
+      where: { ownerId: ctx.ownerId, docKind: "synthesis" },
+      orderBy: { updatedAt: "desc" },
+      take: 200,
+      select: { id: true, title: true, inbox: true, sourceDocIds: true },
+    });
+
+    const target = normalizeTitle(page);
+    const exact = rows.find((row) => normalizeTitle(row.title) === target);
+
+    if (!exact) {
+      const candidates = nearTitleCandidates(rows, page);
+      if (candidates.length > 0) {
+        const list = candidates
+          .map(
+            (row) =>
+              `《${row.title}》（${parseStringArray(row.sourceDocIds ?? "[]").length} 篇来源${row.inbox ? "，收件箱草稿" : ""}）`,
+          )
+          .join("、");
+        return {
+          meta: {
+            outcome: "needs_choice" as const,
+            title: page,
+            sources,
+            candidates: candidates.map(toCandidate),
+          },
+          content: "",
+          docId: undefined,
+          reason: "near_title" as const,
+          text:
+            `已经有近似标题的主题页：${list}。` +
+            `**本次没有新建，也没有写入**。先问用户是并入其中一篇（用那篇的完整标题再调用一次），` +
+            `还是确实要另建《${page}》。不要擅自选一个标题。`,
+        } satisfies UpsertTxResult;
+      }
+    }
+
+    if (exact) {
+      const existing = await tx.document.findFirst({
+        where: { id: exact.id },
+        select: { content: true, inbox: true, sourceMessageIds: true, sourceDocIds: true, title: true },
       });
+      if (!existing) {
+        return {
+          meta: { outcome: "noop" as const, title: page, sources },
+          content: "",
+          docId: undefined,
+          reason: "noop" as const,
+          text: `主题页《${page}》刚刚被别人删除了，本次没有写入。`,
+        } satisfies UpsertTxResult;
+      }
+
+      const filtered = filterDuplicateParagraphs(existing.content, input.content);
+      if (filtered.kept === 0) {
+        return {
+          meta: {
+            outcome: "noop" as const,
+            title: existing.title,
+            docId: exact.id,
+            dropped: filtered.dropped,
+            sources,
+          },
+          content: existing.content,
+          docId: exact.id,
+          reason: "noop" as const,
+          text:
+            `主题页《${existing.title}》已经有这段内容了（${filtered.dropped} 段重复已跳过，没有写入）。` +
+            `不要再调用一次重复整理；把本次真正的新结论讲给用户即可。`,
+        } satisfies UpsertTxResult;
+      }
+
+      const doc = createDoc({
+        id: exact.id,
+        title: existing.title,
+        content: appendSection(existing.content, filtered.content),
+        inbox: existing.inbox,
+        sourceMessageIds: parseMessageIds(existing.sourceMessageIds),
+        // 引用取并集：同一主题页多轮整理，源文档集合只增不减——
+        // 这列是 P2 体检查"引用的源文档已删除"的数据源。
+        sourceDocIds: unionIds(parseStringArray(existing.sourceDocIds ?? "[]"), input.sourceDocIds),
+      });
+      const write = docWriteData(doc);
+      const { id: _omit, ...updateData } = write;
+      await tx.document.update({ where: { id: exact.id }, data: updateData });
+
+      const conflictNote =
+        filtered.conflicts.length > 0
+          ? `发现 ${filtered.conflicts.length} 处疑似矛盾，已在段末标「待确认」，没有覆盖原结论；`
+          : "";
       return {
-        text:
-          `主题页《${page}》已经有这段内容了（${filtered.dropped} 段重复已跳过，没有写入）。` +
-          `不要再调用一次重复整理；把本次真正的新结论讲给用户即可。`,
         meta: {
-          outcome: "noop",
-          title: page,
-          docId: existing.id,
+          outcome: "merged" as const,
+          title: existing.title,
+          docId: exact.id,
+          kept: filtered.kept,
           dropped: filtered.dropped,
           sources,
+          conflicts: filtered.conflicts.length,
         },
-      };
+        content: doc.content,
+        docId: exact.id,
+        reason: "merged" as const,
+        text:
+          `已把整理内容并入主题页《${existing.title}》${existing.inbox ? "（目前是收件箱草稿）" : ""}：` +
+          `新增 ${filtered.kept} 段、跳过 ${filtered.dropped} 段重复。${conflictNote}` +
+          `用一两句话告诉用户整理了什么即可，不要在正文里复述整理后的全文。`,
+      } satisfies UpsertTxResult;
     }
 
     const doc = createDoc({
-      id: existing.id,
       title: page,
-      content: appendSection(existing.content, filtered.content),
-      inbox: existing.inbox,
-      sourceMessageIds: parseMessageIds(existing.sourceMessageIds),
-      // 引用取并集：同一主题页多轮整理，源文档集合只增不减——
-      // 这列是 P2 体检查"引用的源文档已删除"的数据源。
-      sourceDocIds: unionIds(parseStringArray(existing.sourceDocIds ?? "[]"), input.sourceDocIds),
+      content: input.content.trim(),
+      inbox: true,
+      sourceConversationId: ctx.conversationId || undefined,
+      sourceDocIds: input.sourceDocIds,
     });
-    const write = docWriteData(doc);
-    const { id: _omit, ...updateData } = write;
-    await prisma.document.update({ where: { id: existing.id }, data: updateData });
-    await syncDocumentLinks(existing.id, ctx.ownerId, doc.content); // 双链派生表重算（P3）
+    const created = await tx.document.create({
+      data: { ...docWriteData(doc), ownerId: ctx.ownerId, docKind: "synthesis" },
+      select: { id: true },
+    });
+    const conflicts = filterDuplicateParagraphs("", doc.content).conflicts.length;
 
-    logEvent("wiki.ingest", {
-      outcome: "merged",
-      docId: existing.id.slice(0, 8),
-      kept: filtered.kept,
-      dropped: filtered.dropped,
-      sources,
-      inbox: existing.inbox,
-    });
     return {
-      text:
-        `已把整理内容并入主题页《${page}》${existing.inbox ? "（目前是收件箱草稿）" : ""}：` +
-        `新增 ${filtered.kept} 段、跳过 ${filtered.dropped} 段重复。` +
-        `用一两句话告诉用户整理了什么即可，不要在正文里复述整理后的全文。`,
       meta: {
-        outcome: "merged",
+        outcome: "created" as const,
         title: page,
-        docId: existing.id,
-        kept: filtered.kept,
-        dropped: filtered.dropped,
+        docId: created.id,
         sources,
+        conflicts,
       },
-    };
+      content: doc.content,
+      docId: created.id,
+      reason: "created" as const,
+      text:
+        `已新建主题页《${page}》并写入整理内容（收件箱草稿，用户在文档区确认后才转正）。` +
+        (conflicts > 0 ? `其中 ${conflicts} 处疑似矛盾已标「待确认」。` : "") +
+        `用一两句话告诉用户整理了什么、存进了哪篇主题页草稿，不要复述全文。`,
+    } satisfies UpsertTxResult;
+  });
+
+  // 事务外：双链派生表重算（独立表，失败静默不挡正文——既有规矩）。
+  if (result.docId && result.content) {
+    await syncDocumentLinks(result.docId, ctx.ownerId, result.content).catch(() => null);
   }
 
-  const doc = createDoc({
-    title: page,
-    content: input.content.trim(),
-    inbox: true,
-    sourceConversationId: ctx.conversationId || undefined,
-    sourceDocIds: input.sourceDocIds,
-  });
-  const created = await prisma.document.create({
-    data: { ...docWriteData(doc), ownerId: ctx.ownerId, docKind: "synthesis" },
-    select: { id: true },
-  });
-  await syncDocumentLinks(created.id, ctx.ownerId, doc.content); // 双链派生表重算（P3）
-
   logEvent("wiki.ingest", {
-    outcome: "created",
-    docId: created.id.slice(0, 8),
+    reason: result.reason,
+    outcome: result.meta.outcome,
+    docId: result.docId?.slice(0, 8),
+    kept: result.meta.kept,
+    dropped: result.meta.dropped,
+    conflicts: result.meta.conflicts,
     sources,
   });
-  return {
-    text:
-      `已新建主题页《${page}》并写入整理内容（收件箱草稿，用户在文档区确认后才转正）。` +
-      `用一两句话告诉用户整理了什么、存进了哪篇主题页草稿，不要复述全文。`,
-    meta: { outcome: "created", title: page, docId: created.id, sources },
-  };
+
+  return { text: result.text, meta: result.meta };
 }

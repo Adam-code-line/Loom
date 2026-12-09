@@ -112,6 +112,7 @@ export async function precompute(
         inbox: true,
         docKind: true,
         tags: true,
+        aiTags: true,
         sourceConversationId: true,
         sourceMessageIds: true,
         sourceDocIds: true,
@@ -170,6 +171,7 @@ export async function precompute(
       inbox: d.inbox,
       docKind: d.docKind,
       tags: parseTags(d.tags),
+      aiTags: parseTags(d.aiTags),
       sourceConversationId: d.sourceConversationId,
       sourceMessageIds: parseTags(d.sourceMessageIds),
       shared: Boolean(d.shareId && d.publishedAt) || sharedIds.has(d.id),
@@ -360,6 +362,8 @@ const LINT_KIND_LABELS: Record<string, string> = {
   ghost_link: "幽灵双链",
   empty_topic: "空壳主题页",
   duplicate_topic: "重复主题页",
+  missing_link: "缺失互链",
+  conflict_suspect: "疑似矛盾",
 };
 
 /**
@@ -414,6 +418,8 @@ function buildLintReport(report: LintReport, date: string): DeterministicReport 
     "## 建议下一步",
     "",
     "- 先处理引用失效与幽灵双链：断链会影响检索与导航。",
+    "- 缺失互链用 propose_links 补「## 相关主题」，不要直接改正文。",
+    "- 疑似矛盾需人工对照两处说法：用 propose_edit 给其中一处标「待确认」，不要自行裁决。",
     "- 语义过期不归 Agent 修，重新生成即可。",
     "- 其余问题可按问题类型分批处理。",
   );

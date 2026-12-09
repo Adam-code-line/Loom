@@ -375,6 +375,8 @@ model Document {
   @@index([ownerId, updatedAt])
   @@unique([ownerId, externalId])
   // (ownerId, docKind) 索引见 prisma/sql/doc-kind-index.sql（手写 SQL，幂等）。
+  // synthesis 标题唯一（partial unique，仅 docKind='synthesis'）见
+  // prisma/sql/wiki-synthesis-unique.sql——Prisma 不支持 partial unique，需手写。
 }
 
 /// 文档的公开分享快照：发布瞬间把 content 冻结一份。

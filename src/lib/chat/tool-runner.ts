@@ -21,9 +21,13 @@ import type { ZodError } from "zod";
  *
  * 加到 4 是因为组件块的检索路径：describe_component（拿签名）→ emit_component（产出）= 2 步，
  * 而模型可能还想在同一轮里再产一张图表（任务：按签名获取策略 Phase 1）。
- * 上限仍然是防呆，避免模型陷入循环调用。
+ *
+ * 2026-12-09 加到 6（docs/对话检索工具方案.md D8）：对话接入只读检索后，
+ * 一条完整路径可能是 search_docs → read_doc → search_docs → read_doc，再留出
+ * 块工具与收尾步。真正的成本护栏是单轮检索预算（retrieval-tools.ts），
+ * 步数上限仍然只是防呆，避免模型陷入循环调用。
  */
-export const MAX_TOOL_STEPS = 4;
+export const MAX_TOOL_STEPS = 6;
 
 /**
  * 执行一次工具调用。

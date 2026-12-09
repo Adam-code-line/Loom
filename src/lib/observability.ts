@@ -40,6 +40,11 @@ export type LoomEvent =
   | "chat.tools"
   /** 一次工具调用的结果：产出块 / 回传文字 / 参数写错 / 工具不存在 / 执行异常。 */
   | "tool.call"
+  /**
+   * 对话主动检索（docs/对话检索工具方案.md §4.6）：工具名 / 结果文档数 /
+   * 字符数 / 是否命中预算闸门。只记结构，不记查询词与文档内容。
+   */
+  | "chat.retrieval"
   /** describe_component：查了哪些 kind、哪些没注册。 */
   | "component.describe"
   /** emit_component：成功产出 / props 校验失败 / blockKind 未注册。 */
@@ -328,6 +333,9 @@ function defaultLevel(
       if (outcome === "error") return "error";
       if (outcome === "invalid_args" || outcome === "unknown_tool") return "warn";
       return "debug";
+    case "chat.retrieval":
+      // 预算触顶说明模型在反复检索，值得看见；正常检索只留 debug。
+      return outcome === "over_budget" ? "warn" : "debug";
     case "component.describe":
       return outcome === "has_unknown" ? "warn" : "debug";
     case "component.emit":

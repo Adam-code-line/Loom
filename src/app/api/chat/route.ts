@@ -18,6 +18,11 @@ import { ensureTurnStore } from "@/lib/observability-node";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
 import { registerWikiTool } from "@/lib/wiki/wiki-tool";
 import { registerAgentTool } from "@/lib/agent/chat-tool";
+import {
+  isRetrievalTool,
+  registerRetrievalTools,
+  RetrievalTurnBudget,
+} from "@/lib/chat/retrieval-tools";
 import { taskFrameFromToolMeta } from "@/lib/chat/agent-task";
 import {
   applyImageContext,
@@ -37,6 +42,7 @@ import type {
   ChatOptions,
   ToolCallRequest,
   ToolDefinition,
+  ToolResult,
 } from "@/lib/extensions/types";
 
 /**
@@ -163,6 +169,9 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
   registerWikiTool();
   // dispatch_task（B1）：对话 → 任务层的桥。同为服务端写库工具，注册口径一致。
   registerAgentTool();
+  // 只读检索三件套（docs/对话检索工具方案.md）：复用 MCP handler，
+  // 同样只在服务端入口注册，避免 prisma 进客户端 bundle。
+  registerRetrievalTools();
   const provider = getProvider(params.providerId);
   if (!provider) {
     return Response.json(
@@ -350,6 +359,10 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
               }
             };
 
+            // 单轮检索预算（docs/对话检索工具方案.md §4.3 D7）：
+            // 同参去重 / 次数上限 / 字符上限，跨工具循环的所有步骤共用一份。
+            const retrievalBudget = new RetrievalTurnBudget();
+
             for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
               const chunkStream = await startStream(messages);
 
@@ -387,10 +400,51 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                       },
                     });
                   }
-                  const result = await runTool(chunk.toolCall, {
-                    ownerId: user.id,
-                    conversationId: params.conversationId,
-                  });
+
+                  // 检索工具走预算闸门；其它工具保持原有执行路径。
+                  // 预算是"同参缓存 → 次数 → 字符"三道，触顶不抛错，只回传一句
+                  // 收尾指令给模型（D10：不让工具护栏打断整轮对话）。
+                  let result: ToolResult;
+                  if (isRetrievalTool(chunk.toolCall.name)) {
+                    const gate = retrievalBudget.gate(
+                      chunk.toolCall.name,
+                      chunk.toolCall.args,
+                    );
+                    if (gate.kind === "cached") {
+                      result = gate.result;
+                    } else if (gate.kind === "over_budget") {
+                      result = { text: gate.text };
+                      logEvent("chat.retrieval", {
+                        tool: chunk.toolCall.name,
+                        outcome: "over_budget",
+                      });
+                    } else {
+                      // 状态帧：检索要等 embedding + SQL，先告诉前端"在查文档"。
+                      write({ status: { stage: "context_search" } });
+                      result = await runTool(chunk.toolCall, {
+                        ownerId: user.id,
+                        conversationId: params.conversationId,
+                      });
+                      retrievalBudget.record(
+                        chunk.toolCall.name,
+                        chunk.toolCall.args,
+                        result,
+                      );
+                      const docs = resultDocs(result);
+                      write({ status: { stage: "context_found", docs } });
+                      logEvent("chat.retrieval", {
+                        tool: chunk.toolCall.name,
+                        outcome: "ok",
+                        docs,
+                        chars: "text" in result ? result.text.length : 0,
+                      });
+                    }
+                  } else {
+                    result = await runTool(chunk.toolCall, {
+                      ownerId: user.id,
+                      conversationId: params.conversationId,
+                    });
+                  }
                   // 整理完成帧：meta（outcome/docId/kept/dropped）是真实落库结果。
                   if (isWikiUpsert && "text" in result && result.meta) {
                     const meta = result.meta as {
@@ -475,3 +529,10 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
     }
   });
 });
+
+/** 从工具结果的 meta 里取回本篇数，缺省 0（状态帧只透传真实结果，不猜）。 */
+function resultDocs(result: ToolResult): number {
+  if (!("text" in result)) return 0;
+  const docs = result.meta?.docs;
+  return typeof docs === "number" ? docs : 0;
+}

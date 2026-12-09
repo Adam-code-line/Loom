@@ -174,31 +174,29 @@ export function KnowledgeSidebar({
             </SidebarGroup>
           ) : null}
 
-          {indexPages.length > 0 || pendingCount > 0 ? (
-            <SidebarGroup title="工具与维护" icon={<Wrench className="size-3.5" />}>
-              {indexPages.length > 0 ? (
-                <li className="px-2 text-3xs text-muted-foreground">完整索引</li>
-              ) : null}
-              {indexPages.map((page) => (
-                <li key={page.id}>
-                  <Link href={`/docs/${page.id}`} className={navItemClass(false)}>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <BookOpen className="size-3.5 shrink-0 opacity-60" aria-hidden />
-                      <span className="truncate">{page.title}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-              <li className="px-1 pt-1">
-                <IndexRebuildButton className="w-full justify-center" />
+          <SidebarGroup title="工具与维护" icon={<Wrench className="size-3.5" />}>
+            {indexPages.length > 0 ? (
+              <li className="px-2 text-3xs text-muted-foreground">完整索引</li>
+            ) : null}
+            {indexPages.map((page) => (
+              <li key={page.id}>
+                <Link href={`/docs/${page.id}`} className={navItemClass(false)}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <BookOpen className="size-3.5 shrink-0 opacity-60" aria-hidden />
+                    <span className="truncate">{page.title}</span>
+                  </span>
+                </Link>
               </li>
-              {pendingCount > 0 ? (
-                <li className="px-2 pt-0.5 text-3xs text-muted-foreground">
-                  {pendingCount} 组文档等待编译
-                </li>
-              ) : null}
-            </SidebarGroup>
-          ) : null}
+            ))}
+            <li className="px-1 pt-1">
+              <IndexRebuildButton className="w-full justify-center" />
+            </li>
+            {pendingCount > 0 ? (
+              <li className="px-2 pt-0.5 text-3xs text-muted-foreground">
+                {pendingCount} 组文档等待编译
+              </li>
+            ) : null}
+          </SidebarGroup>
         </nav>
       </aside>
 

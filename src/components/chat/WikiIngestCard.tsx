@@ -104,7 +104,7 @@ export function WikiIngestDoneCard({
       : outcome === "noop"
         ? "内容已存在，未重复写入"
         : "已放入收件箱草稿";
-  const href = outcome === "merged" && docId ? `/docs/${docId}` : "/docs";
+  const href = outcome === "merged" && docId ? `/docs/${docId}` : "/docs/all";
   const linkText = outcome === "merged" ? "打开 →" : "去确认 →";
   const stats: string[] = [];
   if (kept) stats.push(`新增 ${kept} 段`);

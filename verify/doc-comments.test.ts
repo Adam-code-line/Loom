@@ -186,8 +186,8 @@ check(
   bellSrc.includes("bg-brand/[0.06]") && bellSrc.includes("font-medium") && bellSrc.includes("bg-transparent"),
 );
 check(
-  "铃铛挂在 /docs 与文档详情两处页头",
-  readFileSync("src/app/docs/page.tsx", "utf8").includes("<ActivityBell />") &&
+  "铃铛挂在全部文档与文档详情两处页头",
+  readFileSync("src/app/docs/all/page.tsx", "utf8").includes("<ActivityBell />") &&
     readFileSync("src/app/docs/[id]/page.tsx", "utf8").includes("<ActivityBell />"),
 );
 

@@ -177,7 +177,7 @@ function wikiLinkMarkdown(ref: WikiLinkRef, docId: string | null): string {
     const title = ref.anchor ? `「${ref.target}」的 ${ref.anchor} 节` : ref.target;
     return `[${label}](/docs/${docId} "${escapeMdTitle(title)}")`;
   }
-  return `[${label}](/docs?q=${encodeURIComponent(ref.target)} "智库里还没有「${escapeMdTitle(ref.target)}」")`;
+  return `[${label}](/docs/all?q=${encodeURIComponent(ref.target)} "智库里还没有「${escapeMdTitle(ref.target)}」")`;
 }
 
 /** 链接标签里的 [ ] 会破坏 md 链接语法，换全角（显示差异可忽略）。 */

@@ -101,10 +101,10 @@ export interface LandingContent {
 
 export const landing = {
   header: {
-    // 顺序与左轨一致：对话（入口）→ 文档（成品）→ 图谱 → 工作台（Agent）
+    // 顺序与左轨一致：对话（入口）→ 知识库（成品）→ 图谱 → 工作台（Agent）
     nav: [
       { href: "/c/new", label: "对话" },
-      { href: "/docs", label: "文档" },
+      { href: "/docs/wiki", label: "知识库" },
       { href: "/docs/graph", label: "图谱" },
       { href: "/today?view=all", label: "工作台" },
     ],
@@ -224,7 +224,7 @@ export const landing = {
   footer: {
     tagline: "Loom · 本地自托管的知识织机。",
     links: [
-      { href: "/docs", label: "文档" },
+      { href: "/docs/wiki", label: "知识库" },
       { href: "/docs/graph", label: "图谱" },
       { href: "/c/new", label: "新对话" },
       { href: "/settings/extensions", label: "扩展管理" },

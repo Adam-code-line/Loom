@@ -717,10 +717,10 @@ function ChatPanelInner({
             <p className="text-sm font-medium text-foreground">这个对话没能载入</p>
             <p className="text-xs text-muted-foreground">{conversationError}</p>
             <Link
-              href="/docs"
+              href="/docs/all"
               className="mt-2 text-xs text-primary underline-offset-2 hover:underline"
             >
-              回到文档列表
+              回到全部文档
             </Link>
           </div>
         ) : (

@@ -129,13 +129,13 @@ check(
 
 /* ── 3. 个人视图不被污染 ───────────────────────────────────── */
 const listSrc = readFileSync("src/app/api/documents/route.ts", "utf8");
-const docsPageSrc = readFileSync("src/app/docs/page.tsx", "utf8");
+const docsPageSrc = readFileSync("src/app/docs/all/page.tsx", "utf8");
 check(
   "个人列表检索仍按 ownerId（可见集谓词不混进个人检索）",
   listSrc.includes("ownerId") && !listSrc.includes("docVisibleWhere") && !listSrc.includes("docVisibleSql"),
 );
 check(
-  "/docs 主列表仍按 ownerId；共享只经 sharedWithMeWhere 反查进「与我共享」块",
+  "/docs/all 主列表仍按 ownerId；共享只经 sharedWithMeWhere 反查进「与我共享」块",
   docsPageSrc.includes("ownerId") &&
     !docsPageSrc.includes("docVisibleWhere") &&
     docsPageSrc.includes("sharedWithMeWhere"),

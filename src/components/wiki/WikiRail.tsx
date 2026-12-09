@@ -1,89 +1,81 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
+  BookOpen,
   Boxes,
-  MessageSquarePlus,
-  Network,
+  Clock,
+  RefreshCw,
   Sparkles,
-  Star,
   Wrench,
 } from "lucide-react";
 
 import { CategoryMark } from "@/components/wiki/CategoryMark";
+import { CompileTopicButton } from "@/components/wiki/CompileTopicButton";
+import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
-import { WikiClipButton } from "@/components/wiki/WikiClip";
-import { WikiImportButton } from "@/components/wiki/WikiImport";
+import type { WikiCatalogPage } from "@/components/wiki/types";
 import { formatRelativeTime } from "@/lib/format";
-import type { TopicCard, TopicIndex } from "@/lib/wiki/topics";
+import type { WikiRecentUpdate } from "@/lib/wiki/navigation";
+import type { PendingTopic, TopicIndex } from "@/lib/wiki/topics";
 
 /**
- * Wiki 右信息栏（方案 §4.5）：重要主题 → 最近编译 → 快捷工具 → 库状态。
+ * Wiki 右信息栏（docs/Wiki主界面重构方案.md §6.4）：
+ * 知识库概况 → 最新主题更新 → 待处理 → 维护。
  *
- * ≥1024px 时 sticky 在右侧；窄屏按同一顺序排到主内容之后，不固定。
- * 重要主题与最近编译互斥（最近编译剔除已出现在重要主题的卡片），
- * 同一主题不在首屏出现两次。
+ * 与中栏「最近更新」同源但用途不同：中栏给浏览，右栏给"刚刚发生了什么"，
+ * 因此限制条数、只保留标题/分类/时间/状态点。≥1024px 吸顶。
  */
 export function WikiRail({
-  important,
-  recent,
   stats,
+  recentUpdates,
+  pending,
+  draftCount,
+  staleCount,
+  indexPages,
 }: {
-  important: TopicCard[];
-  recent: TopicCard[];
   stats: TopicIndex["stats"];
+  recentUpdates: WikiRecentUpdate[];
+  pending: PendingTopic[];
+  draftCount: number;
+  staleCount: number;
+  indexPages: WikiCatalogPage[];
 }) {
   return (
     <aside className="min-w-0">
-      <div className="space-y-4 lg:sticky lg:top-24">
-        <RailSection title="重要主题" icon={<Star className="size-3.5 text-brand" />} delay={0}>
-          {important.length > 0 ? (
-            <ul className="space-y-0.5">
-              {important.map((card) => (
-                <li key={card.id}>
-                  <Link
-                    href={`/docs/${card.id}`}
-                    className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1.5 transition hover:bg-secondary/50"
-                  >
-                    <CategoryMark
-                      categoryKey={card.categoryKey}
-                      categoryName={card.categoryName}
-                      className="size-5 rounded"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-medium text-foreground">
-                        {card.title}
-                      </span>
-                      <span className="mt-0.5 block truncate text-3xs text-muted-foreground">
-                        {card.categoryName} · {card.sourceCount} 篇
-                      </span>
-                    </span>
-                    <StatusDot status={card.status} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="rounded-lg border border-dashed border-foreground/15 px-3 py-3 text-2xs leading-relaxed text-muted-foreground">
-              还没有主题页。等库里出现同主题文档，编译结果会先出现在这里。
+      <div className="space-y-4 lg:sticky lg:top-[104px]">
+        <RailSection title="知识库概况" icon={<Boxes className="size-3.5 text-muted-foreground" />}>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-2xs">
+            <Fact label="主题" value={stats.topicCount} />
+            <Fact label="覆盖文档" value={`${stats.coveredDocs}/${stats.totalDocs}`} />
+            <Fact label="待编译" value={stats.pendingCount} />
+            <Fact label="草稿" value={draftCount} />
+          </dl>
+          {stats.lastCompiledAt ? (
+            <p className="mt-2 text-3xs text-muted-foreground">
+              最近编译 {formatRelativeTime(stats.lastCompiledAt)}
             </p>
-          )}
+          ) : null}
         </RailSection>
 
-        {recent.length > 0 ? (
-          <RailSection title="最近编译" icon={<Sparkles className="size-3.5 text-brand" />} delay={40}>
-            <ol className="relative space-y-2 border-l border-foreground/10 pl-3">
-              {recent.map((card) => (
-                <li key={card.id} className="relative">
+        {recentUpdates.length > 0 ? (
+          <RailSection title="最新主题更新" icon={<Clock className="size-3.5 text-brand" />}>
+            <ol className="relative space-y-1 border-l border-foreground/10 pl-3">
+              {recentUpdates.slice(0, 8).map((update) => (
+                <li key={update.id} className="relative">
                   <span
                     aria-hidden
-                    className="absolute -left-[15px] top-1.5 size-1.5 rounded-full bg-brand/60"
+                    className="absolute -left-[15px] top-2 size-1.5 rounded-full bg-brand/60"
                   />
-                  <Link href={`/docs/${card.id}`} className="group block min-w-0">
-                    <span className="block truncate text-xs text-foreground transition group-hover:text-brand">
-                      {card.title}
+                  <Link href={`/docs/${update.id}`} className="group block min-w-0">
+                    <span className="flex items-center gap-1.5">
+                      <span className="min-w-0 flex-1 truncate text-xs text-foreground transition group-hover:text-brand">
+                        {update.title}
+                      </span>
+                      <StatusDot status={update.status} />
                     </span>
                     <span className="mt-0.5 block text-3xs text-muted-foreground">
-                      {formatRelativeTime(card.updatedAt)} · {card.sourceCount} 篇来源
+                      {update.categoryName} · {formatRelativeTime(update.updatedAt)}
                     </span>
                   </Link>
                 </li>
@@ -92,44 +84,82 @@ export function WikiRail({
           </RailSection>
         ) : null}
 
-        <RailSection title="快捷工具" icon={<Wrench className="size-3.5 text-muted-foreground" />} delay={80}>
-          <div className="grid grid-cols-2 gap-1.5">
-            <Link href="/c/new" className={TOOL_CLASS}>
-              <MessageSquarePlus className="size-3.5" aria-hidden />
-              新对话
-            </Link>
-            <Link href="/docs/graph" className={TOOL_CLASS}>
-              <Network className="size-3.5" aria-hidden />
-              图谱
-            </Link>
-            <WikiImportButton className="w-full justify-center px-2 py-2 text-2xs" />
-            <WikiClipButton className="w-full justify-center px-2 py-2 text-2xs" />
-          </div>
+        <RailSection title="待处理" icon={<AlertCircle className="size-3.5 text-brand" />}>
+          <ul className="space-y-1 text-2xs">
+            <PendingLine href="/docs/all" label="草稿" count={draftCount} />
+            <PendingLine href="#wiki-updates" label="可能过期" count={staleCount} />
+            <PendingLine href="#wiki-rail-pending" label="待编译" count={pending.length} />
+          </ul>
+          {pending.length > 0 ? (
+            <ul id="wiki-rail-pending" className="mt-2 space-y-1.5">
+              {pending.slice(0, 3).map((item) => (
+                <li
+                  key={item.tag}
+                  className="flex min-w-0 items-center gap-1.5 rounded-lg border border-foreground/10 bg-card px-2 py-1.5"
+                >
+                  <Sparkles className="size-3 shrink-0 text-brand" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate text-2xs text-foreground">{item.tag}</span>
+                  <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
+                    {item.docCount} 篇
+                  </span>
+                  <CompileTopicButton tag={item.tag} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </RailSection>
 
-        <RailSection title="库状态" icon={<Boxes className="size-3.5 text-muted-foreground" />} delay={120}>
-          <p className="text-2xs leading-relaxed text-muted-foreground">
-            <span className="text-foreground">{stats.topicCount} 个主题</span>
-            <span aria-hidden> · </span>
-            覆盖 {stats.coveredDocs}/{stats.totalDocs} 篇
-            <span aria-hidden> · </span>
-            {stats.pendingCount} 个待编译
-            {stats.draftCount > 0 ? (
-              <>
-                <span aria-hidden> · </span>
-                {stats.draftCount} 份草稿
-              </>
-            ) : null}
-            {stats.lastCompiledAt ? (
-              <>
-                <span aria-hidden> · </span>
-                最近编译 {formatRelativeTime(stats.lastCompiledAt)}
-              </>
-            ) : null}
-          </p>
+        <RailSection title="维护" icon={<Wrench className="size-3.5 text-muted-foreground" />}>
+          {indexPages.length > 0 ? (
+            <ul className="space-y-0.5">
+              {indexPages.map((page) => (
+                <li key={page.id}>
+                  <Link
+                    href={`/docs/${page.id}`}
+                    className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground"
+                  >
+                    <BookOpen className="size-3 shrink-0" aria-hidden />
+                    <span className="truncate">{page.title}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-2xs text-muted-foreground">还没有自动生成的完整索引。</p>
+          )}
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <Link href="/docs/graph" className={TOOL_CLASS}>
+              <RefreshCw className="size-3.5" aria-hidden />
+              图谱
+            </Link>
+            <IndexRebuildButton className="w-full justify-center px-2 py-2 text-2xs" />
+          </div>
         </RailSection>
       </div>
     </aside>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2 rounded-lg bg-secondary/40 px-2 py-1">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="tabular-nums text-foreground">{value}</dd>
+    </div>
+  );
+}
+
+function PendingLine({ href, label, count }: { href: string; label: string; count: number }) {
+  return (
+    <li>
+      <Link
+        href={href}
+        className="flex items-center justify-between rounded-lg px-1.5 py-1 text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground"
+      >
+        <span>{label}</span>
+        <span className="tabular-nums">{count}</span>
+      </Link>
+    </li>
   );
 }
 
@@ -140,18 +170,13 @@ function RailSection({
   title,
   icon,
   children,
-  delay = 0,
 }: {
   title: string;
   icon: ReactNode;
   children: ReactNode;
-  delay?: number;
 }) {
   return (
-    <section
-      className="rise-in rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel"
-      style={{ animationDelay: `${delay}ms` }}
-    >
+    <section className="rise-in rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel">
       <h2 className="flex items-center gap-1.5 text-2xs font-medium text-foreground">
         {icon}
         {title}

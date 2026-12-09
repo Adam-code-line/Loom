@@ -42,8 +42,8 @@ const RAIL_ITEMS = [
     active: (p: string) => p === "/c/new" || p.startsWith("/c/"),
   },
   {
-    href: "/docs",
-    label: "文档",
+    href: "/docs/wiki",
+    label: "知识库",
     icon: FileText,
     active: (p: string) =>
       p === "/docs" || (p.startsWith("/docs/") && !p.startsWith("/docs/graph")),

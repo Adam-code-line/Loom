@@ -2,13 +2,14 @@ import Link from "next/link";
 
 import { cn } from "@/lib/utils";
 
-export type DocsViewKey = "docs" | "wiki" | "graph";
+export type DocsViewKey = "wiki" | "all" | "graph";
 
 /**
- * 文档区三视图切换（docs/主题视图与分层知识图谱方案.md §4.1）。
+ * 文档区视图切换（docs/Wiki主界面重构方案.md §5.2）。
  *
- * 文档列表 / Wiki 首页 / 知识图谱共用这一个 tab 条——三个入口都在文档区，
- * 不新增顶级导航。Wiki 带主题数角标，让"库里有几块知识"在列表页就能看见。
+ * Wiki 是主界面，`/docs` 已重定向过去；这里只服务二级页：
+ * 全部文档 `/docs/all` 与图谱 `/docs/graph`。
+ * Wiki 带主题数角标，让"库里有几块知识"在列表页就能看见。
  */
 export function DocsViewTabs({
   active,
@@ -18,13 +19,13 @@ export function DocsViewTabs({
   topicCount?: number;
 }) {
   const items = [
-    { key: "docs", href: "/docs", label: "文档" },
     {
       key: "wiki",
       href: "/docs/wiki",
-      label: "Wiki",
+      label: "知识库",
       badge: topicCount && topicCount > 0 ? topicCount : undefined,
     },
+    { key: "all", href: "/docs/all", label: "全部文档" },
     { key: "graph", href: "/docs/graph", label: "图谱" },
   ] as const;
 

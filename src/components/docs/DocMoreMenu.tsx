@@ -91,7 +91,7 @@ export function DocMoreMenu({
       }
       // 删除后离开本页：留在原地会看到一份已经不存在的文档
       //（RSC 重新取数得先报 notFound，多一次无谓的往返）。
-      router.push("/docs");
+      router.push("/docs/all");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "删除失败");
       setBusy(null);

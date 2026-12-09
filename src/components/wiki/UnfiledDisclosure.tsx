@@ -25,7 +25,7 @@ export function UnfiledDisclosure({ docs, total }: { docs: UnfiledDoc[]; total: 
     .join("、");
 
   return (
-    <section className="rounded-xl border border-foreground/10 bg-card/60">
+    <section id="wiki-unfiled" className="rounded-xl border border-foreground/10 bg-card/60">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
         <button
           type="button"
@@ -48,10 +48,10 @@ export function UnfiledDisclosure({ docs, total }: { docs: UnfiledDoc[]; total: 
           />
         </button>
         <Link
-          href="/docs"
+          href="/docs/all"
           className="ml-auto shrink-0 text-2xs text-muted-foreground transition hover:text-foreground"
         >
-          去文档列表 →
+          去全部文档 →
         </Link>
       </div>
 

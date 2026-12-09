@@ -11,7 +11,7 @@ import { Loader2, Plus, X } from "lucide-react";
  * 所以这里只有一条规则：**写入前统一小写、去重、去掉 `#`**。
  * 读侧不做任何"聪明"的归一化——写坏的旧数据应该看得见，而不是被悄悄改掉。
  *
- * 筛选走 `/docs?tag=`，SQL 侧用 `tags contains "\"tag\""`（带引号，
+ * 筛选走 `/docs/all?tag=`，SQL 侧用 `tags contains "\"tag\""`（带引号，
  * 否则 `a` 会命中 `ab`）。这一层由列表页负责，这里只管改标签。
  */
 /**
@@ -70,7 +70,7 @@ export function TagEditor({
           key={tag}
           className="group/tag inline-flex items-center gap-1 rounded border border-foreground/12 bg-muted/40 px-1.5 py-0.5 text-3xs text-muted-foreground"
         >
-          <a href={`/docs?tag=${encodeURIComponent(tag)}`} className="hover:text-foreground">
+          <a href={`/docs/all?tag=${encodeURIComponent(tag)}`} className="hover:text-foreground">
             #{tag}
           </a>
           {!readOnly ? (

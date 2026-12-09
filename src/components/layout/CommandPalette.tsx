@@ -40,7 +40,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 const NAV_ITEMS = [
   { href: "/today", label: "今天", icon: Sun },
   { href: "/c/new", label: "对话", icon: SquarePen },
-  { href: "/docs", label: "文档", icon: FileText },
+  { href: "/docs/wiki", label: "知识库", icon: FileText },
+  { href: "/docs/all", label: "全部文档", icon: FileText },
   { href: "/docs/graph", label: "图谱", icon: Network },
   { href: "/today?view=all", label: "全部任务与待处理", icon: ListTodo },
   { href: "/settings/extensions", label: "扩展", icon: Puzzle },

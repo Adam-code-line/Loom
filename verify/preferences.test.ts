@@ -55,14 +55,14 @@ check(
 );
 check(
   "应用页统一包 AppShell；对话页由 /c layout 收编；landing / 分享页不包",
-  ["src/app/docs/page.tsx", "src/app/docs/[id]/page.tsx", "src/app/settings/page.tsx", "src/app/today/page.tsx", "src/app/docs/graph/page.tsx"].every(
+  ["src/app/docs/all/page.tsx", "src/app/docs/wiki/page.tsx", "src/app/docs/[id]/page.tsx", "src/app/settings/page.tsx", "src/app/today/page.tsx", "src/app/docs/graph/page.tsx"].every(
     (p) => readFileSync(p, "utf8").includes("<AppShell"),
   ) &&
     readFileSync("src/app/c/layout.tsx", "utf8").includes("<AppShell") &&
     !readFileSync("src/app/page.tsx", "utf8").includes("AppShell") &&
     !readFileSync("src/app/p/[shareId]/page.tsx", "utf8").includes("AppShell"),
 );
-const docsPageSrc = readFileSync("src/app/docs/page.tsx", "utf8");
+const docsPageSrc = readFileSync("src/app/docs/all/page.tsx", "utf8");
 const docPageSrc = readFileSync("src/app/docs/[id]/page.tsx", "utf8");
 const settingsSrc = readFileSync("src/app/settings/page.tsx", "utf8");
 check(
@@ -73,6 +73,6 @@ check(
   "设置页返回走历史回退（无唯一父级，从任意页经用户菜单进入；外链直落回落兜底路由），文档两处父级明确仍用固定 Link",
   settingsSrc.includes("history: true") &&
     readFileSync("src/components/layout/BackButton.tsx", "utf8").includes("router.back()") &&
-    docPageSrc.includes('back={{ href: "/docs"') &&
+    docPageSrc.includes('back={{ href: "/docs/wiki"') &&
     !headerSrc.includes("router.back()"),
 );

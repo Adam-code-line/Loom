@@ -124,8 +124,8 @@ check(
 );
 check("幂等命中返回 200，新建 201", routeSrc.includes("duplicated ? 200 : 201"));
 
-const docsPageSrc = readFileSync("src/app/docs/page.tsx", "utf8");
-check("/docs 工具条挂了剪藏入口", docsPageSrc.includes("WikiClipButton"));
+const docsPageSrc = readFileSync("src/app/docs/all/page.tsx", "utf8");
+check("/docs/all 工具条挂了剪藏入口", docsPageSrc.includes("WikiClipButton"));
 const clipUiSrc = readFileSync("src/components/wiki/WikiClip.tsx", "utf8");
 check("剪藏弹窗说清草稿语义 + 成功直达文档", clipUiSrc.includes("收件箱草稿") && clipUiSrc.includes("router.push(`/docs/"));
 check("列表行有出处徽标", readFileSync("src/components/docs/DocList.tsx", "utf8").includes("doc.sourceType"));

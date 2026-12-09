@@ -43,7 +43,7 @@ export default async function SeedPage({
   return (
     <AppShell>
       <AppHeader
-        back={{ href: "/docs", title: "回到文档列表" }}
+        back={{ href: "/docs/wiki", title: "回到知识库" }}
         title={page.title}
         titleExtra={
           <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground">
@@ -67,11 +67,11 @@ export default async function SeedPage({
       </main>
       <div className="mx-auto max-w-3xl px-4 pb-16">
         <Link
-          href="/docs"
+          href="/docs/wiki"
           className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-3" />
-          回到文档区
+          回到知识库
         </Link>
       </div>
     </AppShell>

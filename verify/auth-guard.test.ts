@@ -99,6 +99,8 @@ const PUBLIC_PAGES = new Set([
   "src/app/settings/extensions/page.tsx", // 纯客户端页，数据走 /api/extensions
   // 纯重定向页（B5：/tasks → /today?view=all），不读数据、不渲染内容。
   "src/app/tasks/page.tsx",
+  // /docs → /docs/wiki 的 308 重定向，不读数据、不渲染内容。
+  "src/app/docs/page.tsx",
   // 演示种子页（智库可感知方案 C）：内容是编译进包里的静态示例，无用户数据。
   "src/app/docs/seed/[slug]/page.tsx",
 ]);

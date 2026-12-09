@@ -44,7 +44,7 @@ export default async function SettingsPage() {
   return (
     <AppShell>
       <AppHeader
-        back={{ href: "/docs", title: "返回上一页", history: true }}
+        back={{ href: "/docs/wiki", title: "返回上一页", history: true }}
         title="设置"
         maxWidth="max-w-3xl"
       />

@@ -226,7 +226,7 @@ function DocList({
             <p>
               还没有文档。
               <Link
-                href="/docs"
+                href="/docs/all"
                 className="text-primary underline-offset-2 hover:underline"
               >
                 去文档页看看

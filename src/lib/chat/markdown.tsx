@@ -173,8 +173,8 @@ function MarkdownBody({ source }: { source: string }) {
           // ghost（库里还没有那篇）虚线下划线灰字，点击=去文档区搜标题。
           a: ({ node, href, ...props }) => {
             const internal = typeof href === "string" && href.startsWith("/");
-            const isWiki = internal && href.startsWith("/docs/");
-            const isGhost = internal && href.startsWith("/docs?q=");
+            const isGhost = internal && href.startsWith("/docs/all?q=");
+            const isWiki = internal && href.startsWith("/docs/") && !isGhost;
             return (
               <a
                 {...props}

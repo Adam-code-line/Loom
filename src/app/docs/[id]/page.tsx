@@ -60,11 +60,11 @@ export default async function DocPage({
           没有找到这份文档，它可能已经被删除。
         </p>
         <Link
-          href="/docs"
+          href="/docs/all"
           className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background transition hover:opacity-90"
         >
           <ArrowLeft className="size-3.5" />
-          回到文档列表
+          回到全部文档
         </Link>
       </div>
     );
@@ -147,7 +147,7 @@ export default async function DocPage({
   return (
     <AppShell>
       <AppHeader
-        back={{ href: "/docs", title: "回到文档列表" }}
+        back={{ href: "/docs/wiki", title: "回到知识库" }}
         title="文档"
         titleExtra={
           <>

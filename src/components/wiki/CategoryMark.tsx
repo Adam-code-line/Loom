@@ -31,10 +31,13 @@ export function CategoryMark({
   categoryKey,
   categoryName,
   className,
+  iconClassName,
 }: {
   categoryKey: string;
   categoryName: string;
   className?: string;
+  /** 图标字号；门户大图标块传 `size-5`。 */
+  iconClassName?: string;
 }) {
   const accent = categoryAccentVar(categoryKey);
   const Icon = ICONS[categoryIconKey(categoryKey, categoryName)];
@@ -50,7 +53,7 @@ export function CategoryMark({
         color: `hsl(var(${accent}))`,
       }}
     >
-      <Icon className="size-3.5" />
+      <Icon className={cn("size-3.5", iconClassName)} />
     </span>
   );
 }

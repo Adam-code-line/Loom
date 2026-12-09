@@ -71,7 +71,7 @@ describe("renderWikiLinks 渲染预处理", () => {
 
   it("未解析 → ghost 链接（去文档区搜标题）", () => {
     expect(renderWikiLinks("见 [[还没写的页]]", resolve)).toBe(
-      '见 [还没写的页](/docs?q=%E8%BF%98%E6%B2%A1%E5%86%99%E7%9A%84%E9%A1%B5 "智库里还没有「还没写的页」")',
+      '见 [还没写的页](/docs/all?q=%E8%BF%98%E6%B2%A1%E5%86%99%E7%9A%84%E9%A1%B5 "智库里还没有「还没写的页」")',
     );
   });
 
@@ -84,13 +84,13 @@ describe("renderWikiLinks 渲染预处理", () => {
       "行内 `[[代码里的]]` 与 [[真链接]]",
     ].join("\n");
     expect(renderWikiLinks(content, resolve)).toBe(
-      ['```', "[[围栏里的]]", "```", "", '行内 `[[代码里的]]` 与 [真链接](/docs?q=%E7%9C%9F%E9%93%BE%E6%8E%A5 "智库里还没有「真链接」")'].join("\n"),
+      ['```', "[[围栏里的]]", "```", "", '行内 `[[代码里的]]` 与 [真链接](/docs/all?q=%E7%9C%9F%E9%93%BE%E6%8E%A5 "智库里还没有「真链接」")'].join("\n"),
     );
   });
 
   it("resolve 恒 null（对话区无映射）时全部变 ghost，链接语义仍可见", () => {
-    expect(renderWikiLinks("[[a]] [[b|别]]", () => null)).toContain("](/docs?q=a");
-    expect(renderWikiLinks("[[a]] [[b|别]]", () => null)).toContain("[别](/docs?q=b");
+    expect(renderWikiLinks("[[a]] [[b|别]]", () => null)).toContain("](/docs/all?q=a");
+    expect(renderWikiLinks("[[a]] [[b|别]]", () => null)).toContain("[别](/docs/all?q=b");
   });
 
   it("空目标原样保留，不当链接吃掉", () => {

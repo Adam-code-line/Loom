@@ -16,7 +16,7 @@ const LINES = ["w-full", "w-[92%]", "w-full", "w-[86%]", "w-[64%]"] as const;
 export default function DocLoading() {
   return (
     <AppShell>
-      <AppHeader back={{ href: "/docs", title: "回到文档列表" }} title="文档" />
+      <AppHeader back={{ href: "/docs/wiki", title: "回到知识库" }} title="文档" />
       <main className="mx-auto max-w-3xl px-4 py-10" aria-busy="true">
         <span role="status" className="sr-only">
           正在打开文档…

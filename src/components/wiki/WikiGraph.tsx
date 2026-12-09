@@ -297,7 +297,7 @@ export function WikiGraph() {
   return (
     <div className="flex h-full flex-col">
       <AppHeader
-        back={{ href: "/docs", title: "回到文档" }}
+        back={{ href: "/docs/all", title: "回到全部文档" }}
         title="知识图谱"
         titleExtra={
           data ? (
@@ -534,7 +534,7 @@ export function WikiGraph() {
                 </>
               ) : selected.kind === "unfiled" ? (
                 <Link
-                  href="/docs"
+                  href="/docs/all"
                   className="inline-flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90"
                 >
                   去文档列表

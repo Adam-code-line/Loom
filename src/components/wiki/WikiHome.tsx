@@ -5,48 +5,72 @@ import { DedupBriefButton } from "@/components/tasks/DedupBriefButton";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TopicWall } from "@/components/wiki/TopicWall";
 import { UnfiledDisclosure } from "@/components/wiki/UnfiledDisclosure";
-import { WikiCategoryChips, WikiCategoryNav } from "@/components/wiki/WikiCategoryNav";
 import { WikiHero } from "@/components/wiki/WikiHero";
+import {
+  WikiCategoryPortals,
+  WikiFeaturedTopics,
+  WikiRecentUpdates,
+} from "@/components/wiki/WikiHomeSections";
 import { WikiRail } from "@/components/wiki/WikiRail";
+import { WikiShell } from "@/components/wiki/WikiShell";
 import type { WikiBriefView, WikiCatalogPage } from "@/components/wiki/types";
 import { formatRelativeTime } from "@/lib/format";
-import type { TopicCard, TopicIndex } from "@/lib/wiki/topics";
+import {
+  buildRecentUpdates,
+  buildSpaces,
+  categoriesForSpace,
+  countTopicsByStatus,
+  groupCategoryPortals,
+  pickCommonPages,
+  pickFeaturedTopics,
+  topicsForSpace,
+  type WikiQuery,
+} from "@/lib/wiki/navigation";
+import type { TopicCard, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
 
 /**
- * Wiki 首页主体（docs/知识视图布局优化方案.md §3.1）。
+ * Wiki 首页主体（docs/Wiki主界面重构方案.md §6）。
  *
- * 三栏骨架：左分类导航（≥1280）· 中「今日上下文 + 待编译 + 主题墙 + 折叠条」
- * · 右信息栏（重要主题/最近编译/工具/库状态）。同一批信息不再重复出现：
- * 统计收进右栏、分类只在左栏/筛选条、最近编译剔除重要主题。
- * 所有数字来自 RSC 传入的 TopicIndex，组件不造数据。
+ * 空间 Tab + 常驻左栏 + 中栏门户（精选主题 / 分类门户 / 最近更新）
+ * + 右栏（概况 / 更新流 / 待处理 / 维护）。
+ * `?cat=` 旧链接退化为「单分类聚焦」；`?view=all` 展示当前空间全部主题墙。
+ * 所有数字来自 RSC 传入的 TopicIndex，组件只做纯派生。
  */
 export function WikiHome({
   index,
   brief,
   duplicateBriefCount,
-  activeCategory,
+  query,
   indexPages,
 }: {
   index: TopicIndex;
   brief: WikiBriefView;
   duplicateBriefCount: number;
-  activeCategory?: string;
+  query: WikiQuery;
   indexPages?: WikiCatalogPage[];
 }) {
   const { stats } = index;
-  const important = index.importantTopicIds
-    .map((id) => index.topics.find((card) => card.id === id))
-    .filter((card): card is TopicCard => Boolean(card))
-    .slice(0, 3);
-  const importantIds = new Set(important.map((card) => card.id));
-  const category = activeCategory
-    ? index.categories.find((item) => item.key === activeCategory)
+  const spaces = buildSpaces(index.categories);
+  const space = query.space;
+  const categories = categoriesForSpace(index.categories, space);
+  const spaceTopics = topicsForSpace(index.topics, index.categories, space);
+  const activeCategory = query.category
+    ? categories.find((category) => category.key === query.category)
     : undefined;
-  const visibleTopics = category
-    ? index.topics.filter((card) => card.categoryKey === category.key)
-    : index.topics;
-  const recent = index.topics.filter((card) => !importantIds.has(card.id)).slice(0, 3);
+  const focusTopics = activeCategory
+    ? spaceTopics.filter((card) => card.categoryKey === activeCategory.key)
+    : [];
+  const commonPages = pickCommonPages(spaceTopics, 5);
+  const recentUpdates = buildRecentUpdates(spaceTopics, 8);
+  const staleCount = countTopicsByStatus(spaceTopics, "stale" satisfies TopicStatus);
   const catalogPages = indexPages ?? [];
+
+  const featured = pickFeaturedTopics(index, spaceTopics, 3);
+  const portals = groupCategoryPortals(
+    activeCategory ? [activeCategory] : categories,
+    activeCategory ? focusTopics : spaceTopics,
+  );
+
   const emptyLibrary =
     index.topics.length === 0 &&
     index.pending.length === 0 &&
@@ -54,41 +78,53 @@ export function WikiHome({
     stats.unfiledCount === 0;
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 pb-12 pt-4">
+    <>
       <TaskAutoRefresh active={brief.state === "active"} />
-
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_270px] xl:grid-cols-[190px_minmax(0,1fr)_290px]">
-        <WikiCategoryNav
-          categories={index.categories}
-          topicCount={index.topics.length}
-          activeCategory={activeCategory}
-          indexPages={catalogPages}
-        />
-
-        <div className="min-w-0 space-y-5">
-          <WikiHero brief={brief} pending={index.pending} />
+      <WikiShell
+        spaces={spaces}
+        activeSpace={space}
+        categories={categories}
+        activeCategory={activeCategory?.key}
+        view={query.view}
+        commonPages={commonPages}
+        indexPages={catalogPages}
+        pendingCount={index.pending.length}
+        unfiledCount={stats.unfiledCount}
+        rail={
+          <WikiRail
+            stats={stats}
+            recentUpdates={recentUpdates}
+            pending={index.pending}
+            draftCount={stats.draftCount}
+            staleCount={staleCount}
+            indexPages={catalogPages}
+          />
+        }
+      >
+        <div className="space-y-5">
+          {brief.state !== "empty" ? <WikiHero brief={brief} pending={[]} /> : null}
 
           {duplicateBriefCount > 0 ? <DedupBriefButton count={duplicateBriefCount} /> : null}
 
-          <WikiCategoryChips
-            categories={index.categories}
-            topicCount={index.topics.length}
-            activeCategory={activeCategory}
-            indexPages={catalogPages}
-            className="xl:hidden"
-          />
-
-          {visibleTopics.length > 0 ? (
+          {activeCategory ? (
             <TopicWall
-              topics={visibleTopics}
-              title={category ? `${category.name} · 主题` : "主题墙"}
+              topics={focusTopics}
+              title={`${activeCategory.name} · 主题`}
               hint="点开是浓缩结论；来源文档在主题页里逐条可追溯。"
             />
-          ) : category ? (
-            <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-3 text-xs text-muted-foreground">
-              这个分类下还没有主题页。
-            </p>
-          ) : null}
+          ) : query.view === "all" ? (
+            <TopicWall
+              topics={spaceTopics}
+              title="全部主题"
+              hint="当前空间按更新时间倒序；分类门户在首页。"
+            />
+          ) : (
+            <>
+              <WikiFeaturedTopics topics={featured} space={space} />
+              <WikiCategoryPortals portals={portals} space={space} />
+              <WikiRecentUpdates updates={recentUpdates} space={space} />
+            </>
+          )}
 
           {index.draftTopics.length > 0 ? <DraftStrip drafts={index.draftTopics} /> : null}
 
@@ -96,10 +132,8 @@ export function WikiHome({
 
           {emptyLibrary ? <EmptyState /> : null}
         </div>
-
-        <WikiRail important={important} recent={recent} stats={stats} />
-      </div>
-    </main>
+      </WikiShell>
+    </>
   );
 }
 
@@ -154,10 +188,10 @@ function EmptyState() {
         库里还没有主题页。先攒几篇同主题文档，Wiki 会把它们编译成浓缩主题。
       </p>
       <Link
-        href="/docs"
+        href="/docs/all"
         className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-2xs font-medium text-background transition hover:opacity-90"
       >
-        去文档列表 <ArrowRight className="size-3" />
+        去全部文档 <ArrowRight className="size-3" />
       </Link>
     </section>
   );

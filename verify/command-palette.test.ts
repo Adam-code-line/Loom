@@ -48,8 +48,8 @@ check(
   paletteSrc.includes('fetch("/api/documents")') && !paletteSrc.includes("q="),
 );
 check(
-  "导航清单覆盖左轨目的地（今天/对话/文档/图谱/扩展/设置）+ 工作台全部任务 + 首页",
-  ["/today", "/c/new", "/docs", "/docs/graph", "/today?view=all", "/settings/extensions", "/settings", "/"].every(
+  "导航清单覆盖左轨目的地（今天/对话/知识库/全部文档/图谱/扩展/设置）+ 工作台全部任务 + 首页",
+  ["/today", "/c/new", "/docs/wiki", "/docs/all", "/docs/graph", "/today?view=all", "/settings/extensions", "/settings", "/"].every(
     (p) => paletteSrc.includes(`"${p}"`),
   ),
 );

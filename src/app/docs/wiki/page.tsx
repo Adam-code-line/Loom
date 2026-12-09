@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
-import { DocsViewTabs } from "@/components/docs/DocsViewTabs";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
@@ -15,17 +14,17 @@ import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { BRIEF_TITLE_PREFIX, isBriefPayload } from "@/lib/agent/brief";
 import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
 import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
+import { parseWikiQuery } from "@/lib/wiki/navigation";
 import { loadTopicIndex } from "@/lib/wiki/load";
 
 /**
- * Wiki 首页 /docs/wiki（docs/主题视图与分层知识图谱方案.md §四）。
+ * 知识库首页 /docs/wiki（docs/Wiki主界面重构方案.md）。
  *
- * 统一主题页：先回答「今天有什么」，再给重要主题、分类导航、主题卡、
- * 待编译、最近编译与未归档。所有数字都由 `buildTopicIndex` 从真实文档派生，
- * 页面只做取数与装配。
+ * 文档区的默认首页：空间 Tab 切换内容宇宙，分类门户负责「点大类 → 找主题」，
+ * 更新流回答「最近整理了什么」。`/docs` 已 308 重定向到这里，
+ * 原始文档列表迁到 `/docs/all`。
  *
- * 独立 RSC 路由而不是 `/docs?view=wiki`：取数更聚焦（主题 + 简报），
- * URL 可分享可后退，且不让列表页的目录/分页/检索逻辑继续膨胀。
+ * 所有数字都由 `buildTopicIndex` 从真实文档派生，页面只做取数与装配。
  */
 export const dynamic = "force-dynamic";
 
@@ -35,7 +34,7 @@ const DEDUPE_ACTIVE_STATUSES = ["queued", "running"] as const;
 export default async function WikiPage({
   searchParams,
 }: {
-  searchParams: Promise<{ cat?: string }>;
+  searchParams: Promise<{ cat?: string; space?: string; view?: string; q?: string }>;
 }) {
   const user = await sessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki")}`);
@@ -120,17 +119,14 @@ export default async function WikiPage({
       })),
     ).length;
 
-  const requestedCategory = (params.cat ?? "").trim();
-  const activeCategory = index.categories.some((item) => item.key === requestedCategory)
-    ? requestedCategory
-    : undefined;
+  const query = parseWikiQuery(params, index.categories);
 
   return (
     <AppShell>
       <AppHeader
         back={{ href: "/", title: "回到首页" }}
-        title="Wiki"
-        maxWidth="max-w-7xl"
+        title="知识库"
+        maxWidth="max-w-[1440px]"
         titleExtra={
           <span className="shrink-0 text-xs text-muted-foreground">
             {index.stats.topicCount} 个主题
@@ -145,14 +141,11 @@ export default async function WikiPage({
           </>
         }
       />
-      <div className="mx-auto w-full max-w-7xl px-4 pt-5">
-        <DocsViewTabs active="wiki" topicCount={index.stats.topicCount} />
-      </div>
       <WikiHome
         index={index}
         brief={brief}
         duplicateBriefCount={duplicateBriefCount}
-        activeCategory={activeCategory}
+        query={query}
         indexPages={bundle.indexes.map((page) => ({ id: page.id, title: page.title }))}
       />
     </AppShell>

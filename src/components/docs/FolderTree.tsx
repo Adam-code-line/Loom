@@ -54,7 +54,7 @@ export function FolderTree({
     if (folderId) params.set("folder", folderId);
     if (q) params.set("q", q);
     const query = params.toString();
-    return query ? `/docs?${query}` : "/docs";
+    return query ? `/docs/all?${query}` : "/docs/all";
   };
 
   async function create() {

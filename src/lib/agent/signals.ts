@@ -89,7 +89,7 @@ export function deriveSignals(snapshot: SignalSnapshot): AgentSignal[] {
       kind: "unread_comments",
       label: `${snapshot.unreadComments} 条未读评论`,
       hint: "共享文档里有新评论，去看看并回复",
-      href: "/docs",
+      href: "/docs/all",
     });
   }
   return signals;

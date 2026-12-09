@@ -125,7 +125,6 @@ export default async function WikiPage({
   return (
     <AppShell>
       <AppHeader
-        back={{ href: "/", title: "回到首页" }}
         title="知识库"
         maxWidth="max-w-[1440px]"
         titleExtra={

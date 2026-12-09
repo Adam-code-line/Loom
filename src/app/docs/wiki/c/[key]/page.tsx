@@ -1,13 +1,15 @@
 import { notFound, redirect } from "next/navigation";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
+import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
+import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiCategoryPortal, WikiCategoryRail } from "@/components/wiki/WikiCategoryPortal";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
-import { WikiShell } from "@/components/wiki/WikiShell";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
+import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import { sessionUser } from "@/lib/session";
 import {
   buildRecentUpdates,
@@ -17,7 +19,6 @@ import {
   pickCommonPages,
   spaceKeyForCategory,
   topicsForSpace,
-  wikiHref,
 } from "@/lib/wiki/navigation";
 import { loadTopicIndex } from "@/lib/wiki/load";
 import type { TopicStatus } from "@/lib/wiki/topics";
@@ -81,19 +82,17 @@ export default async function WikiCategoryPage({
   const recentUpdates = buildRecentUpdates(categoryTopics, 6);
   const siblings = spaceCategories.filter((item) => item.key !== category.key);
   const indexPages = bundle.indexes.map((page) => ({ id: page.id, title: page.title }));
-  const backHref = wikiHref({ space });
 
   return (
     <AppShell>
       <AppHeader
-        back={{ href: backHref, title: "回到知识库" }}
-        title={category.name}
-        maxWidth="max-w-[1440px]"
+        title="知识库"
         titleExtra={
           <span className="shrink-0 text-xs text-muted-foreground">
-            {categoryTopics.length} 个主题
+            {category.name} · {categoryTopics.length} 个主题
           </span>
         }
+        maxWidth="max-w-[1440px]"
         actions={
           <>
             <WikiImportButton />
@@ -103,16 +102,20 @@ export default async function WikiCategoryPage({
           </>
         }
       />
-      <WikiShell
-        spaces={spaces}
-        activeSpace={space}
-        categories={spaceCategories}
-        activeCategory={category.key}
-        view="portal"
-        commonPages={commonPages}
-        indexPages={indexPages}
-        pendingCount={index.pending.length}
-        unfiledCount={index.stats.unfiledCount}
+      <KnowledgeShell
+        spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={space} />}
+        sidebar={
+          <KnowledgeSidebar
+            space={space}
+            view="topics"
+            categories={spaceCategories}
+            activeCategory={category.key}
+            commonPages={commonPages}
+            indexPages={indexPages}
+            pendingCount={index.pending.length}
+            unfiledCount={index.stats.unfiledCount}
+          />
+        }
         rail={
           <WikiCategoryRail
             category={category}
@@ -135,7 +138,7 @@ export default async function WikiCategoryPage({
           baseHref={categoryHref(category.key)}
           statusCounts={statusCounts}
         />
-      </WikiShell>
+      </KnowledgeShell>
     </AppShell>
   );
 }

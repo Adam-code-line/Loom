@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { Clock } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
+import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
+import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
@@ -10,7 +12,7 @@ import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
-import { WikiShell } from "@/components/wiki/WikiShell";
+import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import { formatRelativeTime } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
 import {
@@ -21,7 +23,6 @@ import {
   parseWikiQuery,
   pickCommonPages,
   topicsForSpace,
-  wikiHref,
 } from "@/lib/wiki/navigation";
 import { loadTopicIndex } from "@/lib/wiki/load";
 import { cn } from "@/lib/utils";
@@ -65,10 +66,13 @@ export default async function WikiUpdatesPage({
   return (
     <AppShell>
       <AppHeader
-        back={{ href: wikiHref({ space: query.space }), title: "回到知识库" }}
-        title="最近更新"
+        title="知识库"
+        titleExtra={
+          <span className="shrink-0 text-xs text-muted-foreground">
+            最近更改 · {updates.length} 条
+          </span>
+        }
         maxWidth="max-w-[1440px]"
-        titleExtra={<span className="shrink-0 text-xs text-muted-foreground">{updates.length} 条</span>}
         actions={
           <>
             <WikiImportButton />
@@ -77,16 +81,20 @@ export default async function WikiUpdatesPage({
           </>
         }
       />
-      <WikiShell
-        spaces={spaces}
-        activeSpace={query.space}
-        categories={categories}
-        activeCategory={activeCategory?.key}
-        view="all"
-        commonPages={commonPages}
-        indexPages={indexPages}
-        pendingCount={index.pending.length}
-        unfiledCount={index.stats.unfiledCount}
+      <KnowledgeShell
+        spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={query.space} />}
+        sidebar={
+          <KnowledgeSidebar
+            space={query.space}
+            view="updates"
+            categories={categories}
+            activeCategory={activeCategory?.key}
+            commonPages={commonPages}
+            indexPages={indexPages}
+            pendingCount={index.pending.length}
+            unfiledCount={index.stats.unfiledCount}
+          />
+        }
         rail={
           <WikiRail
             stats={index.stats}
@@ -153,7 +161,7 @@ export default async function WikiUpdatesPage({
             </ol>
           )}
         </div>
-      </WikiShell>
+      </KnowledgeShell>
     </AppShell>
   );
 }

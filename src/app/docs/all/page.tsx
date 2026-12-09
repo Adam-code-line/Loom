@@ -8,8 +8,9 @@ import { DocList } from "@/components/docs/DocList";
 import { DocRowActions } from "@/components/docs/DocRowActions";
 import { DocViewToggle } from "@/components/docs/DocViewToggle";
 import { DocsRail } from "@/components/docs/DocsRail";
-import { DocsViewTabs } from "@/components/docs/DocsViewTabs";
 import { FolderTree, type FolderItem } from "@/components/docs/FolderTree";
+import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
+import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { prisma } from "@/lib/db";
 import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
 import { DOC_KINDS } from "@/lib/context/semantics";
@@ -295,10 +296,9 @@ export default async function DocsPage({
   return (
     <AppShell>
       <AppHeader
-        back={{ href: "/docs/wiki", title: "回到知识库" }}
-        title="全部文档"
-        maxWidth="max-w-7xl"
-        titleExtra={<span className="shrink-0 text-xs text-muted-foreground">{formalTotal} 份</span>}
+        title="知识库"
+        maxWidth="max-w-[1440px]"
+        titleExtra={<span className="shrink-0 text-xs text-muted-foreground">全部文档 · {formalTotal} 份</span>}
         actions={
           <>
             {/* 搜索用原生 GET 表单：回车即提交，URL 可分享、可后退，不需要客户端状态。
@@ -324,24 +324,36 @@ export default async function DocsPage({
         }
       />
 
-      <div className="mx-auto w-full max-w-7xl px-4 pt-5">
-        <DocsViewTabs active="all" topicCount={kindCounts.get("synthesis") ?? 0} />
-      </div>
-
-      <main className="mx-auto w-full max-w-7xl px-4 py-8">
-        <div className="grid gap-6 lg:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_260px]">
-          <div className="print:hidden">
-            <FolderTree
-              folders={folderItems}
-              counts={counts}
-              totals={totals}
-              total={formalTotal}
-              activeId={activeFolder || undefined}
-              q={q || undefined}
-            />
-          </div>
-
-          <div className="min-w-0">
+      <KnowledgeShell
+        sidebar={
+          <KnowledgeSidebar
+            view="docs"
+            context={
+              <FolderTree
+                folders={folderItems}
+                counts={counts}
+                totals={totals}
+                total={formalTotal}
+                activeId={activeFolder || undefined}
+                q={q || undefined}
+              />
+            }
+          />
+        }
+        rail={
+          <DocsRail
+            totalDocs={formalTotal}
+            draftCount={drafts.length}
+            topicCount={kindCounts.get("synthesis") ?? 0}
+            recentTopics={recentTopicRows.map((row) => ({
+              id: row.id,
+              title: row.title,
+              updatedAt: row.updatedAt.getTime(),
+            }))}
+          />
+        }
+      >
+        <div className="min-w-0">
             {/* 当前位置 + 已生效的筛选：每一项都能单独摘掉 */}
             {q || tag || activeFolder || validKind ? (
               <div className="mb-4 flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
@@ -630,19 +642,7 @@ export default async function DocsPage({
               </nav>
             ) : null}
           </div>
-
-          <DocsRail
-            totalDocs={formalTotal}
-            draftCount={drafts.length}
-            topicCount={kindCounts.get("synthesis") ?? 0}
-            recentTopics={recentTopicRows.map((row) => ({
-              id: row.id,
-              title: row.title,
-              updatedAt: row.updatedAt.getTime(),
-            }))}
-          />
-        </div>
-      </main>
+      </KnowledgeShell>
     </AppShell>
   );
 }

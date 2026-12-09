@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { FileSearch, Search } from "lucide-react";
 
 import { ActivityBell } from "@/components/docs/ActivityBell";
+import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
+import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
@@ -11,7 +13,7 @@ import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
-import { WikiShell } from "@/components/wiki/WikiShell";
+import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import { prisma } from "@/lib/db";
 import { searchDocumentIds } from "@/lib/documents/search";
 import { formatRelativeTime } from "@/lib/format";
@@ -24,7 +26,6 @@ import {
   parseWikiQuery,
   pickCommonPages,
   topicsForSpace,
-  wikiHref,
 } from "@/lib/wiki/navigation";
 import { loadTopicIndex } from "@/lib/wiki/load";
 
@@ -110,12 +111,13 @@ export default async function WikiSearchPage({
   return (
     <AppShell>
       <AppHeader
-        back={{ href: wikiHref({ space: query.space }), title: "回到知识库" }}
-        title="搜索知识库"
-        maxWidth="max-w-[1440px]"
+        title="知识库"
         titleExtra={
-          q ? <span className="shrink-0 text-xs text-muted-foreground">{totalResults} 个结果</span> : null
+          <span className="shrink-0 text-xs text-muted-foreground">
+            搜索{q ? ` · ${totalResults} 个结果` : ""}
+          </span>
         }
+        maxWidth="max-w-[1440px]"
         actions={
           <>
             <form action="/docs/wiki/search" className="relative">
@@ -133,15 +135,19 @@ export default async function WikiSearchPage({
           </>
         }
       />
-      <WikiShell
-        spaces={spaces}
-        activeSpace={query.space}
-        categories={spaceCategories}
-        view="portal"
-        commonPages={commonPages}
-        indexPages={indexPages}
-        pendingCount={index.pending.length}
-        unfiledCount={index.stats.unfiledCount}
+      <KnowledgeShell
+        spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={query.space} />}
+        sidebar={
+          <KnowledgeSidebar
+            space={query.space}
+            view="search"
+            categories={spaceCategories}
+            commonPages={commonPages}
+            indexPages={indexPages}
+            pendingCount={index.pending.length}
+            unfiledCount={index.stats.unfiledCount}
+          />
+        }
         rail={
           <WikiRail
             stats={index.stats}
@@ -259,7 +265,7 @@ export default async function WikiSearchPage({
             </>
           )}
         </div>
-      </WikiShell>
+      </KnowledgeShell>
     </AppShell>
   );
 }

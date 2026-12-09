@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-import { WikiSidebar } from "@/components/wiki/WikiSidebar";
+import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
+import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import type { WikiCatalogPage } from "@/components/wiki/types";
 import type { WikiSpace } from "@/lib/wiki/navigation";
@@ -35,23 +36,22 @@ export function WikiArticleShell({
   children: ReactNode;
 }) {
   return (
-    <>
-      <WikiSpaceTabs spaces={spaces} activeSpace={activeSpace} />
-      <div className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-4 print:max-w-none print:px-0 print:pb-0">
-        <div className="grid gap-6 xl:grid-cols-[208px_minmax(0,1fr)] print:block">
-          <WikiSidebar
-            space={activeSpace}
-            categories={categories}
-            activeCategory={activeCategory}
-            view="portal"
-            commonPages={commonPages}
-            indexPages={indexPages}
-            pendingCount={pendingCount}
-            unfiledCount={unfiledCount}
-          />
-          <div className="min-w-0 [--doc-rail-top:106px] [--doc-sticky-top:106px]">{children}</div>
-        </div>
-      </div>
-    </>
+    <KnowledgeShell
+      spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={activeSpace} />}
+      sidebar={
+        <KnowledgeSidebar
+          space={activeSpace}
+          view="home"
+          categories={categories}
+          activeCategory={activeCategory}
+          commonPages={commonPages}
+          indexPages={indexPages}
+          pendingCount={pendingCount}
+          unfiledCount={unfiledCount}
+        />
+      }
+    >
+      <div className="min-w-0 [--doc-rail-top:106px] [--doc-sticky-top:106px]">{children}</div>
+    </KnowledgeShell>
   );
 }

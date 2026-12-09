@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, FileText, Sparkles } from "lucide-react";
 
+import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
+import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { DedupBriefButton } from "@/components/tasks/DedupBriefButton";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TopicWall } from "@/components/wiki/TopicWall";
@@ -12,7 +14,7 @@ import {
   WikiRecentUpdates,
 } from "@/components/wiki/WikiHomeSections";
 import { WikiRail } from "@/components/wiki/WikiRail";
-import { WikiShell } from "@/components/wiki/WikiShell";
+import { WikiSpaceTabs } from "@/components/wiki/WikiSpaceTabs";
 import type { WikiBriefView, WikiCatalogPage } from "@/components/wiki/types";
 import { formatRelativeTime } from "@/lib/format";
 import {
@@ -80,16 +82,20 @@ export function WikiHome({
   return (
     <>
       <TaskAutoRefresh active={brief.state === "active"} />
-      <WikiShell
-        spaces={spaces}
-        activeSpace={space}
-        categories={categories}
-        activeCategory={activeCategory?.key}
-        view={query.view}
-        commonPages={commonPages}
-        indexPages={catalogPages}
-        pendingCount={index.pending.length}
-        unfiledCount={stats.unfiledCount}
+      <KnowledgeShell
+        spaceTabs={<WikiSpaceTabs spaces={spaces} activeSpace={space} />}
+        sidebar={
+          <KnowledgeSidebar
+            space={space}
+            view={activeCategory || query.view === "all" ? "topics" : "home"}
+            categories={categories}
+            activeCategory={activeCategory?.key}
+            commonPages={commonPages}
+            indexPages={catalogPages}
+            pendingCount={index.pending.length}
+            unfiledCount={stats.unfiledCount}
+          />
+        }
         rail={
           <WikiRail
             stats={stats}
@@ -132,7 +138,7 @@ export function WikiHome({
 
           {emptyLibrary ? <EmptyState /> : null}
         </div>
-      </WikiShell>
+      </KnowledgeShell>
     </>
   );
 }

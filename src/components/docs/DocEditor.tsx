@@ -597,8 +597,15 @@ export function DocEditor({
 
       {/* 编辑区 + 评论旁注栏：宽屏时右栏覆盖在预留的 16rem 沟槽上，
           不参与网格分栏，展开/收起不会改变正文与工具条宽度；更窄的屏
-          评论走抽屉。 */}
-      <div className="relative">
+          评论走抽屉。短文档展开评论时给包裹层补足一屏高度，保证覆盖层
+          里的 sticky 右栏有足够行程。 */}
+      <div
+        className={`relative ${
+          isXl && commentsOpen
+            ? "xl:min-h-[calc(100dvh-var(--doc-rail-top,5rem)-1.5rem)]"
+            : ""
+        }`}
+      >
         {/* 宽屏统一预留 16rem：收起时放页边旁注，展开时让右栏覆盖。
             正文与工具条始终是同一条右边界，不受评论栏开合影响。 */}
         <div className={isXl ? "min-w-0 xl:pr-64" : "min-w-0"}>

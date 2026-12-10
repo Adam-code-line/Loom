@@ -9,6 +9,7 @@ import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
+import { HighlightText } from "@/components/search/HighlightText";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
@@ -16,7 +17,8 @@ import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
 import { prisma } from "@/lib/db";
 import { searchDocumentIds } from "@/lib/documents/search";
-import { formatRelativeTime } from "@/lib/format";
+import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
+import { buildSearchSnippet } from "@/lib/search/snippet";
 import { sessionUser } from "@/lib/session";
 import {
   buildRecentUpdates,
@@ -78,7 +80,7 @@ export default async function WikiSearchPage({
     found && found.ids.length > 0
       ? await prisma.document.findMany({
           where: { id: { in: found.ids }, ownerId: user.id },
-          select: { id: true, title: true, docKind: true, updatedAt: true },
+          select: { id: true, title: true, summary: true, docKind: true, updatedAt: true },
         })
       : [];
   const rowById = new Map(rows.map((row) => [row.id, row]));
@@ -96,13 +98,17 @@ export default async function WikiSearchPage({
     ? found.ids.flatMap((id) => {
         const row = rowById.get(id);
         if (!row || row.docKind === "synthesis") return [];
+        const chunkText = found.chunks?.[id]?.[0]?.text ?? "";
         return [
           {
             id: row.id,
             title: row.title,
             docKind: row.docKind,
             updatedAt: row.updatedAt.getTime(),
-            snippet: found.chunks?.[id]?.[0]?.text ?? "",
+            snippet:
+              buildSearchSnippet(chunkText, q) ||
+              markdownToPlainText(row.summary, 140) ||
+              "（代码或结构化内容）",
           },
         ];
       })
@@ -207,7 +213,7 @@ export default async function WikiSearchPage({
                           className="size-5 rounded"
                         />
                         <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-                          {category.name}
+                          <HighlightText text={category.name} query={q} />
                         </span>
                         <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
                           {category.docCount} 个主题
@@ -232,11 +238,14 @@ export default async function WikiSearchPage({
                           className="mt-0.5 size-5 rounded"
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium text-foreground">
-                            {card.title}
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <TypeBadge label="主题" />
+                            <span className="min-w-0 truncate text-xs font-medium text-foreground">
+                              <HighlightText text={card.title} query={q} />
+                            </span>
                           </span>
-                          <span className="mt-0.5 line-clamp-2 block text-3xs text-muted-foreground">
-                            {card.lead}
+                          <span className="mt-0.5 line-clamp-2 block break-words text-3xs text-muted-foreground">
+                            <HighlightText text={card.lead} query={q} />
                           </span>
                         </span>
                         <span className="flex shrink-0 items-center gap-1 text-3xs text-muted-foreground">
@@ -257,16 +266,16 @@ export default async function WikiSearchPage({
                         href={`/docs/${row.id}`}
                         className="flex min-w-0 items-start gap-2 rounded-lg px-1.5 py-1.5 transition hover:bg-secondary/50"
                       >
-                        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded bg-secondary/60 text-3xs text-muted-foreground">
-                          {row.docKind === "index" ? "索" : "文"}
-                        </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs text-foreground">{row.title}</span>
-                          {row.snippet ? (
-                            <span className="mt-0.5 line-clamp-2 block text-3xs text-muted-foreground">
-                              {row.snippet}
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <TypeBadge label={row.docKind === "index" ? "索引" : "文档"} />
+                            <span className="min-w-0 truncate text-xs text-foreground">
+                              <HighlightText text={row.title} query={q} />
                             </span>
-                          ) : null}
+                          </span>
+                          <span className="mt-0.5 line-clamp-2 block break-words text-3xs text-muted-foreground">
+                            <HighlightText text={row.snippet} query={q} />
+                          </span>
                         </span>
                         <span className="shrink-0 text-3xs text-muted-foreground">
                           {formatRelativeTime(row.updatedAt)}
@@ -301,5 +310,14 @@ function ResultSection({
       </h2>
       <ul className="mt-2 space-y-0.5">{children}</ul>
     </section>
+  );
+}
+
+/** 统一结果类型徽章：主题 / 索引 / 文档。 */
+function TypeBadge({ label }: { label: string }) {
+  return (
+    <span className="shrink-0 rounded border border-foreground/10 bg-secondary/50 px-1 py-0.5 text-3xs leading-none text-muted-foreground">
+      {label}
+    </span>
   );
 }

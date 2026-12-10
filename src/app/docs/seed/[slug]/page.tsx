@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { SEED_PAGES, findSeedPage } from "@/lib/wiki/seed-pages";
+import { decodeRouteSegment } from "@/lib/wiki/route-param";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { SharedDoc } from "@/components/share/SharedDoc";
@@ -26,8 +27,8 @@ export async function generateMetadata({
 }: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
-  const { slug } = await params;
-  const page = findSeedPage(slug);
+  const { slug: rawSlug } = await params;
+  const page = findSeedPage(decodeRouteSegment(rawSlug));
   return { title: `${page ? page.title : "示例"}（示例） · Loom` };
 }
 
@@ -36,8 +37,8 @@ export default async function SeedPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const { slug } = await params;
-  const page = findSeedPage(slug);
+  const { slug: rawSlug } = await params;
+  const page = findSeedPage(decodeRouteSegment(rawSlug));
   if (!page) notFound();
 
   return (

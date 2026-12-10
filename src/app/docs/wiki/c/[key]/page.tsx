@@ -21,6 +21,7 @@ import {
   topicsForSpace,
 } from "@/lib/wiki/navigation";
 import { loadTopicIndex } from "@/lib/wiki/load";
+import { decodeRouteSegment } from "@/lib/wiki/route-param";
 import type { TopicStatus } from "@/lib/wiki/topics";
 
 /**
@@ -42,13 +43,15 @@ export default async function WikiCategoryPage({
   params: Promise<{ key: string }>;
   searchParams: Promise<{ status?: string }>;
 }) {
+  const { key: rawKey } = await params;
+  // Next 15 会把动态段二次编码后传入（`tag:前端` → `tag%3A%E5%89%8D%E7%AB%AF`），
+  // 这里统一解码一次，登录回跳也用解码值重新编码，避免二次编码。
+  const key = decodeRouteSegment(rawKey);
   const user = await sessionUser();
   if (!user) {
-    const { key } = await params;
-    redirect(`/login?next=${encodeURIComponent(`/docs/wiki/c/${key}`)}`);
+    redirect(`/login?next=${encodeURIComponent(`/docs/wiki/c/${encodeURIComponent(key)}`)}`);
   }
 
-  const { key } = await params;
   const { status: rawStatus } = await searchParams;
   const bundle = await loadTopicIndex(user.id);
   const index = bundle.index;

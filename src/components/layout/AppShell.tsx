@@ -83,7 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </aside>
         <div
           ref={scrollRef}
-          className="relative flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-clip [scrollbar-gutter:stable]"
+          className="relative flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-clip"
         >
           <PageTransition>{children}</PageTransition>
         </div>

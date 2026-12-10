@@ -100,7 +100,11 @@ export function WikiRail({
           <ul className="space-y-1 text-2xs">
             <PendingLine href="/today?view=all#review" label="草稿" count={draftCount} />
             <PendingLine href="/docs/wiki/updates" label="可能过期" count={staleCount} />
-            <PendingLine href="#wiki-rail-pending" label="待编译" count={pending.length} />
+            <PendingLine
+              href={`#${WIKI_RAIL_PENDING_ANCHOR}`}
+              label="待编译"
+              count={pending.length}
+            />
           </ul>
           <p className="mt-1.5 text-3xs text-muted-foreground">
             过期主题重编译、签收与收件箱整理在任务台。

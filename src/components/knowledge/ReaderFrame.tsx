@@ -70,10 +70,11 @@ export function ReaderFrame({
           } as CSSProperties
         }
       >
-        <aside className="hidden w-[248px] shrink-0 xl:block print:hidden">
-          <div className="sticky top-[73px] max-h-[calc(100dvh_-_73px_-_1rem)] overflow-y-auto overscroll-contain pb-6 pr-1 [scrollbar-gutter:stable]">
-            <ReaderSidebar />
-          </div>
+        {/* 与知识库左栏同款：sticky 挂在 aside 自己身上，单一滚动区放在
+            ReaderSidebar 内部。原来“外层 sticky + max-h + overflow”再套
+            内层滚动，两层滚动叠在一起会造成滚动时轻微抖动。 */}
+        <aside className="hidden w-[248px] shrink-0 self-start xl:sticky xl:top-[73px] xl:flex xl:max-h-[calc(100dvh_-_73px_-_1rem)] xl:flex-col print:hidden">
+          <ReaderSidebar />
         </aside>
 
         <div className="min-w-0 flex-1">

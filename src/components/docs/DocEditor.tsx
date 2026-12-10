@@ -604,7 +604,11 @@ export function DocEditor({
             : ""
         }
       >
-        <div className="min-w-0">
+        {/* 页边旁注是 `left-full w-60` 的绝对定位，会伸出正文列右缘。
+            宽屏且评论右栏收起时，在「内容列」统一预留 16rem 沟槽：
+            工具条与正文共用同一条右边界，旁注伸进这条沟槽；
+            右栏展开时旁注本身隐藏，无需预留。 */}
+        <div className={isXl && !commentsOpen ? "min-w-0 xl:pr-64" : "min-w-0"}>
           <DocToolbar
             readOnly={readOnly}
             sourceMode={sourceMode}
@@ -662,10 +666,8 @@ export function DocEditor({
             onMerge={mergeFromServer}
           />
 
-      {/* 页边旁注是 `left-full w-60` 的绝对定位，会伸出正文列右缘。宽屏且
-          评论右栏收起时在右侧预留 16rem 沟槽，让旁注留在可视区，也不在
-          阅读页产生横向滚动条；右栏展开时旁注本身隐藏，无需预留。 */}
-      <div className={isXl && !commentsOpen ? "xl:pr-64" : undefined}>
+      {/* 内容列已经按需预留了旁注沟槽（见上方），这里不再重复加右内边距。 */}
+      <div>
       {sourceMode ? (
         <div>
           <MarkdownSourceEditor

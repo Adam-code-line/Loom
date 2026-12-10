@@ -213,11 +213,6 @@ export function countTopicsByStatus(topics: TopicCard[], status: TopicStatus): n
 export const WIKI_RAIL_PENDING_ANCHOR = "wiki-rail-pending";
 export const WIKI_RAIL_MAINTENANCE_ANCHOR = "wiki-rail-maintenance";
 
-/** 首页右栏锚点地址：左栏快捷组跳到唯一维护操作面。 */
-export function wikiRailHref(anchor: string): string {
-  return `/docs/wiki#${anchor}`;
-}
-
 /** 分类门户页地址：分类 key 原样编码进路径，可分享、可后退。 */
 export function categoryHref(categoryKey: string): string {
   return `/docs/wiki/c/${encodeURIComponent(categoryKey)}`;

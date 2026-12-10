@@ -102,7 +102,6 @@ export default async function WikiUpdatesPage({
             categories={categories}
             activeCategory={activeCategory?.key}
             commonPages={commonPages}
-            pendingCount={index.pending.length}
             unfiledCount={index.stats.unfiledCount}
             badges={badges}
           />

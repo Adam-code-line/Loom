@@ -127,7 +127,6 @@ export default async function WikiCategoryPage({
             categories={spaceCategories}
             activeCategory={category.key}
             commonPages={commonPages}
-            pendingCount={index.pending.length}
             unfiledCount={index.stats.unfiledCount}
             badges={badges}
           />

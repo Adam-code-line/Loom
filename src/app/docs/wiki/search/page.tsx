@@ -163,7 +163,6 @@ export default async function WikiSearchPage({
             view="search"
             categories={spaceCategories}
             commonPages={commonPages}
-            pendingCount={index.pending.length}
             unfiledCount={index.stats.unfiledCount}
             badges={badges}
           />

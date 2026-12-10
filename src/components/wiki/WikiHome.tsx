@@ -100,7 +100,6 @@ export function WikiHome({
             categories={categories}
             activeCategory={activeCategory?.key}
             commonPages={commonPages}
-            pendingCount={index.pending.length}
             unfiledCount={stats.unfiledCount}
             badges={badges}
           />

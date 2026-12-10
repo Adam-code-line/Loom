@@ -10,19 +10,12 @@ import {
   ListTodo,
   Network,
   Search,
-  Sparkles,
   Star,
   Wrench,
 } from "lucide-react";
 
 import { CategoryMark } from "@/components/wiki/CategoryMark";
-import {
-  WIKI_RAIL_MAINTENANCE_ANCHOR,
-  WIKI_RAIL_PENDING_ANCHOR,
-  categoryHref,
-  wikiHref,
-  wikiRailHref,
-} from "@/lib/wiki/navigation";
+import { categoryHref, wikiHref } from "@/lib/wiki/navigation";
 import type { KnowledgeBadges } from "@/lib/wiki/load";
 import { categoryAccentVar } from "@/lib/wiki/style";
 import type { TopicCard, TopicCategory } from "@/lib/wiki/topics";
@@ -55,7 +48,6 @@ export function KnowledgeSidebar({
   contextTitle,
   contextIcon,
   commonPages = [],
-  pendingCount = 0,
   unfiledCount = 0,
   badges,
 }: {
@@ -72,7 +64,6 @@ export function KnowledgeSidebar({
   contextTitle?: string;
   contextIcon?: ReactNode;
   commonPages?: TopicCard[];
-  pendingCount?: number;
   unfiledCount?: number;
   /** 任务台角标：待签收提案数与收件箱草稿数（所有知识页统一装配）。 */
   badges: KnowledgeBadges;
@@ -194,19 +185,6 @@ export function KnowledgeSidebar({
               count={unfiledCount}
               active={view === "unfiled"}
               title="盘点还没有被任何主题页覆盖的正文文档"
-            />
-            <SidebarLink
-              href={wikiRailHref(WIKI_RAIL_PENDING_ANCHOR)}
-              icon={<Sparkles className="size-3.5" />}
-              label="待编译"
-              count={pendingCount}
-              title="在知识库首页右栏查看待编译标签簇并发起编译"
-            />
-            <SidebarLink
-              href={wikiRailHref(WIKI_RAIL_MAINTENANCE_ANCHOR)}
-              icon={<Wrench className="size-3.5" />}
-              label="维护工具"
-              title="索引页、重建索引与图谱在知识库首页右栏"
             />
             <SidebarLink
               href="/today"

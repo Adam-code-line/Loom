@@ -132,7 +132,6 @@ export default async function WikiUnfiledPage({
             view="unfiled"
             categories={categories}
             commonPages={commonPages}
-            pendingCount={index.pending.length}
             unfiledCount={index.stats.unfiledCount}
             badges={badges}
           />

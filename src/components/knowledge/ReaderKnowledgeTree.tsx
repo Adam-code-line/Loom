@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, FileText, FolderTree } from "lucide-react";
 
 import type { ReaderNav } from "@/lib/documents/reader-nav";
@@ -55,10 +55,17 @@ function KnowledgeTreeBody({
   onNavigate?: () => void;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(tree.currentPath));
+  const rootRef = useRef<HTMLDivElement>(null);
 
-  // 同一页面内树数据刷新时保持展开状态；切换文档由 PageTransition 重挂载。
+  // 切换文档 / 树数据刷新：展开当前路径，并把当前节点滚进左栏可视区。
   useEffect(() => {
     setExpanded(new Set(tree.currentPath));
+    const frame = requestAnimationFrame(() => {
+      rootRef.current
+        ?.querySelector<HTMLElement>('[aria-current="page"]')
+        ?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [tree]);
 
   const toggle = (key: string) => {
@@ -71,10 +78,10 @@ function KnowledgeTreeBody({
   };
 
   return (
-    <div className="space-y-3">
+    <div ref={rootRef} className="space-y-3">
       {tree.unfiled ? (
         <p className="rounded-lg border border-dashed border-foreground/15 px-2 py-2 text-3xs leading-relaxed text-muted-foreground">
-          本文档还没有归入任何主题。归属主题后，会在这里显示它的层级位置。
+          本文档还没有归入已发布的主题。签收主题后，会在这里显示它的层级位置。
         </p>
       ) : null}
 

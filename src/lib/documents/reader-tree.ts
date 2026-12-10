@@ -188,7 +188,7 @@ export function buildReaderTree(input: BuildReaderTreeInput): ReaderTree {
   // ── 主题节点：只展开主归属文档 ──
   const topicNodes = new Map<string, ReaderTreeTopicNode>();
   for (const topic of topics) {
-    const validSourceIds = topic.sourceDocIds.filter((id) => docById.has(id));
+    const validSourceIds = [...new Set(topic.sourceDocIds)].filter((id) => docById.has(id));
     const children: ReaderTreeDocNode[] = [];
     for (const docId of validSourceIds) {
       if (primaryByDoc.get(docId) !== topic.id) continue;

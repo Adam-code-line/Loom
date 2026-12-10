@@ -19,11 +19,11 @@ import { useReaderContext, type ReaderTab } from "./ReaderContext";
 import { useReaderOutline } from "./reader-outline";
 
 /**
- * 阅读镜头左栏：目录 / 同空间 / 关系。
+ * 阅读镜头左栏：目录 / 知识树 / 关系。
  *
  * 三件事都在同一个左栏完成，阅读时不必退出当前文档：
- * - 目录由 DocEditor 派生后经 context 发布到这里；
- * - 同空间来自服务端（Wiki 分类或文档目录）；
+ * - 目录由 DocEditor 派生，只描述当前文档的标题层级；
+ * - 知识树由服务端统一派生：空间 → 主题 → 归属文档，主题页与普通文档共用；
  * - 关系给出反链、相关文档与图谱入口。
  */
 export function ReaderSidebar({ onNavigate }: { onNavigate?: () => void }) {

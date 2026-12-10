@@ -595,20 +595,13 @@ export function DocEditor({
         </div>
       ) : null}
 
-      {/* 编辑区 + 评论旁注栏：xl 且展开时才两栏（评论常驻右侧），更窄的屏
-          评论走抽屉。断点只挂载一套（isXl 判别），不靠 CSS 藏内容。 */}
-      <div
-        className={
-          isXl && commentsOpen
-            ? "xl:grid xl:grid-cols-[minmax(0,1fr)_17.5rem] xl:items-start xl:gap-6"
-            : ""
-        }
-      >
-        {/* 页边旁注是 `left-full w-60` 的绝对定位，会伸出正文列右缘。
-            宽屏且评论右栏收起时，在「内容列」统一预留 16rem 沟槽：
-            工具条与正文共用同一条右边界，旁注伸进这条沟槽；
-            右栏展开时旁注本身隐藏，无需预留。 */}
-        <div className={isXl && !commentsOpen ? "min-w-0 xl:pr-64" : "min-w-0"}>
+      {/* 编辑区 + 评论旁注栏：宽屏时右栏覆盖在预留的 16rem 沟槽上，
+          不参与网格分栏，展开/收起不会改变正文与工具条宽度；更窄的屏
+          评论走抽屉。 */}
+      <div className="relative">
+        {/* 宽屏统一预留 16rem：收起时放页边旁注，展开时让右栏覆盖。
+            正文与工具条始终是同一条右边界，不受评论栏开合影响。 */}
+        <div className={isXl ? "min-w-0 xl:pr-64" : "min-w-0"}>
           <DocToolbar
             readOnly={readOnly}
             sourceMode={sourceMode}
@@ -805,12 +798,13 @@ export function DocEditor({
       ) : null}
         </div>
 
-        {/* xl 常驻右侧旁注栏（仅宽屏且展开时挂载）。滚动容器与拉手分开：
-            拉手绝对定位在栏左缘，若和内容共用 overflow-y-auto 会被裁掉。 */}
+        {/* xl 常驻右侧旁注栏（仅宽屏且展开时挂载）：绝对定位覆盖在预留
+            沟槽上，不挤压正文。滚动容器与拉手分开：拉手绝对定位在栏左缘，
+            若和内容共用 overflow-y-auto 会被裁掉。 */}
         {isXl && commentsOpen && canViewComments ? (
           <aside
             aria-label="文档侧栏"
-            className="relative hidden xl:block xl:self-stretch print:hidden"
+            className="absolute inset-y-0 right-0 z-10 hidden w-64 xl:block print:hidden"
           >
             {/* 展开态的拉手：吸附在右栏左缘，点一下收起（§13.1）。 */}
             <button

@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CommandPalette } from "./CommandPalette";
+import { PageTransition } from "./PageTransition";
 import { Rail } from "./Rail";
 import { RailContext } from "./rail-context";
 
@@ -21,6 +23,45 @@ import { RailContext } from "./rail-context";
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const pathname = usePathname();
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * 列表 ↔ 阅读的滚动记忆。
+   *
+   * 内容列是自定义滚动容器，浏览器的 window 滚动恢复管不到它；
+   * 这里按 pathname 把 scrollTop 记进 sessionStorage，返回时恢复。
+   * 新页面没有记录就回到顶部，避免上一页的位置"漂"到下一篇。
+   */
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let last = 0;
+    const onScroll = () => {
+      const now = window.performance.now();
+      if (now - last < 120) return;
+      last = now;
+      try {
+        sessionStorage.setItem(`loom:scroll:${window.location.pathname}`, String(el.scrollTop));
+      } catch {
+        // 隐身模式 / 存储禁用：滚动记忆失效不影响阅读。
+      }
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let saved: string | null = null;
+    try {
+      saved = sessionStorage.getItem(`loom:scroll:${pathname}`);
+    } catch {
+      saved = null;
+    }
+    el.scrollTop = saved ? Number(saved) || 0 : 0;
+  }, [pathname]);
 
   // ⌘K / Ctrl+K 全局唤出命令面板（preventDefault 挡掉浏览器的地址栏搜索）。
   useEffect(() => {
@@ -40,8 +81,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <aside className="hidden w-14 shrink-0 flex-col border-r border-foreground/[0.08] bg-card/50 lg:flex print:hidden">
           <Rail onOpenCommand={() => setCmdOpen(true)} />
         </aside>
-        <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
-          {children}
+        <div ref={scrollRef} className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
+          <PageTransition>{children}</PageTransition>
         </div>
       </div>
 

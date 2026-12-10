@@ -34,7 +34,7 @@ export function ReaderSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const tabs: Array<{ key: ReaderTab; label: string; icon: typeof ListTree; count?: number }> = [
     { key: "outline", label: "目录", icon: ListTree, count: outline.length },
     { key: "space", label: "同空间", icon: FolderOpen, count: nav.items.length },
-    { key: "relations", label: "关系", icon: Network },
+    { key: "relations", label: "关系", icon: Network, count: nav.backlinks?.length },
   ];
 
   return (
@@ -79,7 +79,7 @@ export function ReaderSidebar({ onNavigate }: { onNavigate?: () => void }) {
         ) : tab === "space" ? (
           <SameSpaceList nav={nav} docId={docId} onNavigate={onNavigate} />
         ) : (
-          <Relations docId={docId} onNavigate={onNavigate} />
+          <Relations docId={docId} backlinks={nav.backlinks ?? []} onNavigate={onNavigate} />
         )}
       </div>
     </div>
@@ -175,24 +175,50 @@ function NeighborLink({
   );
 }
 
-function Relations({ docId, onNavigate }: { docId: string; onNavigate?: () => void }) {
+function Relations({
+  docId,
+  backlinks,
+  onNavigate,
+}: {
+  docId: string;
+  backlinks: ReaderNavItem[];
+  onNavigate?: () => void;
+}) {
   const from = encodeURIComponent(`/docs/${docId}`);
   return (
     <div className="space-y-3">
       <p className="px-2 text-3xs leading-relaxed text-muted-foreground">
         关系是正文之外的补充表达：谁链入本文、语义上靠近哪些文档、以及在图谱里的位置。
       </p>
-      <ul className="space-y-0.5">
-        <li>
-          <a
-            href="#backlinks"
-            onClick={onNavigate}
-            className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition hover:bg-foreground/[0.04] hover:text-foreground"
-          >
-            <Link2 className="size-3.5 shrink-0" aria-hidden />
-            链入此页
-          </a>
-        </li>
+
+      <div>
+        <p className="flex items-center gap-1.5 px-2 text-3xs font-medium tracking-wide text-muted-foreground">
+          <Link2 className="size-3.5" aria-hidden />
+          链入此页 · {backlinks.length}
+        </p>
+        {backlinks.length > 0 ? (
+          <ul className="mt-1 space-y-0.5">
+            {backlinks.map((item) => (
+              <li key={item.id}>
+                <Link
+                  href={`/docs/${item.id}`}
+                  onClick={onNavigate}
+                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition hover:bg-foreground/[0.04] hover:text-foreground"
+                >
+                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                  <span className="shrink-0 text-3xs tabular-nums opacity-60">
+                    {formatRelativeTime(item.updatedAt)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 px-2 text-3xs text-muted-foreground/70">还没有文档链入本文</p>
+        )}
+      </div>
+
+      <ul className="space-y-0.5 border-t border-foreground/[0.08] pt-2">
         <li>
           <a
             href="#related-docs"
@@ -200,7 +226,7 @@ function Relations({ docId, onNavigate }: { docId: string; onNavigate?: () => vo
             className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition hover:bg-foreground/[0.04] hover:text-foreground"
           >
             <Sparkles className="size-3.5 shrink-0" aria-hidden />
-            相关文档
+            相关文档（语义近邻）
           </a>
         </li>
         <li>
@@ -210,8 +236,18 @@ function Relations({ docId, onNavigate }: { docId: string; onNavigate?: () => vo
             className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition hover:bg-foreground/[0.04] hover:text-foreground"
           >
             <Network className="size-3.5 shrink-0" aria-hidden />
-            在知识图谱中查看
+            在知识图谱中查看邻域
           </Link>
+        </li>
+        <li>
+          <a
+            href="#backlinks"
+            onClick={onNavigate}
+            className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition hover:bg-foreground/[0.04] hover:text-foreground"
+          >
+            <Link2 className="size-3.5 shrink-0" aria-hidden />
+            查看完整反链区
+          </a>
         </li>
       </ul>
     </div>

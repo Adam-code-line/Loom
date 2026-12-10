@@ -44,7 +44,7 @@ export default async function WikiGraphPage({
         actions={<ActivityBell />}
       />
       <main className="flex min-h-0 flex-1 flex-col px-3 pb-3 pt-3 print:hidden">
-        <WikiGraph fromHref={from} />
+        <WikiGraph fromHref={from} focusDocId={params.doc} />
       </main>
     </AppShell>
   );

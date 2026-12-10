@@ -121,7 +121,14 @@ interface MutNode extends GraphNode {
   fz?: number;
 }
 
-export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
+export function WikiGraph({
+  fromHref = "/docs/wiki",
+  focusDocId,
+}: {
+  fromHref?: string;
+  /** 从阅读左栏进入时聚焦该文档的一跳/两跳邻域。 */
+  focusDocId?: string;
+}) {
   const [view, setView] = useState<ViewMode>("topics");
   const [includeDocLinks, setIncludeDocLinks] = useState(false);
   const [data, setData] = useState<GraphResponse | null>(null);
@@ -132,6 +139,12 @@ export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
   const [mode, setMode] = useState<"2d" | "3d">("2d");
   const [colors, setColors] = useState<GraphColors | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const [focusEnabled, setFocusEnabled] = useState(true);
+
+  // 换文档 / 换视图时重新接受聚焦；用户点「查看全库」后不再强制拉回。
+  useEffect(() => {
+    setFocusEnabled(true);
+  }, [focusDocId, view]);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const fgRef = useRef<{ zoomToFit: (ms?: number, px?: number) => void } | null>(null);
@@ -206,12 +219,45 @@ export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
     [],
   );
 
+  /**
+   * 阅读页进入时的局部图谱：当前文档 + 一跳邻居 + 邻居主题下的兄弟文档与
+   * 相邻主题（两跳）。节点上限 80，避免「聚焦」反而画出全库。
+   */
+  const focusGraph = useMemo(() => {
+    if (!focusEnabled || !focusDocId || !data) return null;
+    const nodeById = new Map(data.nodes.map((node) => [node.id, node]));
+    if (!nodeById.has(focusDocId)) return null;
+
+    const keep = new Set<string>([focusDocId]);
+    for (const link of data.links) {
+      if (link.source === focusDocId) keep.add(link.target);
+      if (link.target === focusDocId) keep.add(link.source);
+    }
+    for (const id of [...keep]) {
+      if (keep.size > 80) break;
+      const node = nodeById.get(id);
+      if (!node || node.layer === "doc") continue;
+      for (const link of data.links) {
+        if (link.source === id) keep.add(link.target);
+        if (link.target === id) keep.add(link.source);
+      }
+    }
+
+    return {
+      ...data,
+      nodes: data.nodes.filter((node) => keep.has(node.id)),
+      links: data.links.filter((link) => keep.has(link.source) && keep.has(link.target)),
+    };
+  }, [data, focusDocId, focusEnabled]);
+
+  const shown = focusGraph ?? data;
+
   // 力导向要可变节点对象：深拷贝一份。
   // 主题视图把主题层钉在环（2D）或球壳（3D）上，文档自由受力聚在周围；
   // 只改位置与透明度、不改节点集合，避免力模拟反复重启。
   const graphData = useMemo(() => {
-    if (!data) return null;
-    const clone = JSON.parse(JSON.stringify(data)) as {
+    if (!shown) return null;
+    const clone = JSON.parse(JSON.stringify(shown)) as {
       nodes: MutNode[];
       links: Array<GraphLink & Record<string, unknown>>;
     };
@@ -253,25 +299,25 @@ export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
       });
     }
     return clone;
-  }, [data, reducedMotion, size.w, size.h, mode]);
+  }, [shown, reducedMotion, size.w, size.h, mode]);
 
   // 点击主题进入聚焦：只点亮它的文档与相关主题（悬停优先）。
   const focused = view === "topics" && selected?.layer === "topic" ? selected.id : null;
   const focusId = hovered ?? focused;
 
   const neighbors = useMemo(() => {
-    if (!focusId || !data) return null;
+    if (!focusId || !shown) return null;
     const set = new Set<string>([focusId]);
-    for (const link of data.links) {
+    for (const link of shown.links) {
       if (link.source === focusId) set.add(link.target);
       if (link.target === focusId) set.add(link.source);
     }
     return set;
-  }, [focusId, data]);
+  }, [focusId, shown]);
 
   const onSelect = useCallback(
     (node: { id?: string }) => {
-      const next = data?.nodes.find((n) => n.id === node.id) ?? null;
+      const next = shown?.nodes.find((n) => n.id === node.id) ?? null;
       // 再点一次同一个主题 = 退出聚焦。
       if (next && selected?.id === next.id && next.layer === "topic") {
         setSelected(null);
@@ -279,14 +325,14 @@ export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
       }
       setSelected(next);
     },
-    [data, selected],
+    [shown, selected],
   );
 
-  const empty = data !== null && data.nodes.length === 0;
-  const canRender = data !== null && !error && !empty && graphData && colors && size.w > 0;
+  const empty = shown !== null && shown.nodes.length === 0;
+  const canRender = shown !== null && !error && !empty && graphData && colors && size.w > 0;
   const topicTitles = useMemo(
-    () => new Map((data?.nodes ?? []).map((node) => [node.id, node.title])),
-    [data],
+    () => new Map((shown?.nodes ?? []).map((node) => [node.id, node.title])),
+    [shown],
   );
 
   const legendKinds: GraphNode["kind"][] =
@@ -309,12 +355,31 @@ export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
           </Link>
           <span className="h-3 w-px bg-foreground/10" aria-hidden />
           <p className="px-1 text-2xs text-muted-foreground">
-            {data
-              ? view === "topics" && data.stats
-                ? `${data.stats.topics} 个主题 · ${data.stats.docs} 篇文档 · ${data.links.length} 条关联`
-                : `${data.nodes.length} 篇 · ${data.links.length} 条关联`
+            {shown
+              ? focusGraph
+                ? `${focusGraph.nodes.length} 个节点的邻域 · ${focusGraph.links.length} 条关联`
+                : view === "topics" && shown.stats
+                  ? `${shown.stats.topics} 个主题 · ${shown.stats.docs} 篇文档 · ${shown.links.length} 条关联`
+                  : `${shown.nodes.length} 篇 · ${shown.links.length} 条关联`
               : "正在载入图谱…"}
           </p>
+          {focusGraph ? (
+            <button
+              type="button"
+              onClick={() => setFocusEnabled(false)}
+              title="退出局部邻域，查看全库图谱"
+              className="rounded-md border border-brand/40 bg-brand/10 px-2 py-0.5 text-2xs font-medium text-brand transition hover:bg-brand/15"
+            >
+              查看全库
+            </button>
+          ) : focusDocId && data && focusEnabled ? (
+            <span
+              title="当前文档还没有进入主题层（可能未被任何主题覆盖）"
+              className="rounded-md border border-foreground/12 px-2 py-0.5 text-2xs text-muted-foreground"
+            >
+              文档不在图谱范围
+            </span>
+          ) : null}
         </div>
         <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1.5 rounded-lg border border-foreground/10 bg-background/85 px-1.5 py-1.5 shadow-panel backdrop-blur">
           <div className="inline-flex rounded-md border border-foreground/12 bg-card p-0.5 text-2xs">
@@ -359,7 +424,7 @@ export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
           <button
             type="button"
             onClick={() => setMode(mode === "2d" ? "3d" : "2d")}
-            disabled={!data || data.nodes.length === 0}
+            disabled={!shown || shown.nodes.length === 0}
             title="切换星系模式（WebGL 3D，首次切换才加载分包）"
             className="inline-flex items-center gap-1.5 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs font-medium text-muted-foreground shadow-panel transition hover:border-foreground/25 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
           >
@@ -418,7 +483,7 @@ export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
             colors={colors}
             neighbors={neighbors}
             weakDocs={view === "topics"}
-            showAllLabels={(data?.nodes.length ?? 0) <= LABEL_ALL_MAX}
+            showAllLabels={(shown?.nodes.length ?? 0) <= LABEL_ALL_MAX}
             hovered={hovered}
             reducedMotion={reducedMotion}
             onNodeClick={onSelect}
@@ -432,7 +497,7 @@ export function WikiGraph({ fromHref = "/docs/wiki" }: { fromHref?: string }) {
         )}
 
         {/* 零连线提示条：边是真实派生的，小库没有关联是常态。 */}
-        {canRender && data?.links.length === 0 ? (
+        {canRender && shown?.links.length === 0 ? (
           <div className="pointer-events-none absolute left-1/2 top-16 z-10 max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-lg border border-foreground/10 bg-background/85 px-3 py-2 text-center text-2xs leading-relaxed text-muted-foreground backdrop-blur">
             {view === "topics" ? (
               <>

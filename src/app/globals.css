@@ -891,7 +891,22 @@
     color: hsl(var(--foreground));
   }
 
+  /* 路由切换的轻量转场：只做透明度，不做位移——
+     位移/transform 会给 sticky 后代制造新的包含块，反而破坏吸顶。 */
+  @keyframes page-enter {
+    from {
+      opacity: 0.55;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .page-enter {
+    animation: page-enter 160ms ease-out both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
+    .page-enter,
     .woven-char,
     .shuttle-rule,
     .panel-pop,

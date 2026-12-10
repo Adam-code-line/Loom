@@ -26,6 +26,8 @@ export interface ReaderNav {
   /** 组内上一篇 / 下一篇（按 items 顺序）。 */
   prev?: ReaderNavItem;
   next?: ReaderNavItem;
+  /** 链入本文的文档（关系 Tab 直接列出，正文底部仍保留完整反链区）。 */
+  backlinks?: ReaderNavItem[];
 }
 
 /** 在当前文档处切开同组列表，得到上一篇 / 下一篇。 */

@@ -21,6 +21,7 @@ import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
 import { TopicSources } from "@/components/wiki/TopicContext";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
+import { loadBacklinks } from "@/lib/documents/backlinks";
 import {
   buildWikiReaderNav,
   loadFolderReaderNav,
@@ -170,6 +171,12 @@ export default async function DocPage({
     readerNav = buildWikiReaderNav(topicBundle.index.topics, topicBundle.index.categories, doc.id);
   } else {
     readerNav = await loadFolderReaderNav(user.id, doc.id, row.folderId);
+  }
+
+  // 关系 Tab 的「链入此页」与正文底部反链区共用一套取数口径。
+  if (!doc.inbox) {
+    const backlinks = await loadBacklinks(user.id, doc.id, 5);
+    readerNav.backlinks = backlinks.map(({ id, title, updatedAt }) => ({ id, title, updatedAt }));
   }
 
   const content = (

@@ -206,9 +206,12 @@ check("检索固定 inbox: false（草稿不出站）", toolsSrc.includes("inbox
 check("read_doc 对草稿拒绝（doc.inbox 判断）", toolsSrc.includes("doc.inbox"));
 check("正文先剥 base64（stripInlineImages）", toolsSrc.includes("stripInlineImages(doc.content)"));
 check("反链过可见性（两步查：documentLink → docVisibleWhere）", toolsSrc.includes("documentLink.findMany") && toolsSrc.includes("targetId"));
+const backlinksSrc = readFileSync("src/lib/documents/backlinks.ts", "utf8");
 check(
-  "反链来源过滤草稿（Backlinks.tsx 与 MCP 同一口径）",
-  readFileSync("src/components/docs/Backlinks.tsx", "utf8").includes("inbox: false"),
+  "反链来源过滤草稿（阅读页与 MCP 同一口径）",
+  backlinksSrc.includes("inbox: false") &&
+    backlinksSrc.includes('docKind: { not: "index" }') &&
+    readFileSync("src/components/docs/Backlinks.tsx", "utf8").includes("loadBacklinks"),
 );
 check("not_found 统一口径（不泄露存在性）", toolsSrc.includes('outcome: "not_found"'));
 

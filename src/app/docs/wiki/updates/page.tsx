@@ -25,7 +25,7 @@ import {
   spaceLabel,
   topicsForSpace,
 } from "@/lib/wiki/navigation";
-import { loadTopicIndex } from "@/lib/wiki/load";
+import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,7 +47,10 @@ export default async function WikiUpdatesPage({
   const user = await sessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki/updates")}`);
 
-  const bundle = await loadTopicIndex(user.id);
+  const [bundle, badges] = await Promise.all([
+    loadTopicIndex(user.id),
+    loadKnowledgeBadges(user.id),
+  ]);
   const index = bundle.index;
   const query = parseWikiQuery(params, index.categories);
   const spaceOptions = buildSpaceOptions(index.categories);
@@ -99,9 +102,9 @@ export default async function WikiUpdatesPage({
             categories={categories}
             activeCategory={activeCategory?.key}
             commonPages={commonPages}
-            indexPages={indexPages}
             pendingCount={index.pending.length}
             unfiledCount={index.stats.unfiledCount}
+            badges={badges}
           />
         }
         rail={

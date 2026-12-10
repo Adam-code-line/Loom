@@ -83,8 +83,7 @@ function toInput(row: DocRow): TopicDocInput {
   return { ...row, updatedAt: row.updatedAt.getTime() };
 }
 
-export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle> {
-  const [synthesisRows, docRows, indexRows, folderRows] = await Promise.all([
+export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle> {  const [synthesisRows, docRows, indexRows, folderRows] = await Promise.all([
     prisma.document.findMany({
       where: { ownerId, docKind: "synthesis" },
       orderBy: { updatedAt: "desc" },
@@ -148,6 +147,29 @@ export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle>
   });
 
   return { index, docs, syntheses, indexes, topicLinks };
+}
+
+/* ------------------------------ 知识区角标 ------------------------------ */
+
+export interface KnowledgeBadges {
+  /** 待签收提案数（左栏「任务台」角标）。 */
+  pendingProposals: number;
+  /** 收件箱草稿数（任务台收件箱整理的计数，仅用于提示文案）。 */
+  inboxDrafts: number;
+}
+
+/**
+ * 轻量角标取数（docs/知识库左栏与搜索优化方案.md §四 P2）。
+ *
+ * 只查 2 个 count，不调用完整的 `loadAgentSignals`（后者还会做热点扫描等 6+ 查询）。
+ * 所有知识区页面统一用它装配左栏，避免"有的页面有角标、有的没有"。
+ */
+export async function loadKnowledgeBadges(ownerId: string): Promise<KnowledgeBadges> {
+  const [pendingProposals, inboxDrafts] = await Promise.all([
+    prisma.agentProposal.count({ where: { ownerId, status: "pending" } }),
+    prisma.document.count({ where: { ownerId, inbox: true } }),
+  ]);
+  return { pendingProposals, inboxDrafts };
 }
 
 /* ------------------------------ 单张主题卡（MCP get_topic） ------------------------------ */

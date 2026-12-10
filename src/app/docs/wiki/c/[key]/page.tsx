@@ -20,7 +20,7 @@ import {
   spaceKeyForCategory,
   topicsForSpace,
 } from "@/lib/wiki/navigation";
-import { loadTopicIndex } from "@/lib/wiki/load";
+import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { decodeRouteSegment } from "@/lib/wiki/route-param";
 import type { TopicStatus } from "@/lib/wiki/topics";
 
@@ -53,7 +53,10 @@ export default async function WikiCategoryPage({
   }
 
   const { status: rawStatus } = await searchParams;
-  const bundle = await loadTopicIndex(user.id);
+  const [bundle, badges] = await Promise.all([
+    loadTopicIndex(user.id),
+    loadKnowledgeBadges(user.id),
+  ]);
   const index = bundle.index;
   const category = index.categories.find((item) => item.key === key);
   if (!category) notFound();
@@ -124,9 +127,9 @@ export default async function WikiCategoryPage({
             categories={spaceCategories}
             activeCategory={category.key}
             commonPages={commonPages}
-            indexPages={indexPages}
             pendingCount={index.pending.length}
             unfiledCount={index.stats.unfiledCount}
+            badges={badges}
           />
         }
         rail={

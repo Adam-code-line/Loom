@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_SPACE_KEY,
   OTHER_SPACE_KEY,
+  WIKI_RAIL_MAINTENANCE_ANCHOR,
+  WIKI_RAIL_PENDING_ANCHOR,
   buildRecentUpdates,
   buildSpaces,
   categoriesForSpace,
@@ -24,6 +26,7 @@ import {
   topicsForSpace,
   unfiledHref,
   wikiHref,
+  wikiRailHref,
 } from "../src/lib/wiki/navigation";
 import type { TopicCard, TopicCategory, TopicIndex } from "../src/lib/wiki/topics";
 
@@ -189,6 +192,13 @@ describe("站内链接", () => {
     expect(unfiledHref({ page: 1 })).toBe("/docs/wiki/unfiled");
     expect(unfiledHref({ q: "前端", page: 2 })).toBe(
       "/docs/wiki/unfiled?q=%E5%89%8D%E7%AB%AF&page=2",
+    );
+  });
+
+  it("维护快捷组回到首页右栏锚点", () => {
+    expect(wikiRailHref(WIKI_RAIL_PENDING_ANCHOR)).toBe("/docs/wiki#wiki-rail-pending");
+    expect(wikiRailHref(WIKI_RAIL_MAINTENANCE_ANCHOR)).toBe(
+      "/docs/wiki#wiki-rail-maintenance",
     );
   });
 });

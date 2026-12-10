@@ -24,6 +24,7 @@ import { searchDocumentIds } from "@/lib/documents/search";
 import type { DocSummary } from "@/lib/documents/types";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
+import { loadKnowledgeBadges } from "@/lib/wiki/load";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
 import { SEED_PAGES } from "@/lib/wiki/seed-pages";
 
@@ -92,7 +93,7 @@ export default async function DocsPage({
     redirect(`/login?next=${encodeURIComponent(`/docs/all${nextQuery ? `?${nextQuery}` : ""}`)}`);
   }
 
-  const [folderRows, grouped] = await Promise.all([
+  const [folderRows, grouped, badges] = await Promise.all([
     prisma.folder.findMany({
       where: { ownerId: user.id },
       orderBy: [{ order: "asc" }, { name: "asc" }],
@@ -103,6 +104,7 @@ export default async function DocsPage({
       where: { ownerId: user.id },
       _count: { _all: true },
     }),
+    loadKnowledgeBadges(user.id),
   ]);
 
   const folderItems: FolderItem[] = flattenTree(buildTree(folderRows)).map((node) => ({
@@ -327,6 +329,7 @@ export default async function DocsPage({
         sidebar={
           <KnowledgeSidebar
             view="docs"
+            badges={badges}
             context={
               <FolderTree
                 folders={folderItems}

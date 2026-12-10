@@ -22,17 +22,21 @@ export function KnowledgeRailSection({
   title,
   icon,
   className,
+  id,
   children,
 }: {
   title: string;
   icon: ReactNode;
   className?: string;
+  /** 锚点 id：左栏快捷组从其他页面跳回本区块时定位用。 */
+  id?: string;
   children: ReactNode;
 }) {
   return (
     <section
+      id={id}
       className={cn(
-        "rise-in rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel",
+        "rise-in scroll-mt-24 rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel",
         className,
       )}
     >

@@ -25,7 +25,7 @@ import {
   topicsForSpace,
   unfiledHref,
 } from "@/lib/wiki/navigation";
-import { loadTopicIndex } from "@/lib/wiki/load";
+import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 
 /**
  * 待整理 /docs/wiki/unfiled（docs/知识库左栏与搜索优化方案.md §四 P1）。
@@ -47,13 +47,14 @@ export default async function WikiUnfiledPage({
   const user = await sessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki/unfiled")}`);
 
-  const [bundle, folderRows] = await Promise.all([
+  const [bundle, folderRows, badges] = await Promise.all([
     loadTopicIndex(user.id),
     prisma.folder.findMany({
       where: { ownerId: user.id },
       orderBy: [{ order: "asc" }, { name: "asc" }],
       select: { id: true, name: true, parentId: true, order: true },
     }),
+    loadKnowledgeBadges(user.id),
   ]);
   const index = bundle.index;
   const query = parseWikiQuery(params, index.categories);
@@ -131,9 +132,9 @@ export default async function WikiUnfiledPage({
             view="unfiled"
             categories={categories}
             commonPages={commonPages}
-            indexPages={indexPages}
             pendingCount={index.pending.length}
             unfiledCount={index.stats.unfiledCount}
+            badges={badges}
           />
         }
         rail={

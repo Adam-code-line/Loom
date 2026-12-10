@@ -28,7 +28,7 @@ import {
   spaceLabel,
   topicsForSpace,
 } from "@/lib/wiki/navigation";
-import { loadTopicIndex } from "@/lib/wiki/load";
+import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 
 /**
  * Wiki 范围搜索 /docs/wiki/search?q=（docs/Wiki主界面重构方案.md §9.3）。
@@ -52,7 +52,10 @@ export default async function WikiSearchPage({
     redirect(`/login?next=${encodeURIComponent(`/docs/wiki/search?q=${encodeURIComponent(q)}`)}`);
   }
 
-  const bundle = await loadTopicIndex(user.id);
+  const [bundle, badges] = await Promise.all([
+    loadTopicIndex(user.id),
+    loadKnowledgeBadges(user.id),
+  ]);
   const index = bundle.index;
   const query = parseWikiQuery(params, index.categories);
   const spaceOptions = buildSpaceOptions(index.categories);
@@ -154,9 +157,9 @@ export default async function WikiSearchPage({
             view="search"
             categories={spaceCategories}
             commonPages={commonPages}
-            indexPages={indexPages}
             pendingCount={index.pending.length}
             unfiledCount={index.stats.unfiledCount}
+            badges={badges}
           />
         }
         rail={

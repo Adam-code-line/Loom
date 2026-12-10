@@ -28,6 +28,7 @@ import {
   topicsForSpace,
   type WikiQuery,
 } from "@/lib/wiki/navigation";
+import type { KnowledgeBadges } from "@/lib/wiki/load";
 import type { TopicCard, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
 
 /**
@@ -44,12 +45,14 @@ export function WikiHome({
   duplicateBriefCount,
   query,
   indexPages,
+  badges,
 }: {
   index: TopicIndex;
   brief: WikiBriefView;
   duplicateBriefCount: number;
   query: WikiQuery;
   indexPages?: WikiCatalogPage[];
+  badges: KnowledgeBadges;
 }) {
   const { stats } = index;
   const spaceOptions = buildSpaceOptions(index.categories);
@@ -97,9 +100,9 @@ export function WikiHome({
             categories={categories}
             activeCategory={activeCategory?.key}
             commonPages={commonPages}
-            indexPages={catalogPages}
             pendingCount={index.pending.length}
             unfiledCount={stats.unfiledCount}
+            badges={badges}
           />
         }
         rail={

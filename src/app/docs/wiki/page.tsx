@@ -16,7 +16,7 @@ import { BRIEF_TITLE_PREFIX, isBriefPayload } from "@/lib/agent/brief";
 import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
 import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
 import { parseWikiQuery, spaceLabel } from "@/lib/wiki/navigation";
-import { loadTopicIndex } from "@/lib/wiki/load";
+import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 
 /**
  * 知识库首页 /docs/wiki（docs/Wiki主界面重构方案.md）。
@@ -45,7 +45,7 @@ export default async function WikiPage({
   const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
 
-  const [bundle, briefProposalRows, briefDoc, activeBriefTasks] = await Promise.all([
+  const [bundle, briefProposalRows, briefDoc, activeBriefTasks, badges] = await Promise.all([
     loadTopicIndex(user.id),
     prisma.agentProposal.findMany({
       where: { ownerId: user.id, status: "pending", kind: "new_doc" },
@@ -71,6 +71,7 @@ export default async function WikiPage({
       take: 5,
       select: { id: true, status: true, createdAt: true },
     }),
+    loadKnowledgeBadges(user.id),
   ]);
   const index = bundle.index;
 
@@ -163,6 +164,7 @@ export default async function WikiPage({
         duplicateBriefCount={duplicateBriefCount}
         query={query}
         indexPages={bundle.indexes.map((page) => ({ id: page.id, title: page.title }))}
+        badges={badges}
       />
     </AppShell>
   );

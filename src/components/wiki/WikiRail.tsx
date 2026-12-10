@@ -15,7 +15,11 @@ import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import type { WikiCatalogPage } from "@/components/wiki/types";
 import { KnowledgeFact, KnowledgeRail, KnowledgeRailSection } from "@/components/knowledge/KnowledgeRail";
 import { formatRelativeTime } from "@/lib/format";
-import type { WikiRecentUpdate } from "@/lib/wiki/navigation";
+import {
+  WIKI_RAIL_MAINTENANCE_ANCHOR,
+  WIKI_RAIL_PENDING_ANCHOR,
+  type WikiRecentUpdate,
+} from "@/lib/wiki/navigation";
 import type { PendingTopic, TopicIndex } from "@/lib/wiki/topics";
 
 /**
@@ -88,14 +92,21 @@ export function WikiRail({
           </KnowledgeRailSection>
         ) : null}
 
-        <KnowledgeRailSection title="待处理" icon={<AlertCircle className="size-3.5 text-brand" />}>
+        <KnowledgeRailSection
+          id={WIKI_RAIL_PENDING_ANCHOR}
+          title="待处理"
+          icon={<AlertCircle className="size-3.5 text-brand" />}
+        >
           <ul className="space-y-1 text-2xs">
-            <PendingLine href="/docs/all" label="草稿" count={draftCount} />
+            <PendingLine href="/today?view=all#review" label="草稿" count={draftCount} />
             <PendingLine href="/docs/wiki/updates" label="可能过期" count={staleCount} />
             <PendingLine href="#wiki-rail-pending" label="待编译" count={pending.length} />
           </ul>
+          <p className="mt-1.5 text-3xs text-muted-foreground">
+            过期主题重编译、签收与收件箱整理在任务台。
+          </p>
           {pending.length > 0 ? (
-            <ul id="wiki-rail-pending" className="mt-2 space-y-1.5">
+            <ul className="mt-2 space-y-1.5">
               {pending.slice(0, 3).map((item) => (
                 <li
                   key={item.tag}
@@ -113,7 +124,11 @@ export function WikiRail({
           ) : null}
         </KnowledgeRailSection>
 
-        <KnowledgeRailSection title="维护" icon={<Wrench className="size-3.5 text-muted-foreground" />}>
+        <KnowledgeRailSection
+          id={WIKI_RAIL_MAINTENANCE_ANCHOR}
+          title="维护"
+          icon={<Wrench className="size-3.5 text-muted-foreground" />}
+        >
           {indexPages.length > 0 ? (
             <ul className="space-y-0.5">
               {indexPages.map((page) => (

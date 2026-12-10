@@ -1,23 +1,29 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import {
-  BookOpen,
   Clock,
   Compass,
   FileText,
   FolderTree,
   Home,
   Inbox,
+  ListTodo,
   Network,
   Search,
+  Sparkles,
   Star,
   Wrench,
 } from "lucide-react";
 
 import { CategoryMark } from "@/components/wiki/CategoryMark";
-import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
-import type { WikiCatalogPage } from "@/components/wiki/types";
-import { categoryHref, wikiHref } from "@/lib/wiki/navigation";
+import {
+  WIKI_RAIL_MAINTENANCE_ANCHOR,
+  WIKI_RAIL_PENDING_ANCHOR,
+  categoryHref,
+  wikiHref,
+  wikiRailHref,
+} from "@/lib/wiki/navigation";
+import type { KnowledgeBadges } from "@/lib/wiki/load";
 import { categoryAccentVar } from "@/lib/wiki/style";
 import type { TopicCard, TopicCategory } from "@/lib/wiki/topics";
 import { cn } from "@/lib/utils";
@@ -49,9 +55,9 @@ export function KnowledgeSidebar({
   contextTitle,
   contextIcon,
   commonPages = [],
-  indexPages = [],
   pendingCount = 0,
   unfiledCount = 0,
+  badges,
 }: {
   /** 左栏顶部的上下文控件（知识库传空间选择器）。 */
   header?: ReactNode;
@@ -66,9 +72,10 @@ export function KnowledgeSidebar({
   contextTitle?: string;
   contextIcon?: ReactNode;
   commonPages?: TopicCard[];
-  indexPages?: WikiCatalogPage[];
   pendingCount?: number;
   unfiledCount?: number;
+  /** 任务台角标：待签收提案数与收件箱草稿数（所有知识页统一装配）。 */
+  badges: KnowledgeBadges;
 }) {
   return (
     <div className="min-w-0 print:hidden">
@@ -114,13 +121,6 @@ export function KnowledgeSidebar({
               icon={<Clock className="size-3.5" />}
               label="最近更改"
               active={view === "updates"}
-            />
-            <SidebarLink
-              href="/docs/wiki/unfiled"
-              icon={<Inbox className="size-3.5" />}
-              label="待整理"
-              count={unfiledCount}
-              active={view === "unfiled"}
             />
           </SidebarGroup>
 
@@ -186,28 +186,35 @@ export function KnowledgeSidebar({
             </SidebarGroup>
           ) : null}
 
-          <SidebarGroup title="工具与维护" icon={<Wrench className="size-3.5" />}>
-            {indexPages.length > 0 ? (
-              <li className="px-2 text-3xs text-muted-foreground">完整索引</li>
-            ) : null}
-            {indexPages.map((page) => (
-              <li key={page.id}>
-                <Link href={`/docs/${page.id}`} className={navItemClass(false)}>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <BookOpen className="size-3.5 shrink-0 opacity-60" aria-hidden />
-                    <span className="truncate">{page.title}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-            <li className="px-1 pt-1">
-              <IndexRebuildButton className="w-full justify-center" />
-            </li>
-            {pendingCount > 0 ? (
-              <li className="px-2 pt-0.5 text-3xs text-muted-foreground">
-                {pendingCount} 组文档等待编译
-              </li>
-            ) : null}
+          <SidebarGroup title="维护与任务" icon={<Wrench className="size-3.5" />}>
+            <SidebarLink
+              href="/docs/wiki/unfiled"
+              icon={<Inbox className="size-3.5" />}
+              label="待整理"
+              count={unfiledCount}
+              active={view === "unfiled"}
+              title="盘点还没有被任何主题页覆盖的正文文档"
+            />
+            <SidebarLink
+              href={wikiRailHref(WIKI_RAIL_PENDING_ANCHOR)}
+              icon={<Sparkles className="size-3.5" />}
+              label="待编译"
+              count={pendingCount}
+              title="在知识库首页右栏查看待编译标签簇并发起编译"
+            />
+            <SidebarLink
+              href={wikiRailHref(WIKI_RAIL_MAINTENANCE_ANCHOR)}
+              icon={<Wrench className="size-3.5" />}
+              label="维护工具"
+              title="索引页、重建索引与图谱在知识库首页右栏"
+            />
+            <SidebarLink
+              href="/today"
+              icon={<ListTodo className="size-3.5" />}
+              label="任务台"
+              count={badges.pendingProposals}
+              title={`体检、签收（${badges.pendingProposals}）、收件箱整理（${badges.inboxDrafts}）、过期主题重编译都在任务台`}
+            />
           </SidebarGroup>
         </nav>
       </aside>
@@ -325,17 +332,20 @@ function SidebarLink({
   label,
   count,
   active,
+  title,
 }: {
   href: string;
   icon: ReactNode;
   label: string;
   count?: number;
   active?: boolean;
+  title?: string;
 }) {
   return (
     <li>
       <Link
         href={href}
+        title={title}
         aria-current={active ? "page" : undefined}
         className={navItemClass(Boolean(active))}
       >

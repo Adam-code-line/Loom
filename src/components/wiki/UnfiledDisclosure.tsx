@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 
@@ -16,6 +16,23 @@ import { cn } from "@/lib/utils";
  */
 export function UnfiledDisclosure({ docs, total }: { docs: UnfiledDoc[]; total: number }) {
   const [open, setOpen] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+
+  // 旧链接 `#wiki-unfiled` 仍然要能定位：首次进入或 hash 变化时自动展开并滚动。
+  useEffect(() => {
+    const reveal = () => {
+      if (window.location.hash !== "#wiki-unfiled") return;
+      setOpen(true);
+      // 等展开动画把高度撑开后再滚，避免滚动位置落在收起态。
+      window.setTimeout(() => {
+        sectionRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+      }, 60);
+    };
+    reveal();
+    window.addEventListener("hashchange", reveal);
+    return () => window.removeEventListener("hashchange", reveal);
+  }, []);
+
   if (total <= 0) return null;
 
   const preview = docs.slice(0, 6);
@@ -25,7 +42,11 @@ export function UnfiledDisclosure({ docs, total }: { docs: UnfiledDoc[]; total: 
     .join("、");
 
   return (
-    <section id="wiki-unfiled" className="rounded-xl border border-foreground/10 bg-card/60">
+    <section
+      id="wiki-unfiled"
+      ref={sectionRef}
+      className="scroll-mt-24 rounded-xl border border-foreground/10 bg-card/60"
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
         <button
           type="button"

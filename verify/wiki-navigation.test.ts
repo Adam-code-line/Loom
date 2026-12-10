@@ -22,6 +22,7 @@ import {
   pickFeaturedTopics,
   spaceKeyForCategory,
   topicsForSpace,
+  unfiledHref,
   wikiHref,
 } from "../src/lib/wiki/navigation";
 import type { TopicCard, TopicCategory, TopicIndex } from "../src/lib/wiki/topics";
@@ -180,6 +181,14 @@ describe("站内链接", () => {
     expect(wikiHref({ space: ALL_SPACE_KEY })).toBe("/docs/wiki");
     expect(wikiHref({ space: "folder:p", view: "all" })).toBe(
       "/docs/wiki?space=folder%3Ap&view=all",
+    );
+  });
+
+  it("待整理用独立页，只写非默认参数", () => {
+    expect(unfiledHref()).toBe("/docs/wiki/unfiled");
+    expect(unfiledHref({ page: 1 })).toBe("/docs/wiki/unfiled");
+    expect(unfiledHref({ q: "前端", page: 2 })).toBe(
+      "/docs/wiki/unfiled?q=%E5%89%8D%E7%AB%AF&page=2",
     );
   });
 });

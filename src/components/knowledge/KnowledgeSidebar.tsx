@@ -23,7 +23,14 @@ import type { TopicCard, TopicCategory } from "@/lib/wiki/topics";
 import { cn } from "@/lib/utils";
 
 /** 知识区当前所处的视图，用于左栏「探索」组高亮。 */
-export type KnowledgeView = "home" | "topics" | "docs" | "graph" | "search" | "updates";
+export type KnowledgeView =
+  | "home"
+  | "topics"
+  | "docs"
+  | "graph"
+  | "search"
+  | "updates"
+  | "unfiled";
 
 /**
  * 知识区统一左栏（知识库 / 全部文档 / 图谱共用）。
@@ -109,10 +116,11 @@ export function KnowledgeSidebar({
               active={view === "updates"}
             />
             <SidebarLink
-              href={`${wikiHref({ space })}#wiki-unfiled`}
+              href="/docs/wiki/unfiled"
               icon={<Inbox className="size-3.5" />}
               label="待整理"
               count={unfiledCount}
+              active={view === "unfiled"}
             />
           </SidebarGroup>
 
@@ -257,8 +265,9 @@ export function KnowledgeSidebar({
               icon={<Clock className="size-3" />}
             />
             <MobileLink
-              href={`${wikiHref({ space })}#wiki-unfiled`}
+              href="/docs/wiki/unfiled"
               label={unfiledCount > 0 ? `待整理 ${unfiledCount}` : "待整理"}
+              active={view === "unfiled"}
               icon={<Inbox className="size-3" />}
             />
           </div>

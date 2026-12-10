@@ -87,6 +87,10 @@ export interface UnfiledDoc {
   id: string;
   title: string;
   summary: string;
+  /** 所在目录（根目录文档为 null）。 */
+  folderId: string | null;
+  /** 人工 ∪ AI 主题标签（已归一、去伪标签）。 */
+  tags: string[];
   updatedAt: number;
 }
 
@@ -390,6 +394,8 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
       id: doc.id,
       title: doc.title,
       summary: doc.summary,
+      folderId: doc.folderId,
+      tags: documentTopicTags(doc),
       updatedAt: doc.updatedAt,
     }));
 

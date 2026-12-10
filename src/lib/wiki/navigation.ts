@@ -214,6 +214,15 @@ export function categoryHref(categoryKey: string): string {
   return `/docs/wiki/c/${encodeURIComponent(categoryKey)}`;
 }
 
+/** 待整理独立列表地址：只写非默认参数，保证可分享、可后退。 */
+export function unfiledHref(params: { q?: string; page?: number } = {}): string {
+  const search = new URLSearchParams();
+  if (params.q) search.set("q", params.q);
+  if (params.page && params.page > 1) search.set("page", String(params.page));
+  const query = search.toString();
+  return query ? `/docs/wiki/unfiled?${query}` : "/docs/wiki/unfiled";
+}
+
 /** 生成 Wiki 站内链接：只写非默认参数，保证可分享、可后退。 */
 export function wikiHref(params: {
   space?: string;

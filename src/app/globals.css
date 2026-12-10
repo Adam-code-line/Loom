@@ -113,6 +113,17 @@
     background: hsl(var(--foreground) / 0.3);
   }
 
+  /* ---------- 知识区侧栏：隐藏滚动条但保留滚动 ----------
+     左右两栏都是独立滚动容器。滚动条出现/消失会让内容宽度差 1px，
+     页面切换时也会闪一下；隐藏滚动条后宽度稳定，滚轮/触控板/键盘仍可滚动。 */
+  .scrollbar-hidden {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-hidden::-webkit-scrollbar {
+    display: none;
+  }
+
   /* ---------- 画板：隐藏"查找"的剩余入口 ----------
      0.18.1 的 zh-CN 语言包缺 search.* 词条，查找界面回退英文（用户反馈）。
      主菜单项已在 WhiteboardCore 移除，这里关掉另外两个入口：右上角放大镜

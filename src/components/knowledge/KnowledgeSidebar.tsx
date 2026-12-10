@@ -68,7 +68,7 @@ export function KnowledgeSidebar({
       <aside className="hidden self-start xl:sticky xl:top-[var(--knowledge-sticky-top,122px)] xl:flex xl:max-h-[calc(100dvh_-_var(--knowledge-sticky-top,122px))] xl:flex-col">
         <nav
           aria-label="知识区导航"
-          className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-6 pr-1 [scrollbar-gutter:stable]"
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-6 pr-1 scrollbar-hidden"
         >
           {header ? <div>{header}</div> : null}
           <SidebarGroup title="探索" icon={<Compass className="size-3.5" />}>

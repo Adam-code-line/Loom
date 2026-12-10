@@ -54,7 +54,7 @@ export function KnowledgeShell({
           <div className={cn("min-w-0", fill && "flex min-h-0 flex-1 flex-col")}>
             {children}
           </div>
-          {rail ? <div className="min-w-0">{rail}</div> : null}
+          {rail ? <div className="min-w-0 lg:w-[288px]">{rail}</div> : null}
         </div>
       </main>
     </>

@@ -2,9 +2,7 @@
 
 import Link from "next/link";
 import {
-  ChevronLeft,
-  ChevronRight,
-  FolderOpen,
+  FolderTree,
   Link2,
   ListTree,
   Network,
@@ -13,9 +11,10 @@ import {
 
 import { DocOutline } from "@/components/docs/DocOutline";
 import { formatRelativeTime } from "@/lib/format";
-import type { ReaderNav, ReaderNavItem } from "@/lib/documents/reader-nav";
+import type { ReaderNavItem } from "@/lib/documents/reader-nav";
 import { cn } from "@/lib/utils";
 
+import { ReaderKnowledgeTree } from "./ReaderKnowledgeTree";
 import { useReaderContext, type ReaderTab } from "./ReaderContext";
 import { useReaderOutline } from "./reader-outline";
 
@@ -31,14 +30,19 @@ export function ReaderSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const reader = useReaderContext();
   const outlineState = useReaderOutline();
   if (!reader) return null;
-  const { docId, nav, tab, setTab } = reader;
+  const { docId, nav, tree, tab, setTab } = reader;
   // 旧文档的大纲可能还留在 store 里：docId 不匹配就当作空，避免串目录。
   const outline = outlineState.docId === docId ? outlineState.items : [];
   const outlineSignature = outlineState.docId === docId ? outlineState.signature : "";
 
   const tabs: Array<{ key: ReaderTab; label: string; icon: typeof ListTree; count?: number }> = [
     { key: "outline", label: "目录", icon: ListTree, count: outline.length },
-    { key: "space", label: "同空间", icon: FolderOpen, count: nav.items.length },
+    {
+      key: "space",
+      label: "知识树",
+      icon: FolderTree,
+      count: tree?.topicCount || nav.items.length,
+    },
     { key: "relations", label: "关系", icon: Network, count: nav.backlinks?.length },
   ];
 
@@ -82,101 +86,12 @@ export function ReaderSidebar({ onNavigate }: { onNavigate?: () => void }) {
         {tab === "outline" ? (
           <DocOutline items={outline} signature={outlineSignature} />
         ) : tab === "space" ? (
-          <SameSpaceList nav={nav} docId={docId} onNavigate={onNavigate} />
+          <ReaderKnowledgeTree tree={tree} nav={nav} docId={docId} onNavigate={onNavigate} />
         ) : (
           <Relations docId={docId} backlinks={nav.backlinks ?? []} onNavigate={onNavigate} />
         )}
       </div>
     </div>
-  );
-}
-
-function SameSpaceList({
-  nav,
-  docId,
-  onNavigate,
-}: {
-  nav: ReaderNav;
-  docId: string;
-  onNavigate?: () => void;
-}) {
-  return (
-    <div className="space-y-3">
-      <div>
-        <p className="flex items-center gap-1.5 px-2 text-3xs font-medium tracking-wide text-muted-foreground">
-          <FolderOpen className="size-3.5" aria-hidden />
-          {nav.group?.name ?? "当前范围"}
-        </p>
-        <p className="mt-0.5 px-2 text-3xs text-muted-foreground/70">
-          {nav.items.length > 0 ? `${nav.items.length} 篇可切换` : "没有同组文档"}
-        </p>
-      </div>
-
-      {nav.prev || nav.next ? (
-        <div className="grid grid-cols-2 gap-1.5">
-          <NeighborLink direction="prev" item={nav.prev} />
-          <NeighborLink direction="next" item={nav.next} />
-        </div>
-      ) : null}
-
-      {nav.items.length > 0 ? (
-        <ul className="space-y-0.5">
-          {nav.items.map((item) => {
-            const current = item.id === docId;
-            return (
-              <li key={item.id}>
-                <Link
-                  href={`/docs/${item.id}`}
-                  onClick={onNavigate}
-                  aria-current={current ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition",
-                    current
-                      ? "bg-brand/10 font-medium text-foreground"
-                      : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
-                  )}
-                >
-                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                  <span className="shrink-0 text-3xs tabular-nums opacity-60">
-                    {formatRelativeTime(item.updatedAt)}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
-
-function NeighborLink({
-  direction,
-  item,
-}: {
-  direction: "prev" | "next";
-  item?: ReaderNavItem;
-}) {
-  if (!item) {
-    return <span className="rounded-lg border border-dashed border-foreground/10 px-2 py-1.5" />;
-  }
-  const Icon = direction === "prev" ? ChevronLeft : ChevronRight;
-  const label = direction === "prev" ? "上一篇" : "下一篇";
-  return (
-    <Link
-      href={`/docs/${item.id}`}
-      title={`${label}：${item.title}`}
-      className={cn(
-        "flex min-w-0 items-center gap-1 rounded-lg border border-foreground/10 bg-card/60 px-2 py-1.5 text-2xs text-muted-foreground transition hover:border-foreground/25 hover:text-foreground",
-        direction === "next" && "flex-row-reverse text-right",
-      )}
-    >
-      <Icon className="size-3 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className="block text-3xs text-muted-foreground/70">{label}</span>
-        <span className="block truncate">{item.title}</span>
-      </span>
-    </Link>
   );
 }
 

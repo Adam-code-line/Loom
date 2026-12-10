@@ -23,14 +23,12 @@ import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
 import { loadBacklinks } from "@/lib/documents/backlinks";
 import {
-  buildWikiReaderNav,
   loadFolderReaderNav,
+  loadReaderTree,
   type ReaderNav,
 } from "@/lib/documents/reader-nav";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
-import { spaceKeyForCategory, spaceLabel } from "@/lib/wiki/navigation";
-import { loadTopicIndex } from "@/lib/wiki/load";
 
 /**
  * 文档页 /docs/[id]（P1：可写）
@@ -153,22 +151,19 @@ export default async function DocPage({
           }
         : null;
 
-  // 阅读镜头：所有文档（主题页 / 索引页 / 普通文档 / 草稿）都有左栏。
-  // - Wiki 文章按主题分类归组（复用 TopicIndex，口径与知识库一致）；
-  // - 普通文档按目录归组，用轻量查询，不加载完整 TopicIndex；
-  // - 「与我共享」的接收者不做同空间导航：不把他人库里的文档标题带出去。
-  const isWikiDoc = !doc.inbox && (row.docKind === "synthesis" || row.docKind === "index");
-  const topicBundle = isWikiDoc && isOwner ? await loadTopicIndex(user.id) : null;
-  const topicCard = topicBundle?.index.topics.find((item) => item.id === doc.id);
-  const spaceKey = topicCard ? spaceKeyForCategory(topicCard.categoryKey) : undefined;
-  const spaceName =
-    topicCard && topicBundle ? spaceLabel(topicBundle.index.categories, spaceKey!) : undefined;
+  // 阅读镜头：所有文档（主题页 / 索引页 / 普通文档 / 草稿）共用一套知识树。
+  // - 主题页定位到「空间 → 主题」；
+  // - 普通文档反查引用它的主题，定位到「空间 → 主题 → 文档」；
+  // - 索引页展示整棵树；
+  // - 都不命中（或共享文档）回退到同目录列表，保证左栏永远有内容。
+  const readerTree = isOwner ? await loadReaderTree(user.id, doc.id) : null;
 
   let readerNav: ReaderNav;
   if (!isOwner) {
     readerNav = { items: [] };
-  } else if (topicBundle && topicCard) {
-    readerNav = buildWikiReaderNav(topicBundle.index.topics, topicBundle.index.categories, doc.id);
+  } else if (readerTree && !readerTree.unfiled) {
+    // 已在知识树里定位：左栏用层级树，不再拉同目录列表。
+    readerNav = { items: [] };
   } else {
     readerNav = await loadFolderReaderNav(user.id, doc.id, row.folderId);
   }
@@ -178,6 +173,38 @@ export default async function DocPage({
     const backlinks = await loadBacklinks(user.id, doc.id, 5);
     readerNav.backlinks = backlinks.map(({ id, title, updatedAt }) => ({ id, title, updatedAt }));
   }
+
+  // 面包屑跟着知识树走：普通文档也能看到「空间 → 主题 → 文档」，
+  // 不再只有主题页才显示空间。没有树时保持原来的「全部文档 / 草稿」。
+  const breadcrumbSpace =
+    readerTree?.currentSpaceKey && readerTree.currentSpaceName
+      ? {
+          label: readerTree.currentSpaceName,
+          href: `/docs/wiki/c/${encodeURIComponent(readerTree.currentSpaceKey)}`,
+        }
+      : undefined;
+  const breadcrumbTopic =
+    readerTree?.currentTopicId &&
+    readerTree.currentTopicTitle &&
+    readerTree.currentTopicId !== doc.id
+      ? { label: readerTree.currentTopicTitle, href: `/docs/${readerTree.currentTopicId}` }
+      : undefined;
+  const breadcrumbTrail = [
+    { label: "知识库", href: "/docs/wiki" },
+    ...(breadcrumbSpace ? [breadcrumbSpace] : []),
+    ...(breadcrumbTopic ? [breadcrumbTopic] : []),
+    ...(!breadcrumbSpace
+      ? [
+          row.docKind === "index"
+            ? { label: "完整索引", href: "/docs/wiki" }
+            : {
+                label: doc.inbox ? "草稿" : "全部文档",
+                href: doc.inbox ? undefined : "/docs/all",
+              },
+        ]
+      : []),
+    { label: doc.title },
+  ];
 
   const content = (
     <>
@@ -252,13 +279,7 @@ export default async function DocPage({
   return (
     <AppShell>
       <KnowledgeChrome
-        breadcrumb={[
-          { label: "知识库", href: "/docs/wiki" },
-          spaceName
-            ? { label: spaceName }
-            : { label: doc.inbox ? "草稿" : "全部文档", href: doc.inbox ? undefined : "/docs/all" },
-          { label: doc.title },
-        ]}
+        breadcrumb={breadcrumbTrail}
         meta={
           <>
             {doc.inbox ? (
@@ -305,7 +326,7 @@ export default async function DocPage({
         }
       />
 
-      <ReaderFrame docId={doc.id} nav={readerNav}>
+      <ReaderFrame docId={doc.id} nav={readerNav} tree={readerTree ?? undefined}>
         {content}
       </ReaderFrame>
     </AppShell>

@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from "react";
 
+import type { ReaderTree } from "@/lib/documents/reader-tree";
 import type { ReaderNav } from "@/lib/documents/reader-nav";
 
 export type ReaderTab = "outline" | "space" | "relations";
@@ -9,6 +10,8 @@ export type ReaderTab = "outline" | "space" | "relations";
 export interface ReaderContextValue {
   docId: string;
   nav: ReaderNav;
+  /** 知识树；共享文档 / 取数失败时为空，左栏回退到同目录列表。 */
+  tree?: ReaderTree;
   tab: ReaderTab;
   setTab: (tab: ReaderTab) => void;
 }

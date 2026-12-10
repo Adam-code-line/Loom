@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { PanelLeft } from "lucide-react";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import type { ReaderTree } from "@/lib/documents/reader-tree";
 import type { ReaderNav } from "@/lib/documents/reader-nav";
 
 import { ReaderContext, type ReaderTab } from "./ReaderContext";
@@ -23,10 +24,12 @@ import { useReaderOutlineFocusRequest } from "./reader-outline";
 export function ReaderFrame({
   docId,
   nav,
+  tree,
   children,
 }: {
   docId: string;
   nav: ReaderNav;
+  tree?: ReaderTree;
   children: ReactNode;
 }) {
   const [tab, setTab] = useState<ReaderTab>("outline");
@@ -53,10 +56,11 @@ export function ReaderFrame({
     () => ({
       docId,
       nav,
+      tree,
       tab,
       setTab,
     }),
-    [docId, nav, tab],
+    [docId, nav, tree, tab],
   );
 
   return (

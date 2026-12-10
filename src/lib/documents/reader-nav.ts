@@ -1,16 +1,22 @@
 /**
- * 阅读左栏的导航数据（docs/知识区三视图统一方案.md §五）。
+ * 阅读左栏的导航数据。
  *
- * 阅读镜头需要三件事：目录（客户端从正文派生）、同空间文档、关系。
- * 这里只负责「同空间」的取数与派生：
- * - Wiki 文章按主题分类归组（复用 TopicIndex，口径与知识库一致）；
- * - 普通文档按目录归组，用轻量查询，不为每篇文档加载完整 TopicIndex。
+ * 主路径是 `loadReaderTree`（空间 → 主题 → 文档，见 ./reader-tree）；
+ * 这里保留：
+ * - 普通文档的同目录回退（未归入主题 / 库里还没有主题 / 共享文档）；
+ * - ReaderNav 扁平结构（列表 + 上一篇/下一篇 + 反链）。
  *
  * 纯函数与取数分开：`withNeighbors` 可被测试直接喂普通对象验证。
  */
 
 import { prisma } from "@/lib/db";
-import type { TopicCard, TopicCategory } from "@/lib/wiki/topics";
+import {
+  buildTopicIndex,
+  parseStringList,
+  type TopicDocInput,
+} from "@/lib/wiki/topics";
+
+import { buildReaderTree, type ReaderTree } from "./reader-tree";
 
 export interface ReaderNavItem {
   id: string;
@@ -40,38 +46,6 @@ export function withNeighbors(
     items,
     prev: index > 0 ? items[index - 1] : undefined,
     next: index >= 0 && index < items.length - 1 ? items[index + 1] : undefined,
-  };
-}
-
-/**
- * Wiki 文章的同空间导航：同分类主题页，按更新时间倒序。
- *
- * 分类名与空间名都来自 TopicIndex——阅读页不另造一套分组口径。
- */
-export function buildWikiReaderNav(
-  topics: TopicCard[],
-  categories: TopicCategory[],
-  currentId: string,
-): ReaderNav {
-  const current = topics.find((topic) => topic.id === currentId);
-  if (!current) return { items: [] };
-
-  const category = categories.find((item) => item.key === current.categoryKey);
-  const items = topics
-    .filter((topic) => topic.categoryKey === current.categoryKey)
-    .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
-    .map((topic) => ({
-      id: topic.id,
-      title: topic.title,
-      updatedAt: topic.updatedAt,
-    }));
-
-  return {
-    group: {
-      key: current.categoryKey,
-      name: category?.name ?? current.categoryName,
-    },
-    ...withNeighbors(items, currentId),
   };
 }
 
@@ -114,4 +88,114 @@ export async function loadFolderReaderNav(
     },
     ...withNeighbors(items, docId),
   };
+}
+
+/* ------------------------------ 阅读知识树 ------------------------------ */
+
+/**
+ * 知识树取数：主题页 / 普通文档 / 索引页共用。
+ *
+ * 只拉树需要的字段，不拉正文；分类仍交给 `buildTopicIndex` 派生，
+ * 保证与 Wiki 首页的 `folder:` / `tag:` 分类 key 完全一致。
+ * 找不到当前文档时返回 null，由页面回退到目录导航。
+ */
+const READER_TREE_SELECT = {
+  id: true,
+  title: true,
+  summary: true,
+  docKind: true,
+  inbox: true,
+  folderId: true,
+  pinned: true,
+  tags: true,
+  aiTags: true,
+  sourceDocIds: true,
+  updatedAt: true,
+} as const;
+
+interface ReaderTreeRow {
+  id: string;
+  title: string;
+  summary: string;
+  docKind: string;
+  inbox: boolean;
+  folderId: string | null;
+  pinned: boolean;
+  tags: string;
+  aiTags: string;
+  sourceDocIds: string;
+  updatedAt: Date;
+}
+
+function toTopicDoc(row: ReaderTreeRow): TopicDocInput {
+  return { ...row, updatedAt: row.updatedAt.getTime() };
+}
+
+export async function loadReaderTree(
+  ownerId: string,
+  docId: string,
+): Promise<ReaderTree | null> {
+  const [synthesisRows, folderRows, current] = await Promise.all([
+    prisma.document.findMany({
+      where: { ownerId, docKind: "synthesis", inbox: false },
+      orderBy: { updatedAt: "desc" },
+      select: READER_TREE_SELECT,
+    }),
+    prisma.folder.findMany({
+      where: { ownerId },
+      orderBy: [{ order: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, parentId: true },
+    }),
+    prisma.document.findFirst({
+      where: { id: docId, ownerId },
+      select: READER_TREE_SELECT,
+    }),
+  ]);
+
+  if (!current) return null;
+
+  const published = synthesisRows;
+
+  const sourceIds = new Set<string>();
+  for (const row of published) {
+    for (const id of parseStringList(row.sourceDocIds)) sourceIds.add(id);
+  }
+
+  const sourceRows =
+    sourceIds.size > 0
+      ? await prisma.document.findMany({
+          where: {
+            ownerId,
+            inbox: false,
+            docKind: { notIn: ["synthesis", "index"] },
+            id: { in: [...sourceIds] },
+          },
+          select: READER_TREE_SELECT,
+        })
+      : [];
+
+  const docs = sourceRows.slice();
+  const isPlainDoc =
+    !current.inbox && current.docKind !== "synthesis" && current.docKind !== "index";
+  if (isPlainDoc && !docs.some((row) => row.id === current.id)) docs.push(current);
+
+  const topicIndex = buildTopicIndex({
+    docs: docs.map(toTopicDoc),
+    syntheses: published.map(toTopicDoc),
+    indexes: [],
+    folders: folderRows,
+    existingDocIds: new Set([
+      ...published.map((row) => row.id),
+      ...docs.map((row) => row.id),
+      current.id,
+    ]),
+  });
+
+  return buildReaderTree({
+    topics: topicIndex.topics,
+    categories: topicIndex.categories,
+    docs: docs.map(toTopicDoc),
+    currentDocId: docId,
+    currentDocKind: current.docKind,
+  });
 }

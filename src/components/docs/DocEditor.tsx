@@ -595,11 +595,11 @@ export function DocEditor({
         </div>
       ) : null}
 
-      {/* 编辑区 + 评论旁注栏：宽屏时右栏覆盖在预留的 17rem 沟槽上，
-          不参与网格分栏，展开/收起不会改变正文与工具条宽度；沟槽比
-          右栏宽 16px，评论栏不贴着正文。更窄的屏评论走抽屉。短文档
-          展开评论时给包裹层补足一屏高度，保证覆盖层里的 sticky 右栏
-          有足够行程。 */}
+      {/* 编辑区 + 评论旁注栏：宽屏时右栏覆盖在预留的 16rem 沟槽上，
+          不参与网格分栏，展开/收起不会改变正文与工具条宽度；右栏用
+          15rem，左侧留 1rem 空隙，不贴着正文。更窄的屏评论走抽屉。
+          短文档展开评论时给包裹层补足一屏高度，保证覆盖层里的 sticky
+          右栏有足够行程。 */}
       <div
         className={`relative ${
           isXl && commentsOpen
@@ -607,10 +607,10 @@ export function DocEditor({
             : ""
         }`}
       >
-        {/* 宽屏统一预留 17rem：收起时放页边旁注，展开时让右栏覆盖；
-            右栏 16rem 贴右，左侧留 1rem 空隙。正文与工具条始终是同一条
+        {/* 宽屏统一预留 16rem：收起时放页边旁注，展开时让右栏覆盖；
+            右栏 15rem 贴右，左侧留 1rem 空隙。正文与工具条始终是同一条
             右边界，不受评论栏开合影响。 */}
-        <div className={isXl ? "min-w-0 xl:pr-[17rem]" : "min-w-0"}>
+        <div className={isXl ? "min-w-0 xl:pr-64" : "min-w-0"}>
           <DocToolbar
             readOnly={readOnly}
             sourceMode={sourceMode}
@@ -808,13 +808,13 @@ export function DocEditor({
         </div>
 
         {/* xl 常驻右侧旁注栏（仅宽屏且展开时挂载）：绝对定位覆盖在预留
-            沟槽的右半部分，与正文留出 1rem 空隙，不挤压正文。滚动容器与
-            拉手分开：拉手绝对定位在栏左缘，若和内容共用 overflow-y-auto
-            会被裁掉。 */}
+            沟槽的右侧，与正文留出 1rem 空隙，不挤压正文。滚动容器与拉手
+            分开：拉手绝对定位在栏左缘，若和内容共用 overflow-y-auto 会被
+            裁掉。 */}
         {isXl && commentsOpen && canViewComments ? (
           <aside
             aria-label="文档侧栏"
-            className="absolute inset-y-0 right-0 z-10 hidden w-64 xl:block print:hidden"
+            className="absolute inset-y-0 right-0 z-10 hidden w-[15rem] xl:block print:hidden"
           >
             {/* 展开态的拉手：吸附在右栏左缘，点一下收起（§13.1）。 */}
             <button

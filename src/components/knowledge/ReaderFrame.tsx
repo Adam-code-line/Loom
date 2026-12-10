@@ -1,28 +1,21 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { PanelLeft } from "lucide-react";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import type { OutlineItem } from "@/lib/documents/outline";
 import type { ReaderNav } from "@/lib/documents/reader-nav";
 
 import { ReaderContext, type ReaderTab } from "./ReaderContext";
 import { ReaderSidebar } from "./ReaderSidebar";
+import { useReaderOutlineFocusRequest } from "./reader-outline";
 
 /**
  * 阅读镜头外壳：常驻左栏（目录 / 同空间 / 关系）+ 正文。
  *
  * 左栏数据有两个来源：同空间导航来自服务端，目录由正文在客户端派生。
- * DocEditor 通过 `ReaderContext` 把大纲发布到这里，右栏因此可以彻底
- * 回到「评论旁注」这一件事。
+ * 大纲走模块级 store（`reader-outline.ts`）而不是 Context：DocEditor 位于
+ * 服务端渲染的 children 里，store 不依赖组件树边界，发布一定可达。
  *
  * ≥1280px 左栏常驻；更窄时收进导航抽屉（工具条「大纲」也能打开）。
  * 顶栏吸顶高度 73px = 56px 头部 + 1px 边框 + 16px 上内边距。
@@ -36,18 +29,10 @@ export function ReaderFrame({
   nav: ReaderNav;
   children: ReactNode;
 }) {
-  const [outline, setOutline] = useState<{ items: OutlineItem[]; signature: string }>({
-    items: [],
-    signature: "",
-  });
   const [tab, setTab] = useState<ReaderTab>("outline");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isWide, setIsWide] = useState(true);
-
-  // 换文档时先清空上一份大纲，避免读到上一篇的目录；Tab 偏好保留。
-  useEffect(() => {
-    setOutline({ items: [], signature: "" });
-  }, [docId]);
+  const focusRequest = useReaderOutlineFocusRequest();
 
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1280px)");
@@ -57,28 +42,21 @@ export function ReaderFrame({
     return () => query.removeEventListener("change", update);
   }, []);
 
-  const publishOutline = useCallback((items: OutlineItem[], signature: string) => {
-    // 标题结构没变就不更新：正文普通击键不应让左栏重渲染。
-    setOutline((prev) => (prev.signature === signature ? prev : { items, signature }));
-  }, []);
-
-  const focusOutline = useCallback(() => {
+  // 工具条「大纲」：切到目录；窄屏同时打开导航抽屉（桌面左栏本来就常驻）。
+  useEffect(() => {
+    if (focusRequest === 0) return;
     setTab("outline");
-    setMobileOpen((open) => (isWide ? open : true));
-  }, [isWide]);
+    if (!window.matchMedia("(min-width: 1280px)").matches) setMobileOpen(true);
+  }, [focusRequest]);
 
   const value = useMemo(
     () => ({
       docId,
       nav,
-      outline: outline.items,
-      outlineSignature: outline.signature,
-      publishOutline,
       tab,
       setTab,
-      focusOutline,
     }),
-    [docId, nav, outline, publishOutline, tab, focusOutline],
+    [docId, nav, tab],
   );
 
   return (

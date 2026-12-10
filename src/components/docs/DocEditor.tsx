@@ -14,7 +14,10 @@ import {
 import dynamic from "next/dynamic";
 import { Loader2, MessageSquare } from "lucide-react";
 
-import { useReaderContext } from "@/components/knowledge/ReaderContext";
+import {
+  publishReaderOutline,
+  requestReaderOutlineFocus,
+} from "@/components/knowledge/reader-outline";
 import { BlockContextProvider, type BlockContextValue } from "@/components/render/block-context";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
@@ -319,13 +322,12 @@ export function DocEditor({
     [outline],
   );
 
-  // 阅读左栏（目录）：把正文派生的大纲发布给 ReaderFrame。
-  // 不在阅读镜头里（无 Provider）时静默跳过，组件仍可独立复用。
-  const reader = useReaderContext();
-  const publishOutline = reader?.publishOutline;
+  // 阅读左栏（目录）：把正文派生的大纲发布给阅读外壳。
+  // 走模块级 store 而不是 Context——DocEditor 在服务端渲染的 children 里，
+  // store 不依赖组件树边界；签名不变时 store 内部会忽略，避免击键重渲染左栏。
   useEffect(() => {
-    publishOutline?.(outline, outlineSignature);
-  }, [outline, outlineSignature, publishOutline]);
+    publishReaderOutline(docId, outline, outlineSignature);
+  }, [docId, outline, outlineSignature]);
 
   // 评论副作用（开合 / 断点 / 偏好 / 数据源 / 锚点映射 / 快捷发表）收在 hook 里。
   const {
@@ -459,10 +461,9 @@ export function DocEditor({
     [openSelectionComposer],
   );
   /** 工具条「大纲」：聚焦阅读左栏的目录；窄屏由 ReaderFrame 打开抽屉。 */
-  const focusReaderOutline = reader?.focusOutline;
   const openOutline = useCallback(() => {
-    focusReaderOutline?.();
-  }, [focusReaderOutline]);
+    requestReaderOutlineFocus();
+  }, []);
 
   /**
    * 快捷键帮助（D8）：`?`（Shift+/）在正文外打开。输入框 / 可编辑区 /
@@ -661,6 +662,10 @@ export function DocEditor({
             onMerge={mergeFromServer}
           />
 
+      {/* 页边旁注是 `left-full w-60` 的绝对定位，会伸出正文列右缘。宽屏且
+          评论右栏收起时在右侧预留 16rem 沟槽，让旁注留在可视区，也不在
+          阅读页产生横向滚动条；右栏展开时旁注本身隐藏，无需预留。 */}
+      <div className={isXl && !commentsOpen ? "xl:pr-64" : undefined}>
       {sourceMode ? (
         <div>
           <MarkdownSourceEditor
@@ -775,6 +780,7 @@ export function DocEditor({
           </div>
         </BlockContextProvider>
       )}
+      </div>
       {selectionComposer ? (
         <InlineCommentComposer
           placement={{ mode: "fixed", ...selectionComposer.placement }}

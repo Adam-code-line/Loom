@@ -17,6 +17,7 @@ import type { ReaderNav, ReaderNavItem } from "@/lib/documents/reader-nav";
 import { cn } from "@/lib/utils";
 
 import { useReaderContext, type ReaderTab } from "./ReaderContext";
+import { useReaderOutline } from "./reader-outline";
 
 /**
  * 阅读镜头左栏：目录 / 同空间 / 关系。
@@ -28,8 +29,12 @@ import { useReaderContext, type ReaderTab } from "./ReaderContext";
  */
 export function ReaderSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const reader = useReaderContext();
+  const outlineState = useReaderOutline();
   if (!reader) return null;
-  const { docId, nav, outline, outlineSignature, tab, setTab } = reader;
+  const { docId, nav, tab, setTab } = reader;
+  // 旧文档的大纲可能还留在 store 里：docId 不匹配就当作空，避免串目录。
+  const outline = outlineState.docId === docId ? outlineState.items : [];
+  const outlineSignature = outlineState.docId === docId ? outlineState.signature : "";
 
   const tabs: Array<{ key: ReaderTab; label: string; icon: typeof ListTree; count?: number }> = [
     { key: "outline", label: "目录", icon: ListTree, count: outline.length },

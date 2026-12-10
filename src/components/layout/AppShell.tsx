@@ -81,7 +81,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <aside className="hidden w-14 shrink-0 flex-col border-r border-foreground/[0.08] bg-card/50 lg:flex print:hidden">
           <Rail onOpenCommand={() => setCmdOpen(true)} />
         </aside>
-        <div ref={scrollRef} className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
+        <div
+          ref={scrollRef}
+          className="relative flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-clip"
+        >
           <PageTransition>{children}</PageTransition>
         </div>
       </div>

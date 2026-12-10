@@ -145,7 +145,7 @@ export function normalizeTag(raw: string): string {
 }
 
 /** 文档的全部主题标签（人工 ∪ AI，归一、去空、去伪标签）。 */
-export function documentTopicTags(doc: TopicDocInput): string[] {
+export function documentTopicTags(doc: Pick<TopicDocInput, "tags" | "aiTags">): string[] {
   const set = new Set<string>();
   for (const raw of [...parseStringList(doc.tags), ...parseStringList(doc.aiTags)]) {
     const tag = normalizeTag(raw);

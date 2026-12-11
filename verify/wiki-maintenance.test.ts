@@ -4,7 +4,7 @@
  *   npx vitest run verify/wiki-maintenance.test.ts
  *
  * 覆盖：
- *   1. Agent 偏好 scope 白名单与坏数据回落（默认关）
+ *   1. Agent 偏好 scope 白名单与坏数据回落（体检默认关、编译默认生成提案）
  *   2. source 块命中计数（只认 docId）
  *   3. 高频且未被主题页覆盖的标签聚合
  *   4. hot_topic 信号只在有候选时出现
@@ -28,11 +28,21 @@ describe("Agent 偏好（P3-1）", () => {
     expect(isValidPrefScope("../etc")).toBe(false);
   });
 
-  it("默认关；坏 json / 非 true 一律回落", () => {
-    expect(parseAgentPrefs(null)).toEqual({ autoLintWeekly: false });
-    expect(parseAgentPrefs("{bad")).toEqual({ autoLintWeekly: false });
-    expect(parseAgentPrefs('{"autoLintWeekly":"yes"}')).toEqual({ autoLintWeekly: false });
-    expect(parseAgentPrefs('{"autoLintWeekly":true}')).toEqual({ autoLintWeekly: true });
+  it("体检默认关；坏 json / 非 true 一律回落，编译档位回落到产品默认 propose", () => {
+    const fallback = { autoLintWeekly: false, autoCompile: "propose" as const };
+    expect(parseAgentPrefs(null)).toEqual(fallback);
+    expect(parseAgentPrefs("{bad")).toEqual(fallback);
+    expect(parseAgentPrefs('{"autoLintWeekly":"yes"}')).toEqual(fallback);
+    expect(parseAgentPrefs('{"autoLintWeekly":true}')).toEqual({
+      autoLintWeekly: true,
+      autoCompile: "propose",
+    });
+    expect(parseAgentPrefs('{"autoCompile":"off"}')).toEqual({
+      autoLintWeekly: false,
+      autoCompile: "off",
+    });
+    // 非法档位不认，回落默认。
+    expect(parseAgentPrefs('{"autoCompile":"always"}').autoCompile).toBe("propose");
   });
 });
 

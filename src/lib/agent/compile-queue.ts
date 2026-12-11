@@ -36,7 +36,15 @@ export const COMPILE_FAILURE_STOP = 2;
 /** 被护栏挡下时的重试间隔（不是丢弃：条件满足后会再派发）。 */
 const DEFER_MS = 60 * 60_000;
 
-export type CompileRequestReason = "merge-suggested" | "ambiguous" | "pending-cluster";
+/**
+ * 入队原因（只保留「并入」类）：
+ *   - `merge-suggested`：唯一命中的主题页 → 并入；
+ *   - `ambiguous`：多个主题并列 → 交给编译判断该并进哪个。
+ *
+ * `pending-cluster`（新建主题页）不再自动入队：新建会产出新内容、门槛只有
+ * 3 篇同标签，全自动容易产噪音，改为用户在「生成主题」处手动触发。
+ */
+export type CompileRequestReason = "merge-suggested" | "ambiguous";
 
 /** 同批 docIds 的幂等指纹（排序后哈希，顺序不同视为同一批）。 */
 export function fingerprintOf(docIds: readonly string[]): string {
@@ -166,15 +174,17 @@ interface RequestRow {
 }
 
 /**
- * 把到期的请求转成 wiki_compile 任务（worker 每个周期调用一次）。
+ * 把到期的「并入」请求转成 wiki_compile 任务（worker 每个周期调用一次）。
  *
- * 总闸：`LOOM_AGENT_AUTO=1`——与定时任务同一口径，自托管默认不自动烧 token。
+ * 不受 `LOOM_AGENT_AUTO` 总闸约束：自动并入是用户写操作（转正 / 导入 / 改标签）
+ * 的延续，不是系统定时主动烧 token；总开关由用户偏好 `autoCompile` 负责——
+ * 档位不是 propose 时 `compile-signal` 压根不会入队。定时简报与每周体检仍由
+ * `scheduler.ts` 的总闸控制。
  */
 export async function dispatchDueCompileRequests(
   now: number = Date.now(),
 ): Promise<CompileDispatchResult> {
   const result: CompileDispatchResult = { dispatched: 0, deferred: 0, canceled: 0 };
-  if (process.env.LOOM_AGENT_AUTO !== "1") return result;
 
   const due = await prisma.compileRequest.findMany({
     where: { status: "queued", notBefore: { lte: new Date(now) } },
@@ -201,6 +211,24 @@ async function dispatchOne(
   result: CompileDispatchResult,
 ): Promise<void> {
   try {
+    // 历史残留：`pending-cluster` 已改为手动触发（UI「生成主题」），旧请求
+    // 直接退场，避免自动派发放开后突然批量新建主题页。
+    if (request.reason === "pending-cluster") {
+      const canceled = await prisma.compileRequest.updateMany({
+        where: { id: request.id, status: "queued" },
+        data: { status: "canceled" },
+      });
+      if (canceled.count > 0) {
+        result.canceled += 1;
+        logEvent("wiki.compile.request", {
+          outcome: "canceled",
+          tag: request.tag,
+          reason: "manual_new_topic",
+        });
+      }
+      return;
+    }
+
     // 护栏① owner 串行：已有在飞编译（手动或自动）就让路，下个周期再来。
     const active = await prisma.agentTask.count({
       where: {

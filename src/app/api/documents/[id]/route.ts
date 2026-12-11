@@ -13,7 +13,8 @@ import {
 import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
-import { notifyMembership, tagsDiffer } from "@/lib/wiki/membership";
+import { notifyMembership } from "@/lib/agent/compile-signal";
+import { tagsDiffer } from "@/lib/wiki/membership";
 
 /**
  * /api/documents/[id]

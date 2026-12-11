@@ -8,7 +8,7 @@ import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
-import { notifyMembership } from "@/lib/wiki/membership";
+import { notifyMembership } from "./compile-signal";
 import {
   extractDocIdRefs,
   filterVisibleSourceIds,

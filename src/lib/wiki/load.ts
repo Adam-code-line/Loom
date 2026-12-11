@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
 import { buildTopicIndex, type TopicCard, type TopicDocInput, type TopicIndex, type TopicPageInput } from "./topics";
@@ -108,7 +109,7 @@ function toInput(row: DocRow): TopicDocInput {
 }
 
 export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle> {
-  const [synthesisRows, docRows, indexRows, folderRows, lastCompile] = await Promise.all([
+  const [synthesisRows, docRows, indexRows, folderRows, lastCompile, prefs] = await Promise.all([
     prisma.document.findMany({
       where: { ownerId, docKind: "synthesis" },
       orderBy: { updatedAt: "desc" },
@@ -138,6 +139,8 @@ export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle>
       orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
       select: { finishedAt: true, createdAt: true },
     }),
+    // 自动化档位（B6）：「关闭」时连「待并入」提示也不派生。
+    getAgentPrefs(ownerId),
   ]);
 
   const synthesisIds = synthesisRows.map((row) => row.id);
@@ -188,6 +191,7 @@ export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle>
     lastCompiledAt: lastCompile
       ? (lastCompile.finishedAt ?? lastCompile.createdAt).getTime()
       : null,
+    showPendingMerge: prefs.autoCompile !== "off",
   });
 
   return { index, docs, syntheses, indexes, indexPages, topicLinks };

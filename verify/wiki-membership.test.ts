@@ -36,6 +36,7 @@ describe("decideMembership", () => {
       action: "merge-suggested",
       topicId: "s1",
       topicTitle: "前端",
+      tag: "前端",
       shared: 1,
     });
   });
@@ -64,7 +65,7 @@ describe("decideMembership", () => {
       ],
       clusterSizes: {},
     });
-    expect(decision).toEqual({ action: "ambiguous", topicIds: ["s1", "s2"] });
+    expect(decision).toEqual({ action: "ambiguous", topicIds: ["s1", "s2"], tag: "前端" });
   });
 
   it("没有主题页命中、同标签正式文档达门槛 → 待编译簇", () => {

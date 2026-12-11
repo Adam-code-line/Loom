@@ -1,6 +1,7 @@
 import { ensureExtensions } from "@/lib/extensions/loader";
 
 import { cleanupAgentProposals, reconcileStuckTasks } from "./cleanup";
+import { dispatchDueCompileRequests } from "./compile-queue";
 import { claimNextTask, requeueStaleTasks } from "./queue";
 import { runAgentTask } from "./runner";
 import { startScheduler, stopScheduler } from "./scheduler";
@@ -24,6 +25,11 @@ const POLL_MS = 5_000;
 const LEASE_SWEEP_MS = 60_000;
 /** 提案清理是低频旁路（6 小时一次），不跟着 60s 巡检刷库。 */
 const CLEANUP_SWEEP_MS = 6 * 60 * 60_000;
+/**
+ * 自动编译请求的派发周期（B6）：防抖窗口 60s，15s 检查一次足够，
+ * 不必跟着 5s 的抢占节奏空转。
+ */
+const COMPILE_DISPATCH_MS = 15_000;
 
 /**
  * 本进程的 worker 标识（B4）：写入 AgentTask.leaseOwner，多实例时能看出
@@ -61,12 +67,23 @@ export function stopAgentWorker(): void {
 async function loop(state: WorkerState): Promise<void> {
   let lastSweep = 0;
   let lastCleanup = 0;
+  let lastDispatch = 0;
   while (!state.stopped) {
     try {
       const now = Date.now();
       if (now - lastSweep >= LEASE_SWEEP_MS) {
         lastSweep = now;
         await requeueStaleTasks(now);
+      }
+      // 自动编译（B6）：到期的 CompileRequest → wiki_compile 任务。护栏在
+      // dispatchDueCompileRequests 内部；失败只留痕，不影响抢占。
+      if (now - lastDispatch >= COMPILE_DISPATCH_MS) {
+        lastDispatch = now;
+        try {
+          await dispatchDueCompileRequests(now);
+        } catch {
+          // 队列侧抖动（或模型未配置）：下一个周期再试。
+        }
       }
       if (now - lastCleanup >= CLEANUP_SWEEP_MS) {
         lastCleanup = now;

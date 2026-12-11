@@ -295,6 +295,19 @@ describe("待并入（强 / 弱归属拆分）", () => {
     expect(index.stats.pendingMergeDocs).toBe(0);
     expect(index.draftTopics[0].pendingMergeCount).toBe(0);
   });
+
+  it("自动化档位关闭（showPendingMerge=false）时不派生待并入，标签文档回到未归档", () => {
+    const docs = [doc({ id: "a" }), doc({ id: "b", tags: ["前端"] })];
+    const index = build({
+      docs,
+      syntheses: [topic({ id: "s", tags: ["前端"], sourceDocIds: ["a"] })],
+      existingDocIds: new Set(["a", "b", "s"]),
+      showPendingMerge: false,
+    });
+    expect(index.stats.pendingMergeDocs).toBe(0);
+    expect(index.topics[0].pendingMergeCount).toBe(0);
+    expect(index.unfiled.map((item) => item.id)).toEqual(["b"]);
+  });
 });
 
 describe("相关主题与草稿", () => {

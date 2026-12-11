@@ -5,7 +5,7 @@ import {
   IMPORT_MAX_FILES,
   importMarkdownFiles,
 } from "@/lib/wiki/import-md";
-import { notifyMembership } from "@/lib/wiki/membership";
+import { notifyMembership } from "@/lib/agent/compile-signal";
 
 /**
  * POST /api/wiki/import —— Markdown 批量导入（智库可感知方案 阶段四 G）。

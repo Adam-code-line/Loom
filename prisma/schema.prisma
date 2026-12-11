@@ -59,6 +59,8 @@ model User {
   modelConfigs  ModelConfig[]
   agentTasks    AgentTask[]
   attachments   DocumentAttachment[]
+  /// 自动编译请求（DB 队列）：只决定"该不该建任务"，任务事实源仍是 AgentTask。
+  compileRequests CompileRequest[]
   /// 评论已读游标（C2）：每人每文档一行，记录"看到哪一刻"。
   documentReadStates DocumentReadState[]
   /// MCP 个人访问令牌（docs/外部使用与集成优化方案.md §3.3.2）。
@@ -774,4 +776,35 @@ model McpToken {
   createdAt   DateTime  @default(now())
 
   @@index([userId, createdAt])
+}
+
+// === 自动编译请求（主题页编译一致性方案 §6.3 第二步）════════════════════
+//
+// DB 队列：只回答"哪个 owner 的哪个标签簇，什么时候可以建一条 wiki_compile"。
+// 三条设计约束：
+//   1. **AgentTask 仍是唯一事实源**：这里不存任务状态，派发后置 dispatched 就退场；
+//   2. **同 (ownerId, tag) 只允许一条 queued**：事件合并 / 防抖 / 幂等都靠它，
+//      部分唯一索引无法用 Prisma 语法表达，由 migration 维护；
+//   3. **fingerprint 幂等**：同一批 docIds 重复触发只更新，不重复建任务。
+model CompileRequest {
+  id          String   @id @default(cuid())
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// 归一后的簇标签；同一标签的事件合并成一条请求。
+  tag         String
+  /// 触发原因：merge-suggested / ambiguous / pending-cluster。
+  reason      String
+  /// 本批涉及的文档 id（JSON 数组；合并时求并集）。
+  docIds      String   @default("[]")
+  /// 幂等指纹：docIds 排序后的哈希，同批重复事件不再重复派发。
+  fingerprint String   @default("")
+  /// 最早可派发时间（30–120s 防抖窗口，由入队侧决定）。
+  notBefore   DateTime
+  /// queued | dispatched | canceled
+  status      String   @default("queued")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status, notBefore])
+  @@index([ownerId, status])
 }

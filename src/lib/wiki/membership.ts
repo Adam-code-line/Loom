@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
-import { logEvent } from "@/lib/observability";
 import { documentTopicTags, normalizeTag } from "@/lib/wiki/topics";
 import { BRIEF_TAG, DERIVED_DOC_KINDS } from "@/lib/wiki/sources";
 
@@ -38,10 +37,12 @@ export type MembershipDecision =
       action: "merge-suggested";
       topicId: string;
       topicTitle: string;
+      /** 用来聚合编译请求的标签（命中的交集里字典序最小者，保证确定性）。 */
+      tag: string;
       /** 与主题页标签的交集大小。 */
       shared: number;
     }
-  | { action: "ambiguous"; topicIds: string[] }
+  | { action: "ambiguous"; topicIds: string[]; tag: string }
   | { action: "pending-cluster"; tag: string; clusterSize: number }
   | { action: "already-covered"; topicId: string; topicTitle: string }
   | { action: "unfiled"; tag: string | null; clusterSize: number };
@@ -86,17 +87,25 @@ export function decideMembership(input: {
   if (hits.length > 0) {
     const max = Math.max(...hits.map((hit) => hit.shared));
     const top = hits.filter((hit) => hit.shared === max);
+    // 聚合标签：命中的交集里字典序最小者——同一份数据永远得到同一个 key。
+    const sharedTags = new Set<string>();
+    for (const hit of top) {
+      for (const tag of docTags) if (hit.topic.tags.includes(tag)) sharedTags.add(tag);
+    }
+    const tag = [...sharedTags].sort()[0] ?? docTags[0] ?? "";
     if (top.length === 1) {
       return {
         action: "merge-suggested",
         topicId: top[0].topic.id,
         topicTitle: top[0].topic.title,
+        tag,
         shared: max,
       };
     }
     return {
       action: "ambiguous",
       topicIds: top.map((hit) => hit.topic.id).sort((a, b) => a.localeCompare(b)),
+      tag,
     };
   }
 
@@ -220,38 +229,4 @@ export async function evaluateDocMembership(
     countClusterSizes(ownerId, tags),
   ]);
   return decideMembership({ docId, docTags: tags, topics, clusterSizes });
-}
-
-/**
- * 写入点用的入口：判定 + 一行结构化日志，**永不抛错**。
- * `reason` 记录触发来源（published / import / tags / proposal），便于复盘。
- */
-export async function evaluateAndLogMembership(
-  ownerId: string,
-  docId: string,
-  reason: "published" | "import" | "tags" | "proposal",
-): Promise<MembershipDecision | null> {
-  try {
-    const decision = await evaluateDocMembership(ownerId, docId);
-    if (!decision) return null;
-    logEvent("wiki.membership", { reason, docId, ...decision });
-    return decision;
-  } catch (e) {
-    logEvent("wiki.membership", {
-      reason,
-      docId,
-      outcome: "error",
-      message: e instanceof Error ? e.message.slice(0, 200) : String(e),
-    });
-    return null;
-  }
-}
-
-/** fire-and-forget 版本：调用点不 await，失败只留日志（不阻塞文档写入）。 */
-export function notifyMembership(
-  ownerId: string,
-  docId: string,
-  reason: "published" | "import" | "tags" | "proposal",
-): void {
-  void evaluateAndLogMembership(ownerId, docId, reason);
 }

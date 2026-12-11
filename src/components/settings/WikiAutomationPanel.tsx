@@ -3,42 +3,62 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
+import type { CompileAutomation } from "@/lib/preferences/server";
 import { cn } from "@/lib/utils";
 
 /**
- * Agent 自动化设置（Wiki 能力补强 P3-1）。
+ * Agent 自动化设置（Wiki 能力补强 P3-1 + 主题页编译一致性 §5.6）。
  *
- * 「每周自动体检」默认关：开启后调度器每周一跑一次 lint_audit，
- * 只产报告与修复提案，不自动改文档。环境变量 LOOM_AGENT_AUTO=1 是总闸，
- * 没开时这里的开关不会生效——面板会如实说明。
+ * 两个开关：
+ *   - 每周自动体检（默认关）：只产报告与修复提案，不自动改文档；
+ *   - 自动编译档位：关闭 / 只提示 / 自动生成提案（默认，产品拍板）。
+ *
+ * 环境变量 LOOM_AGENT_AUTO=1 是总闸，没开时自动任务不会真的跑——面板如实说明。
+ * 偏好是整份覆盖写（/api/prefs/[scope] 的语义），所以每次都要带上另一项。
  */
+
+const COMPILE_OPTIONS: Array<{
+  value: CompileAutomation;
+  label: string;
+  hint: string;
+}> = [
+  { value: "off", label: "关闭", hint: "只记事件，不做任何提示" },
+  { value: "suggest", label: "只提示", hint: "显示待并入 / 待编译，不建任务" },
+  { value: "propose", label: "自动生成提案", hint: "按标签防抖合并，产出待签收提案" },
+];
+
 export function WikiAutomationPanel({
   initialAutoLint,
+  initialAutoCompile,
   deployEnabled,
 }: {
   initialAutoLint: boolean;
+  initialAutoCompile: CompileAutomation;
   deployEnabled: boolean;
 }) {
-  const [enabled, setEnabled] = useState(initialAutoLint);
+  const [lint, setLint] = useState(initialAutoLint);
+  const [compile, setCompile] = useState<CompileAutomation>(initialAutoCompile);
   const [busy, setBusy] = useState(false);
 
-  async function toggle(next: boolean): Promise<void> {
+  async function save(next: { autoLintWeekly: boolean; autoCompile: CompileAutomation }): Promise<void> {
     setBusy(true);
-    const previous = enabled;
-    setEnabled(next);
+    const previous = { lint, compile };
+    setLint(next.autoLintWeekly);
+    setCompile(next.autoCompile);
     try {
       const res = await fetch("/api/prefs/agent", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ json: { autoLintWeekly: next } }),
+        body: JSON.stringify({ json: next }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(data?.error ?? "保存失败");
       }
-      toast.success(next ? "已开启每周自动体检" : "已关闭每周自动体检");
+      toast.success("自动化设置已保存");
     } catch (error) {
-      setEnabled(previous);
+      setLint(previous.lint);
+      setCompile(previous.compile);
       toast.error(error instanceof Error ? error.message : "保存失败");
     } finally {
       setBusy(false);
@@ -58,28 +78,69 @@ export function WikiAutomationPanel({
         <button
           type="button"
           role="switch"
-          aria-checked={enabled}
+          aria-checked={lint}
           aria-label="每周自动体检"
           disabled={busy}
-          onClick={() => void toggle(!enabled)}
+          onClick={() => void save({ autoLintWeekly: !lint, autoCompile: compile })}
           className={cn(
             "relative h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-50",
-            enabled
-              ? "border-brand/50 bg-brand/80"
-              : "border-foreground/15 bg-muted",
+            lint ? "border-brand/50 bg-brand/80" : "border-foreground/15 bg-muted",
           )}
         >
           <span
             className={cn(
               "absolute top-0.5 size-5 rounded-full bg-background shadow-sm transition",
-              enabled ? "left-[22px]" : "left-0.5",
+              lint ? "left-[22px]" : "left-0.5",
             )}
           />
         </button>
       </div>
+
+      <div className="mt-4 border-t border-foreground/[0.06] pt-3">
+        <p className="text-sm font-medium text-foreground">主题页自动编译</p>
+        <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+          文档转正 / 导入 / 改标签后先做确定性归属判定；档位允许时按标签合并在 60 秒防抖窗口内
+          入队，到点生成编译任务。正文变更仍要人工签收。
+        </p>
+        <div className="mt-2.5 grid gap-1.5 sm:grid-cols-3">
+          {COMPILE_OPTIONS.map((option) => {
+            const active = compile === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                disabled={busy}
+                aria-pressed={active}
+                onClick={() =>
+                  void save({ autoLintWeekly: lint, autoCompile: option.value })
+                }
+                className={cn(
+                  "rounded-lg border px-2.5 py-2 text-left transition disabled:opacity-50",
+                  active
+                    ? "border-brand/45 bg-brand/[0.06]"
+                    : "border-foreground/10 bg-background/40 hover:border-foreground/20",
+                )}
+              >
+                <span
+                  className={cn(
+                    "block text-2xs font-medium",
+                    active ? "text-brand" : "text-foreground",
+                  )}
+                >
+                  {option.label}
+                </span>
+                <span className="mt-0.5 block text-3xs leading-snug text-muted-foreground">
+                  {option.hint}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {!deployEnabled ? (
         <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-2xs text-amber-700 dark:text-amber-300">
-          部署环境未开启定时任务（LOOM_AGENT_AUTO=1），此开关暂不生效；仍可在任务台手动体检。
+          部署环境未开启定时任务（LOOM_AGENT_AUTO=1），自动体检与自动编译暂不生效；仍可在任务台手动执行。
         </p>
       ) : null}
     </section>

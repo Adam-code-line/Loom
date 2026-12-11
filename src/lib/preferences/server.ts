@@ -81,18 +81,38 @@ export async function getAppearanceCssFor(userId: string): Promise<string | null
 
 export const AGENT_PREF_SCOPE = "agent";
 
+/**
+ * 自动编译档位（主题页编译一致性方案 §5.6）：
+ *   - off：只记事件，不做任何提示；
+ *   - suggest（只提示）：派生「待并入 / 待编译」，不建任务；
+ *   - propose（自动生成提案）：L0 判定后按标签合并入队，到点建 wiki_compile，
+ *     产物仍是待签收提案（正文变更永远要人工签收）。
+ *
+ * 默认 propose（产品拍板）；环境变量 LOOM_AGENT_AUTO=1 仍是自动化总闸。
+ */
+export type CompileAutomation = "off" | "suggest" | "propose";
+
 export interface AgentPrefs {
   /** 每周自动体检（只产报告与提案，不自动改文档）。默认关。 */
   autoLintWeekly: boolean;
+  /** 自动编译档位（见 CompileAutomation）。 */
+  autoCompile: CompileAutomation;
 }
 
-/** 坏 json / 旧数据一律回落到"全关"，自动化默认不打扰。 */
+export function isCompileAutomation(value: unknown): value is CompileAutomation {
+  return value === "off" || value === "suggest" || value === "propose";
+}
+
+/** 坏 json / 旧数据：体检回落到关；编译档位回落到产品默认 propose。 */
 export function parseAgentPrefs(json: string | null | undefined): AgentPrefs {
-  const fallback: AgentPrefs = { autoLintWeekly: false };
+  const fallback: AgentPrefs = { autoLintWeekly: false, autoCompile: "propose" };
   if (!json) return fallback;
   try {
-    const v = JSON.parse(json) as { autoLintWeekly?: unknown };
-    return { autoLintWeekly: v.autoLintWeekly === true };
+    const v = JSON.parse(json) as { autoLintWeekly?: unknown; autoCompile?: unknown };
+    return {
+      autoLintWeekly: v.autoLintWeekly === true,
+      autoCompile: isCompileAutomation(v.autoCompile) ? v.autoCompile : fallback.autoCompile,
+    };
   } catch {
     return fallback;
   }

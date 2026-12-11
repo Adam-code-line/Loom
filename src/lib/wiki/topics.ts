@@ -140,6 +140,11 @@ export interface TopicIndexInput {
    * 不能用主题页 updatedAt 冒充——手工编辑主题页不等于编译过。
    */
   lastCompiledAt?: number | null;
+  /**
+   * 是否派生「待并入」（默认 true）。自动编译档位为「关闭」时传 false：
+   * 关闭 = 连提示也不做（方案 §5.6），但来源声明本身照旧展示。
+   */
+  showPendingMerge?: boolean;
 }
 
 /* ------------------------------ 基础解析 ------------------------------ */
@@ -413,28 +418,30 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
   // 一篇文档命中多个主题时选一个主主题计数（交集数 → 置顶 → 更新时间 → id），
   // 与 reader-tree 的 pickPrimaryTopic 同口径，避免同一篇文档在多张卡上重复计数。
   const weakCovered = new Set<string>();
-  for (const doc of docs) {
-    if (strongCovered.has(doc.id)) continue;
-    const docTags = documentTopicTags(doc);
-    if (docTags.length === 0) continue;
-    const hits = new Map<string, { card: TopicCard; shared: number }>();
-    for (const tag of docTags) {
-      for (const card of topicsByTag.get(tag) ?? []) {
-        const hit = hits.get(card.id);
-        if (hit) hit.shared += 1;
-        else hits.set(card.id, { card, shared: 1 });
+  if (input.showPendingMerge !== false) {
+    for (const doc of docs) {
+      if (strongCovered.has(doc.id)) continue;
+      const docTags = documentTopicTags(doc);
+      if (docTags.length === 0) continue;
+      const hits = new Map<string, { card: TopicCard; shared: number }>();
+      for (const tag of docTags) {
+        for (const card of topicsByTag.get(tag) ?? []) {
+          const hit = hits.get(card.id);
+          if (hit) hit.shared += 1;
+          else hits.set(card.id, { card, shared: 1 });
+        }
       }
+      if (hits.size === 0) continue;
+      const primary = [...hits.values()].sort(
+        (a, b) =>
+          b.shared - a.shared ||
+          Number(b.card.pinned) - Number(a.card.pinned) ||
+          b.card.updatedAt - a.card.updatedAt ||
+          a.card.id.localeCompare(b.card.id),
+      )[0];
+      primary.card.pendingMergeDocs.push({ id: doc.id, title: doc.title });
+      weakCovered.add(doc.id);
     }
-    if (hits.size === 0) continue;
-    const primary = [...hits.values()].sort(
-      (a, b) =>
-        b.shared - a.shared ||
-        Number(b.card.pinned) - Number(a.card.pinned) ||
-        b.card.updatedAt - a.card.updatedAt ||
-        a.card.id.localeCompare(b.card.id),
-    )[0];
-    primary.card.pendingMergeDocs.push({ id: doc.id, title: doc.title });
-    weakCovered.add(doc.id);
   }
   for (const card of topics) card.pendingMergeCount = card.pendingMergeDocs.length;
 

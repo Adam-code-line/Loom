@@ -103,6 +103,12 @@ export type LoomEvent =
    */
   | "wiki.membership"
   /**
+   * 自动编译请求（主题页编译一致性 §5.4 / §6.3）：DB 队列的入队与派发。
+   * outcome：queued / merged / skipped / deferred / dispatched / canceled / error。
+   * "deferred" 是护栏在工作（owner 忙 / 冷却 / 每日预算），不是故障。
+   */
+  | "wiki.compile.request"
+  /**
    * Markdown 批量导入（可感知方案 阶段四，/api/wiki/import）：一次一条汇总——
    * requested / imported / rejected / bytes。导入量是"冷启动转化"的核心指标，
    * rejected 里 not-markdown 占比能反过来指导"要不要支持 txt"。
@@ -359,6 +365,7 @@ function defaultLevel(
     case "wiki.import":
     case "wiki.lint":
     case "wiki.membership":
+    case "wiki.compile.request":
       // 智库事件都是低频正常路径：debug 够用（noop 也走这里——它是好消息）。
       return "debug";
     case "wiki.clip":

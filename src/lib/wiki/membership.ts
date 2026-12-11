@@ -183,7 +183,7 @@ async function countClusterSizes(
   const rows = await prisma.document.findMany({
     where: {
       AND: [
-        { ownerId, inbox: false },
+        { ownerId },
         formalDocWhere(),
         {
           OR: tags.flatMap((tag) => [

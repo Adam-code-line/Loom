@@ -37,15 +37,18 @@ export const DERIVED_DOC_KINDS = ["index", "synthesis", "brief"] as const;
 export const BRIEF_TAG = "简报";
 
 /**
- * 「正式文档」的统一 where 片段：派生内容（索引 / 主题页）与简报都不是知识正文，
- * 不参与覆盖统计、待并入、未归档与编译素材。
+ * 「正式文档」的统一 where：**非草稿 + 非派生内容**（索引页 / 主题页 / 简报）。
  *
- * 必须是**唯一来源**。曾经主题页与首页各写一遍：主题页排除了简报、首页没有，
- * 于是《今日上下文》被算成「前端」的待并入文档，而且永远并不掉——它不是可并入的
- * 正文，派发编译也只会得到一个「无此文档」的空结果。
+ * 覆盖统计、待并入、未归档、编译素材、来源声明、阅读导航必须共用这一份口径。
+ *
+ * 为什么把 `inbox` 也收进来：只排派生内容会让人以为"正式"已经涵盖草稿，
+ * 于是各处自己补 `inbox: false`——同一条业务定义散成多份，迟早漂移。
+ * 事实上已经漂移过一次：主题页排了简报、首页没排，《今日上下文》被算成
+ * 「前端」的待并入文档，而且永远并不掉。
  */
 export function formalDocWhere(): Prisma.DocumentWhereInput {
   return {
+    inbox: false,
     docKind: { notIn: [...DERIVED_DOC_KINDS] },
     NOT: { tags: { contains: `"${BRIEF_TAG}"` } },
   };

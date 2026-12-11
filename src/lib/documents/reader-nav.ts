@@ -10,6 +10,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import { formalDocWhere } from "@/lib/wiki/sources";
 import {
   buildTopicIndex,
   parseStringList,
@@ -166,8 +167,7 @@ export async function loadReaderTree(
       ? await prisma.document.findMany({
           where: {
             ownerId,
-            inbox: false,
-            docKind: { notIn: ["synthesis", "index"] },
+            ...formalDocWhere(),
             id: { in: [...sourceIds] },
           },
           select: READER_TREE_SELECT,

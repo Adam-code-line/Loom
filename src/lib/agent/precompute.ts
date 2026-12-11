@@ -271,7 +271,6 @@ export async function precompute(
       where: {
         AND: [
           visible,
-          { inbox: false },
           formalDocWhere(),
           ...scopeFilters(scope),
         ],

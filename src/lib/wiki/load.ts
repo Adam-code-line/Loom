@@ -134,7 +134,7 @@ export async function loadTopicIndex(
         select: SYNTHESIS_SELECT,
       }),
     prisma.document.findMany({
-      where: { ownerId, inbox: false, ...formalDocWhere() },
+      where: { ownerId, ...formalDocWhere() },
       orderBy: { updatedAt: "desc" },
       take: 1000,
       select: DOC_SELECT,
@@ -313,7 +313,7 @@ export async function loadTopicCard(
       select: SYNTHESIS_META_SELECT,
     }),
     prisma.document.findMany({
-      where: { ownerId, inbox: false, ...formalDocWhere() },
+      where: { ownerId, ...formalDocWhere() },
       orderBy: { updatedAt: "desc" },
       take: 1000,
       select: DOC_SELECT,
@@ -453,7 +453,7 @@ export async function loadTopicPendingMerge(
     prisma.document.findMany({
       where: {
         AND: [
-          { ownerId, inbox: false },
+          { ownerId },
           formalDocWhere(),
           {
             OR: targetTags.flatMap((tag) => [

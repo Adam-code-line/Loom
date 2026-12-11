@@ -225,12 +225,75 @@ describe("待编译、未归档与统计", () => {
       syntheses: [topic({ id: "s", tags: ["产品"], sourceDocIds: ["a"] })],
       existingDocIds: new Set(["a", "b", "c", "s"]),
     });
-    // a 强归属；b 与主题标签「产品」弱归属；c 未归档。主题页不在 docs 里。
+    // a 强归属；b 与主题标签「产品」弱归属（待并入）；c 未归档。主题页不在 docs 里。
     expect(index.unfiled.map((item) => item.id)).toEqual(["c"]);
     expect(index.unfiled.map((item) => item.id)).not.toContain("s");
-    expect(index.stats.coveredDocs).toBe(2);
+    // 覆盖只算强归属：标签命中不再冒充"已编译覆盖"。
+    expect(index.stats.coveredDocs).toBe(1);
+    expect(index.stats.pendingMergeDocs).toBe(1);
     expect(index.stats.totalDocs).toBe(3);
     expect(index.stats.unfiledCount).toBe(1);
+  });
+});
+
+describe("待并入（强 / 弱归属拆分）", () => {
+  it("标签命中但未声明为来源 → 计入待并入，不计入来源数", () => {
+    const docs = [doc({ id: "a" }), doc({ id: "b", tags: ["前端"] })];
+    const index = build({
+      docs,
+      syntheses: [topic({ id: "s", tags: ["前端"], sourceDocIds: ["a"], updatedAt: 50 })],
+      existingDocIds: new Set(["a", "b", "s"]),
+    });
+    const card = index.topics[0];
+    expect(card.sourceCount).toBe(1);
+    expect(card.sourceDocIds).toEqual(["a"]);
+    expect(card.pendingMergeCount).toBe(1);
+    expect(card.pendingMergeDocs).toEqual([{ id: "b", title: "文档b" }]);
+    expect(index.stats.coveredDocs).toBe(1);
+    expect(index.stats.pendingMergeDocs).toBe(1);
+  });
+
+  it("一篇文档命中多个主题时只计入交集最多的主主题", () => {
+    const docs = [doc({ id: "x", tags: ["前端", "浏览器", "安全"] })];
+    const index = build({
+      docs,
+      syntheses: [
+        topic({ id: "s1", tags: ["前端"], sourceDocIds: ["a"], updatedAt: 10 }),
+        topic({ id: "s2", tags: ["前端", "浏览器"], sourceDocIds: ["b"], updatedAt: 5 }),
+      ],
+      existingDocIds: new Set(["a", "b", "x", "s1", "s2"]),
+    });
+    const s1 = index.topics.find((item) => item.id === "s1");
+    const s2 = index.topics.find((item) => item.id === "s2");
+    expect(s2?.pendingMergeDocs.map((item) => item.id)).toEqual(["x"]);
+    expect(s1?.pendingMergeCount).toBe(0);
+    // 主主题去重后，总数仍是一篇文档。
+    expect(index.stats.pendingMergeDocs).toBe(1);
+  });
+
+  it("已被任一主题页声明的文档不进「待并入」", () => {
+    const docs = [doc({ id: "a", tags: ["前端", "产品"] })];
+    const index = build({
+      docs,
+      syntheses: [
+        topic({ id: "s1", tags: ["前端"], sourceDocIds: ["a"] }),
+        topic({ id: "s2", tags: ["产品"], sourceDocIds: ["b"] }),
+      ],
+      existingDocIds: new Set(["a", "b", "s1", "s2"]),
+    });
+    expect(index.topics.every((card) => card.pendingMergeCount === 0)).toBe(true);
+    expect(index.stats.pendingMergeDocs).toBe(0);
+  });
+
+  it("草稿主题不产生待并入（还没转正就不是已覆盖结论）", () => {
+    const docs = [doc({ id: "a", tags: ["前端"] })];
+    const index = build({
+      docs,
+      syntheses: [topic({ id: "draft", inbox: true, tags: ["前端"] })],
+      existingDocIds: new Set(["a", "draft"]),
+    });
+    expect(index.stats.pendingMergeDocs).toBe(0);
+    expect(index.draftTopics[0].pendingMergeCount).toBe(0);
   });
 });
 

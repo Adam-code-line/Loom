@@ -21,6 +21,7 @@ import {
   categoriesForSpace,
   parseWikiQuery,
   pickCommonPages,
+  pickMergeTopics,
   spaceLabel,
   topicsForSpace,
   unfiledHref,
@@ -141,6 +142,7 @@ export default async function WikiUnfiledPage({
             stats={index.stats}
             recentUpdates={recentUpdates}
             pending={index.pending}
+            mergeTopics={pickMergeTopics(index.topics)}
             draftCount={index.stats.draftCount}
             staleCount={spaceTopics.filter((card) => card.status === "stale").length}
             indexPages={indexPages}

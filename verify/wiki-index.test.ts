@@ -22,6 +22,8 @@ function topic(partial: Partial<TopicCard> & Pick<TopicCard, "id" | "title">): T
     status: "ok",
     sourceDocIds: ["doc_1"],
     sourceCount: 1,
+    pendingMergeDocs: [],
+    pendingMergeCount: 0,
     categoryKey: "uncategorized",
     categoryName: "未分类",
     pinned: false,
@@ -43,6 +45,7 @@ function input(topics: TopicCard[]): IndexPageInput {
       topicCount: topics.length,
       draftCount: 0,
       coveredDocs: 4,
+      pendingMergeDocs: 2,
       totalDocs: 6,
       pendingCount: 0,
       unfiledCount: 0,
@@ -63,7 +66,7 @@ describe("buildIndexPage", () => {
     expect(page.content).toContain("## 产品（1）");
     expect(page.content).toContain("## 未分类（1）");
     expect(page.content).toContain("- [[定价策略]] — 一句话导语（3 篇来源 · 更新于 2026-12-09）");
-    expect(page.content).toContain("共 2 个主题 · 覆盖 4 / 6 篇文档");
+    expect(page.content).toContain("共 2 个主题 · 覆盖 4 / 6 篇文档 · 待并入 2 篇");
     expect(page.topicIds).toEqual(["a", "b"]);
   });
 

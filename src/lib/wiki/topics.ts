@@ -6,8 +6,9 @@
  *
  * 纯函数不碰 prisma——页面 RSC 与图谱 API 负责取数，这里只管派生。
  * 字段口径：
- *   - 强归属 = 主题页 `sourceDocIds` 指向的、仍存在的文档；
- *   - 弱归属 = 与主题页主题标签（排除伪标签「主题页」）有交集的正式文档；
+ *   - 强归属（已覆盖）= 主题页 `sourceDocIds` 指向的、仍存在的文档；
+ *   - 弱归属（待并入）= 与正式主题页主题标签（排除伪标签「主题页」）有交集、
+ *     但没被任何主题页声明为来源的正式文档；一篇文档只计入一个主主题；
  *   - 未归档 = 强/弱归属都不命中的正式文档；
  *   - 待编译 = 既有标签聚类（`lib/agent/clusters.ts`）里还没有主题页覆盖的簇。
  *
@@ -60,6 +61,12 @@ export interface TopicCard {
   /** 仍然存在的来源文档 id（孤儿引用已剔除）。 */
   sourceDocIds: string[];
   sourceCount: number;
+  /**
+   * 「待并入」：标签与本主题相关、但还没被声明为来源的正式文档。
+   * 与 sourceDocIds 严格分开——弱相关只提示，不冒充已覆盖。
+   */
+  pendingMergeDocs: Array<{ id: string; title: string }>;
+  pendingMergeCount: number;
   categoryKey: string;
   categoryName: string;
   pinned: boolean;
@@ -105,7 +112,10 @@ export interface TopicIndex {
   stats: {
     topicCount: number;
     draftCount: number;
+    /** 强归属：被主题页 sourceDocIds 声明、且仍存在的正式文档数。 */
     coveredDocs: number;
+    /** 弱归属（待并入）：标签相关但尚未声明为来源的正式文档数（按主主题去重）。 */
+    pendingMergeDocs: number;
     totalDocs: number;
     pendingCount: number;
     unfiledCount: number;
@@ -323,6 +333,8 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
       status: topicStatus(doc, sources, existingDocIds),
       sourceDocIds: sourceIds,
       sourceCount: sourceIds.length,
+      pendingMergeDocs: [],
+      pendingMergeCount: 0,
       categoryKey: category.key,
       categoryName: category.name,
       pinned: doc.pinned,
@@ -372,19 +384,55 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
   }
 
   // ── 覆盖与未归档（只统计正式普通文档）──
+  // 强归属（声明层）= 主题页 sourceDocIds 指向的正式文档；
+  // 弱归属（待并入）= 标签与某个正式主题页相交、但没被任何主题页声明的文档。
+  // 两者必须分开：从前把弱归属也算进 coveredDocs，于是「有主题页 + 新文档未并入」
+  // 在数据上无法表达，首页看起来永远覆盖满了。
   const strongCovered = new Set<string>();
   for (const card of topics) {
     for (const id of card.sourceDocIds) {
       if (docById.has(id)) strongCovered.add(id);
     }
   }
-  const topicTagUnion = new Set<string>();
-  for (const card of topics) for (const tag of card.tags) topicTagUnion.add(tag);
+
+  // 主题标签 → 正式主题卡（草稿主题不算覆盖：还没转正就不是结论）。
+  const topicsByTag = new Map<string, TopicCard[]>();
+  for (const card of topics) {
+    for (const tag of card.tags) {
+      const list = topicsByTag.get(tag) ?? [];
+      list.push(card);
+      topicsByTag.set(tag, list);
+    }
+  }
+
+  // 一篇文档命中多个主题时选一个主主题计数（交集数 → 置顶 → 更新时间 → id），
+  // 与 reader-tree 的 pickPrimaryTopic 同口径，避免同一篇文档在多张卡上重复计数。
   const weakCovered = new Set<string>();
   for (const doc of docs) {
     if (strongCovered.has(doc.id)) continue;
-    if (documentTopicTags(doc).some((tag) => topicTagUnion.has(tag))) weakCovered.add(doc.id);
+    const docTags = documentTopicTags(doc);
+    if (docTags.length === 0) continue;
+    const hits = new Map<string, { card: TopicCard; shared: number }>();
+    for (const tag of docTags) {
+      for (const card of topicsByTag.get(tag) ?? []) {
+        const hit = hits.get(card.id);
+        if (hit) hit.shared += 1;
+        else hits.set(card.id, { card, shared: 1 });
+      }
+    }
+    if (hits.size === 0) continue;
+    const primary = [...hits.values()].sort(
+      (a, b) =>
+        b.shared - a.shared ||
+        Number(b.card.pinned) - Number(a.card.pinned) ||
+        b.card.updatedAt - a.card.updatedAt ||
+        a.card.id.localeCompare(b.card.id),
+    )[0];
+    primary.card.pendingMergeDocs.push({ id: doc.id, title: doc.title });
+    weakCovered.add(doc.id);
   }
+  for (const card of topics) card.pendingMergeCount = card.pendingMergeDocs.length;
+
   const coveredIds = new Set([...strongCovered, ...weakCovered]);
 
   const unfiled: UnfiledDoc[] = docs
@@ -445,7 +493,8 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
     stats: {
       topicCount: topics.length,
       draftCount: draftTopics.length,
-      coveredDocs: coveredIds.size,
+      coveredDocs: strongCovered.size,
+      pendingMergeDocs: weakCovered.size,
       totalDocs: docs.length,
       pendingCount: pending.length,
       unfiledCount: unfiled.length,

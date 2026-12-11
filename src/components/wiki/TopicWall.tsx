@@ -69,10 +69,18 @@ function TopicTile({ card }: { card: TopicCard }) {
       <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
         {card.lead}
       </p>
-      <div className="mt-auto flex items-center gap-1.5 pt-2 text-3xs text-muted-foreground">
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2 text-3xs text-muted-foreground">
         <span>{card.sourceCount} 篇来源</span>
         <span aria-hidden>·</span>
         <span>{formatRelativeTime(card.updatedAt)}</span>
+        {card.pendingMergeCount > 0 ? (
+          <span
+            className="rounded border border-brand/25 bg-brand/5 px-1 py-0.5 text-brand"
+            title="标签相关但还没并入主题页的文档"
+          >
+            待并入 {card.pendingMergeCount}
+          </span>
+        ) : null}
         <StatusDot status={card.status} className="ml-auto" />
       </div>
     </Link>

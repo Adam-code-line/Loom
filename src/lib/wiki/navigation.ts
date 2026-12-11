@@ -209,6 +209,22 @@ export function countTopicsByStatus(topics: TopicCard[], status: TopicStatus): n
   return topics.filter((card) => card.status === status).length;
 }
 
+/**
+ * 有待并入文档的主题（右栏「待并入」列表用）：
+ * 按待并入篇数降序，同数按主题更新时间、id 稳定排序。
+ */
+export function pickMergeTopics(topics: TopicCard[], limit = 6): TopicCard[] {
+  return topics
+    .filter((card) => card.pendingMergeCount > 0)
+    .sort(
+      (a, b) =>
+        b.pendingMergeCount - a.pendingMergeCount ||
+        b.updatedAt - a.updatedAt ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, limit);
+}
+
 /** 首页右栏锚点：待处理（含待编译）与维护控制台。 */
 export const WIKI_RAIL_PENDING_ANCHOR = "wiki-rail-pending";
 export const WIKI_RAIL_MAINTENANCE_ANCHOR = "wiki-rail-maintenance";

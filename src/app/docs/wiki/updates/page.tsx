@@ -22,6 +22,7 @@ import {
   categoriesForSpace,
   parseWikiQuery,
   pickCommonPages,
+  pickMergeTopics,
   spaceLabel,
   topicsForSpace,
 } from "@/lib/wiki/navigation";
@@ -111,6 +112,7 @@ export default async function WikiUpdatesPage({
             stats={index.stats}
             recentUpdates={recentForRail}
             pending={index.pending}
+            mergeTopics={pickMergeTopics(index.topics)}
             draftCount={index.stats.draftCount}
             staleCount={spaceTopics.filter((card) => card.status === "stale").length}
             indexPages={indexPages}

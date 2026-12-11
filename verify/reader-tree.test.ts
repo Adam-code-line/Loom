@@ -22,6 +22,8 @@ function topic(partial: Partial<TopicCard> & { id: string }): TopicCard {
     status: "ok",
     sourceDocIds: [],
     sourceCount: 0,
+    pendingMergeDocs: [],
+    pendingMergeCount: 0,
     categoryKey: "folder:p",
     categoryName: "产品",
     pinned: false,

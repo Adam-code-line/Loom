@@ -25,6 +25,7 @@ import {
   groupCategoryPortals,
   pickCommonPages,
   pickFeaturedTopics,
+  pickMergeTopics,
   topicsForSpace,
   type WikiQuery,
 } from "@/lib/wiki/navigation";
@@ -76,6 +77,9 @@ export function WikiHome({
     activeCategory ? focusTopics : spaceTopics,
   );
 
+  // 待并入：标签相关但还没进主题页来源的文档，按数量排序（右栏只展示前 3 个）。
+  const mergeTopics = pickMergeTopics(index.topics);
+
   const emptyLibrary =
     index.topics.length === 0 &&
     index.pending.length === 0 &&
@@ -109,6 +113,7 @@ export function WikiHome({
             stats={stats}
             recentUpdates={recentUpdates}
             pending={index.pending}
+            mergeTopics={mergeTopics}
             draftCount={stats.draftCount}
             staleCount={staleCount}
             indexPages={catalogPages}

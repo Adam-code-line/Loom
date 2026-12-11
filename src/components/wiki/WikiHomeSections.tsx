@@ -60,10 +60,15 @@ export function WikiFeaturedTopics({
           <p className="relative mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
             {lead.lead}
           </p>
-          <div className="relative mt-auto flex items-center gap-1.5 pt-2.5 text-3xs text-muted-foreground">
+          <div className="relative mt-auto flex flex-wrap items-center gap-1.5 pt-2.5 text-3xs text-muted-foreground">
             <span>{lead.sourceCount} 篇来源</span>
             <span aria-hidden>·</span>
             <span>{formatRelativeTime(lead.updatedAt)}</span>
+            {lead.pendingMergeCount > 0 ? (
+              <span className="rounded border border-brand/25 bg-brand/5 px-1 py-0.5 text-brand">
+                待并入 {lead.pendingMergeCount}
+              </span>
+            ) : null}
             <StatusDot status={lead.status} className="ml-auto" />
           </div>
         </Link>
@@ -86,6 +91,7 @@ export function WikiFeaturedTopics({
                 </span>
                 <span className="mt-0.5 block truncate text-3xs text-muted-foreground">
                   {card.categoryName} · {card.sourceCount} 篇来源
+                  {card.pendingMergeCount > 0 ? ` · 待并入 ${card.pendingMergeCount}` : ""}
                 </span>
               </span>
               <StatusDot status={card.status} />

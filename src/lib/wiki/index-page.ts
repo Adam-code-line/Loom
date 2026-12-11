@@ -75,6 +75,7 @@ export function buildIndexPage(input: IndexPageInput): IndexPageContent {
     const { stats } = input;
     lines.push(
       `共 ${stats.topicCount} 个主题 · 覆盖 ${stats.coveredDocs} / ${stats.totalDocs} 篇文档` +
+        (stats.pendingMergeDocs > 0 ? ` · 待并入 ${stats.pendingMergeDocs} 篇` : "") +
         (stats.lastCompiledAt ? ` · 最近整理 ${formatDate(stats.lastCompiledAt)}` : ""),
       "",
     );

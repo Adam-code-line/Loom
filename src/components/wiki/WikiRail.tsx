@@ -4,6 +4,7 @@ import {
   BookOpen,
   Boxes,
   Clock,
+  Layers,
   RefreshCw,
   Sparkles,
   Wrench,
@@ -20,7 +21,7 @@ import {
   WIKI_RAIL_PENDING_ANCHOR,
   type WikiRecentUpdate,
 } from "@/lib/wiki/navigation";
-import type { PendingTopic, TopicIndex } from "@/lib/wiki/topics";
+import type { PendingTopic, TopicCard, TopicIndex } from "@/lib/wiki/topics";
 
 /**
  * Wiki 右信息栏（docs/Wiki主界面重构方案.md §6.4）：
@@ -33,6 +34,7 @@ export function WikiRail({
   stats,
   recentUpdates,
   pending,
+  mergeTopics,
   draftCount,
   staleCount,
   indexPages,
@@ -40,6 +42,8 @@ export function WikiRail({
   stats: TopicIndex["stats"];
   recentUpdates: WikiRecentUpdate[];
   pending: PendingTopic[];
+  /** 有「待并入」文档的主题（已按数量降序，最多展示前 3 个）。 */
+  mergeTopics: TopicCard[];
   draftCount: number;
   staleCount: number;
   indexPages: WikiCatalogPage[];
@@ -50,8 +54,10 @@ export function WikiRail({
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-2xs">
             <KnowledgeFact label="主题" value={stats.topicCount} />
             <KnowledgeFact label="覆盖文档" value={`${stats.coveredDocs}/${stats.totalDocs}`} />
+            <KnowledgeFact label="待并入" value={stats.pendingMergeDocs} />
             <KnowledgeFact label="待编译" value={stats.pendingCount} />
             <KnowledgeFact label="草稿" value={draftCount} />
+            <KnowledgeFact label="未归档" value={stats.unfiledCount} />
           </dl>
           {stats.lastCompiledAt ? (
             <p className="mt-2 text-3xs text-muted-foreground">
@@ -102,13 +108,39 @@ export function WikiRail({
             <PendingLine href="/docs/wiki/updates" label="可能过期" count={staleCount} />
             <PendingLine
               href={`#${WIKI_RAIL_PENDING_ANCHOR}`}
+              label="待并入"
+              count={stats.pendingMergeDocs}
+            />
+            <PendingLine
+              href={`#${WIKI_RAIL_PENDING_ANCHOR}`}
               label="待编译"
               count={pending.length}
             />
           </ul>
           <p className="mt-1.5 text-3xs text-muted-foreground">
-            过期主题重编译、签收与收件箱整理在任务台。
+            待并入 = 标签相关但还没写进主题页来源的文档；过期主题重编译、签收与收件箱整理在任务台。
           </p>
+          {mergeTopics.length > 0 ? (
+            <ul className="mt-2 space-y-1.5">
+              {mergeTopics.slice(0, 3).map((topic) => (
+                <li key={topic.id}>
+                  <Link
+                    href={`/docs/${topic.id}`}
+                    className="flex min-w-0 items-center gap-1.5 rounded-lg border border-foreground/10 bg-card px-2 py-1.5 transition hover:border-brand/35"
+                    title={`${topic.pendingMergeCount} 篇文档待并入《${topic.title}》`}
+                  >
+                    <Layers className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate text-2xs text-foreground">
+                      {topic.title}
+                    </span>
+                    <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
+                      {topic.pendingMergeCount} 篇
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {pending.length > 0 ? (
             <ul className="mt-2 space-y-1.5">
               {pending.slice(0, 3).map((item) => (

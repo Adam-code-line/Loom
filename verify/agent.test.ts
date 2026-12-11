@@ -52,6 +52,7 @@ import {
 } from "../src/lib/agent/prompts";
 import { outlineOf } from "../src/lib/agent/tools";
 import { clusterByTags, uncoveredClusters } from "../src/lib/agent/clusters";
+import { clusterCoverageNote } from "../src/lib/agent/precompute";
 import {
   INBOX_BACKLOG_MIN,
   PENDING_BACKLOG_MIN,
@@ -909,6 +910,27 @@ check(
       uncoveredClusters(twoDocs, []).length === 0 &&
       uncoveredClusters(threeDocs, ["X"]).length === 0 &&
       uncoveredClusters(threeDocs, []).length === 1
+    );
+  })(),
+);
+
+check(
+  "clusterCoverageNote：零覆盖只能新建，已覆盖必须并入并列出未声明文档（B3）",
+  (() => {
+    const fresh = clusterCoverageNote(["a", "b"], []);
+    const partial = clusterCoverageNote(
+      ["a", "b", "c"],
+      [{ id: "s1", title: "前端", tags: ["前端"], sourceIds: ["a", "gone"] }],
+    );
+    const full = clusterCoverageNote(
+      ["a", "b"],
+      [{ id: "s1", title: "前端", tags: ["前端"], sourceIds: ["a", "b"] }],
+    );
+    return (
+      fresh.join("\n").includes("propose_new_doc") &&
+      partial.join("\n").includes("propose_edit") &&
+      partial.join("\n").includes("本簇未声明 2 篇：b, c") &&
+      full.join("\n").includes("已全部声明为来源")
     );
   })(),
 );

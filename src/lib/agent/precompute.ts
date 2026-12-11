@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { lintWiki } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
+import { documentTopicTags } from "@/lib/wiki/topics";
 
 import { clusterByTags, type ClusterDoc } from "./clusters";
 import { scopeFilters } from "./scope";
@@ -262,8 +263,21 @@ export async function precompute(
   if (kind === "wiki_compile") {
     // 主题页编译（A4）：标签聚类是确定性的，全部在预计算里做完（不花 token）；
     // 模型只负责选簇、精读、写主题页。范围只收正式文档——草稿尚未定型，不宜编译。
+    // 素材必须是"干净的同主题文档"：索引页 / 其他主题页 / 每日简报都是派生内容，
+    // 一旦进簇就会被子模型当成来源引用（曾出现《今日上下文》被写成主题页来源）。
+    // 历史简报的 docKind 是 note/session，只能再按约定标签「简报」排除。
     const docs = await prisma.document.findMany({
-      where: { AND: [visible, { inbox: false }, ...scopeFilters(scope)] },
+      where: {
+        AND: [
+          visible,
+          {
+            inbox: false,
+            docKind: { notIn: ["index", "synthesis", "brief"] },
+            NOT: { tags: { contains: '"简报"' } },
+          },
+          ...scopeFilters(scope),
+        ],
+      },
       orderBy: { updatedAt: "desc" },
       take: 200,
       select: {
@@ -275,11 +289,20 @@ export async function precompute(
         updatedAt: true,
       },
     });
+    // 已有主题页要带齐"覆盖判定"需要的字段：标签（是否命中本簇）与来源声明
+    // （哪些文档已经并入了）。原来只给 id/标题/来源数，模型只能猜或重复新建。
     const syntheses = await prisma.document.findMany({
-      where: { AND: [visible, { docKind: "synthesis" }] },
+      where: { AND: [visible, { docKind: "synthesis", inbox: false }] },
       orderBy: { updatedAt: "desc" },
-      take: 10,
-      select: { id: true, title: true, sourceDocIds: true },
+      take: 200,
+      select: {
+        id: true,
+        title: true,
+        tags: true,
+        aiTags: true,
+        sourceDocIds: true,
+        updatedAt: true,
+      },
     });
     const clusterDocs: ClusterDoc[] = docs.map((d) => ({
       id: d.id,
@@ -290,6 +313,12 @@ export async function precompute(
       updatedAt: d.updatedAt.getTime(),
     }));
     const clusters = clusterByTags(clusterDocs);
+    const synthesisPages: SynthesisCoveragePage[] = syntheses.map((s) => ({
+      id: s.id,
+      title: s.title,
+      tags: documentTopicTags({ tags: s.tags, aiTags: s.aiTags }),
+      sourceIds: parseTags(s.sourceDocIds),
+    }));
 
     const lines: string[] = [];
     if (clusters.length === 0) {
@@ -302,9 +331,14 @@ export async function precompute(
         `【主题页编译素材】候选主题簇 ${clusters.length} 个（按同主题文档数降序，每簇最多列 10 篇）：`,
       );
       for (const cluster of clusters) {
+        const covering = synthesisPages.filter((page) => page.tags.includes(cluster.tag));
         lines.push(
           "",
           `◆ 主题「${cluster.tag}」（${cluster.docs.length} 篇）`,
+          ...clusterCoverageNote(
+            cluster.docs.map((doc) => doc.id),
+            covering,
+          ),
           ...cluster.docs.map((d) => {
             const summary = d.summary
               ? d.summary.replace(/\s+/g, " ").slice(0, 100)
@@ -320,7 +354,7 @@ export async function precompute(
       lines.push("【已有主题页】无——没有可并入的主题页，走 propose_new_doc（docKind=synthesis）。");
     } else {
       lines.push(
-        "【已有主题页】（若覆盖本簇，用 propose_edit 并入并保留人工结论；否则走 propose_new_doc）",
+        "【已有主题页】（覆盖关系已按标签标在上方各簇里：已被覆盖的簇只能并入，不要新建重复页）",
         ...syntheses.map(
           (s) => `- ${s.id} | ${s.title} | 来源 ${parseTags(s.sourceDocIds).length} 篇`,
         ),
@@ -546,6 +580,47 @@ function folderLines(
     "【可选目录】（propose_move 的 folderId 只能从此清单选；移回根目录传 null）",
     ...folderRows.map((f) => `${f.id} | ${pathOf(f.id)}`),
   ];
+}
+
+/** 覆盖判定用的主题页快照（wiki_compile 素材形态）。 */
+export interface SynthesisCoveragePage {
+  id: string;
+  title: string;
+  /** 主题页的主题标签（已归一、去伪标签）。 */
+  tags: readonly string[];
+  /** 已声明的来源文档 id。 */
+  sourceIds: readonly string[];
+}
+
+/**
+ * 单个簇的覆盖结论（纯函数，verify 直测）。
+ *
+ * 把"并入还是新建"直接写进素材：模型只能据此选择，避免已有主题页时
+ * 还新建一篇重复页（此前素材只给"最近 10 篇主题页 + 来源数"，模型只能猜）。
+ */
+export function clusterCoverageNote(
+  clusterDocIds: readonly string[],
+  covering: readonly SynthesisCoveragePage[],
+): string[] {
+  if (covering.length === 0) {
+    return ["  覆盖：没有主题页命中本簇标签 → 只能 propose_new_doc（docKind=synthesis）。"];
+  }
+  const lines = [`  覆盖：${covering.length} 篇已有主题页命中本簇标签——`];
+  for (const page of covering.slice(0, 3)) {
+    const declared = new Set(page.sourceIds);
+    const missing = clusterDocIds.filter((id) => !declared.has(id));
+    lines.push(
+      `  - ${page.id} | 《${page.title}》| 已声明来源 ${page.sourceIds.length} 篇 | ` +
+        (missing.length === 0
+          ? "本簇文档已全部声明为来源"
+          : `本簇未声明 ${missing.length} 篇：${missing.join(", ")}`),
+    );
+  }
+  lines.push(
+    "  → 必须用 propose_edit 并入命中页（sourceDocIds 补上未声明文档，只增不减），不要新建重复主题页；" +
+      "全部已声明且结论未过期时无需动作。",
+  );
+  return lines;
 }
 
 /** 草稿行的 JSON 数组列（tags / aiTags / sourceDocIds）安全解析。 */

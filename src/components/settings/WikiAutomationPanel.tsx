@@ -11,9 +11,10 @@ import { cn } from "@/lib/utils";
  *
  * 两个开关：
  *   - 每周自动体检（默认关）：只产报告与修复提案，不自动改文档；
- *   - 自动编译档位：关闭 / 只提示 / 自动生成提案（默认，产品拍板）。
+ *   - 主题页自动整理档位：关闭 / 只提示 / 自动生成提案（默认，产品拍板）。
  *
- * 环境变量 LOOM_AGENT_AUTO=1 是总闸，没开时自动任务不会真的跑——面板如实说明。
+ * 自动整理**不受** `LOOM_AGENT_AUTO` 约束：它是用户写操作（转正 / 导入 /
+ * 改标签）的延续，开关就是这里的档位。`LOOM_AGENT_AUTO` 只管定时体检与简报。
  * 偏好是整份覆盖写（/api/prefs/[scope] 的语义），所以每次都要带上另一项。
  */
 
@@ -23,8 +24,8 @@ const COMPILE_OPTIONS: Array<{
   hint: string;
 }> = [
   { value: "off", label: "关闭", hint: "只记事件，不做任何提示" },
-  { value: "suggest", label: "只提示", hint: "显示待并入 / 待编译，不建任务" },
-  { value: "propose", label: "自动生成提案", hint: "按标签防抖合并，产出待签收提案" },
+  { value: "suggest", label: "只提示", hint: "显示待并入，不自动建任务" },
+  { value: "propose", label: "自动整理", hint: "按标签防抖合并，产出待签收提案" },
 ];
 
 export function WikiAutomationPanel({
@@ -97,10 +98,10 @@ export function WikiAutomationPanel({
       </div>
 
       <div className="mt-4 border-t border-foreground/[0.06] pt-3">
-        <p className="text-sm font-medium text-foreground">主题页自动编译</p>
+        <p className="text-sm font-medium text-foreground">主题页自动整理</p>
         <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
-          文档转正 / 导入 / 改标签后先做确定性归属判定；档位允许时按标签合并在 60 秒防抖窗口内
-          入队，到点生成编译任务。正文变更仍要人工签收。
+          文档转正 / 导入 / 改标签后先做确定性归属判定：命中已有主题页的文档会自动并入，
+          产物是待签收提案（正文变更永远要人工签收）。新建主题页仍由你手动触发。
         </p>
         <div className="mt-2.5 grid gap-1.5 sm:grid-cols-3">
           {COMPILE_OPTIONS.map((option) => {
@@ -140,7 +141,7 @@ export function WikiAutomationPanel({
 
       {!deployEnabled ? (
         <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-2xs text-amber-700 dark:text-amber-300">
-          部署环境未开启定时任务（LOOM_AGENT_AUTO=1），自动体检与自动编译暂不生效；仍可在任务台手动执行。
+          部署环境未开启定时任务（LOOM_AGENT_AUTO=1），每周自动体检暂不生效；主题页自动整理不受影响。
         </p>
       ) : null}
     </section>

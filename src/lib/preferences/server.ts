@@ -82,13 +82,14 @@ export async function getAppearanceCssFor(userId: string): Promise<string | null
 export const AGENT_PREF_SCOPE = "agent";
 
 /**
- * 自动编译档位（主题页编译一致性方案 §5.6）：
+ * 主题页自动整理档位（主题页编译一致性方案 §5.6）：
  *   - off：只记事件，不做任何提示；
- *   - suggest（只提示）：派生「待并入 / 待编译」，不建任务；
- *   - propose（自动生成提案）：L0 判定后按标签合并入队，到点建 wiki_compile，
- *     产物仍是待签收提案（正文变更永远要人工签收）。
+ *   - suggest（只提示）：派生「待并入」，不建任务；
+ *   - propose（自动整理）：L0 判定为「并入」类时按标签合并入队，到点建
+ *     wiki_compile，产物仍是待签收提案（正文变更永远要人工签收）。
  *
- * 默认 propose（产品拍板）；环境变量 LOOM_AGENT_AUTO=1 仍是自动化总闸。
+ * 默认 propose（产品拍板）。新建主题页不自动——只在 UI「生成主题」处手动下发。
+ * 本档位是自动整理的总开关，**不受** `LOOM_AGENT_AUTO` 约束（后者只管定时体检 / 简报）。
  */
 export type CompileAutomation = "off" | "suggest" | "propose";
 

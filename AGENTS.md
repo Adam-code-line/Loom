@@ -196,9 +196,10 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/docs`
 | `whiteboard-overlay.ui.test.tsx` | **组件级（jsdom）**：输入栏一体化 composer 结构、画笔按钮、portal 浮层开关、草稿恢复与清空、「发给 AI」只进待发送区不自动发送 |
 | `doc-images.ui.test.tsx` | **组件级（jsdom）**：文档内联附图的 data URL 放行、多图缩略、点开灯箱与 Esc/遮罩关闭、外链图不被缩略 |
 
-**不是测试、不会被 `pnpm verify` 收进去**（所以保持 `.ts` 后缀）：
-`emit-stats.ts`（读日志汇总成功率，`npx tsx verify/emit-stats.ts <日志文件>`）、
-`conversation-save-race.ts`（要真实 PostgreSQL，是排查工具不是测试）。
+**不是测试、不会被 `pnpm verify` 收进去**：这些脚本已统一迁到 `scripts/`
+（`emit-stats.ts` 读日志汇总成功率、`conversation-save-race.ts` 要真实 PostgreSQL、
+`wiki-lint.ts` 体检、`wiki-links-backfill.ts` 一次性回填），各有 `pnpm` 别名，
+见 `package.json` 的 `log:emit-stats` / `db:race-check` / `wiki:lint` / `wiki:links-backfill`。
 
 起服务验证扩展加载改动（关键，别省）：
 
@@ -503,7 +504,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 
 常用：`grep '"turnId":"xxx"'`（某一轮）/ `'"conversationId":"xxx"'`（整段对话）/
 `LOOM_LOG_LEVEL=warn pnpm dev`（只看异常）；成功率汇总
-`npx tsx verify/emit-stats.ts <日志>`（不传参数读 stdin）。
+`pnpm log:emit-stats <日志>`（不传参数读 stdin）。
 
 > 想调提示词/清单之前先查这些事件：它们能区分"模型不想用"和"我们没喂进去"。
 > 回归：`npx vitest run verify/observability.test.ts`。

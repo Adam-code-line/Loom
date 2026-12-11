@@ -1,9 +1,9 @@
 /**
  * 组件块成功率汇总：**读日志**，不接指标系统。
  *
- *   npx tsx verify/emit-stats.ts logs/loom.log        # 读文件
+ *   pnpm log:emit-stats logs/loom.log        # 读文件
  *   LOOM_LOG_FILE=./logs/loom.log pnpm start           # 先这样落盘
- *   cat logs/loom.log | npx tsx verify/emit-stats.ts   # 或走 stdin
+ *   cat logs/loom.log | pnpm log:emit-stats   # 或走 stdin
  *
  * 输出 `component.emit` 各 outcome 的计数与成功率，外加按 blockKind 的分解
  * 和最常见的失败原因——用来回答"提示词/清单改了之后是不是真的变好了"。

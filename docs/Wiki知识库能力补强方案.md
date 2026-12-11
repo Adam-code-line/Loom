@@ -69,7 +69,7 @@
 
 - 六条体检规则：`orphan` / `semantic` / `dangling_source` / `ghost_link` /
   `empty_topic` / `duplicate_topic`（`src/lib/wiki/lint.ts`）；
-- 运行方式：`npx tsx verify/wiki-lint.ts`（只读脚本）、`lint_audit` Agent 任务
+- 运行方式：`pnpm wiki:lint`（只读脚本）、`lint_audit` Agent 任务
   （预计算给报告骨架 + 模型补总评与修复提案）、每周一定时（`scheduler.ts`，
   但受 `LOOM_AGENT_AUTO=1` 控制，**默认关**）；
 - 修复一律走提案：`propose_tags` / `propose_move` / `propose_edit` / `propose_links`
@@ -220,7 +220,7 @@
      或 `propose_links` 互链便于人工对照；
    - 不自动改写任何结论。
 
-**改动文件**：`src/lib/wiki/lint.ts`、`verify/wiki-lint.ts`（脚本输出分组）、
+**改动文件**：`src/lib/wiki/lint.ts`、`scripts/wiki-lint.ts`（脚本输出分组）、
 `src/lib/agent/precompute.ts`（报告骨架分组）、`src/lib/agent/definitions.ts`（guide）、
 `verify/wiki-lint.test.ts`。
 
@@ -397,7 +397,7 @@
 
 另外：
 
-- `npx tsx verify/wiki-lint.ts` 在现有库上跑一遍，确认新增规则报告可读；
+- `pnpm wiki:lint` 在现有库上跑一遍，确认新增规则报告可读；
 - 迁移在空库全量回放验证（沿用 `0_init` 基线与 `db:migrate` 口径）。
 
 ---

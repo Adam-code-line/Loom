@@ -1,7 +1,7 @@
 /**
  * 双链派生表回填（P3 上线一次性跑）：
  *
- *   npx tsx verify/wiki-links-backfill.ts
+ *   pnpm wiki:links-backfill
  *
  * DocumentLink 是写入点重算的派生表——本脚本上线前跑一次，让**存量**文档
  * 的 [[ ]]（AI 整理产物里可能已有）也进反链区与图谱。幂等：每篇全量替换，

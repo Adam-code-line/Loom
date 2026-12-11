@@ -120,7 +120,7 @@ export type LoomEvent =
    */
   | "wiki.clip"
   /**
-   * 文档体检（智库实施方案 P2，verify/wiki-lint.ts）：每次跑一条 summary，
+   * 文档体检（智库实施方案 P2，scripts/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
    */
   | "wiki.lint"

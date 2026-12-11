@@ -5,6 +5,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { findRelatedDocHits } from "@/lib/documents/related";
 import { searchDocumentIds } from "@/lib/documents/search";
 import type { AnyToolSpec, ToolSpec } from "@/lib/extensions/types";
+import { filterVisibleSourceIds } from "@/lib/wiki/sources";
 
 import {
   MAX_EDIT_CONTENT,
@@ -353,18 +354,7 @@ function proposeNewDocTool(task: TaskRef): ToolSpec<{
     }),
     execute: async (args) => {
       // 引用的源文档先过一遍可见性：编造的 id 不进 payload（体检会误报"引用失效"）。
-      let sourceIds = args.sourceDocIds;
-      if (sourceIds.length > 0) {
-        const visibility = await loadVisibility(task.ownerId);
-        const visible = await prisma.document.findMany({
-          where: {
-            AND: [{ id: { in: sourceIds } }, docVisibleWhere(visibility, "view")],
-          },
-          select: { id: true },
-        });
-        const known = new Set(visible.map((d) => d.id));
-        sourceIds = sourceIds.filter((id) => known.has(id));
-      }
+      const sourceIds = await filterVisibleSourceIds(task.ownerId, args.sourceDocIds);
       const proposal = await createAgentProposal({
         taskId: task.id,
         ownerId: task.ownerId,
@@ -590,6 +580,7 @@ function proposeEditTool(task: TaskRef): ToolSpec<{
   docId: string;
   title?: string;
   newContent: string;
+  sourceDocIds?: string[];
   rationale: string;
 }> {
   return {
@@ -597,7 +588,8 @@ function proposeEditTool(task: TaskRef): ToolSpec<{
     description:
       "建议整篇改写一篇文档（用户签收后才生效，签收时会校验文档没有被别处改过）。" +
       "newContent 必须是**完整正文**（不是片段）——先用 read_doc mode=full 拿到全文再改。" +
-      "title 可选：只改正文就不传。改完正文记得保留原有 [[双链]] 与块围栏。",
+      "title 可选：只改正文就不传。改完正文记得保留原有 [[双链]] 与块围栏。" +
+      "并入主题页（docKind=synthesis）时，sourceDocIds 必须列出本次新引用的文档 id（只增不减，不要删原有来源）。",
     parameters: z.object({
       docId: z.string().min(1).max(64).describe("目标文档 id（真实出现过的）"),
       title: z.string().trim().min(1).max(120).optional().describe("可选：同时修改标题"),
@@ -606,6 +598,11 @@ function proposeEditTool(task: TaskRef): ToolSpec<{
         .min(1)
         .max(MAX_EDIT_CONTENT)
         .describe("改写后的完整 markdown 正文"),
+      sourceDocIds: z
+        .array(z.string().max(64))
+        .max(20)
+        .optional()
+        .describe("并入主题页时本次新增引用的文档 id（真实、可见；只增不减）"),
       rationale: z.string().trim().min(1).max(300).describe("为什么提这个修改（一句话）"),
     }),
     execute: async (args) => {
@@ -622,13 +619,18 @@ function proposeEditTool(task: TaskRef): ToolSpec<{
           text: "改写内容与当前正文完全相同——没有可改的就不该调用 propose_edit。换别的修复方式，或只写进总结。",
         };
       }
+      // 新增来源先过一遍可见性：编造的 id 不进 payload（签收侧还会再校准一次）。
+      const sourceDocIds =
+        args.sourceDocIds && args.sourceDocIds.length > 0
+          ? await filterVisibleSourceIds(task.ownerId, args.sourceDocIds)
+          : undefined;
       const proposal = await createAgentProposal({
         taskId: task.id,
         ownerId: task.ownerId,
         kind: "edit_doc",
         targetDocId: doc.id,
         baseUpdatedAt: doc.updatedAt.getTime(),
-        payload: { title: args.title, newContent: args.newContent },
+        payload: { title: args.title, newContent: args.newContent, sourceDocIds },
         rationale: args.rationale,
       });
       return {

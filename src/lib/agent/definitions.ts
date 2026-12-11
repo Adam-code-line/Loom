@@ -184,6 +184,8 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "1. 逐篇 read_doc（先用 mode=summary 筛，值得引用的再 mode=full 拿细节）；需要补充相关文档时用 search_docs / get_related；",
       "2. 素材的【已有主题页】里有覆盖本簇的主题页 → 用 propose_edit **并入**：",
       "   newContent 是并入后的完整正文（保留原主题页里人工写下的结论，不要删）；",
+      "   sourceDocIds **必须**列出本次新增引用的文档（真实 docId，只增不减，不要删原有来源）——",
+      "   漏传会导致来源数 / 知识树 / 索引页与正文脱节；",
       "3. 没有覆盖的主题页 → 用 propose_new_doc 新建，docKind=synthesis，",
       "   sourceDocIds 填簇内被引用文档的真实 docId（至少 2 个），tags 用簇标签加 \"主题页\"。",
       "正文结构：一句话导语 → `## 结论`（分节结论，**每条结论后标注来源：[docId]**，",

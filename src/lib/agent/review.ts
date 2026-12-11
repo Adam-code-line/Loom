@@ -8,6 +8,11 @@ import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
+import {
+  extractDocIdRefs,
+  filterVisibleSourceIds,
+  unionSourceDocIds,
+} from "@/lib/wiki/sources";
 
 import {
   MAX_EDIT_CONTENT,
@@ -263,6 +268,7 @@ export async function acceptProposal(
       newContent,
       reviewerId: ownerId,
       edited,
+      declaredSourceDocIds: p.sourceDocIds,
     });
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed(outcome);
@@ -430,6 +436,8 @@ async function loadEditableDoc(ownerId: string, docId: string | null) {
       summary: true,
       tags: true,
       docKind: true,
+      // 来源声明：edit_doc 签收时与新增来源求并集（主题页编译一致性 P0-1）。
+      sourceDocIds: true,
       ownerId: true,
       updatedAt: true,
     },
@@ -437,19 +445,29 @@ async function loadEditableDoc(ownerId: string, docId: string | null) {
 }
 
 /**
- * edit_doc / link_suggestions 共用的正文落库：抢占 → 更新正文（+标题）→
+ * edit_doc / link_suggestions 共用的正文落库：抢占 → 更新正文（+标题/+来源）→
  * 版本快照「AI 提案转正」→ 事务外派生（语义排程 / 双链重算 / 活动流）。
  * 与 PATCH 写路径同款（docWriteData 的派生列在这里手算，因为标题可能同时变）。
  */
 async function applyContentProposal(input: {
   proposalId: string;
   kind: string;
-  doc: { id: string; title: string; ownerId: string; summary: string; tags: string; docKind: string };
+  doc: {
+    id: string;
+    title: string;
+    ownerId: string;
+    summary: string;
+    tags: string;
+    docKind: string;
+    sourceDocIds: string;
+  };
   newTitle: string;
   newContent: string;
   reviewerId: string;
   /** 接受时是否被用户就地编辑过（质量信号）。 */
   edited: boolean;
+  /** 提案里声明的新增来源（仅 edit_doc 有；签收时仍会可见性过滤）。 */
+  declaredSourceDocIds?: readonly string[];
 }): Promise<ReviewOutcome> {
   const blocks = deriveDocumentBlocks(input.newContent);
   const searchText = buildSearchText({
@@ -457,6 +475,12 @@ async function applyContentProposal(input: {
     content: input.newContent,
     summary: input.doc.summary,
     tags: parseStringArray(input.doc.tags),
+  });
+  const sourceDocIds = await resolveNextSourceDocIds({
+    reviewerId: input.reviewerId,
+    doc: input.doc,
+    newContent: input.newContent,
+    declared: input.declaredSourceDocIds ?? [],
   });
   await prisma.$transaction(async (tx) => {
     const claimed = await tx.agentProposal.updateMany({
@@ -470,7 +494,14 @@ async function applyContentProposal(input: {
     if (claimed.count === 0) throw new ReviewError(409, "提案已被处理过");
     await tx.document.update({
       where: { id: input.doc.id },
-      data: { title: input.newTitle, content: input.newContent, blocks, searchText },
+      data: {
+        title: input.newTitle,
+        content: input.newContent,
+        blocks,
+        searchText,
+        // 没有新增来源就不写这一列：只增不减，不用空并集覆盖既有声明。
+        ...(sourceDocIds ? { sourceDocIds: JSON.stringify(sourceDocIds) } : {}),
+      },
     });
     await tx.documentRevision.create({
       data: {
@@ -502,6 +533,34 @@ async function applyContentProposal(input: {
     });
   }
   return { status: "accepted", docId: input.doc.id };
+}
+
+/**
+ * 签收时的来源声明并集（主题页编译一致性 P0-1）。
+ *
+ * 三个来源合并：现有声明 ∪ 提案声明 ∪ 正文里 `[doc_x]` 引用（仅 synthesis）。
+ * 后者是服务端兜底：模型并入主题页时经常漏传 sourceDocIds，但正文里已经写了引用；
+ * 不解析就会继续出现「正文更新了、来源数 / 知识树没变」。
+ *
+ * 只做加法：没有任何新增时返回 null，调用方不写该列——既有声明永远不被覆盖。
+ * 新增 id 一律过可见性：编造、已删除、已撤权的引用不进声明层。
+ */
+async function resolveNextSourceDocIds(input: {
+  reviewerId: string;
+  doc: { id: string; docKind: string; sourceDocIds: string };
+  newContent: string;
+  declared: readonly string[];
+}): Promise<string[] | null> {
+  const existing = parseStringArray(input.doc.sourceDocIds);
+  const referenced = input.doc.docKind === "synthesis" ? extractDocIdRefs(input.newContent) : [];
+  const known = new Set(existing);
+  const candidates = [...new Set([...input.declared, ...referenced])].filter(
+    (id) => id !== input.doc.id && !known.has(id),
+  );
+  if (candidates.length === 0) return null;
+  const visible = await filterVisibleSourceIds(input.reviewerId, candidates);
+  if (visible.length === 0) return null;
+  return unionSourceDocIds(existing, visible);
 }
 
 /** 把 pending 提案标 stale（原子；抢不到说明已被别人处理 → 409）。 */

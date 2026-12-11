@@ -74,6 +74,11 @@ export const MAX_EDIT_CONTENT = 40_000;
 export const editPayloadSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   newContent: z.string().min(1).max(MAX_EDIT_CONTENT),
+  /**
+   * 并入主题页时本次新增引用的源文档（主题页编译一致性 P0-1）。
+   * 可选：普通改写不带；签收时与现有来源求并集（只增不减），不替代正文引用解析兜底。
+   */
+  sourceDocIds: z.array(z.string().max(64)).max(20).optional(),
 });
 export type EditPayload = z.infer<typeof editPayloadSchema>;
 

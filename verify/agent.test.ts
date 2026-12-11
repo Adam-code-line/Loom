@@ -591,6 +591,33 @@ check(
 );
 
 check(
+  "edit_doc 负载（P0-1）：并入可带 sourceDocIds，缺省 undefined、超量 null",
+  (() => {
+    const withSources = parseProposalPayload(
+      "edit_doc",
+      JSON.stringify({ newContent: "正文", sourceDocIds: ["doc_a1b2c3d4"] }),
+    );
+    const bare = parseProposalPayload("edit_doc", JSON.stringify({ newContent: "正文" }));
+    const tooMany = parseProposalPayload(
+      "edit_doc",
+      JSON.stringify({
+        newContent: "正文",
+        sourceDocIds: Array.from({ length: 21 }, (_, i) => `doc_${i}`),
+      }),
+    );
+    return (
+      withSources !== null &&
+      "sourceDocIds" in withSources &&
+      JSON.stringify(withSources.sourceDocIds) === JSON.stringify(["doc_a1b2c3d4"]) &&
+      bare !== null &&
+      "newContent" in bare &&
+      bare.sourceDocIds === undefined &&
+      tooMany === null
+    );
+  })(),
+);
+
+check(
   "link_suggestions 负载（A2）：1–8 条、缺 targetTitle / 空数组 / 超量一律 null",
   (() => {
     const ok = parseProposalPayload(

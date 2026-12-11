@@ -13,6 +13,7 @@ import {
 import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
+import { notifyMembership, tagsDiffer } from "@/lib/wiki/membership";
 
 /**
  * /api/documents/[id]
@@ -82,9 +83,10 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
 
   if (typeof body?.pinned === "boolean") data.pinned = body.pinned;
   if (typeof body?.inbox === "boolean") data.inbox = body.inbox;
-  if (Array.isArray(body?.tags)) {
-    data.tags = JSON.stringify(body.tags.filter((tag) => typeof tag === "string"));
-  }
+  const requestedTags = Array.isArray(body?.tags)
+    ? body.tags.filter((tag): tag is string => typeof tag === "string")
+    : null;
+  if (requestedTags) data.tags = JSON.stringify(requestedTags);
   if (body && "folderId" in body) data.folderId = body.folderId ?? null;
 
   // 人工语义字段：值入库 + 永久停止自动覆盖（manual 标记）。
@@ -203,6 +205,12 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
       typeof body?.docKind === "string";
     if (touchesWiki && (row.docKind === "synthesis" || current.docKind === "synthesis")) {
       await ensureIndexPage(row.ownerId);
+    }
+    // L0 归属（B5）：转正 / 标签真的变了 → 判定一次（只记日志，不写来源）。
+    const becamePublished = row.inbox === false && current.inbox === true;
+    const tagsChanged = requestedTags !== null && tagsDiffer(current.tags, requestedTags);
+    if (row.inbox === false && (becamePublished || tagsChanged)) {
+      notifyMembership(row.ownerId, row.id, becamePublished ? "published" : "tags");
     }
     // 活动流（§5.2 写入点）：接收者改了正文 → 通知 owner。owner 自己编辑
     // 不发（target === actor 跳过）；标题等元信息变更不进活动流（太碎）。

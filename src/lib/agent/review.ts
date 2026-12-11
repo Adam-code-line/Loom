@@ -8,6 +8,7 @@ import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
+import { notifyMembership } from "@/lib/wiki/membership";
 import {
   extractDocIdRefs,
   filterVisibleSourceIds,
@@ -154,6 +155,8 @@ export async function acceptProposal(
     await syncDocumentLinks(created.id, ownerId, doc.content);
     // 索引页跟着主题页走（P1-1）：签收一篇 synthesis 后重建目录。
     if ((p.docKind ?? "") === "synthesis") await ensureIndexPage(ownerId);
+    // L0 归属（B5）：只判定 + 记日志，不写来源；主题页本身不参与。
+    if ((p.docKind ?? "") !== "synthesis") notifyMembership(ownerId, created.id, "proposal");
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed({ status: "accepted", docId: created.id });
   }
@@ -190,6 +193,7 @@ export async function acceptProposal(
         data: { appliedDocId: doc.id },
       });
     });
+    notifyMembership(ownerId, doc.id, "tags");
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed({ status: "accepted", docId: doc.id });
   }

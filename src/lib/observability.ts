@@ -97,6 +97,12 @@ export type LoomEvent =
    */
   | "wiki.index"
   /**
+   * L0 归属判定（主题页编译一致性 §5.3）：转正 / 导入 / 标签变更 / 提案签收后
+   * 记一条确定性结论——merge-suggested / ambiguous / pending-cluster / unfiled。
+   * 只做判定与留痕，不写来源；后续自动化（B6）据此决定要不要建编译任务。
+   */
+  | "wiki.membership"
+  /**
    * Markdown 批量导入（可感知方案 阶段四，/api/wiki/import）：一次一条汇总——
    * requested / imported / rejected / bytes。导入量是"冷启动转化"的核心指标，
    * rejected 里 not-markdown 占比能反过来指导"要不要支持 txt"。
@@ -352,6 +358,7 @@ function defaultLevel(
     case "wiki.index":
     case "wiki.import":
     case "wiki.lint":
+    case "wiki.membership":
       // 智库事件都是低频正常路径：debug 够用（noop 也走这里——它是好消息）。
       return "debug";
     case "wiki.clip":

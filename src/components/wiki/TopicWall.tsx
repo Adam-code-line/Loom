@@ -76,7 +76,9 @@ function TopicTile({ card }: { card: TopicCard }) {
         {card.pendingMergeCount > 0 ? (
           <span
             className="rounded border border-brand/25 bg-brand/5 px-1 py-0.5 text-brand"
-            title="标签相关但还没并入主题页的文档"
+            title={`标签相关但还没并入主题页：${card.pendingMergeDocs
+              .map((doc) => doc.title)
+              .join("、")}`}
           >
             待并入 {card.pendingMergeCount}
           </span>

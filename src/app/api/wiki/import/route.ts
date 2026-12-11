@@ -5,6 +5,7 @@ import {
   IMPORT_MAX_FILES,
   importMarkdownFiles,
 } from "@/lib/wiki/import-md";
+import { notifyMembership } from "@/lib/wiki/membership";
 
 /**
  * POST /api/wiki/import —— Markdown 批量导入（智库可感知方案 阶段四 G）。
@@ -44,5 +45,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
     body.files as Array<{ name: string; content: string }>,
     { ownerId: user.id },
   );
+  // L0 归属（B5）：导入即转正，逐篇判定（只记日志；主题页草案由 B6 批量编译处理）。
+  for (const docId of result.docIds) notifyMembership(user.id, docId, "import");
   return Response.json(result, { status: failed.length > 0 && result.imported === 0 ? 500 : 201 });
 });

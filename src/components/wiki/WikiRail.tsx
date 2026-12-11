@@ -125,7 +125,9 @@ export function WikiRail({
                   <Link
                     href={`/docs/${topic.id}`}
                     className="flex min-w-0 items-center gap-1.5 rounded-lg border border-foreground/10 bg-card px-2 py-1.5 transition hover:border-brand/35"
-                    title={`${topic.pendingMergeCount} 篇文档待并入《${topic.title}》`}
+                    title={`${topic.pendingMergeCount} 篇文档待并入《${topic.title}》：${topic.pendingMergeDocs
+                      .map((doc) => doc.title)
+                      .join("、")}`}
                   >
                     <Layers className="size-3 shrink-0 text-muted-foreground" aria-hidden />
                     <span className="min-w-0 flex-1 truncate text-2xs text-foreground">

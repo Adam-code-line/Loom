@@ -22,7 +22,6 @@ import {
   ModelSwitcher,
   defaultModelOption,
 } from "./ModelSwitcher";
-import { ConversationToDocButton } from "./BlockActions";
 import { MessageList } from "./MessageList";
 import { ChatTurnRail, type ChatTurn } from "./ChatTurnRail";
 import { InputBar } from "./InputBar";
@@ -444,6 +443,7 @@ function ChatStream({
                 onStop={stream.stop}
                 onReset={onReset}
                 draft={askDraft ?? undefined}
+                conversationId={sync.conversationId ?? conversationId}
               />
             </div>
           </div>
@@ -652,15 +652,12 @@ function ChatPanelInner({
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {/* 保存状态：只在"保存中"这一瞬态才出现。"已保存"是常驻文案，
-                容易被误解成"已存成文档"（那是右边的转文档按钮），平时不占地方。 */}
+                容易被误解成"已存成文档"（那是输入卡片工具条里的「存为文档」），
+                平时不占地方。 */}
             {meta.saving ? (
               <span className="hidden text-2xs text-muted-foreground sm:inline">
                 保存中…
               </span>
-            ) : null}
-            {/* 整会话转文档：会话落库后才有意义（/c/new 早期没有 id 可指）。 */}
-            {activeConversationId ? (
-              <ConversationToDocButton conversationId={activeConversationId} />
             ) : null}
             <ModelSwitcher
               value={model}

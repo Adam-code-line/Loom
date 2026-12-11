@@ -42,6 +42,12 @@ vi.mock("@/components/render/WhiteboardCanvas", async () => {
 
 vi.mock("@/lib/mascot/store", () => ({ mascotSend: () => {} }));
 
+// 「存为文档」按钮用到 next/navigation 的 useRouter（保存成功后跳文档页）；
+// jsdom 里没有 App Router，给个最小替身即可。
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {} }),
+}));
+
 import { InputBar } from "../src/components/chat/InputBar";
 import { WHITEBOARD_DRAFT_KEY } from "../src/lib/chat/whiteboard-scene";
 import type { MessageImage } from "../src/lib/extensions/types";
@@ -169,7 +175,9 @@ test("「发给 AI」只把图片放进待发送区，不自动发送", async ()
   // 图片在 composer 卡片内部的附件区，不再悬空在外层横条上。
   const composer = q('[data-testid="input-composer"]');
   expect(composer?.querySelector('img[alt="附件图 1"]')).toBeTruthy();
-  expect(composer?.textContent).toContain("已附 1 张图片");
+  expect(composer?.querySelector('button[aria-label="移除附件图 1"]')).toBeTruthy();
+  // 附件只留缩略图：不再有「已附 N 张图片」这类张数文案。
+  expect(composer?.textContent).not.toContain("已附");
   expect((q("textarea") as HTMLTextAreaElement).value).toContain("帮我看看我画的这个");
   expect(onSend).not.toHaveBeenCalled();
 });
@@ -189,4 +197,41 @@ test("用户点「发送」才把图带进消息，并清掉待发送区", async
   expect(text).toContain("帮我看看我画的这个");
   expect(images?.[0]?.dataUrl).toBe("data:image/png;base64,QUJD");
   expect(q('img[alt="附件图 1"]')).toBeNull();
+});
+
+// 布局契约（docs/对话输入栏工具条方案.md §3）：输入区独占整行，工具条在它之后。
+test("工具条位于输入区之后，且附件入口与发送都在工具条里", () => {
+  const composer = q('[data-testid="input-composer"]');
+  const ta = composer?.querySelector("textarea");
+  const toolbar = composer?.querySelector('[data-testid="input-toolbar"]');
+  expect(ta).toBeTruthy();
+  expect(toolbar).toBeTruthy();
+  expect(
+    (ta!.compareDocumentPosition(toolbar!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+  ).toBe(true);
+  expect(toolbar?.querySelector('button[aria-label="添加图片或文件"]')).toBeTruthy();
+  expect(toolbar?.querySelector('button[aria-label="打开画板（画草图发给 AI）"]')).toBeTruthy();
+  expect(toolbar?.querySelector('button[aria-label="清空当前对话"]')).toBeTruthy();
+  expect(toolbar?.querySelector('button[aria-label="发送"]')).toBeTruthy();
+});
+
+test("「存为文档」只在会话落库后出现", async () => {
+  expect(q('button[aria-label="把整个会话存成一篇文档"]')).toBeNull();
+
+  await act(async () => {
+    root!.unmount();
+  });
+  root = createRoot(host!);
+  await act(async () => {
+    root!.render(
+      <InputBar
+        isStreaming={false}
+        onSend={onSend as (text: string, images?: MessageImage[]) => void}
+        onStop={() => {}}
+        onReset={() => {}}
+        conversationId="conv-1"
+      />,
+    );
+  });
+  expect(q('button[aria-label="把整个会话存成一篇文档"]')).toBeTruthy();
 });

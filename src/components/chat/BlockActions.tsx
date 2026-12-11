@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Check, Copy, FilePlus2, FileStack, Loader2, MessageSquareText, Pencil, X } from "lucide-react";
 
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
@@ -312,8 +313,8 @@ export function MessageToDocButton({ messageId }: { messageId: string }) {
  * 服务端按 messageId 去重：单条定稿收过的内容不会灌第二遍，之后新增的
  * 问答再点一次就补进来，所以可以反复点（增量补全，不是重复拷贝）。
  *
- * 放顶栏而不是消息上：它是"会话级"动作，与消息无关；图标按钮省顶栏空间，
- * 语义靠 title 提示。
+ * 放在输入卡片的工具条右组（原在顶栏）：它是"会话级"动作，但触发点离输入
+ * 动作更近；只在会话落库后渲染（调用方按 conversationId 条件挂载）。
  */
 export function ConversationToDocButton({
   conversationId,
@@ -322,12 +323,10 @@ export function ConversationToDocButton({
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function save() {
     if (busy) return;
     setBusy(true);
-    setError(null);
     try {
       const res = await fetch("/api/documents", {
         method: "POST",
@@ -344,32 +343,28 @@ export function ConversationToDocButton({
       mascotSend("DOC_SAVED");
       router.push(`/docs/${data.document.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "保存失败");
+      toast.error(e instanceof Error ? e.message : "保存失败");
       setBusy(false);
     }
   }
 
   return (
-    <span className="relative inline-flex">
-      <button
-        type="button"
-        onClick={() => void save()}
-        disabled={busy}
-        title="把整个会话存成一篇文档（全部问答按顺序合并进本会话草稿，可在文档页移出草稿正式化）"
-        className="inline-flex items-center justify-center rounded-lg p-1.5 text-muted-foreground transition hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
-      >
-        {busy ? (
-          <Loader2 className="size-4 animate-spin" />
-        ) : (
-          <FileStack className="size-4" />
-        )}
-      </button>
-      {error ? (
-        <span className="absolute right-0 top-full mt-1 max-w-56 rounded-md border border-foreground/12 bg-card px-2 py-1 text-2xs text-destructive shadow-panel">
-          {error}
-        </span>
-      ) : null}
-    </span>
+    <button
+      type="button"
+      onClick={() => void save()}
+      disabled={busy}
+      aria-label="把整个会话存成一篇文档"
+      title="把整个会话存成一篇文档（全部问答按顺序合并进本会话草稿，可在文档页移出草稿正式化）"
+      className="inline-flex h-7 shrink-0 animate-in items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground fade-in-0 transition hover:bg-foreground/[0.06] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45 duration-150"
+    >
+      {busy ? (
+        <Loader2 className="size-3.5 animate-spin" />
+      ) : (
+        <FileStack className="size-3.5" />
+      )}
+      <span className="hidden sm:inline">存为文档</span>
+      <span className="sr-only">把整个会话存成一篇文档</span>
+    </button>
   );
 }
 

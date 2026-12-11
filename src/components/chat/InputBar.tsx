@@ -1,9 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, Square, RotateCcw, X, PenLine } from "lucide-react";
+import {
+  ArrowUp,
+  ImageIcon,
+  FileText,
+  Plus,
+  Square,
+  RotateCcw,
+  X,
+  PenLine,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { WhiteboardOverlay } from "./WhiteboardOverlay";
+import { ConversationToDocButton } from "./BlockActions";
 import { mascotSend } from "@/lib/mascot/store";
 import type { MessageImage } from "@/lib/extensions/types";
 import {
@@ -12,6 +28,15 @@ import {
   MAX_IMAGE_BYTES,
 } from "@/lib/chat/image-context";
 import {
+  MAX_FILES_PER_MESSAGE,
+  MAX_TEXT_FILE_BYTES,
+  TEXT_FILE_ACCEPT,
+  appendFilesToMessage,
+  formatFileSize,
+  isTextFile,
+  type PendingFile,
+} from "@/lib/chat/file-attachments";
+import {
   insertTextInto,
   subscribeInputInject,
 } from "@/lib/chat/input-inject";
@@ -19,8 +44,13 @@ import {
 /**
  * 底部输入栏：**一体化 composer**（不再套浅灰横条）。
  *
- *   - 附件区、清空 / 画板按钮、textarea、发送按钮全在同一张圆角卡片里，
+ *   - 卡片内自上而下三段：附件缩略图行 / 整行 textarea / 底部工具条；
  *     边框、底色、焦点态由卡片统一承担；底栏本身透明，直接坐在页面背景上。
+ *   - **输入区独占整行**：工具按钮不再挤在 textarea 左侧（对齐 Qoder composer）。
+ *   - 工具条贴卡片底部：左侧是输入工具（添加附件 / 画板 / 清空），右侧是发送；
+ *     会话级的「存为文档」也归右组，按会话是否创建条件渲染（P1）。
+ *   - **添加附件**：「+」菜单上传图片走既有图片通道；文本类文件读成 chip，
+ *     发送时以围栏块附在消息末尾（不改存储与 provider 组装，见 file-attachments.ts）。
  *   - Enter 发送，Shift+Enter 换行（与主流 IM 一致）。
  *   - 流式生成中：发送按钮变成"停止"按钮（红色图标但走次要色，避免主题色滥用）。
  *   - **弹性高度**：随内容自动长高（带过渡动画），到上限（约 8 行）为止；
@@ -59,6 +89,7 @@ export function InputBar({
   onStop,
   onReset,
   draft,
+  conversationId,
 }: {
   disabled?: boolean;
   isStreaming: boolean;
@@ -67,14 +98,21 @@ export function InputBar({
   onReset: () => void;
   /** 块追问注入的草稿；nonce 变化即注入一次（同文案重复点击也能生效）。 */
   draft?: { text: string; images?: MessageImage[]; nonce: number };
+  /** 已落库的会话 id；有值时工具条才出现「存为文档」（/c/new 首轮前为 null）。 */
+  conversationId?: string | null;
 }) {
   const [text, setText] = useState("");
   /** 待发送的图片：粘贴 / 草稿注入 / 画板浮层导出，发送后清空。 */
   const [pendingImages, setPendingImages] = useState<MessageImage[]>([]);
+  /** 待发送的文本文件：发送时把内容以围栏块附到消息末尾。 */
+  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   /** 手动打开的画板浮层（画板方案 §4.5）。 */
   const [showWhiteboard, setShowWhiteboard] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  /** 「+」菜单的两个隐藏文件选择器：图片 / 文本文件。 */
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   /** 内容是否已经顶到弹性上限（该内部滚动了）——滚动条只在此时出现。 */
   const [scrollable, setScrollable] = useState(false);
 
@@ -82,6 +120,13 @@ export function InputBar({
   useEffect(() => {
     if (!isStreaming) taRef.current?.focus();
   }, [isStreaming]);
+
+  // 提示是瞬时的：3.2 秒后自动收起，不让一句警告长期占着附件行。
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 3200);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // 弹性量高：先放开到 auto 拿内容的真实高度，再收在弹性上限内。
   // 高度变化走 CSS transition（150ms）——长高/收回都是动画而不是跳变。
@@ -184,12 +229,73 @@ export function InputBar({
     [addImages],
   );
 
+  /** 「+ → 上传图片」：与粘贴 / 画板共用同一条图片通道。 */
+  const onPickImages = useCallback(
+    (files: FileList | null) => {
+      if (!files || files.length === 0) return;
+      const picked = Array.from(files).filter((f) => f.type.startsWith("image/"));
+      void Promise.all(picked.map(fileToImage)).then((images) => {
+        addImages(images.filter((img): img is MessageImage => img !== null));
+      });
+    },
+    [addImages],
+  );
+
+  /** 「+ → 添加文件」：只收文本类，读成 chip 等发送时再拼进正文。 */
+  const onPickFiles = useCallback((files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const list = Array.from(files);
+    void (async () => {
+      const accepted: PendingFile[] = [];
+      for (const file of list) {
+        if (!isTextFile(file)) {
+          setNotice(`「${file.name}」不是支持的文本文件`);
+          continue;
+        }
+        if (file.size > MAX_TEXT_FILE_BYTES) {
+          setNotice(`「${file.name}」超过 200KB，未添加`);
+          continue;
+        }
+        try {
+          accepted.push({
+            name: file.name,
+            size: file.size,
+            content: await file.text(),
+          });
+        } catch {
+          setNotice(`「${file.name}」读取失败`);
+        }
+      }
+      if (accepted.length === 0) return;
+      setPendingFiles((prev) => {
+        const room = MAX_FILES_PER_MESSAGE - prev.length;
+        if (room <= 0) {
+          setNotice(`最多附 ${MAX_FILES_PER_MESSAGE} 个文件`);
+          return prev;
+        }
+        if (accepted.length > room) {
+          setNotice(`最多附 ${MAX_FILES_PER_MESSAGE} 个文件`);
+        }
+        return [...prev, ...accepted.slice(0, room)];
+      });
+    })();
+  }, []);
+
   function submit() {
     const trimmed = text.trim();
-    if ((!trimmed && pendingImages.length === 0) || isStreaming) return;
-    onSend(trimmed, pendingImages.length > 0 ? pendingImages : undefined);
+    if (
+      (!trimmed && pendingImages.length === 0 && pendingFiles.length === 0) ||
+      isStreaming
+    ) {
+      return;
+    }
+    onSend(
+      appendFilesToMessage(trimmed, pendingFiles),
+      pendingImages.length > 0 ? pendingImages : undefined,
+    );
     setText("");
     setPendingImages([]);
+    setPendingFiles([]);
     setNotice(null);
   }
 
@@ -197,107 +303,203 @@ export function InputBar({
     <>
       {/*
         底栏透明：不再套一层浅灰横条（用户反馈：框条里的图片和按钮太零散）。
-        现在只有一张一体化 composer 卡片——附件区、清空/画板、输入框、发送
-        全在卡片内部，边框与焦点态也由卡片统一承担。
+        现在只有一张一体化 composer 卡片——附件缩略图、整行输入区、底部工具条
+        全在卡片内部，边框与焦点态也由卡片统一承担（对齐 Qoder composer）。
       */}
       <div className="px-3 pb-4 pt-2 sm:px-4">
         <div
           data-testid="input-composer"
           className="mx-auto flex w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-foreground/12 bg-card shadow-panel transition-colors focus-within:border-primary/50"
         >
-          {/* 附件区：图片在卡片内部、输入行上方，一条细线与正文分开；
-              不再是"挂在外层框条上的零散方块"。右侧一句小字说清附了几张。 */}
-          {(pendingImages.length > 0 || notice) && (
-            <div className="flex flex-wrap items-center gap-2 border-b border-foreground/[0.06] px-3 py-2.5">
+          {/* 附件区：只留缩略图，贴在输入区左上角；不再有分隔线与"已附 N 张"文案。
+              提示只在异常时出现（超限 / 文件过大），不占正常状态的视觉。 */}
+          {(pendingImages.length > 0 || pendingFiles.length > 0 || notice) && (
+            <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
               {pendingImages.map((img, i) => (
-                <div
-                  key={`${i}:${img.dataUrl.slice(-16)}`}
-                  className="group relative size-12 shrink-0 overflow-hidden rounded-xl border border-foreground/10 bg-muted shadow-panel"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={img.dataUrl} alt={`附件图 ${i + 1}`} className="size-full object-cover" />
+                <div key={`${i}:${img.dataUrl.slice(-16)}`} className="relative size-11 shrink-0">
+                  <div className="size-full overflow-hidden rounded-xl border border-foreground/10 bg-muted shadow-panel">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={img.dataUrl} alt={`附件图 ${i + 1}`} className="size-full object-cover" />
+                  </div>
                   <button
                     type="button"
                     title="移除这张图"
+                    aria-label={`移除附件图 ${i + 1}`}
                     onClick={() => setPendingImages((prev) => prev.filter((_, j) => j !== i))}
-                    className="absolute right-0.5 top-0.5 inline-flex size-4 items-center justify-center rounded-full border border-foreground/10 bg-card text-foreground/70 shadow-panel transition hover:text-foreground"
+                    className="absolute -right-1.5 -top-1.5 inline-flex size-4 items-center justify-center rounded-full border border-foreground/10 bg-card text-muted-foreground shadow-panel transition hover:text-foreground"
                   >
                     <X className="size-2.5" />
                   </button>
                 </div>
               ))}
-              <span className="text-xs text-muted-foreground">
-                {notice ?? `已附 ${pendingImages.length} 张图片`}
-              </span>
+              {pendingFiles.map((file, i) => (
+                <div
+                  key={`${file.name}:${i}`}
+                  title={file.name}
+                  className="flex h-11 max-w-[190px] shrink-0 items-center gap-2 rounded-xl border border-foreground/10 bg-muted/60 pl-2 pr-1 shadow-panel"
+                >
+                  <FileText className="size-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <p className="truncate text-xs text-foreground">{file.name}</p>
+                    <p className="text-2xs text-muted-foreground">
+                      {formatFileSize(file.size)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    title="移除这个文件"
+                    aria-label={`移除文件 ${file.name}`}
+                    onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
+                    className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-foreground/[0.06] hover:text-foreground"
+                  >
+                    <X className="size-2.5" />
+                  </button>
+                </div>
+              ))}
+              {notice ? (
+                <span className="text-2xs text-muted-foreground">{notice}</span>
+              ) : null}
             </div>
           )}
 
-          <div className="flex items-end gap-1 px-2 py-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              type="button"
-              onClick={onReset}
-              title="清空当前对话"
-              className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-            >
-              <RotateCcw className="size-4" />
-            </Button>
+          <textarea
+            ref={taRef}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onPaste={onPaste}
+            onDragOver={onDragOverText}
+            onDrop={onDropText}
+            onFocus={() => mascotSend("INPUT_FOCUS")}
+            onBlur={() => mascotSend("INPUT_BLUR")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            rows={1}
+            placeholder="发消息…"
+            disabled={disabled}
+            className={`chat-input-area block min-h-[44px] w-full flex-none resize-none overflow-y-auto border-0 bg-transparent px-3.5 pb-1 pt-3 text-sm leading-relaxed text-foreground outline-none transition-[height] duration-150 ease-out placeholder:text-muted-foreground focus:outline-none motion-reduce:transition-none ${
+              scrollable ? "is-scrollable" : ""
+            }`}
+          />
+
+          {/* 工具条：贴卡片底部。左侧输入工具，右侧会话动作与发送；
+              32px 按钮同一水平中线，不再与文本基线纠缠。 */}
+          <div
+            data-testid="input-toolbar"
+            className="flex items-center gap-1.5 px-2 pb-2 pt-0.5"
+          >
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  type="button"
+                  title="添加图片或文件"
+                  aria-label="添加图片或文件"
+                  className="size-8 shrink-0 rounded-full border border-foreground/12 p-0 text-muted-foreground hover:border-foreground/25 hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:border-foreground/25 data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
+                >
+                  <Plus className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="top" className="w-48">
+                <DropdownMenuItem onSelect={() => imageInputRef.current?.click()}>
+                  <ImageIcon className="size-3.5" />
+                  <span className="flex-1">上传图片</span>
+                  <span className="text-2xs text-muted-foreground">≤2MB</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                  <FileText className="size-3.5" />
+                  <span className="flex-1">添加文件</span>
+                  <span className="text-2xs text-muted-foreground">文本</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
               variant="ghost"
               size="icon"
               type="button"
               onClick={() => setShowWhiteboard(true)}
               title="打开画板（画草图发给 AI）"
-              className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+              aria-label="打开画板（画草图发给 AI）"
+              className="size-8 shrink-0 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
             >
               <PenLine className="size-4" />
             </Button>
-            <textarea
-              ref={taRef}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onPaste={onPaste}
-              onDragOver={onDragOverText}
-              onDrop={onDropText}
-              onFocus={() => mascotSend("INPUT_FOCUS")}
-              onBlur={() => mascotSend("INPUT_BLUR")}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-              rows={1}
-              placeholder="发消息…"
-              disabled={disabled}
-              className={`chat-input-area min-h-[36px] flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1.5 py-2 text-sm leading-relaxed text-foreground outline-none transition-[height] duration-150 ease-out placeholder:text-muted-foreground focus:outline-none motion-reduce:transition-none ${
-                scrollable ? "is-scrollable" : ""
-              }`}
-            />
-            {isStreaming ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onStop}
-                title="停止生成"
-                className="h-9 shrink-0 gap-2 rounded-xl px-3"
-              >
-                <Square className="size-4 fill-current" />
-                <span>停止</span>
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                onClick={submit}
-                disabled={(!text.trim() && pendingImages.length === 0) || disabled}
-                className="h-9 shrink-0 gap-2 rounded-xl px-3"
-              >
-                <span>发送</span>
-                <ArrowRight className="size-4" />
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              type="button"
+              onClick={onReset}
+              title="清空当前对话"
+              aria-label="清空当前对话"
+              className="size-8 shrink-0 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+            >
+              <RotateCcw className="size-4" />
+            </Button>
+            <div className="ml-auto flex items-center gap-1.5">
+              {/* 会话级动作：只有会话落库后才出现（新会话首轮前没有 id 可指）。 */}
+              {conversationId ? (
+                <ConversationToDocButton conversationId={conversationId} />
+              ) : null}
+              {isStreaming ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onStop}
+                  title="停止生成"
+                  aria-label="停止生成"
+                  className="size-8 shrink-0 rounded-lg p-0"
+                >
+                  <Square className="size-3.5 fill-current" />
+                  <span className="sr-only">停止</span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={submit}
+                  disabled={
+                    (!text.trim() &&
+                      pendingImages.length === 0 &&
+                      pendingFiles.length === 0) ||
+                    disabled
+                  }
+                  title="发送"
+                  aria-label="发送"
+                  className="size-8 shrink-0 rounded-lg p-0"
+                >
+                  <ArrowUp className="size-4" />
+                  <span className="sr-only">发送</span>
+                </Button>
+              )}
+            </div>
           </div>
+
+          {/* 隐藏的文件选择器：由「+」菜单触发，不给卡片增加可见控件。 */}
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              onPickImages(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={TEXT_FILE_ACCEPT}
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              onPickFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
         </div>
       </div>
 

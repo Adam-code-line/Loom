@@ -65,7 +65,7 @@ export const KIND_LABEL: Record<GraphNode["kind"], string> = {
   index: "索引页",
   doc: "文档",
   draft: "草稿",
-  pending: "待编译",
+  pending: "待生成主题",
   unfiled: "未归档",
 };
 

@@ -12,7 +12,7 @@ const STATUS_LABEL: Record<TopicStatus, string> = {
 const STATUS_HINT: Record<TopicStatus, string> = {
   ok: "来源正常，主题页不旧于来源",
   partial: "标题或摘要标了「部分完成」",
-  stale: "有来源文档的更新时间晚于主题页（启发式，不自动重编译）",
+  stale: "有来源文档的更新时间晚于主题页（启发式，不会自动重新整理）",
   broken: "sourceDocIds 里有已删除的文档",
   empty: "有效来源不足 2 篇",
 };

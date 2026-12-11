@@ -59,12 +59,12 @@ export function WikiRail({
             <KnowledgeFact label="主题" value={stats.topicCount} />
             <KnowledgeFact label="覆盖文档" value={`${stats.coveredDocs}/${stats.totalDocs}`} />
             <KnowledgeFact label="待并入" value={stats.pendingMergeDocs} />
-            <KnowledgeFact label="待编译" value={stats.pendingCount} />
+            <KnowledgeFact label="待生成主题" value={stats.pendingCount} />
             <KnowledgeFact label="草稿" value={draftCount} />
             <KnowledgeFact label="未归档" value={stats.unfiledCount} />
           </dl>
           <p className="mt-2 text-3xs text-muted-foreground">
-            最近编译 {stats.lastCompiledAt ? formatRelativeTime(stats.lastCompiledAt) : "—"}
+            最近整理 {stats.lastCompiledAt ? formatRelativeTime(stats.lastCompiledAt) : "—"}
           </p>
         </KnowledgeRailSection>
 
@@ -115,13 +115,13 @@ export function WikiRail({
             />
             <PendingLine
               href={`#${WIKI_RAIL_PENDING_ANCHOR}`}
-              label="待编译"
+              label="待生成主题"
               count={pending.length}
             />
           </ul>
           <p className="mt-1.5 text-3xs leading-relaxed text-muted-foreground">
             待并入 = 已有主题页、但来源还没声明的文档（点「并入」并进现有主题）；
-            待编译 = 还没有主题页的标签簇（点「生成主题」新建）。过期重编译、签收与收件箱整理在任务台。
+            待生成主题 = 还没有主题页的标签簇（点「生成主题」新建）。过期主题重整、签收与收件箱整理在任务台。
           </p>
 
           {mergeTopics.length > 0 ? (
@@ -198,7 +198,7 @@ export function WikiRail({
             <div className="mt-2">
               <div className="mb-1 flex items-center gap-1 text-3xs font-medium text-muted-foreground">
                 <Sparkles className="size-3" aria-hidden />
-                待编译（生成新主题）
+                待生成主题
               </div>
               <ul className="space-y-1.5">
                 {pending.slice(0, 3).map((item) => (

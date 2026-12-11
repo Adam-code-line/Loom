@@ -148,7 +148,7 @@ function PendingStrip({ items }: { items: PendingTopic[] }) {
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-xs font-medium text-foreground">
           <Sparkles className="size-3.5 text-brand" />
-          待编译
+          待生成主题
         </h2>
         <span className="text-3xs tabular-nums text-muted-foreground">{items.length}</span>
       </div>

@@ -168,7 +168,7 @@ function DraftStrip({ drafts }: { drafts: TopicCard[] }) {
         <div>
           <h2 className="text-xs font-medium text-foreground">待确认 {drafts.length}</h2>
           <p className="mt-0.5 text-3xs text-muted-foreground">
-            编译产出的主题草稿；签收转正后才会进入主题墙。
+            AI 产出的主题草稿；签收转正后才会进入主题墙。
           </p>
         </div>
         <Link
@@ -208,7 +208,7 @@ function EmptyState() {
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-foreground/15 px-4 py-3.5">
       <p className="flex items-center gap-2 text-xs leading-relaxed text-muted-foreground">
         <Sparkles className="size-4 shrink-0" aria-hidden />
-        库里还没有主题页。先攒几篇同主题文档，Wiki 会把它们编译成浓缩主题。
+        库里还没有主题页。先攒几篇同主题文档，Wiki 会把它们整理成浓缩主题页。
       </p>
       <Link
         href="/docs/all"

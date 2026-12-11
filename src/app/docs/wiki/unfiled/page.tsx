@@ -158,7 +158,7 @@ export default async function WikiUnfiledPage({
             </p>
             <p className="mt-1 text-3xs leading-relaxed text-muted-foreground">
               未归档 = 还没有被任何主题页覆盖的正文文档。它们不会出现在主题墙与分类门户里，
-              可以在这里盘点，再决定归档、打标签或发起编译。
+              可以在这里盘点，再决定归档、打标签或生成主题。
             </p>
           </section>
 

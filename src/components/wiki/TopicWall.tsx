@@ -44,13 +44,10 @@ export function TopicWall({
 
 function TopicTile({ card }: { card: TopicCard }) {
   return (
-    <Link
-      href={`/docs/${card.id}`}
-      className="group relative flex h-full min-h-32 flex-col overflow-hidden rounded-xl border border-foreground/10 bg-card p-3.5 pl-4 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-panel-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-    >
+    <article className="group relative flex h-full min-h-32 flex-col overflow-hidden rounded-xl border border-foreground/10 bg-card p-3.5 pl-4 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-panel-lg focus-within:border-brand/35 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
       <span
         aria-hidden
-        className="absolute inset-y-2.5 left-0 w-0.5 rounded-full opacity-80"
+        className="pointer-events-none absolute inset-y-2.5 left-0 w-0.5 rounded-full opacity-80"
         style={{ background: `hsl(var(${categoryAccentVar(card.categoryKey)}))` }}
       />
       <div className="flex items-start gap-2">
@@ -74,17 +71,23 @@ function TopicTile({ card }: { card: TopicCard }) {
         <span aria-hidden>·</span>
         <span>{formatRelativeTime(card.updatedAt)}</span>
         {card.pendingMergeCount > 0 ? (
-          <span
-            className="rounded border border-brand/25 bg-brand/5 px-1 py-0.5 text-brand"
+          <Link
+            href={`/docs/${card.id}#pending-merge`}
             title={`标签相关但还没并入主题页：${card.pendingMergeDocs
               .map((doc) => doc.title)
               .join("、")}`}
+            className="relative z-10 rounded border border-brand/25 bg-brand/5 px-1 py-0.5 text-brand transition hover:border-brand/40 hover:bg-brand/10"
           >
             待并入 {card.pendingMergeCount}
-          </span>
+          </Link>
         ) : null}
         <StatusDot status={card.status} className="ml-auto" />
       </div>
-    </Link>
+      <Link
+        href={`/docs/${card.id}`}
+        aria-label={card.title}
+        className="absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+    </article>
   );
 }

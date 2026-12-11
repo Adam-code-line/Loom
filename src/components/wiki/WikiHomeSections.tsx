@@ -32,10 +32,7 @@ export function WikiFeaturedTopics({
         action={{ href: wikiHref({ space, view: "all" }), label: "全部主题" }}
       />
       <div className="mt-2.5 grid gap-2.5 md:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <Link
-          href={`/docs/${lead.id}`}
-          className="group relative flex min-h-32 flex-col overflow-hidden rounded-xl border border-foreground/10 bg-card p-4 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-panel-lg motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-        >
+        <article className="group relative flex min-h-32 flex-col overflow-hidden rounded-xl border border-foreground/10 bg-card p-4 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-panel-lg focus-within:border-brand/35 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
           <span
             aria-hidden
             className="pointer-events-none absolute inset-0"
@@ -65,20 +62,30 @@ export function WikiFeaturedTopics({
             <span aria-hidden>·</span>
             <span>{formatRelativeTime(lead.updatedAt)}</span>
             {lead.pendingMergeCount > 0 ? (
-              <span className="rounded border border-brand/25 bg-brand/5 px-1 py-0.5 text-brand">
+              <Link
+                href={`/docs/${lead.id}#pending-merge`}
+                title={`标签相关但还没并入主题页：${lead.pendingMergeDocs
+                  .map((doc) => doc.title)
+                  .join("、")}`}
+                className="relative z-10 rounded border border-brand/25 bg-brand/5 px-1 py-0.5 text-brand transition hover:border-brand/40 hover:bg-brand/10"
+              >
                 待并入 {lead.pendingMergeCount}
-              </span>
+              </Link>
             ) : null}
             <StatusDot status={lead.status} className="ml-auto" />
           </div>
-        </Link>
+          <Link
+            href={`/docs/${lead.id}`}
+            aria-label={lead.title}
+            className="absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </article>
 
         <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-1">
           {rest.slice(0, 2).map((card) => (
-            <Link
+            <article
               key={card.id}
-              href={`/docs/${card.id}`}
-              className="group flex items-center gap-2 rounded-xl border border-foreground/10 bg-card/70 p-3 shadow-panel transition hover:border-brand/35 hover:bg-card"
+              className="group relative flex items-center gap-2 rounded-xl border border-foreground/10 bg-card/70 p-3 shadow-panel transition hover:border-brand/35 hover:bg-card focus-within:border-brand/35"
             >
               <CategoryMark
                 categoryKey={card.categoryKey}
@@ -91,11 +98,24 @@ export function WikiFeaturedTopics({
                 </span>
                 <span className="mt-0.5 block truncate text-3xs text-muted-foreground">
                   {card.categoryName} · {card.sourceCount} 篇来源
-                  {card.pendingMergeCount > 0 ? ` · 待并入 ${card.pendingMergeCount}` : ""}
+                  {card.pendingMergeCount > 0 ? (
+                    <Link
+                      href={`/docs/${card.id}#pending-merge`}
+                      className="relative z-10 text-brand hover:underline"
+                    >
+                      {" "}
+                      · 待并入 {card.pendingMergeCount}
+                    </Link>
+                  ) : null}
                 </span>
               </span>
               <StatusDot status={card.status} />
-            </Link>
+              <Link
+                href={`/docs/${card.id}`}
+                aria-label={card.title}
+                className="absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </article>
           ))}
         </div>
       </div>

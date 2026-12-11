@@ -88,7 +88,7 @@ export default async function WikiCategoryPage({
   const commonPages = pickCommonPages(spaceTopics, 5);
   const recentUpdates = buildRecentUpdates(categoryTopics, 6);
   const siblings = spaceCategories.filter((item) => item.key !== category.key);
-  const indexPages = bundle.indexes.map((page) => ({ id: page.id, title: page.title }));
+  const indexPages = bundle.indexPages;
 
   return (
     <AppShell>

@@ -66,7 +66,9 @@ describe("buildIndexPage", () => {
     expect(page.content).toContain("## 产品（1）");
     expect(page.content).toContain("## 未分类（1）");
     expect(page.content).toContain("- [[定价策略]] — 一句话导语（3 篇来源 · 更新于 2026-12-09）");
-    expect(page.content).toContain("共 2 个主题 · 覆盖 4 / 6 篇文档 · 待并入 2 篇");
+    expect(page.content).toContain(
+      "共 2 个主题 · 来源记录 4 篇 · 覆盖 4 / 6 篇文档 · 待并入 2 篇",
+    );
     expect(page.topicIds).toEqual(["a", "b"]);
   });
 

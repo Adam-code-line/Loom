@@ -135,6 +135,11 @@ export interface TopicIndexInput {
   existingDocIds: Set<string>;
   /** 主题页之间的 [[双链]]（DocumentLink 的 resolved 行，方向 source→target）。 */
   explicitLinks?: Array<{ sourceId: string; targetId: string }>;
+  /**
+   * 最近一次真实编译完成时间（取数层从 AgentTask 读，缺省 null）。
+   * 不能用主题页 updatedAt 冒充——手工编辑主题页不等于编译过。
+   */
+  lastCompiledAt?: number | null;
 }
 
 /* ------------------------------ 基础解析 ------------------------------ */
@@ -498,9 +503,7 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
       totalDocs: docs.length,
       pendingCount: pending.length,
       unfiledCount: unfiled.length,
-      lastCompiledAt: topics.length
-        ? Math.max(...topics.map((card) => card.updatedAt))
-        : null,
+      lastCompiledAt: input.lastCompiledAt ?? null,
     },
   };
 }

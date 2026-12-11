@@ -68,7 +68,7 @@ export default async function WikiSearchPage({
   const spaceKeys = new Set(spaceCategories.map((category) => category.key));
   const commonPages = pickCommonPages(spaceTopics, 5);
   const recentUpdates = buildRecentUpdates(spaceTopics, 8);
-  const indexPages = bundle.indexes.map((page) => ({ id: page.id, title: page.title }));
+  const indexPages = bundle.indexPages;
 
   const found = q
     ? await searchDocumentIds(

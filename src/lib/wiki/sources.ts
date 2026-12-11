@@ -5,11 +5,12 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
  * 主题页来源声明（`Document.sourceDocIds`）的归一（主题页编译一致性方案 P0-1）。
  *
  * 「归属」在三层各有说法：正文写了什么（内容层）、声明了哪些来源（`sourceDocIds`）、
- * 标签是否相关（弱相关）。本模块只负责**声明层**的两件确定的事：
+ * 标签是否相关（弱相关）。本模块只负责**声明层**的三件确定的事：
  *
  *   1. 从正文里认出 `[doc_x]` 形式的引用——服务端兜底，模型漏传 `sourceDocIds`
  *      时仍能补全；
- *   2. 把候选来源并进现有声明：**只增不减**，去重、去自引、去不可见 / 已删除。
+ *   2. 把候选来源并进现有声明：**只增不减**，去重、去自引；
+ *   3. 进库前校准：真实存在、对 viewer 可见、且不是派生内容（索引 / 主题页 / 简报）。
  *
  * 覆盖统计、待并入、状态判定都属于派生层（`topics.ts`），这里不做。
  */
@@ -22,6 +23,16 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
  * 代码围栏里的示例 id 也会被提取——由调用方的可见性校验兜底（不存在的直接丢弃）。
  */
 const DOC_ID_REF = /(?<![a-z0-9_])doc_[a-z0-9]{6,16}(?![a-z0-9])/g;
+
+/**
+ * 派生内容的 docKind：索引页 / 主题页 / 每日简报本身都是生成物，
+ * 不能作为主题页来源，也不该进编译素材（曾把《知识库索引》《今日上下文》写成来源）。
+ * 回填、签收、新建提案与 wiki_compile 素材共用这一份口径。
+ */
+export const DERIVED_DOC_KINDS = ["index", "synthesis", "brief"] as const;
+
+/** 历史简报的 docKind 是 note/session，回填与素材只能按约定标签识别。 */
+export const BRIEF_TAG = "简报";
 
 /** 按出现顺序去重，提取正文里的 docId 引用。 */
 export function extractDocIdRefs(content: string): string[] {
@@ -56,10 +67,11 @@ export function unionSourceDocIds(
 }
 
 /**
- * 过滤出**真实存在且对 viewer 可见**的 docId，保持入参顺序。
+ * 过滤出**真实存在、对 viewer 可见、且能当来源**的 docId，保持入参顺序。
  *
- * 为什么在服务端再查一次：正文引用与模型声明都可能编造 / 指到已删除或已撤权的文档，
- * 声明层进库前必须校准，否则「来源数 / 知识树」会长期被幽灵 id 污染。
+ * 为什么在服务端再查一次：正文引用与模型声明都可能编造 / 指到已删除、已撤权
+ * 或派生内容（索引页 / 主题页 / 简报），声明层进库前必须校准，否则
+ * 「来源数 / 知识树」会长期被幽灵 id 与派生页污染。
  * 用 view 角色就够——来源只是溯源引用，不代表对方可编辑。
  */
 export async function filterVisibleSourceIds(
@@ -70,7 +82,14 @@ export async function filterVisibleSourceIds(
   if (unique.length === 0) return [];
   const visibility = await loadVisibility(viewerId);
   const rows = await prisma.document.findMany({
-    where: { AND: [{ id: { in: unique } }, docVisibleWhere(visibility, "view")] },
+    where: {
+      AND: [
+        { id: { in: unique } },
+        docVisibleWhere(visibility, "view"),
+        { docKind: { notIn: [...DERIVED_DOC_KINDS] } },
+        { NOT: { tags: { contains: `"${BRIEF_TAG}"` } } },
+      ],
+    },
     select: { id: true },
   });
   const visible = new Set(rows.map((row) => row.id));

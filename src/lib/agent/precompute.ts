@@ -3,6 +3,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { lintWiki } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
 import { documentTopicTags } from "@/lib/wiki/topics";
+import { BRIEF_TAG, DERIVED_DOC_KINDS } from "@/lib/wiki/sources";
 
 import { clusterByTags, type ClusterDoc } from "./clusters";
 import { scopeFilters } from "./scope";
@@ -272,8 +273,8 @@ export async function precompute(
           visible,
           {
             inbox: false,
-            docKind: { notIn: ["index", "synthesis", "brief"] },
-            NOT: { tags: { contains: '"简报"' } },
+            docKind: { notIn: [...DERIVED_DOC_KINDS] },
+            NOT: { tags: { contains: `"${BRIEF_TAG}"` } },
           },
           ...scopeFilters(scope),
         ],

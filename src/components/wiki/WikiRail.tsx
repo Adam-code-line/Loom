@@ -59,11 +59,9 @@ export function WikiRail({
             <KnowledgeFact label="草稿" value={draftCount} />
             <KnowledgeFact label="未归档" value={stats.unfiledCount} />
           </dl>
-          {stats.lastCompiledAt ? (
-            <p className="mt-2 text-3xs text-muted-foreground">
-              最近编译 {formatRelativeTime(stats.lastCompiledAt)}
-            </p>
-          ) : null}
+          <p className="mt-2 text-3xs text-muted-foreground">
+            最近编译 {stats.lastCompiledAt ? formatRelativeTime(stats.lastCompiledAt) : "—"}
+          </p>
         </KnowledgeRailSection>
 
         {recentUpdates.length > 0 ? (
@@ -172,9 +170,24 @@ export function WikiRail({
                   <Link
                     href={`/docs/${page.id}`}
                     className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground"
+                    title={
+                      page.frozen
+                        ? "人工编辑过索引页，自动维护已暂停（用下方「索引」显式重建可恢复）"
+                        : "由主题页写入自动维护"
+                    }
                   >
                     <BookOpen className="size-3 shrink-0" aria-hidden />
                     <span className="truncate">{page.title}</span>
+                    {page.frozen ? (
+                      <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 text-3xs text-amber-700 dark:text-amber-300">
+                        已冻结
+                      </span>
+                    ) : null}
+                    {typeof page.updatedAt === "number" ? (
+                      <span className="ml-auto shrink-0 text-3xs tabular-nums">
+                        {formatRelativeTime(page.updatedAt)}
+                      </span>
+                    ) : null}
                   </Link>
                 </li>
               ))}

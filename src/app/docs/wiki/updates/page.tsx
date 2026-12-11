@@ -67,7 +67,7 @@ export default async function WikiUpdatesPage({
   const updates = buildRecentUpdates(scopedTopics, UPDATE_LIMIT);
   const commonPages = pickCommonPages(spaceTopics, 5);
   const recentForRail = buildRecentUpdates(spaceTopics, 8);
-  const indexPages = bundle.indexes.map((page) => ({ id: page.id, title: page.title }));
+  const indexPages = bundle.indexPages;
 
   return (
     <AppShell>

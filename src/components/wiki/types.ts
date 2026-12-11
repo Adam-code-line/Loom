@@ -14,4 +14,8 @@ export interface WikiBriefView {
 export interface WikiCatalogPage {
   id: string;
   title: string;
+  /** 最后一次真实写入时间（维护区显示「生成于」）。 */
+  updatedAt?: number;
+  /** 人工编辑过 / 旧页 → 自动维护已暂停。 */
+  frozen?: boolean;
 }

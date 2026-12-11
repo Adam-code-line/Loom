@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 
+import { indexPageFreezeState } from "./index-status";
 import { buildTopicIndex, type TopicCard, type TopicDocInput, type TopicIndex, type TopicPageInput } from "./topics";
 
 /**
@@ -17,8 +18,21 @@ export interface TopicIndexBundle {
   syntheses: TopicPageInput[];
   /** 正式索引页。 */
   indexes: TopicDocInput[];
+  /** 索引页目录（含生成时间与冻结状态，右栏维护区用）。 */
+  indexPages: IndexPageEntry[];
   /** 主题页之间的 resolved 双链（方向 source→target）。 */
   topicLinks: Array<{ sourceId: string; targetId: string }>;
+}
+
+/** 索引页在 Wiki 维护区的展示态。 */
+export interface IndexPageEntry {
+  id: string;
+  title: string;
+  /** 最后一次真实写入时间（人改过就是人改的时间）。 */
+  updatedAt: number;
+  /** 人工编辑过或旧页 → 自动维护已暂停。 */
+  frozen: boolean;
+  frozenReason: "edited" | "legacy" | null;
 }
 
 const SYNTHESIS_SELECT = {
@@ -65,6 +79,16 @@ const SYNTHESIS_META_SELECT = {
   updatedAt: true,
 } as const;
 
+/**
+ * 索引页列表要多带两列：正文与 derivedHash 用来判「人改即冻结」。
+ * 索引页通常只有一两篇，多拉正文的代价可以忽略；普通文档列表绝不这么查。
+ */
+const INDEX_SELECT = {
+  ...DOC_SELECT,
+  content: true,
+  derivedHash: true,
+} as const;
+
 interface DocRow {
   id: string;
   title: string;
@@ -83,7 +107,8 @@ function toInput(row: DocRow): TopicDocInput {
   return { ...row, updatedAt: row.updatedAt.getTime() };
 }
 
-export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle> {  const [synthesisRows, docRows, indexRows, folderRows] = await Promise.all([
+export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle> {
+  const [synthesisRows, docRows, indexRows, folderRows, lastCompile] = await Promise.all([
     prisma.document.findMany({
       where: { ownerId, docKind: "synthesis" },
       orderBy: { updatedAt: "desc" },
@@ -100,12 +125,18 @@ export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle>
       where: { ownerId, inbox: false, docKind: "index" },
       orderBy: { updatedAt: "desc" },
       take: 200,
-      select: DOC_SELECT,
+      select: INDEX_SELECT,
     }),
     prisma.folder.findMany({
       where: { ownerId },
       orderBy: [{ order: "asc" }, { name: "asc" }],
       select: { id: true, name: true, parentId: true },
+    }),
+    // 「最近编译」必须来自真实编译事件：手工编辑主题页不算编译过。
+    prisma.agentTask.findFirst({
+      where: { ownerId, kind: "wiki_compile", status: "done" },
+      orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
+      select: { finishedAt: true, createdAt: true },
     }),
   ]);
 
@@ -129,6 +160,16 @@ export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle>
     updatedAt: row.updatedAt.getTime(),
   }));
   const indexes = indexRows.map(toInput);
+  const indexPages: IndexPageEntry[] = indexRows.map((row) => {
+    const state = indexPageFreezeState(row);
+    return {
+      id: row.id,
+      title: row.title,
+      updatedAt: row.updatedAt.getTime(),
+      frozen: state !== "ok",
+      frozenReason: state === "ok" ? null : state,
+    };
+  });
   const topicLinks = explicitLinks
     .filter((link): link is { sourceId: string; targetId: string } => link.targetId !== null)
     .map((link) => ({ sourceId: link.sourceId, targetId: link.targetId }));
@@ -144,9 +185,12 @@ export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle>
       ...indexRows.map((row) => row.id),
     ]),
     explicitLinks: topicLinks,
+    lastCompiledAt: lastCompile
+      ? (lastCompile.finishedAt ?? lastCompile.createdAt).getTime()
+      : null,
   });
 
-  return { index, docs, syntheses, indexes, topicLinks };
+  return { index, docs, syntheses, indexes, indexPages, topicLinks };
 }
 
 /* ------------------------------ 知识区角标 ------------------------------ */

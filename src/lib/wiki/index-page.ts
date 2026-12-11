@@ -73,10 +73,13 @@ export function buildIndexPage(input: IndexPageInput): IndexPageContent {
     lines.push("还没有主题页。去 Wiki 首页挑一个待编译的主题，或在对话里让 AI 整理一篇。");
   } else {
     const { stats } = input;
+    // 来源记录会跨主题重复（同一篇文档可以是一篇长文的来源，也可以被多篇主题页引用），
+    // 与「覆盖文档」（去重后的强归属）分开写，两个数字才不会互相打脸。
+    const sourceRecords = input.topics.reduce((sum, topic) => sum + topic.sourceCount, 0);
     lines.push(
-      `共 ${stats.topicCount} 个主题 · 覆盖 ${stats.coveredDocs} / ${stats.totalDocs} 篇文档` +
+      `共 ${stats.topicCount} 个主题 · 来源记录 ${sourceRecords} 篇 · 覆盖 ${stats.coveredDocs} / ${stats.totalDocs} 篇文档` +
         (stats.pendingMergeDocs > 0 ? ` · 待并入 ${stats.pendingMergeDocs} 篇` : "") +
-        (stats.lastCompiledAt ? ` · 最近整理 ${formatDate(stats.lastCompiledAt)}` : ""),
+        (stats.lastCompiledAt ? ` · 最近编译 ${formatDate(stats.lastCompiledAt)}` : ""),
       "",
     );
     for (const category of input.categories) {

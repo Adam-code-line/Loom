@@ -4,6 +4,7 @@ import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
 
 import { contentHash } from "./content-hash";
+import { indexPageFreezeState } from "./index-status";
 import { buildIndexPage, INDEX_PAGE_TITLE } from "./index-page";
 import { loadTopicIndex } from "./load";
 import { syncDocumentLinks } from "./links-sync";
@@ -32,11 +33,8 @@ export function decideIndexWrite(
 ): "created" | "updated" | "unchanged" | "frozen" {
   if (!existing) return "created";
   const currentHash = contentHash(existing.content);
-  if (!options?.force) {
-    // 有生成记录但内容被改过 / 没有记录但已有正文（旧页或人工页）→ 冻结。
-    if (existing.derivedHash ? currentHash !== existing.derivedHash : existing.content.trim().length > 0) {
-      return "frozen";
-    }
+  if (!options?.force && indexPageFreezeState(existing) !== "ok") {
+    return "frozen";
   }
   return currentHash === pageHash ? "unchanged" : "updated";
 }

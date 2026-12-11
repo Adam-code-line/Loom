@@ -163,7 +163,7 @@ export default async function WikiPage({
         brief={brief}
         duplicateBriefCount={duplicateBriefCount}
         query={query}
-        indexPages={bundle.indexes.map((page) => ({ id: page.id, title: page.title }))}
+        indexPages={bundle.indexPages}
         badges={badges}
       />
     </AppShell>

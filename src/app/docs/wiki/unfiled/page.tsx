@@ -65,7 +65,7 @@ export default async function WikiUnfiledPage({
   const spaceTopics = topicsForSpace(index.topics, index.categories, query.space);
   const commonPages = pickCommonPages(spaceTopics, 5);
   const recentUpdates = buildRecentUpdates(spaceTopics, 8);
-  const indexPages = bundle.indexes.map((page) => ({ id: page.id, title: page.title }));
+  const indexPages = bundle.indexPages;
 
   const q = (params.q ?? "").trim();
   const keyword = q.toLowerCase();

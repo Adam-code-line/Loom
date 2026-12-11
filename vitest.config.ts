@@ -29,6 +29,10 @@ export default defineConfig({
     // `@vitest-environment jsdom`，其余文件仍是 node 环境）。
     include: ["verify/**/*.test.ts", "verify/**/*.test.tsx"],
     environment: "node",
+    // 默认按 CPU 核数开 worker（本机实测 27 个），全量并发时 pino-pretty 的
+    // worker 线程经常抢不到资源，`observability.test.ts` 会偶发空输出。
+    // 压到 4 个后全量稳定全绿，总耗时与高并发基本持平。
+    maxWorkers: 4,
     // 单个脚本要加载扩展注册表 + 打一堆提示词，比普通单测慢。
     testTimeout: 30_000,
   },

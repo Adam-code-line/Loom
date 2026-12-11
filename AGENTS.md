@@ -66,7 +66,7 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
 | 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
-| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1644 条断言，`pnpm verify` 约 16s）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置只在 `vitest.config.ts`。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
+| 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1787 条断言；`pnpm verify` 默认 1574 条、不含 3D 的 213 条，`pnpm verify:all` 全量，本机全量约 4 分钟）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置在 `vitest.config.ts`（全量）与 `vitest.fast.config.ts`（默认）。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
@@ -137,15 +137,13 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/docs`
 
 回归脚本在 `verify/` 下，是 **Vitest 测试**（`*.test.ts(x)`，跑法见 §3；断言入口是
 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**）。大多只依赖 `src/lib/**`；
-四处要真实渲染，Vite 已配 JSX 自动运行时：
+组件级回归跑在 jsdom：`verify/*.ui.test.tsx`、`doc-editor-source.test.tsx`、`code-block.test.ts`。
 
 - `code-block.test.ts`：渲染 `CodeBlock` 本身；
-- `whiteboard-overlay.ui.test.tsx`：**组件级回归**。mock 掉 Excalidraw 内核，
-  验证输入栏画笔按钮 → portal 浮层 → 发给 AI → 待发送区 → 点发送的完整接线；
-- `doc-images.ui.test.tsx`：**组件级回归**。文档内联附图：data URL 放行、
-  小缩略、点开灯箱与 Esc / 遮罩关闭；
-- `world-session.ui.test.tsx`：**组件级回归**。三个 `.ui.test.tsx` 文件的第一行必须是
-  `// @vitest-environment jsdom`（其余文件仍是 node 环境）。约定：
+- `whiteboard-overlay.ui.test.tsx`、`doc-images.ui.test.tsx`、`blocknote-editor.ui.test.tsx`、
+  `wiki-graph-pointer.ui.test.tsx`、`world-session.ui.test.tsx`、`doc-editor-source.test.tsx`：
+  **组件级回归**。所有组件级文件的第一行必须是 `// @vitest-environment jsdom`
+  （其余文件仍是 node 环境）。约定：
   - 只多一个 devDependency **`jsdom`**，**不引 testing-library**——渲染用
     `react-dom/client`、交互用原生 `dispatchEvent`、断言用 DOM 查询；
   - R3F 必须 `vi.mock("@react-three/fiber")` 换成占位 div（jsdom 没有 WebGL），
@@ -156,8 +154,11 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/docs`
     的快照引用、同名块接管、卸载后的 UI 状态。为什么必须有这一层：
     `docs/世界块能力方案.md` §14.2（前 9 个线上故障里 4 个只有它能抓到）。
 
-`vitest.config.ts` 的 `include` 是 `verify/**/*.test.ts` + `verify/**/*.test.tsx`；
-非测试脚本保持 `.ts` 且不叫 `*.test.ts`（见本节末尾）。
+`vitest.config.ts` 的 `include` 是 `verify/**/*.test.ts(x)`，跑全量；
+`vitest.fast.config.ts` 在此基础上排除 3D / 世界块 / 画布共 5 个文件——
+`pnpm verify` 走它（日常门禁），`pnpm verify:all` 跑全量，`pnpm verify:3d` 只跑那 5 个。
+改 `scene3d` / `LiveRoom` / `Canvas` 前必须跑 `pnpm verify:3d`。
+非测试脚本统一放 `scripts/`，不要放回 `verify/`。
 
 **改环境变量一律走 `withEnv()`**（同一个文件里）。手写清理有两个坑，都出过：
 清理写在最后一行时中途抛错就漏；写回 `process.env.X = before` 而 `before` 是

@@ -306,6 +306,90 @@ function relateTopics(
   return sharedSources * 2 + sharedTags + (linked ? 3 : 0);
 }
 
+/* ------------------------------ 待并入分配（纯函数，首页与主题页共用） ------------------------------ */
+
+/**
+ * 「待并入」分配：把标签相关但未被声明为来源的正式文档，指派到唯一主主题。
+ *
+ * 抽成纯函数是为了让两个取数入口用同一份口径：
+ *   - `buildTopicIndex`（Wiki 首页 / 图谱）全量计算；
+ *   - `loadTopicPendingMerge`（主题页）只取单主题，但分配规则必须一致，
+ *     否则会出现「首页说待并入 1、点开主题页说 0」。
+ *
+ * 一篇文档只计入一个主主题（交集数 → 置顶 → 更新时间 → id），与 reader-tree 的
+ * `pickPrimaryTopic` 同口径，避免同一篇文档在多张主题卡上重复计数。
+ * 只增不写库——结果是派生的，调用方负责灌进卡片或返回给页面。
+ */
+export interface PendingMergeTopicRef {
+  id: string;
+  tags: string[];
+  pinned: boolean;
+  updatedAt: number;
+}
+
+export interface PendingMergeDocRef {
+  id: string;
+  title: string;
+  tags: string | readonly string[];
+  aiTags: string | readonly string[];
+}
+
+export interface PendingMergeResult {
+  /** topicId → 指派给它的待并入文档（保持 docs 输入顺序）。 */
+  byTopic: Map<string, Array<{ id: string; title: string }>>;
+  /** 所有被指派为待并入的文档 id（用于未归档统计去重）。 */
+  weakCovered: Set<string>;
+}
+
+export function computePendingMerge(input: {
+  docs: readonly PendingMergeDocRef[];
+  topics: readonly PendingMergeTopicRef[];
+  /** 已被任一主题页声明为来源的文档 id——这些不再进待并入。 */
+  strongCovered: ReadonlySet<string>;
+  /** 自动化档位为「关闭」时传 false：连提示也不派生。 */
+  enabled: boolean;
+}): PendingMergeResult {
+  const byTopic = new Map<string, Array<{ id: string; title: string }>>();
+  const weakCovered = new Set<string>();
+  if (!input.enabled) return { byTopic, weakCovered };
+
+  const topicsByTag = new Map<string, PendingMergeTopicRef[]>();
+  for (const topic of input.topics) {
+    for (const tag of topic.tags) {
+      const list = topicsByTag.get(tag) ?? [];
+      list.push(topic);
+      topicsByTag.set(tag, list);
+    }
+  }
+
+  for (const doc of input.docs) {
+    if (input.strongCovered.has(doc.id)) continue;
+    const docTags = documentTopicTags(doc);
+    if (docTags.length === 0) continue;
+    const hits = new Map<string, { topic: PendingMergeTopicRef; shared: number }>();
+    for (const tag of docTags) {
+      for (const topic of topicsByTag.get(tag) ?? []) {
+        const hit = hits.get(topic.id);
+        if (hit) hit.shared += 1;
+        else hits.set(topic.id, { topic, shared: 1 });
+      }
+    }
+    if (hits.size === 0) continue;
+    const primary = [...hits.values()].sort(
+      (a, b) =>
+        b.shared - a.shared ||
+        Number(b.topic.pinned) - Number(a.topic.pinned) ||
+        b.topic.updatedAt - a.topic.updatedAt ||
+        a.topic.id.localeCompare(b.topic.id),
+    )[0];
+    const list = byTopic.get(primary.topic.id) ?? [];
+    list.push({ id: doc.id, title: doc.title });
+    byTopic.set(primary.topic.id, list);
+    weakCovered.add(doc.id);
+  }
+  return { byTopic, weakCovered };
+}
+
 /* ------------------------------ 主入口 ------------------------------ */
 
 export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
@@ -405,45 +489,23 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
     }
   }
 
-  // 主题标签 → 正式主题卡（草稿主题不算覆盖：还没转正就不是结论）。
-  const topicsByTag = new Map<string, TopicCard[]>();
+  // 待并入分配抽成纯函数 computePendingMerge：首页与主题页取数共用同一份口径，
+  // 避免「首页说待并入 1、主题页说 0」的漂移。这里只把结果灌回卡片。
+  const { byTopic, weakCovered } = computePendingMerge({
+    docs,
+    topics: topics.map((card) => ({
+      id: card.id,
+      tags: card.tags,
+      pinned: card.pinned,
+      updatedAt: card.updatedAt,
+    })),
+    strongCovered,
+    enabled: input.showPendingMerge !== false,
+  });
   for (const card of topics) {
-    for (const tag of card.tags) {
-      const list = topicsByTag.get(tag) ?? [];
-      list.push(card);
-      topicsByTag.set(tag, list);
-    }
+    card.pendingMergeDocs = byTopic.get(card.id) ?? [];
+    card.pendingMergeCount = card.pendingMergeDocs.length;
   }
-
-  // 一篇文档命中多个主题时选一个主主题计数（交集数 → 置顶 → 更新时间 → id），
-  // 与 reader-tree 的 pickPrimaryTopic 同口径，避免同一篇文档在多张卡上重复计数。
-  const weakCovered = new Set<string>();
-  if (input.showPendingMerge !== false) {
-    for (const doc of docs) {
-      if (strongCovered.has(doc.id)) continue;
-      const docTags = documentTopicTags(doc);
-      if (docTags.length === 0) continue;
-      const hits = new Map<string, { card: TopicCard; shared: number }>();
-      for (const tag of docTags) {
-        for (const card of topicsByTag.get(tag) ?? []) {
-          const hit = hits.get(card.id);
-          if (hit) hit.shared += 1;
-          else hits.set(card.id, { card, shared: 1 });
-        }
-      }
-      if (hits.size === 0) continue;
-      const primary = [...hits.values()].sort(
-        (a, b) =>
-          b.shared - a.shared ||
-          Number(b.card.pinned) - Number(a.card.pinned) ||
-          b.card.updatedAt - a.card.updatedAt ||
-          a.card.id.localeCompare(b.card.id),
-      )[0];
-      primary.card.pendingMergeDocs.push({ id: doc.id, title: doc.title });
-      weakCovered.add(doc.id);
-    }
-  }
-  for (const card of topics) card.pendingMergeCount = card.pendingMergeDocs.length;
 
   const coveredIds = new Set([...strongCovered, ...weakCovered]);
 

@@ -1,8 +1,18 @@
 import { prisma } from "@/lib/db";
+import { parseStringArray } from "@/lib/db-mappers";
 import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
-import { buildTopicIndex, type TopicCard, type TopicDocInput, type TopicIndex, type TopicPageInput } from "./topics";
+import { BRIEF_TAG, DERIVED_DOC_KINDS } from "./sources";
+import {
+  buildTopicIndex,
+  computePendingMerge,
+  documentTopicTags,
+  type TopicCard,
+  type TopicDocInput,
+  type TopicIndex,
+  type TopicPageInput,
+} from "./topics";
 
 /**
  * 主题数据的取数入口（Wiki 首页与图谱 API 共用）。
@@ -369,4 +379,111 @@ export async function loadTopicCard(
       return row ? [{ docId: id, title: row.title }] : [];
     }),
   };
+}
+
+/* ------------------------------ 单主题待并入取数（主题页用） ------------------------------ */
+
+export interface PendingMergeDoc {
+  id: string;
+  title: string;
+  summary: string;
+  updatedAt: number;
+}
+
+/**
+ * 取一个主题页「待并入」的文档（主题页「待并入文档」区块用）。
+ *
+ * 与首页 `buildTopicIndex` 共用 `computePendingMerge` 纯函数，保证两边口径一致：
+ * 同一篇文档在首页被指派给主主题 A，在主题页 A 这里也一定出现。
+ *
+ * 取数做了收窄：只拉与目标主题标签相交的正式文档（不扫全库），但主主题分配
+ * 仍需要全部正式主题页参与（交集数 → 置顶 → 更新时间 → id 的全局排序），
+ * 所以主题页列表要全量拉——量级与首页一致，个人库可接受。
+ *
+ * 自动化档位「关闭」时返回空（连提示也不做，与首页 showPendingMerge=false 同口径）。
+ */
+export async function loadTopicPendingMerge(
+  ownerId: string,
+  topicId: string,
+): Promise<PendingMergeDoc[]> {
+  const prefs = await getAgentPrefs(ownerId);
+  if (prefs.autoCompile === "off") return [];
+
+  const target = await prisma.document.findFirst({
+    where: { ownerId, id: topicId, docKind: "synthesis", inbox: false },
+    select: { id: true, tags: true, aiTags: true },
+  });
+  if (!target) return [];
+  const targetTags = documentTopicTags({ tags: target.tags, aiTags: target.aiTags });
+  if (targetTags.length === 0) return [];
+
+  const [topicRows, docRows] = await Promise.all([
+    // 全部正式主题页：主主题分配的全局排序需要它们（与首页同口径）。
+    prisma.document.findMany({
+      where: { ownerId, docKind: "synthesis", inbox: false },
+      orderBy: { updatedAt: "desc" },
+      take: 500,
+      select: {
+        id: true,
+        tags: true,
+        aiTags: true,
+        sourceDocIds: true,
+        pinned: true,
+        updatedAt: true,
+      },
+    }),
+    // 与目标主题标签相交的正式文档（收窄；排除派生内容与简报）。
+    prisma.document.findMany({
+      where: {
+        AND: [
+          { ownerId, inbox: false, docKind: { notIn: [...DERIVED_DOC_KINDS] } },
+          { NOT: { tags: { contains: `"${BRIEF_TAG}"` } } },
+          {
+            OR: targetTags.flatMap((tag) => [
+              { tags: { contains: `"${tag}"` } },
+              { aiTags: { contains: `"${tag}"` } },
+            ]),
+          },
+        ],
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 500,
+      select: { id: true, title: true, summary: true, tags: true, aiTags: true, updatedAt: true },
+    }),
+  ]);
+
+  // strongCovered：被任一正式主题页声明为来源的文档（与首页判定一致）。
+  const existingDocIds = new Set(docRows.map((row) => row.id));
+  const strongCovered = new Set<string>();
+  for (const row of topicRows) {
+    for (const id of parseStringArray(row.sourceDocIds)) {
+      if (existingDocIds.has(id)) strongCovered.add(id);
+    }
+  }
+
+  const { byTopic } = computePendingMerge({
+    docs: docRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      tags: row.tags,
+      aiTags: row.aiTags,
+    })),
+    topics: topicRows.map((row) => ({
+      id: row.id,
+      tags: documentTopicTags({ tags: row.tags, aiTags: row.aiTags }),
+      pinned: row.pinned,
+      updatedAt: row.updatedAt.getTime(),
+    })),
+    strongCovered,
+    enabled: true,
+  });
+
+  const assigned = byTopic.get(topicId) ?? [];
+  const byId = new Map(docRows.map((row) => [row.id, row]));
+  return assigned.flatMap((ref) => {
+    const row = byId.get(ref.id);
+    return row
+      ? [{ id: row.id, title: row.title, summary: row.summary ?? "", updatedAt: row.updatedAt.getTime() }]
+      : [];
+  });
 }

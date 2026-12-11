@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildTopicIndex,
+  computePendingMerge,
   topicLead,
   type TopicDocInput,
   type TopicIndexInput,
@@ -343,5 +344,100 @@ describe("相关主题与草稿", () => {
     expect(index.draftTopics.map((item) => item.id)).toEqual(["draft"]);
     expect(index.stats.topicCount).toBe(1);
     expect(index.stats.draftCount).toBe(1);
+  });
+});
+
+describe("computePendingMerge（首页与主题页共用的待并入分配）", () => {
+  const topicRef = (
+    id: string,
+    tags: string[],
+    extra: { pinned?: boolean; updatedAt?: number } = {},
+  ) => ({
+    id,
+    tags,
+    pinned: extra.pinned ?? false,
+    updatedAt: extra.updatedAt ?? 0,
+  });
+
+  it("标签相交的文档被指派到对应主题", () => {
+    const docs = [doc({ id: "a", tags: ["前端"] })];
+    const { byTopic, weakCovered } = computePendingMerge({
+      docs,
+      topics: [topicRef("s", ["前端"])],
+      strongCovered: new Set(),
+      enabled: true,
+    });
+    expect(byTopic.get("s")).toEqual([{ id: "a", title: "文档a" }]);
+    expect(weakCovered).toEqual(new Set(["a"]));
+  });
+
+  it("一篇文档命中多个主题时只计入交集最多的主主题", () => {
+    const docs = [doc({ id: "x", tags: ["前端", "浏览器", "安全"] })];
+    const { byTopic } = computePendingMerge({
+      docs,
+      topics: [
+        topicRef("s1", ["前端"], { updatedAt: 10 }),
+        topicRef("s2", ["前端", "浏览器"], { updatedAt: 5 }),
+      ],
+      strongCovered: new Set(),
+      enabled: true,
+    });
+    expect(byTopic.get("s2")?.map((d) => d.id)).toEqual(["x"]);
+    expect(byTopic.get("s1")).toBeUndefined();
+  });
+
+  it("并列交集时按 置顶 → 更新时间 → id 选主主题", () => {
+    const docs = [doc({ id: "x", tags: ["前端"] })];
+    const { byTopic } = computePendingMerge({
+      docs,
+      topics: [
+        topicRef("a", ["前端"], { updatedAt: 5 }),
+        topicRef("b", ["前端"], { pinned: true, updatedAt: 1 }),
+      ],
+      strongCovered: new Set(),
+      enabled: true,
+    });
+    // b 置顶优先，尽管更新时间更早。
+    expect(byTopic.get("b")?.map((d) => d.id)).toEqual(["x"]);
+    expect(byTopic.get("a")).toBeUndefined();
+  });
+
+  it("已被声明为来源（strongCovered）的文档不进待并入", () => {
+    const docs = [doc({ id: "a", tags: ["前端"] })];
+    const { byTopic, weakCovered } = computePendingMerge({
+      docs,
+      topics: [topicRef("s", ["前端"])],
+      strongCovered: new Set(["a"]),
+      enabled: true,
+    });
+    expect(byTopic.size).toBe(0);
+    expect(weakCovered.size).toBe(0);
+  });
+
+  it("enabled=false 时不派生任何待并入", () => {
+    const docs = [doc({ id: "a", tags: ["前端"] })];
+    const { byTopic, weakCovered } = computePendingMerge({
+      docs,
+      topics: [topicRef("s", ["前端"])],
+      strongCovered: new Set(),
+      enabled: false,
+    });
+    expect(byTopic.size).toBe(0);
+    expect(weakCovered.size).toBe(0);
+  });
+
+  it("保持 docs 输入顺序，无标签文档被忽略", () => {
+    const docs = [
+      doc({ id: "first", tags: ["前端"] }),
+      doc({ id: "notag" }),
+      doc({ id: "second", tags: ["前端"] }),
+    ];
+    const { byTopic } = computePendingMerge({
+      docs,
+      topics: [topicRef("s", ["前端"])],
+      strongCovered: new Set(),
+      enabled: true,
+    });
+    expect(byTopic.get("s")?.map((d) => d.id)).toEqual(["first", "second"]);
   });
 });

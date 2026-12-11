@@ -6,6 +6,7 @@ import {
   Boxes,
   Clock,
   Layers,
+  Loader2,
   RefreshCw,
   Sparkles,
   Wrench,
@@ -120,7 +121,7 @@ export function WikiRail({
             />
           </ul>
           <p className="mt-1.5 text-3xs leading-relaxed text-muted-foreground">
-            待并入 = 已有主题页、但来源还没声明的文档（点「并入」并进现有主题）；
+            待并入 = 已有主题页、但来源还没声明的文档（Agent 会自动整理，签收在任务台）；
             待生成主题 = 还没有主题页的标签簇（点「生成主题」新建）。过期主题重整、签收与收件箱整理在任务台。
           </p>
 
@@ -133,6 +134,7 @@ export function WikiRail({
               <ul className="space-y-1.5">
                 {mergeTopics.slice(0, 3).map((topic) => {
                   const tag = topic.tags[0];
+                  const merging = Boolean(tag && inFlightCompileTags.includes(tag));
                   const preview = topic.pendingMergeDocs.slice(0, 2);
                   const rest = topic.pendingMergeDocs.length - preview.length;
                   return (
@@ -156,13 +158,11 @@ export function WikiRail({
                             {topic.pendingMergeCount} 篇
                           </span>
                         </Link>
-                        {tag ? (
-                          <CompileTopicButton
-                            tag={tag}
-                            intent="merge"
-                            size="sm"
-                            inFlight={inFlightCompileTags.includes(tag)}
-                          />
+                        {merging ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 text-3xs text-muted-foreground">
+                            <Loader2 className="size-3 animate-spin" aria-hidden />
+                            整理中
+                          </span>
                         ) : null}
                       </div>
                       {preview.length > 0 ? (
@@ -213,7 +213,6 @@ export function WikiRail({
                     </span>
                     <CompileTopicButton
                       tag={item.tag}
-                      intent="new"
                       size="sm"
                       inFlight={inFlightCompileTags.includes(item.tag)}
                     />

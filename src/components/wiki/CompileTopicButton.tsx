@@ -2,50 +2,32 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, Loader2, Sparkles } from "lucide-react";
-
-type CompileIntent = "merge" | "new";
-
-const COPY: Record<CompileIntent, { idle: string; busy: string; goal: (tag: string) => string }> = {
-  merge: {
-    idle: "并入",
-    busy: "并入中…",
-    goal: (tag) =>
-      `并入「${tag}」主题：把标签相关但尚未声明来源的文档并进现有主题页，产出待签收提案。`,
-  },
-  new: {
-    idle: "生成主题",
-    busy: "生成中…",
-    goal: (tag) => `生成「${tag}」主题页：簇内文档已给出，按主题页规范产出待签收提案。`,
-  },
-};
+import { Loader2, Sparkles } from "lucide-react";
 
 /**
- * Wiki 主题编译下发按钮（待并入用「并入」，待编译用「生成主题」）。
+ * 「生成主题」下发按钮：把一个标签簇整理成新的主题页（提案制，签收后才落库）。
  *
- * 底层都走 wiki_compile + 提案制：任务只产出待签收提案，签收后才落库。
- * 用户界面不出现「编译」一词——那是后台机制；用户看到的是「并入 / 生成主题」。
+ * 只表达**新建**这一种用户意图：
+ *   - 并入已有主题页是**自动**的——转正 / 导入 / 改标签时由 L0 判定并入队，
+ *     用户界面因此没有「并入」按钮；
+ *   - 新建会产出新内容、门槛只有 3 篇同标签，保留手动触发，让用户掌控
+ *     「库里出现什么新页」。
  *
- * - `intent` 决定文案与目标描述；precompute 会根据簇覆盖关系自动让模型走
- *   propose_edit（并入）或 propose_new_doc（新建），这里只表达用户意图。
- * - `inFlight` 由服务端传入：同一 tag 已有在途任务（含待签收）时显示「处理中…」
- *   并禁用，配合服务端 tag 级去重，避免重复下发。
+ * `inFlight` 由服务端传入：同 tag 已有在途任务（含待签收）时显示「处理中…」
+ * 并禁用，配合服务端 tag 级去重，避免重复下发。
  */
 export function CompileTopicButton({
   tag,
-  intent = "new",
   inFlight = false,
   size = "md",
 }: {
   tag: string;
-  intent?: CompileIntent;
   inFlight?: boolean;
   size?: "sm" | "md";
 }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const copy = COPY[intent];
 
   async function run() {
     if (busy || done || inFlight) return;
@@ -59,7 +41,7 @@ export function CompileTopicButton({
           kind: "wiki_compile",
           source: "wiki",
           scope: { tag },
-          goal: copy.goal(tag),
+          goal: `生成「${tag}」主题页：簇内文档已给出，按主题页规范产出待签收提案。`,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -101,14 +83,8 @@ export function CompileTopicButton({
         onClick={() => void run()}
         className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-brand/30 bg-brand/5 font-medium text-brand transition hover:bg-brand/10 disabled:opacity-60 ${pad}`}
       >
-        {busy ? (
-          <Loader2 className="size-3 animate-spin" />
-        ) : intent === "merge" ? (
-          <ArrowDownToLine className="size-3" />
-        ) : (
-          <Sparkles className="size-3" />
-        )}
-        {busy ? copy.busy : copy.idle}
+        {busy ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />}
+        {busy ? "生成中…" : "生成主题"}
       </button>
       {error ? <span className="text-2xs text-destructive">{error}</span> : null}
     </>

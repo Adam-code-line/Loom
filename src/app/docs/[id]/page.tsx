@@ -275,8 +275,7 @@ export default async function DocPage({
       {showPendingMerge && pendingMergeDocs.length > 0 && mergeTag ? (
         <PendingMergeSources
           docs={pendingMergeDocs}
-          tag={mergeTag}
-          inFlight={inFlightCompileTags.has(mergeTag)}
+          inFlight={mergeTag ? inFlightCompileTags.has(mergeTag) : false}
         />
       ) : null}
 

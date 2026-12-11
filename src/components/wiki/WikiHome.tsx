@@ -47,6 +47,7 @@ export function WikiHome({
   query,
   indexPages,
   badges,
+  inFlightCompileTags = [],
 }: {
   index: TopicIndex;
   brief: WikiBriefView;
@@ -54,6 +55,8 @@ export function WikiHome({
   query: WikiQuery;
   indexPages?: WikiCatalogPage[];
   badges: KnowledgeBadges;
+  /** 在途 wiki_compile 的 tag：右栏按钮显示「处理中…」。 */
+  inFlightCompileTags?: string[];
 }) {
   const { stats } = index;
   const spaceOptions = buildSpaceOptions(index.categories);
@@ -117,6 +120,7 @@ export function WikiHome({
             draftCount={stats.draftCount}
             staleCount={staleCount}
             indexPages={catalogPages}
+            inFlightCompileTags={inFlightCompileTags}
           />
         }
       >

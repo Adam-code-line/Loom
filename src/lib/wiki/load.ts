@@ -1,3 +1,4 @@
+import { getInFlightWikiCompileTags } from "@/lib/agent/queue";
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { getAgentPrefs } from "@/lib/preferences/server";
@@ -33,6 +34,8 @@ export interface TopicIndexBundle {
   indexPages: IndexPageEntry[];
   /** 主题页之间的 resolved 双链（方向 source→target）。 */
   topicLinks: Array<{ sourceId: string; targetId: string }>;
+  /** 在途 wiki_compile 的 tag 集合（仅 withInFlight 时填充）：右栏按钮显示「处理中…」。 */
+  inFlightCompileTags?: string[];
 }
 
 /** 索引页在 Wiki 维护区的展示态。 */
@@ -118,14 +121,18 @@ function toInput(row: DocRow): TopicDocInput {
   return { ...row, updatedAt: row.updatedAt.getTime() };
 }
 
-export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle> {
-  const [synthesisRows, docRows, indexRows, folderRows, lastCompile, prefs] = await Promise.all([
-    prisma.document.findMany({
-      where: { ownerId, docKind: "synthesis" },
-      orderBy: { updatedAt: "desc" },
-      take: 500,
-      select: SYNTHESIS_SELECT,
-    }),
+export async function loadTopicIndex(
+  ownerId: string,
+  opts: { withInFlight?: boolean } = {},
+): Promise<TopicIndexBundle> {
+  const [synthesisRows, docRows, indexRows, folderRows, lastCompile, prefs, inFlightTags] =
+    await Promise.all([
+      prisma.document.findMany({
+        where: { ownerId, docKind: "synthesis" },
+        orderBy: { updatedAt: "desc" },
+        take: 500,
+        select: SYNTHESIS_SELECT,
+      }),
     prisma.document.findMany({
       where: { ownerId, inbox: false, docKind: { notIn: ["synthesis", "index"] } },
       orderBy: { updatedAt: "desc" },
@@ -151,6 +158,8 @@ export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle>
     }),
     // 自动化档位（B6）：「关闭」时连「待并入」提示也不派生。
     getAgentPrefs(ownerId),
+    // 右栏「处理中…」态：opt-in，图谱/索引重建路径不加载。
+    opts.withInFlight ? getInFlightWikiCompileTags(ownerId) : Promise.resolve(new Set<string>()),
   ]);
 
   const synthesisIds = synthesisRows.map((row) => row.id);
@@ -204,7 +213,15 @@ export async function loadTopicIndex(ownerId: string): Promise<TopicIndexBundle>
     showPendingMerge: prefs.autoCompile !== "off",
   });
 
-  return { index, docs, syntheses, indexes, indexPages, topicLinks };
+  return {
+    index,
+    docs,
+    syntheses,
+    indexes,
+    indexPages,
+    topicLinks,
+    ...(opts.withInFlight ? { inFlightCompileTags: [...inFlightTags].sort() } : {}),
+  };
 }
 
 /* ------------------------------ 知识区角标 ------------------------------ */

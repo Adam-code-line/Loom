@@ -49,7 +49,7 @@ export default async function WikiUpdatesPage({
   if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki/updates")}`);
 
   const [bundle, badges] = await Promise.all([
-    loadTopicIndex(user.id),
+    loadTopicIndex(user.id, { withInFlight: true }),
     loadKnowledgeBadges(user.id),
   ]);
   const index = bundle.index;
@@ -116,6 +116,7 @@ export default async function WikiUpdatesPage({
             draftCount={index.stats.draftCount}
             staleCount={spaceTopics.filter((card) => card.status === "stale").length}
             indexPages={indexPages}
+            inFlightCompileTags={bundle.inFlightCompileTags ?? []}
           />
         }
       >

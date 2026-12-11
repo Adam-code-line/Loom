@@ -46,7 +46,7 @@ export default async function WikiPage({
   todayStart.setHours(0, 0, 0, 0);
 
   const [bundle, briefProposalRows, briefDoc, activeBriefTasks, badges] = await Promise.all([
-    loadTopicIndex(user.id),
+    loadTopicIndex(user.id, { withInFlight: true }),
     prisma.agentProposal.findMany({
       where: { ownerId: user.id, status: "pending", kind: "new_doc" },
       orderBy: { createdAt: "asc" },
@@ -165,6 +165,7 @@ export default async function WikiPage({
         query={query}
         indexPages={bundle.indexPages}
         badges={badges}
+        inFlightCompileTags={bundle.inFlightCompileTags ?? []}
       />
     </AppShell>
   );

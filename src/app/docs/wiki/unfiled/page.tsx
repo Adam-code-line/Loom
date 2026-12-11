@@ -49,7 +49,7 @@ export default async function WikiUnfiledPage({
   if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki/unfiled")}`);
 
   const [bundle, folderRows, badges] = await Promise.all([
-    loadTopicIndex(user.id),
+    loadTopicIndex(user.id, { withInFlight: true }),
     prisma.folder.findMany({
       where: { ownerId: user.id },
       orderBy: [{ order: "asc" }, { name: "asc" }],
@@ -146,6 +146,7 @@ export default async function WikiUnfiledPage({
             draftCount={index.stats.draftCount}
             staleCount={spaceTopics.filter((card) => card.status === "stale").length}
             indexPages={indexPages}
+            inFlightCompileTags={bundle.inFlightCompileTags ?? []}
           />
         }
       >

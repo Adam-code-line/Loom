@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   AlertCircle,
+  ArrowDownToLine,
   BookOpen,
   Boxes,
   Clock,
@@ -38,6 +39,7 @@ export function WikiRail({
   draftCount,
   staleCount,
   indexPages,
+  inFlightCompileTags = [],
 }: {
   stats: TopicIndex["stats"];
   recentUpdates: WikiRecentUpdate[];
@@ -47,6 +49,8 @@ export function WikiRail({
   draftCount: number;
   staleCount: number;
   indexPages: WikiCatalogPage[];
+  /** 在途 wiki_compile 的 tag：对应按钮显示「处理中…」并禁用。 */
+  inFlightCompileTags?: string[];
 }) {
   return (
     <KnowledgeRail>
@@ -115,48 +119,108 @@ export function WikiRail({
               count={pending.length}
             />
           </ul>
-          <p className="mt-1.5 text-3xs text-muted-foreground">
-            待并入 = 标签相关但还没写进主题页来源的文档；过期主题重编译、签收与收件箱整理在任务台。
+          <p className="mt-1.5 text-3xs leading-relaxed text-muted-foreground">
+            待并入 = 已有主题页、但来源还没声明的文档（点「并入」并进现有主题）；
+            待编译 = 还没有主题页的标签簇（点「生成主题」新建）。过期重编译、签收与收件箱整理在任务台。
           </p>
+
           {mergeTopics.length > 0 ? (
-            <ul className="mt-2 space-y-1.5">
-              {mergeTopics.slice(0, 3).map((topic) => (
-                <li key={topic.id}>
-                  <Link
-                    href={`/docs/${topic.id}`}
-                    className="flex min-w-0 items-center gap-1.5 rounded-lg border border-foreground/10 bg-card px-2 py-1.5 transition hover:border-brand/35"
-                    title={`${topic.pendingMergeCount} 篇文档待并入《${topic.title}》：${topic.pendingMergeDocs
-                      .map((doc) => doc.title)
-                      .join("、")}`}
-                  >
-                    <Layers className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate text-2xs text-foreground">
-                      {topic.title}
-                    </span>
-                    <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
-                      {topic.pendingMergeCount} 篇
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div className="mt-2">
+              <div className="mb-1 flex items-center gap-1 text-3xs font-medium text-muted-foreground">
+                <ArrowDownToLine className="size-3" aria-hidden />
+                待并入主题
+              </div>
+              <ul className="space-y-1.5">
+                {mergeTopics.slice(0, 3).map((topic) => {
+                  const tag = topic.tags[0];
+                  const preview = topic.pendingMergeDocs.slice(0, 2);
+                  const rest = topic.pendingMergeDocs.length - preview.length;
+                  return (
+                    <li
+                      key={topic.id}
+                      className="rounded-lg border border-foreground/10 bg-card px-2 py-1.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <Link
+                          href={`/docs/${topic.id}#pending-merge`}
+                          className="flex min-w-0 flex-1 items-center gap-1.5"
+                          title={`${topic.pendingMergeCount} 篇文档待并入《${topic.title}》：${topic.pendingMergeDocs
+                            .map((doc) => doc.title)
+                            .join("、")}`}
+                        >
+                          <Layers className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                          <span className="min-w-0 flex-1 truncate text-2xs text-foreground">
+                            {topic.title}
+                          </span>
+                          <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
+                            {topic.pendingMergeCount} 篇
+                          </span>
+                        </Link>
+                        {tag ? (
+                          <CompileTopicButton
+                            tag={tag}
+                            intent="merge"
+                            size="sm"
+                            inFlight={inFlightCompileTags.includes(tag)}
+                          />
+                        ) : null}
+                      </div>
+                      {preview.length > 0 ? (
+                        <ul className="mt-1 space-y-0.5 pl-5">
+                          {preview.map((doc) => (
+                            <li key={doc.id}>
+                              <Link
+                                href={`/docs/${doc.id}`}
+                                className="block truncate text-3xs text-muted-foreground transition hover:text-brand"
+                              >
+                                {doc.title}
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {rest > 0 ? (
+                        <Link
+                          href={`/docs/${topic.id}#pending-merge`}
+                          className="mt-0.5 block pl-5 text-3xs text-brand hover:underline"
+                        >
+                          还有 {rest} 篇 →
+                        </Link>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           ) : null}
+
           {pending.length > 0 ? (
-            <ul className="mt-2 space-y-1.5">
-              {pending.slice(0, 3).map((item) => (
-                <li
-                  key={item.tag}
-                  className="flex min-w-0 items-center gap-1.5 rounded-lg border border-foreground/10 bg-card px-2 py-1.5"
-                >
-                  <Sparkles className="size-3 shrink-0 text-brand" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate text-2xs text-foreground">{item.tag}</span>
-                  <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
-                    {item.docCount} 篇
-                  </span>
-                  <CompileTopicButton tag={item.tag} />
-                </li>
-              ))}
-            </ul>
+            <div className="mt-2">
+              <div className="mb-1 flex items-center gap-1 text-3xs font-medium text-muted-foreground">
+                <Sparkles className="size-3" aria-hidden />
+                待编译（生成新主题）
+              </div>
+              <ul className="space-y-1.5">
+                {pending.slice(0, 3).map((item) => (
+                  <li
+                    key={item.tag}
+                    className="flex min-w-0 items-center gap-1.5 rounded-lg border border-foreground/10 bg-card px-2 py-1.5"
+                  >
+                    <Sparkles className="size-3 shrink-0 text-brand" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate text-2xs text-foreground">{item.tag}</span>
+                    <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
+                      {item.docCount} 篇
+                    </span>
+                    <CompileTopicButton
+                      tag={item.tag}
+                      intent="new"
+                      size="sm"
+                      inFlight={inFlightCompileTags.includes(item.tag)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
         </KnowledgeRailSection>
 

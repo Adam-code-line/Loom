@@ -4,7 +4,7 @@ import { parseStringArray } from "@/lib/db-mappers";
 import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
-import { BRIEF_TAG, DERIVED_DOC_KINDS } from "./sources";
+import { formalDocWhere } from "./sources";
 import {
   buildTopicIndex,
   computePendingMerge,
@@ -134,7 +134,7 @@ export async function loadTopicIndex(
         select: SYNTHESIS_SELECT,
       }),
     prisma.document.findMany({
-      where: { ownerId, inbox: false, docKind: { notIn: ["synthesis", "index"] } },
+      where: { ownerId, inbox: false, ...formalDocWhere() },
       orderBy: { updatedAt: "desc" },
       take: 1000,
       select: DOC_SELECT,
@@ -313,7 +313,7 @@ export async function loadTopicCard(
       select: SYNTHESIS_META_SELECT,
     }),
     prisma.document.findMany({
-      where: { ownerId, inbox: false, docKind: { notIn: ["synthesis", "index"] } },
+      where: { ownerId, inbox: false, ...formalDocWhere() },
       orderBy: { updatedAt: "desc" },
       take: 1000,
       select: DOC_SELECT,
@@ -453,8 +453,8 @@ export async function loadTopicPendingMerge(
     prisma.document.findMany({
       where: {
         AND: [
-          { ownerId, inbox: false, docKind: { notIn: [...DERIVED_DOC_KINDS] } },
-          { NOT: { tags: { contains: `"${BRIEF_TAG}"` } } },
+          { ownerId, inbox: false },
+          formalDocWhere(),
           {
             OR: targetTags.flatMap((tag) => [
               { tags: { contains: `"${tag}"` } },

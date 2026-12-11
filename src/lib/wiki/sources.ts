@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 
@@ -33,6 +35,21 @@ export const DERIVED_DOC_KINDS = ["index", "synthesis", "brief"] as const;
 
 /** 历史简报的 docKind 是 note/session，回填与素材只能按约定标签识别。 */
 export const BRIEF_TAG = "简报";
+
+/**
+ * 「正式文档」的统一 where 片段：派生内容（索引 / 主题页）与简报都不是知识正文，
+ * 不参与覆盖统计、待并入、未归档与编译素材。
+ *
+ * 必须是**唯一来源**。曾经主题页与首页各写一遍：主题页排除了简报、首页没有，
+ * 于是《今日上下文》被算成「前端」的待并入文档，而且永远并不掉——它不是可并入的
+ * 正文，派发编译也只会得到一个「无此文档」的空结果。
+ */
+export function formalDocWhere(): Prisma.DocumentWhereInput {
+  return {
+    docKind: { notIn: [...DERIVED_DOC_KINDS] },
+    NOT: { tags: { contains: `"${BRIEF_TAG}"` } },
+  };
+}
 
 /** 按出现顺序去重，提取正文里的 docId 引用。 */
 export function extractDocIdRefs(content: string): string[] {
@@ -86,8 +103,7 @@ export async function filterVisibleSourceIds(
       AND: [
         { id: { in: unique } },
         docVisibleWhere(visibility, "view"),
-        { docKind: { notIn: [...DERIVED_DOC_KINDS] } },
-        { NOT: { tags: { contains: `"${BRIEF_TAG}"` } } },
+        formalDocWhere(),
       ],
     },
     select: { id: true },

@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { documentTopicTags, normalizeTag } from "@/lib/wiki/topics";
-import { BRIEF_TAG, DERIVED_DOC_KINDS } from "@/lib/wiki/sources";
+import { BRIEF_TAG, DERIVED_DOC_KINDS, formalDocWhere } from "@/lib/wiki/sources";
 
 /**
  * L0 确定性归属（主题页编译一致性方案 §5.3）。
@@ -184,8 +184,7 @@ async function countClusterSizes(
     where: {
       AND: [
         { ownerId, inbox: false },
-        { docKind: { notIn: [...DERIVED_DOC_KINDS] } },
-        { NOT: { tags: { contains: `"${BRIEF_TAG}"` } } },
+        formalDocWhere(),
         {
           OR: tags.flatMap((tag) => [
             { tags: { contains: `"${tag}"` } },
@@ -224,6 +223,10 @@ export async function evaluateDocMembership(
   if ((DERIVED_DOC_KINDS as readonly string[]).includes(doc.docKind)) return null;
 
   const tags = documentTopicTags(doc);
+  // 历史简报的 docKind 是 note/session，只能按约定标签识别。它不是可并入的正文：
+  // 放进来会让每生成一份简报就入队一次编译请求（白烧 token，且永远并不掉）。
+  if (tags.includes(BRIEF_TAG)) return null;
+
   const [topics, clusterSizes] = await Promise.all([
     loadTopicRefs(ownerId),
     countClusterSizes(ownerId, tags),

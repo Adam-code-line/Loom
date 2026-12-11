@@ -3,7 +3,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { lintWiki } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
 import { documentTopicTags } from "@/lib/wiki/topics";
-import { BRIEF_TAG, DERIVED_DOC_KINDS } from "@/lib/wiki/sources";
+import { formalDocWhere } from "@/lib/wiki/sources";
 
 import { clusterByTags, type ClusterDoc } from "./clusters";
 import { scopeFilters } from "./scope";
@@ -266,16 +266,13 @@ export async function precompute(
     // 模型只负责选簇、精读、写主题页。范围只收正式文档——草稿尚未定型，不宜编译。
     // 素材必须是"干净的同主题文档"：索引页 / 其他主题页 / 每日简报都是派生内容，
     // 一旦进簇就会被子模型当成来源引用（曾出现《今日上下文》被写成主题页来源）。
-    // 历史简报的 docKind 是 note/session，只能再按约定标签「简报」排除。
+    // 过滤口径统一走 `formalDocWhere`——各层各写一遍已经漂移过一次（首页漏排简报）。
     const docs = await prisma.document.findMany({
       where: {
         AND: [
           visible,
-          {
-            inbox: false,
-            docKind: { notIn: [...DERIVED_DOC_KINDS] },
-            NOT: { tags: { contains: `"${BRIEF_TAG}"` } },
-          },
+          { inbox: false },
+          formalDocWhere(),
           ...scopeFilters(scope),
         ],
       },

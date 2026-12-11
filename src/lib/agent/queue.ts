@@ -9,6 +9,7 @@ import { wakeAgentWorker } from "./wakeup";import {
   isRetriableFailure,
   isTaskKind,
   parseBudget,
+  parseTaskScope,
   type TaskBudget,
   type TaskKind,
   type TaskOutput,
@@ -51,11 +52,56 @@ export interface CreateAgentTaskInput {
 /**
  * 需要去重的任务类型：同一 owner + kind 同时最多一条 queued / running。
  *
- * 只覆盖"重复点击没有意义、反而会产出重复提案"的两类（简报 / 体检）：
- * 其余任务（整理收件箱、编译、自定义）允许用户按不同目标连续派发。
+ * 简报 / 体检按 owner+kind 去重（见下）；wiki_compile 按 **owner + tag** 去重
+ * （见 findActiveWikiCompile）——同一标签簇同时只允许一条在途编译，防止用户
+ * 连点「并入/生成主题」烧两次预算、产出互相竞争的提案。自定义任务不去重。
  * 与数据库里的部分唯一索引（migration 20261206140000_agent_task_dedupe）同一口径。
  */
 export const DEDUPE_KINDS: readonly TaskKind[] = ["daily_brief", "lint_audit"];
+
+/** wiki_compile 在途状态：已下发但还没签收/落定（提案待签收也算在途）。 */
+export const WIKI_COMPILE_INFLIGHT_STATUSES = ["queued", "running", "awaiting_review"] as const;
+
+function wikiCompileScopeTag(scopeJson: string): string | null {
+  try {
+    return parseTaskScope(scopeJson).tag ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 同 owner + tag 的在途 wiki_compile（tag 级去重用）。 */
+async function findActiveWikiCompile(ownerId: string, tag: string) {
+  const tasks = await prisma.agentTask.findMany({
+    where: {
+      ownerId,
+      kind: "wiki_compile",
+      status: { in: [...WIKI_COMPILE_INFLIGHT_STATUSES] },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
+  return tasks.find((t) => wikiCompileScopeTag(t.scope) === tag) ?? null;
+}
+
+/** 当前 owner 所有在途 wiki_compile 的 tag 集合（UI 显示「处理中…」用）。 */
+export async function getInFlightWikiCompileTags(ownerId: string): Promise<Set<string>> {
+  const tasks = await prisma.agentTask.findMany({
+    where: {
+      ownerId,
+      kind: "wiki_compile",
+      status: { in: [...WIKI_COMPILE_INFLIGHT_STATUSES] },
+    },
+    select: { scope: true },
+    take: 100,
+  });
+  const tags = new Set<string>();
+  for (const t of tasks) {
+    const tag = wikiCompileScopeTag(t.scope);
+    if (tag) tags.add(tag);
+  }
+  return tags;
+}
 
 export function isDedupedKind(kind: TaskKind): boolean {
   return DEDUPE_KINDS.includes(kind);
@@ -99,6 +145,21 @@ export async function createAgentTask(input: CreateAgentTaskInput): Promise<Crea
         taskId: existing.id.slice(0, 8),
         kind: existing.kind,
         status: existing.status,
+      });
+      return { ...existing, deduped: true };
+    }
+  }
+
+  // wiki_compile 按 tag 去重：同一标签簇已有在途任务（含待签收）时不再新建，
+  // 直接复用已有任务并标 deduped——避免连点「并入/生成主题」产生重复提案。
+  if (input.kind === "wiki_compile" && input.scope?.tag) {
+    const existing = await findActiveWikiCompile(input.ownerId, input.scope.tag);
+    if (existing) {
+      logEvent("agent.task.deduped", {
+        taskId: existing.id.slice(0, 8),
+        kind: existing.kind,
+        status: existing.status,
+        wikiTag: input.scope.tag,
       });
       return { ...existing, deduped: true };
     }

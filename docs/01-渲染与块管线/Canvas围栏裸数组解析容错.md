@@ -1,5 +1,7 @@
 # Canvas 围栏解析容错
 
+> 状态：记录
+
 > 记录 `tryParseFence` 在 canvas 围栏上的三次容错修复，分别处理"裸数组 body"、"CanvasOp 缺判别字段"、"line/arrow 字段名错位"三类 AI 常见的输出偏差。改动集中在 `src/lib/chat/blocks-parser.ts`。
 
 ## 背景

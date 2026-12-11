@@ -7,7 +7,7 @@ import type { Visibility } from "@/lib/documents/access";
 import { formatRelativeTime } from "@/lib/format";
 
 /**
- * 文档元信息卡（docs/知识视图布局优化方案.md §4.7 的落地形态）。
+ * 文档元信息卡（docs/04-知识区与Wiki/知识视图布局优化方案.md §4.7 的落地形态）。
  *
  * 原方案把 infobox 放右栏；但 `DocEditor` 在 xl 已有自己的右侧旁注栏
  * （评论 / 本页目录），再加一列会把正文压到 300px 级。这里折中为

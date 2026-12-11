@@ -1,5 +1,5 @@
 /**
- * MCP 只读出口的守卫（docs/MCP服务端方案.md §7.2）。
+ * MCP 只读出口的守卫（docs/05-对话与Agent/MCP服务端方案.md §7.2）。
  *
  *   npx vitest run verify/mcp-server.test.ts
  *

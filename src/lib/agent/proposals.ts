@@ -8,7 +8,7 @@ import { logEvent } from "@/lib/observability";
 import type { ProposalKind } from "./types";
 
 /**
- * 提案负载（AgentProposal.payload）的 schema 与写入路径（docs/Agent编排方案.md §4.2/§7，A1）。
+ * 提案负载（AgentProposal.payload）的 schema 与写入路径（docs/05-对话与Agent/Agent编排方案.md §4.2/§7，A1）。
  *
  * 五种 kind 的 payload 形状各不相同，但共用两条规矩：
  *   1. **schema 是唯一事实来源**——工具产出先校验、签收（review.ts）再校验一次；

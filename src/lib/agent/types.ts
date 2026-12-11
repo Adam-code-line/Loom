@@ -9,7 +9,7 @@ import { DEFAULT_BUDGETS, DEFAULT_GOALS, KIND_LABELS, TOOLS_BY_KIND } from "./de
 export { DEFAULT_BUDGETS, DEFAULT_GOALS, KIND_LABELS, TOOLS_BY_KIND };
 
 /**
- * Agent 任务的共享类型与纯函数（docs/Agent编排方案.md §4/§5，A0）。
+ * Agent 任务的共享类型与纯函数（docs/05-对话与Agent/Agent编排方案.md §4/§5，A0）。
  *
  * 这个文件**不 import prisma / 不碰 IO**：预算解析、租约判定、scope 校验
  * 都是纯函数，verify 直测不拉数据库。DB 侧（queue / runner）只组合它们。

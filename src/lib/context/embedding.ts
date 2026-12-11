@@ -1,5 +1,5 @@
 /**
- * Embedding 客户端（docs/上下文系统设计.md §4.2）。
+ * Embedding 客户端（docs/03-文档系统与协作/上下文系统设计.md §4.2）。
  *
  * OpenAI 兼容 `/v1/embeddings` 协议是行业事实标准：Ollama、硅基流动、
  * CloudBase AI、vLLM 全都兼容——自写 fetch（约几十行），**不引 SDK**

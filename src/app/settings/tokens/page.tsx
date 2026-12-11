@@ -7,7 +7,7 @@ import { McpTokensPanel } from "@/components/settings/McpTokensPanel";
 import { sessionUser } from "@/lib/session";
 
 /**
- * /settings/tokens —— MCP 个人访问令牌（docs/外部使用与集成优化方案.md §3.3.2）。
+ * /settings/tokens —— MCP 个人访问令牌（docs/05-对话与Agent/外部使用与集成优化方案.md §3.3.2）。
  *
  * 页面只负责壳与说明；令牌的创建/列表/撤销都在客户端面板里走 API。
  * 明文只在创建响应出现一次，服务端只存哈希。

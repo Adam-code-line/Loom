@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
 
 /**
- * 设置页的 MCP 令牌面板（docs/外部使用与集成优化方案.md §3.3.2）。
+ * 设置页的 MCP 令牌面板（docs/05-对话与Agent/外部使用与集成优化方案.md §3.3.2）。
  *
  * 明文只在创建响应里出现一次：拿到后立刻复制，离开本页就再也取不回。
  * 作用域默认只有 read；只有勾选"允许写入收件箱"才会签发 inbox-write。

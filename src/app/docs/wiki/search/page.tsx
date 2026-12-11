@@ -34,7 +34,7 @@ import {
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 
 /**
- * Wiki 范围搜索 /docs/wiki/search?q=（docs/Wiki主界面重构方案.md §9.3）。
+ * Wiki 范围搜索 /docs/wiki/search?q=（docs/04-知识区与Wiki/Wiki主界面重构方案.md §9.3）。
  *
  * 复用文档混合检索（词法 + 向量 RRF），结果按「分类 / 主题页 / 文档」分组。
  * 顶部搜索框提交到本路由，不劫持全局命令面板。

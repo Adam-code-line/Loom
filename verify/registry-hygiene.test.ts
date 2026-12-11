@@ -12,7 +12,7 @@
  *   - blocks 读者（getBlock / listBlocks）大多在客户端 bundle，由
  *     ExtensionsBootstrap 统一引导；塞进名单会误伤十几个文件，稀释守卫的信噪比；
  *   - src/extensions/** 是扩展作者区，第二个断言反向锁住"禁止导入 loader"
- *     的循环依赖禁令（见 docs/故障-扩展入口的循环依赖.md）。
+ *     的循环依赖禁令（见 docs/01-渲染与块管线/故障-扩展入口的循环依赖.md）。
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";

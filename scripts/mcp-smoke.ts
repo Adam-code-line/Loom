@@ -1,5 +1,5 @@
 /**
- * MCP 服务端端到端冒烟（docs/MCP服务端方案.md §六 M1/M2 验收）。
+ * MCP 服务端端到端冒烟（docs/05-对话与Agent/MCP服务端方案.md §六 M1/M2 验收）。
  *
  *   pnpm mcp:smoke        （需 loom-db 在跑；不需要 Web 服务）
  *

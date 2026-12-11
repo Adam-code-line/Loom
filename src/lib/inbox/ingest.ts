@@ -13,7 +13,7 @@ import { titleFromContent } from "./text";
 export { titleFromContent } from "./text";
 
 /**
- * 外部内容入库内核（docs/外部内容投递入口方案.md §3.1）。
+ * 外部内容入库内核（docs/05-对话与Agent/外部内容投递入口方案.md §3.1）。
  *
  * REST / 浏览器扩展 / 快捷指令 / MCP / 邮件全部收敛到这一处：
  * 校验 → 幂等 → 建 Inbox 草稿 → 版本快照 → 双链重算 → 审计。

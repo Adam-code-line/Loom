@@ -6,7 +6,7 @@ import type { CustomBlockEditorProps } from "@/lib/extensions/types";
 import { hoverOp, selectOp, useCanvasSelection } from "./canvas-selection";
 
 /**
- * canvas 的自定义编辑器（docs/块编辑方案.md §3，P1 起步 / P2 完整）。
+ * canvas 的自定义编辑器（docs/01-渲染与块管线/块编辑方案.md §3，P1 起步 / P2 完整）。
  *
  * canvas 的内容是 ops 指令数组（rect / circle / line / text / arrow 五类图元），
  * 自动表单只能把它退化成一坨 JSON。这里把 ops **按序展示成图元列表**：

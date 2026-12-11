@@ -36,7 +36,7 @@ import {
 } from "./types";
 
 /**
- * 提案签收（docs/Agent编排方案.md §7，A1）。
+ * 提案签收（docs/05-对话与Agent/Agent编排方案.md §7，A1）。
  *
  * 三条不变量：
  *   1. **先抢占再落库**——所有接受动作在事务内 `updateMany where status=pending`，

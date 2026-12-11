@@ -19,7 +19,7 @@ import { clearSelection } from "./canvas-selection";
  * 同一套 `zodToFields` + `FieldControl`。所以以后新增一个块类型，只要带
  * schema，对话里与文档里的就地编辑就自动都有，不用再写一遍控件。
  *
- * 表单来源三级（docs/块编辑方案.md §3，P1）：
+ * 表单来源三级（docs/01-渲染与块管线/块编辑方案.md §3，P1）：
  *   1. `spec.edit`——自定义编辑器完全接管（canvas 的标注列表这类跨条目
  *      重组形态，自动表单表达不了）；
  *   2. `spec.editSchema`——收窄的可编辑面（scene3d 只留正交字段），未声明

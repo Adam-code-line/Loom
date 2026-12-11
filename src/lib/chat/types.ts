@@ -53,7 +53,7 @@ export type ChatStreamStatus =
  * 一条消息里挂的后台任务引用（B1/B2：对话 → 任务层的状态回流）。
  *
  * 它不是块、也不属于正文：消息内容仍是模型说的话，任务卡是附加在消息上的
- * 状态数据。持久化时走 `Message.meta`，见 docs/对话与Agent边界收敛方案.md D1。
+ * 状态数据。持久化时走 `Message.meta`，见 docs/05-对话与Agent/对话与Agent边界收敛方案.md D1。
  */
 export interface ChatTaskRef {
   id: string;
@@ -128,7 +128,7 @@ export interface ModelCatalog {
       /**
        * 该模型是否支持工具调用（服务端判据是 ModelInfo.supportsTools）。
        * 前端需要它来决定提示词的兜底措辞：能调工具时模型可以"先取签名再用"，
-       * 不能时只能走受控降级（见 docs/组件签名获取策略.md）。
+       * 不能时只能走受控降级（见 docs/01-渲染与块管线/组件签名获取策略.md）。
        */
       supportsTools?: boolean;
     }>;

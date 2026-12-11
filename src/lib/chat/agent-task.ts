@@ -1,7 +1,7 @@
 import type { ChatStreamStatus, ChatTaskRef } from "./types";
 
 /**
- * 对话 → 后台任务的状态回流（docs/对话与Agent边界收敛方案.md D1）。
+ * 对话 → 后台任务的状态回流（docs/05-对话与Agent/对话与Agent边界收敛方案.md D1）。
  *
  * 两个纯函数把"工具结果 / 状态帧"翻译成消息上的任务引用：
  *   - 服务端：从 dispatch_task 的 meta 生成状态帧；

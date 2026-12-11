@@ -149,7 +149,7 @@ export interface DocumentRow {
   fetchedAt?: Date | null;
   shareId: string | null;
   publishedAt: Date | null;
-  /** 语义派生字段（docs/上下文系统设计.md §3.2）。 */
+  /** 语义派生字段（docs/03-文档系统与协作/上下文系统设计.md §3.2）。 */
   summary: string;
   aiTags: string;
   docKind: string;

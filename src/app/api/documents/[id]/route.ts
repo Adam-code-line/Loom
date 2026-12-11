@@ -60,7 +60,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     inbox: boolean;
     tags: string[];
     folderId: string | null;
-    /** 人工接管语义字段（docs/上下文系统设计.md §3.2）：改了就停止自动覆盖。 */
+    /** 人工接管语义字段（docs/03-文档系统与协作/上下文系统设计.md §3.2）：改了就停止自动覆盖。 */
     summary: string;
     aiTags: string[];
     docKind: string;

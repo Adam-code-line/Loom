@@ -1,7 +1,7 @@
 import type { TaskBudget, TaskKind } from "./types";
 
 /**
- * 任务定义注册表（docs/Agent编排优化建议.md §5.1，B0）。
+ * 任务定义注册表（docs/05-对话与Agent/Agent编排优化建议.md §5.1，B0）。
  *
  * 这个文件是**纯数据**（不 import prisma、不碰 IO），客户端与服务端都能 import：
  *   - 新增一个任务类型 = 在这里注册一个 `TaskDefinition`，再在 precompute.ts

@@ -3,7 +3,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { parseStringArray } from "@/lib/db-mappers";
 
 /**
- * 轻量信号层（docs/Agent编排优化建议.md §5.3，B4）。
+ * 轻量信号层（docs/05-对话与Agent/Agent编排优化建议.md §5.3，B4）。
  *
  * 不建待办表、不引后台扫描器：信号在**页面打开时现算**（与 A3 的
  * "打开任务台那一刻判断"同一取舍），零新依赖。四个信号：

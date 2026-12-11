@@ -9,7 +9,7 @@ import { makeLongDoc } from "../scripts/long-doc-fixture";
 import { check } from "./_harness";
 
 /**
- * D6 长文性能（docs/文档功能体验与扩展方案.md）。
+ * D6 长文性能（docs/03-文档系统与协作/文档功能体验与扩展方案.md）。
  *
  * 这条测试不是跑分：它只保证"20 万字符的派生链不会变成秒级同步阻塞"，
  * 以及 DocEditor 确实把派生计算放进了 deferred 通道。

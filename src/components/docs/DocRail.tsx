@@ -9,7 +9,7 @@ import { DocComments, type DocCommentsData } from "./DocComments";
 /**
  * 文档右栏（xl 常驻）与窄屏抽屉的共用外壳。
  *
- * 大纲已迁到阅读左栏（docs/知识区三视图统一方案.md §5.6），右栏只保留
+ * 大纲已迁到阅读左栏（docs/04-知识区与Wiki/知识区三视图统一方案.md §5.6），右栏只保留
  * 评论旁注：一个关闭按钮、一份列表、一个发表区，不再出现第二套 Tab。
  * 断点纪律沿用评论的既有实现：**按断点只挂载一套**（DocEditor 的 isXl
  * 判别），不靠 CSS 藏内容——Radix 遮罩不会继承 `xl:hidden`。

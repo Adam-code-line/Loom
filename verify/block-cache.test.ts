@@ -12,7 +12,7 @@
  * 另外有一组**对照组**（不传 messageId 时确实会被挤掉），用来证明第 1 条
  * 断言真的能测出分桶的效果，而不是恒真。
  *
- * 机制说明与改动理由见 docs/block-cache.md。
+ * 机制说明与改动理由见 docs/01-渲染与块管线/块解析缓存.md。
  */
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 

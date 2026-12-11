@@ -3,7 +3,7 @@ import { serializeBlockFence } from "@/lib/chat/block-fence";
 /**
  * 工件节点 → markdown 序列化桥（只服务退役迁移）。
  *
- * 工件线已退役（docs/UI优化与旧功能淘汰方案.md §2），`Artifact` 表里的
+ * 工件线已退役（docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md §2），`Artifact` 表里的
  * 存量由 `scripts/retire-artifacts.ts` 一键转成文档：
  * 块回到围栏（```kind + 规范 JSON），markdown 节点直接回原文。产出的
  * 字符串直接作为 `Document.content` 落库——解析器读它得到的块，与旧

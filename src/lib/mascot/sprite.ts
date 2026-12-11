@@ -5,7 +5,7 @@ import {
 } from "@/lib/theme/tokens";
 
 /**
- * 鲁姆（Lum）的状态与素材映射 —— 虚拟形象方案 §2/§3（docs/虚拟形象方案.md）。
+ * 鲁姆（Lum）的状态与素材映射 —— 虚拟形象方案 §2/§3（docs/02-3D与世界块/虚拟形象方案.md）。
  *
  * 形象来源：用户指定的浅色版设定图
  * `generated-images/mascot/Pixel_art_sprite_sheet__light__2026-11-23T12-01-40.png`

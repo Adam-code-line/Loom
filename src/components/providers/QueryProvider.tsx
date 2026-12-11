@@ -34,7 +34,7 @@ const ReactQueryDevtools = dynamic(() =>
  *
  * 放在 RootLayout 而不是页面里：切换对话是同一个路由的参数变化，
  * Provider 挂在这里才不会跟着重挂，缓存也就跟着活下来——
- * 这正是方案要解决的事（见 docs/对话缓存方案.md §3.1）。
+ * 这正是方案要解决的事（见 docs/05-对话与Agent/对话缓存方案.md §3.1）。
  */
 export function QueryProvider({ children }: { children: React.ReactNode }) {
   // 浏览器里是单例（getQueryClient 内部区分环境）。

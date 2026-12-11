@@ -1,5 +1,5 @@
 /**
- * 邮件转 Inbox（docs/外部内容投递入口方案.md §七）。
+ * 邮件转 Inbox（docs/05-对话与Agent/外部内容投递入口方案.md §七）。
  *
  *   pnpm inbox:mail
  *

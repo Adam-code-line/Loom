@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Lightbulb, Loader2 } from "lucide-react";
 
 /**
- * 建议条（任务台顶部，docs/Agent编排方案.md §11，A3）。
+ * 建议条（任务台顶部，docs/05-对话与Agent/Agent编排方案.md §11，A3）。
  *
  * 信号在**页面打开时现算**（RSC 侧，见 /tasks 页），这里只负责展示与
  * 一键触发——不做后台扫描器："到点了该做点什么"是打开任务台那一刻的

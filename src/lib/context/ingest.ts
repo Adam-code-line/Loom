@@ -7,7 +7,7 @@ import { stripInlineImages } from "@/lib/documents/images";
 import { persistChunkVectors, persistDocVector } from "./vector-store";
 
 /**
- * 文档入库管线（docs/上下文系统设计.md §3.3 / §4.5，P1）。
+ * 文档入库管线（docs/03-文档系统与协作/上下文系统设计.md §3.3 / §4.5，P1）。
  *
  * 与语义生成（semantics.ts）共用同一套调度（scheduleSemantics 的定时器回调）：
  * content 变了 → 先跑语义字段（摘要落库）→ 再跑本文模块：

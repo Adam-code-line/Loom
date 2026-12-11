@@ -1,5 +1,5 @@
 /**
- * A1 验收冒烟（docs/Agent编排方案.md §13-A1）：种子草稿 → 跑「收件箱整理」
+ * A1 验收冒烟（docs/05-对话与Agent/Agent编排方案.md §13-A1）：种子草稿 → 跑「收件箱整理」
  * → 逐条签收 → 验证落库 → 清理。
  *
  *   npx tsx scripts/agent-a1-smoke.ts            # 默认清理探针数据

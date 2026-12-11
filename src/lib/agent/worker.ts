@@ -8,7 +8,7 @@ import { startScheduler, stopScheduler } from "./scheduler";
 import { startWakeupListener, stopWakeupListener, waitForWork } from "./wakeup";
 
 /**
- * Agent worker（docs/Agent编排方案.md §5.2，A0）。
+ * Agent worker（docs/05-对话与Agent/Agent编排方案.md §5.2，A0）。
  *
  * 两种跑法共用这一个循环：
  *   - 生产：`pnpm agent:worker` 独立进程（scripts/agent-worker.ts）；

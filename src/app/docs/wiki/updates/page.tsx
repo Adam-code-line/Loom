@@ -30,7 +30,7 @@ import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { cn } from "@/lib/utils";
 
 /**
- * 全部更新 /docs/wiki/updates（docs/Wiki主界面重构方案.md §十 P2）。
+ * 全部更新 /docs/wiki/updates（docs/04-知识区与Wiki/Wiki主界面重构方案.md §十 P2）。
  *
  * 首页「最近更新」只给 8 条；这里按空间/分类展开到 100 条，
  * 是时间维度的索引页。数据仍来自同一份 TopicIndex，不额外建表。

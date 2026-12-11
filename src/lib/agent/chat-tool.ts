@@ -7,7 +7,7 @@ import { createAgentTask } from "./queue";
 import { DEFAULT_GOALS, KIND_LABELS, TASK_KINDS, type TaskKind, type TaskScope } from "./types";
 
 /**
- * dispatch_task：对话层的任务派发入口（docs/Agent编排优化建议.md §3.3，B1）。
+ * dispatch_task：对话层的任务派发入口（docs/05-对话与Agent/Agent编排优化建议.md §3.3，B1）。
  *
  * 与 wiki_upsert 同一取舍：这不是任务工具（任务工具由 buildAgentTools 现场
  * 构造、不进 Registry），而是**聊天工具**——让"一句话派任务"能落在用户主路径上。

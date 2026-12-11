@@ -3,7 +3,7 @@ import { buildOutline, stripInlineMarkdown } from "@/lib/documents/outline";
 import { check } from "./_harness";
 
 /**
- * D1 文档大纲（docs/文档功能体验与扩展方案.md）。
+ * D1 文档大纲（docs/03-文档系统与协作/文档功能体验与扩展方案.md）。
  *
  * 大纲是纯派生：标题增删改必须实时反映在结果里；围栏里的 `#` 不能
  * 被误认成标题（代码块里的注释很常见）。

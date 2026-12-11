@@ -5,7 +5,7 @@ import type { McpToolDef, McpToolOutput } from "@/lib/mcp/tools";
 import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
 
 /**
- * MCP 写工具（docs/外部使用与集成优化方案.md §3.3.1）。
+ * MCP 写工具（docs/05-对话与Agent/外部使用与集成优化方案.md §3.3.1）。
  *
  * 与 tools.ts 分文件存放：只读出口是硬不变量，`verify/mcp-server.test.ts`
  * 会扫描 tools.ts 确认零写库调用；写能力单独成文件，默认不注册，

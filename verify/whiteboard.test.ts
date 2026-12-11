@@ -1,5 +1,5 @@
 /**
- * 画板功能（docs/画板方案.md）自检：纯逻辑 + 一段真实渲染链路，不需要 API Key。
+ * 画板功能（docs/02-3D与世界块/画板方案.md）自检：纯逻辑 + 一段真实渲染链路，不需要 API Key。
  *
  *   npx vitest run verify/whiteboard.test.ts
  *

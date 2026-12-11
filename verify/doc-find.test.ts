@@ -5,7 +5,7 @@ import { findMatchesInSegments, findRanges, mapTextRange } from "@/lib/documents
 import { check } from "./_harness";
 
 /**
- * D2 富文本查找替换（docs/文档功能体验与扩展方案.md）。
+ * D2 富文本查找替换（docs/03-文档系统与协作/文档功能体验与扩展方案.md）。
  *
  * 纯函数层锁"文本下标 → 文档位置"的换算；UI/快捷键/撤销栈用源码契约锁。
  */

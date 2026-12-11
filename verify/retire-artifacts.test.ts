@@ -1,5 +1,5 @@
 /**
- * 工件线退役的守门测试（docs/UI优化与旧功能淘汰方案.md §2）。
+ * 工件线退役的守门测试（docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md §2）。
  *
  *   npx vitest run verify/retire-artifacts.test.ts
  *

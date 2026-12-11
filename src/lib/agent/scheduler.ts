@@ -8,7 +8,7 @@ import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import { DEFAULT_GOALS } from "./types";
 
 /**
- * 定时调度（docs/Agent编排方案.md §8，A3）。
+ * 定时调度（docs/05-对话与Agent/Agent编排方案.md §8，A3）。
  *
  * 三级触发里的"定时"一级：每日简报（每天 HH:mm）、每周一体检（周一 HH:mm）。
  * 自实现 60s tick，不引 croner（方案 §8 的"需要完整 cron 再引"口径）。

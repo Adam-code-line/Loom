@@ -5,7 +5,7 @@ import { ReviewError } from "./review";
 import { parseBudget, parseTaskScope, type TaskKind, type TaskSource } from "./types";
 
 /**
- * 基于一条提案「重跑」它的来源任务（docs/Agent编排优化建议.md §3.4，B2）。
+ * 基于一条提案「重跑」它的来源任务（docs/05-对话与Agent/Agent编排优化建议.md §3.4，B2）。
  *
  * 场景：提案因 baseUpdatedAt 变化变成 stale——用户不想手动重建任务，
  * 点一下就用**同 kind / 目标 / 作用域 / 预算 / 模型**再跑一次。

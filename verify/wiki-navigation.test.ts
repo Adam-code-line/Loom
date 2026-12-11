@@ -1,5 +1,5 @@
 /**
- * Wiki 导航派生回归（docs/Wiki主界面重构方案.md §十一）。
+ * Wiki 导航派生回归（docs/04-知识区与Wiki/Wiki主界面重构方案.md §十一）。
  *
  *   npx vitest run verify/wiki-navigation.test.ts
  *

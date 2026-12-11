@@ -1,5 +1,5 @@
 /**
- * A2 验收冒烟（docs/Agent编排方案.md §13-A2）：种子问题文档 → 跑「文档体检」
+ * A2 验收冒烟（docs/05-对话与Agent/Agent编排方案.md §13-A2）：种子问题文档 → 跑「文档体检」
  * → 签收模型提案 → 确定性覆盖 edit_doc / link_suggestions 签收与 stale → 清理。
  *
  *   npx tsx scripts/agent-a2-smoke.ts            # 默认清理探针数据

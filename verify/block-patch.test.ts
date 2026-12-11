@@ -9,7 +9,7 @@
  *   3. 不支持的围栏（```ts）不参与切分：整段仍是 markdown，回写不出错
  *   4. editableProps 取出的可编辑属性不含协议层字段
  *   5. 编辑表单：markdown 正文必须是多行，且只有 source 一个字段
- *   6. diffProps（docs/块编辑方案.md §4 闸②）：只保留真正改过的字段
+ *   6. diffProps（docs/01-渲染与块管线/块编辑方案.md §4 闸②）：只保留真正改过的字段
  */
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { diffProps, editableProps, patchBlockContent } from "../src/lib/chat/block-patch";
@@ -128,7 +128,7 @@ check(
   mdSpecFields.join(","),
 );
 
-// ── 6. diffProps：幽灵默认值防线（docs/块编辑方案.md §4）────────
+// ── 6. diffProps：幽灵默认值防线（docs/01-渲染与块管线/块编辑方案.md §4）────────
 // 保存时只合并真正改过的字段。若这里回归（比如把没变的可选字段也写回），
 // scene3d 的 scale/opacity 就会被表单占位值覆盖，块退化成源码。
 

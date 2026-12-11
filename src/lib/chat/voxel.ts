@@ -1,5 +1,5 @@
 /**
- * scene3d 体素结构的纯函数层（方案 docs/scene3d体素结构扩展方案.md §2.2）。
+ * scene3d 体素结构的纯函数层（方案 docs/02-3D与世界块/scene3d体素结构扩展方案.md §2.2）。
  *
  * 设计要点：**校验上限与展开逻辑都在这里，渲染层只消费输出**——
  * 这样全部行为可在 vitest 里断言，测试不碰 three（补偿"渲染器不可单测"）。
@@ -112,7 +112,7 @@ export function voxelSummary(structures: VoxelStructureT[]): string {
     .join("、");
 }
 
-// === 合并网格（P2：面剔除 + voxel AO，docs/scene3d体素结构扩展方案.md §2）===
+// === 合并网格（P2：面剔除 + voxel AO，docs/02-3D与世界块/scene3d体素结构扩展方案.md §2）===
 
 /**
  * AO 的明暗曲线：ao 等级 0（三面被围的死角）到 3（完全敞亮）。

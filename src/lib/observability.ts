@@ -11,7 +11,7 @@
  * 没有这些事件，"要不要给组件加 keywords"、"提示词该不该再瘦身"这类判断
  * 就只能靠拍脑袋。所以先有事件，再谈调优。
  *
- * 分层（见 `docs/可观测性方案.md`）：
+ * 分层（见 `docs/06-工程与基础设施/可观测性方案.md`）：
  *
  *   调用点（logEvent("x", {...})）
  *     ↓
@@ -41,7 +41,7 @@ export type LoomEvent =
   /** 一次工具调用的结果：产出块 / 回传文字 / 参数写错 / 工具不存在 / 执行异常。 */
   | "tool.call"
   /**
-   * 对话主动检索（docs/对话检索工具方案.md §4.6）：工具名 / 结果文档数 /
+   * 对话主动检索（docs/05-对话与Agent/对话检索工具方案.md §4.6）：工具名 / 结果文档数 /
    * 字符数 / 是否命中预算闸门。只记结构，不记查询词与文档内容。
    */
   | "chat.retrieval"
@@ -56,7 +56,7 @@ export type LoomEvent =
   /** 提示词预取挑中了哪些 kind（客户端，仅开发模式）。 */
   | "prompt.picks"
   /**
-   * 文档语义字段的生成结果（docs/上下文系统设计.md §3.2）：
+   * 文档语义字段的生成结果（docs/03-文档系统与协作/上下文系统设计.md §3.2）：
    * skipped / no_model / ok / invalid_output / stale / error，只记结构与原因。
    */
   | "context.summary"
@@ -71,7 +71,7 @@ export type LoomEvent =
    */
   | "context.inject"
   /**
-   * scene3d 可玩场景（G1，docs/游戏块能力方案.md §四）的会话事件：
+   * scene3d 可玩场景（G1，docs/02-3D与世界块/游戏块能力方案.md §四）的会话事件：
    * started / resumed / paused——回答"游戏是否真的被玩了"（比渲染率
    * 更诚实的指标）。由容器焦点状态迁移驱动，不节流。
    */
@@ -115,7 +115,7 @@ export type LoomEvent =
    */
   | "wiki.import"
   /**
-   * 网页剪藏（docs/外部上下文源方案.md P0）：ok / duplicate / error(reason)。
+   * 网页剪藏（docs/05-对话与Agent/外部上下文源方案.md P0）：ok / duplicate / error(reason)。
    * 只记结构与原因（URL 不进事件），失败路径全靠它留痕。
    */
   | "wiki.clip"
@@ -125,7 +125,7 @@ export type LoomEvent =
    */
   | "wiki.lint"
   /**
-   * Agent 编排（docs/Agent编排方案.md §10，A0）：任务与提案的全生命周期。
+   * Agent 编排（docs/05-对话与Agent/Agent编排方案.md §10，A0）：任务与提案的全生命周期。
    * 只记结构不记正文——goal / 整理内容一概不进事件，靠 taskId 关联库内记录。
    * 签收率 = accepted / (accepted + rejected)，按 kind 分开统计。
    */
@@ -161,7 +161,7 @@ export type LoomEvent =
    */
   | "agent.worker"
   /**
-   * MCP 只读出口（docs/MCP服务端方案.md §7.1）：身份绑定 / 工具调用 / 检索降级。
+   * MCP 只读出口（docs/05-对话与Agent/MCP服务端方案.md §7.1）：身份绑定 / 工具调用 / 检索降级。
    * 只记结构与原因——query 截断记前 40 字符，正文一概不进事件。
    */
   | "mcp.start"
@@ -174,7 +174,7 @@ export type LoomEvent =
   /** REST 上下文端点：ok / empty + 字符数。 */
   | "mcp.context"
   /**
-   * 外部内容入库（docs/外部内容投递入口方案.md §4.4）：REST / 扩展 / 快捷指令 / 邮件
+   * 外部内容入库（docs/05-对话与Agent/外部内容投递入口方案.md §4.4）：REST / 扩展 / 快捷指令 / 邮件
    * 共用一条审计——source（api/clip/shortcut/extension/email）+ outcome + docId + chars。
    * 不落正文、不落 URL、不落令牌。
    */

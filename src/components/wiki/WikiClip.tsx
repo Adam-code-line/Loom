@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 /**
- * 「剪藏」入口 + 弹窗（docs/外部上下文源方案.md P0）。
+ * 「剪藏」入口 + 弹窗（docs/05-对话与Agent/外部上下文源方案.md P0）。
  *
  * 动线：/docs 页头「剪藏」→ 输 URL → 服务端抓取提取 → Inbox 草稿 →
  * 直达草稿阅读页。重复剪藏同一 URL 返回既有文档（幂等），toast 说明。

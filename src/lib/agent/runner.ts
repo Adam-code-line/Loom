@@ -24,7 +24,7 @@ import {
 } from "./types";
 
 /**
- * Agent 任务循环（docs/Agent编排方案.md §5.3，A0）。
+ * Agent 任务循环（docs/05-对话与Agent/Agent编排方案.md §5.3，A0）。
  *
  * 流程：预计算（确定性、不花 token）→ Provider 工具循环（预算参数化）
  * → 强制 finish_task 收尾 → 落库终态 + 事件。

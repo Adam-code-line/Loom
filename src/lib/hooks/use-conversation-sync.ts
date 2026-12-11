@@ -62,7 +62,7 @@ export function useConversationSync(options: {
    * **立刻重跑**——那时第一次保存的 POST messages 还在途中、savedSignature
    * 也还没写上，于是第二个请求带着同一批 message id 并发发出；服务端两边都
    * 查不到这条消息、都走 create，后到的撞主键（P2002），表现就是"新对话
-   * 保存失败、侧边栏里也看不到它"。详见 `docs/技术难点与踩坑记录.md` §9.6。
+   * 保存失败、侧边栏里也看不到它"。详见 `docs/06-工程与基础设施/技术难点与踩坑记录.md` §9.6。
    */
   const idRef = useRef<string | null>(conversationId);
   const [title, setTitle] = useState<string | null>(null);

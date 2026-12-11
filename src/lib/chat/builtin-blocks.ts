@@ -157,7 +157,7 @@ export function registerBuiltinBlocks(): void {
     description: "自绘示意图：流程、结构、关系图。ops 支持 rect / circle / line / text / arrow。",
     category: "layout",
     schema: CanvasPayloadSchema as unknown as ZodTypeAny,
-    // 可编辑面（docs/块编辑方案.md §3）：ops 数组走自定义编辑器——图元列表
+    // 可编辑面（docs/01-渲染与块管线/块编辑方案.md §3）：ops 数组走自定义编辑器——图元列表
     // （类型 + 摘要）点选展开正交字段，与画布点选双向联动（P2）；自动表单
     // 表达不了这种跨条目重组，坐标字段按 §7 不出现在表单里。
     edit: CanvasOpListEditor,
@@ -232,7 +232,7 @@ export function registerBuiltinBlocks(): void {
 
   // 6. component：白名单 React 组件，按 blockKind 二次查 Registry。
   //
-  // 编辑（docs/块编辑方案.md §3 委托编辑）：自己的两个协议字段都不以原始
+  // 编辑（docs/01-渲染与块管线/块编辑方案.md §3 委托编辑）：自己的两个协议字段都不以原始
   // 形态给用户改——blockKind 只读（改了等于换组件），props 委托给目标块的
   // editSchema 渲染；保存闸门经 editValidate 用目标块全量 schema 校验 props
   //（产出 schema 的 props 是 z.record(z.any())，拦不住写坏内层的值）。
@@ -266,7 +266,7 @@ export function registerBuiltinBlocks(): void {
   };
   registerBlock(componentSpec);
 
-  // 5. artifact 已退役（docs/UI优化与旧功能淘汰方案.md §2）：
+  // 5. artifact 已退役（docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md §2）：
   //    「整页提案 → 收进工件」整条线拆除，页面积木只剩 component 一种调用方式。
 
   // 8. scene3d：声明式三维场景（three 在 Scene3dBlock 内部走 dynamic 边界，
@@ -281,7 +281,7 @@ export function registerBuiltinBlocks(): void {
       "可旋转缩放的 3D 场景：需要展示立体结构、几何关系、空间布局、分子或机械结构时用它。objects 用有限几何体原语（box/sphere/cylinder/cone/torus/knot/plane）加位置、颜色、动画组合声明；大量同质方块组成的宏观结构（建筑、像素图、晶格）用 voxelStructures 的分层字符画表达。用户想要**可玩的小游戏**（走动、操控角色、闯关）时在 payload 里给 controls（输入/相机/速度）+ player（角色声明），objects 里 solid:true 的几何体是玩家碰不到的障碍。用户要**多个房间互相连通**（推开这扇门走到另一间房）时，一个块只画一间房，用 world + room + doors 把多个块连成一个世界——不要在一个块里画两间房。不要写代码或引用外部模型。",
     category: "layout",
     schema: Scene3dPayloadSchema as unknown as ZodTypeAny,
-    // 可编辑面（docs/块编辑方案.md §3）：只暴露正交字段——对象的名字/颜色/
+    // 可编辑面（docs/01-渲染与块管线/块编辑方案.md §3）：只暴露正交字段——对象的名字/颜色/
     // 缩放/透明度/线框 + 场景说明。position/rotation/params/animation/
     // controls/map/doors 全不进表单：几何与引擎参数是耦合的，走追问。
     // 用 pick 从产出 schema 挑字段——编辑面永远不与产出面漂移。
@@ -389,7 +389,7 @@ export function registerBuiltinBlocks(): void {
   };
   registerBlock(degradedSpec);
 
-  // 11. whiteboard：自由绘图白板（docs/画板方案.md）。
+  // 11. whiteboard：自由绘图白板（docs/02-3D与世界块/画板方案.md）。
   //     category 标 layout（方案 §4.1）：画板块可随回答存进文档；
   //     专用围栏清单（block-catalog 的 DEDICATED_FENCE_KINDS）已收录，
   //     不会错教成 component 写法。

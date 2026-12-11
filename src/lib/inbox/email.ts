@@ -7,7 +7,7 @@ import { htmlToMarkdown } from "@/lib/wiki/markdown";
 import { titleFromContent } from "./text";
 
 /**
- * 邮件 → Inbox 的纯函数（docs/外部内容投递入口方案.md §七）。
+ * 邮件 → Inbox 的纯函数（docs/05-对话与Agent/外部内容投递入口方案.md §七）。
  *
  * 与 IMAP / 数据库完全解耦：worker 负责连接与落库，这里只做
  * 幂等键、自动回复判定、正文选择、远程图片中和与截断。

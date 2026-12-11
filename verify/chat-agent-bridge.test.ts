@@ -1,5 +1,5 @@
 /**
- * 对话 → Agent 状态回流契约（docs/对话与Agent边界收敛方案.md B1）。
+ * 对话 → Agent 状态回流契约（docs/05-对话与Agent/对话与Agent边界收敛方案.md B1）。
  *
  * 只测纯函数与提示词，不拉数据库、不调模型：
  *   - dispatch_task 的 meta → 状态帧 → 消息任务引用的翻译；

@@ -20,7 +20,7 @@ export interface BlockSpec<P = unknown> {
   schema: ZodTypeAny;
 
   /**
-   * 可编辑面（docs/块编辑方案.md §3，P1）：一个比 `schema` **更窄**的 Zod
+   * 可编辑面（docs/01-渲染与块管线/块编辑方案.md §3，P1）：一个比 `schema` **更窄**的 Zod
    * schema，只声明"允许用户就地改的字段"。编辑面板用它生成表单，未声明
    * 则回退全量 schema。
    *
@@ -34,7 +34,7 @@ export interface BlockSpec<P = unknown> {
   editSchema?: ZodTypeAny;
 
   /**
-   * 自定义编辑器（docs/块编辑方案.md §3）：完全接管编辑面板的表单区，
+   * 自定义编辑器（docs/01-渲染与块管线/块编辑方案.md §3）：完全接管编辑面板的表单区，
    * 供自动表单表达不了的重组形态用（canvas 的文字标注散在 ops 数组里，
    * 聚合成"标注列表"比逐条 JSON 好编辑得多；component 的委托编辑）。
    *
@@ -45,7 +45,7 @@ export interface BlockSpec<P = unknown> {
   edit?: ComponentType<CustomBlockEditorProps>;
 
   /**
-   * 自定义编辑器的**追加校验**（保存闸门，docs/块编辑方案.md §4）。
+   * 自定义编辑器的**追加校验**（保存闸门，docs/01-渲染与块管线/块编辑方案.md §4）。
    *
    * 为什么 schema 校验不够：component 的 props 在产出 schema 里是
    * `z.record(z.any())`——任何内层值都能过；但写回去的 props 在下一轮解析时
@@ -57,7 +57,7 @@ export interface BlockSpec<P = unknown> {
   editValidate?: (draft: Record<string, unknown>) => Record<string, string> | null;
 
   /**
-   * 编辑面板底部的追问引导（docs/块编辑方案.md §8-3）：可编辑面收窄后，
+   * 编辑面板底部的追问引导（docs/01-渲染与块管线/块编辑方案.md §8-3）：可编辑面收窄后，
    * 告诉用户"结构性的修改去哪"。按块类型写不同的示例话术。
    */
   editHint?: string;

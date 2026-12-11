@@ -140,7 +140,7 @@ function useScrollbarInset(anchorRef: RefObject<HTMLElement | null>) {
  * 没有富文本编辑器：内容就是 markdown，块只是它的视图。这条边界守住，
  * "导出成 md"和"模型读写"才不需要第二套适配（方案 §4.1）。
  *
- * ## 撤销/重做（编辑器升级方案 P0，docs/文档编辑器升级方案.md §5）
+ * ## 撤销/重做（编辑器升级方案 P0，docs/03-文档系统与协作/文档编辑器升级方案.md §5）
  *
  * 所有**结构操作**（删块/插块/移块/面板保存/进入源码）都先经 `commit()`：
  * 操作前的 content 快照进 `DocHistory` 栈，Cmd+Z 走栈恢复再走既有防抖保存。

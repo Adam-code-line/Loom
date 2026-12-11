@@ -1,5 +1,5 @@
 /**
- * 分层知识图谱回归（docs/主题视图与分层知识图谱方案.md §五）。
+ * 分层知识图谱回归（docs/04-知识区与Wiki/主题视图与分层知识图谱方案.md §五）。
  *
  *   npx vitest run verify/wiki-topic-graph.test.ts
  *

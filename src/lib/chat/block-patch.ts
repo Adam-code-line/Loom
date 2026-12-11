@@ -103,7 +103,7 @@ export function editableProps(block: ParsedBlock): Record<string, unknown> | nul
       return rest;
     }
     case "component": {
-      // 委托编辑（docs/块编辑方案.md §3）：编辑面板的表单字段来自 component 的
+      // 委托编辑（docs/01-渲染与块管线/块编辑方案.md §3）：编辑面板的表单字段来自 component 的
       // 内容层 schema（blockKind + props 两个 key），所以这里必须返回**外层结构**
       // ——此前返回内层 payload，面板按外层 key 取值全落空，表现为
       // "Block Kind 空、Props 显示 null"（值其实一直都在，是取错了层）。

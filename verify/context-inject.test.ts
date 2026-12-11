@@ -1,5 +1,5 @@
 /**
- * P2 上下文注入自检（docs/上下文系统设计.md §5.1/§5.3）：纯逻辑，不需要 API Key。
+ * P2 上下文注入自检（docs/03-文档系统与协作/上下文系统设计.md §5.1/§5.3）：纯逻辑，不需要 API Key。
  *
  *   npx vitest run verify/context-inject.test.ts
  *

@@ -27,7 +27,7 @@ import {
  *
  * **"生成一整页"不是主线**（历史包袱：以前整个提示词围着 artifact 写，
  * 于是模型被问什么都想塞一张落地页。工件整页线已退役，见
- * docs/UI优化与旧功能淘汰方案.md §2——提示词里不再有任何"整页提案"一节）。
+ * docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md §2——提示词里不再有任何"整页提案"一节）。
  */
 
 /** 示例生成失败时的兜底（正常走不到：validateBlockExamples 会断言住）。 */
@@ -334,7 +334,7 @@ function wikiIngestSection(): string {
 }
 
 /**
- * 主动检索（docs/对话检索工具方案.md §4.4）。
+ * 主动检索（docs/05-对话与Agent/对话检索工具方案.md §4.4）。
  *
  * 与 wiki_upsert 一样只在有工具的轮次注入：三个检索工具是服务端注册的，
  * 没工具时提了也调不了。这里写清"何时用 / 按什么顺序 / 空结果怎么说"，
@@ -355,7 +355,7 @@ function retrievalSection(): string {
 }
 
 /**
- * 对话与后台任务的分工（docs/对话与Agent边界收敛方案.md D5）。
+ * 对话与后台任务的分工（docs/05-对话与Agent/对话与Agent边界收敛方案.md D5）。
  *
  * 没有这一节时，模型只从工具 description 里知道 dispatch_task 存在：
  * 要么不知道能派任务，要么把批量整理硬塞进对话。这里把三档讲清楚——
@@ -422,7 +422,7 @@ ${describeComponentBlocks(componentDetail)}`;
     USAGE_RULES,
   ];
 
-  // 主动检索（docs/对话检索工具方案.md §4.4）：与 wiki_upsert 同口径，
+  // 主动检索（docs/05-对话与Agent/对话检索工具方案.md §4.4）：与 wiki_upsert 同口径，
   // 只在有工具的轮次注入。
   if (toolsAvailable) {
     parts.push(retrievalSection());

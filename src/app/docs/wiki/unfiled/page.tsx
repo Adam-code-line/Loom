@@ -29,7 +29,7 @@ import {
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 
 /**
- * 待整理 /docs/wiki/unfiled（docs/知识库左栏与搜索优化方案.md §四 P1）。
+ * 待整理 /docs/wiki/unfiled（docs/04-知识区与Wiki/知识库左栏与搜索优化方案.md §四 P1）。
  *
  * 「未归档」= 还没有被任何主题页覆盖的正文文档（强/弱归属都不命中）。
  * 之前左栏这一项只指向首页折叠条，看起来像"跳回首页、什么也没发生"。

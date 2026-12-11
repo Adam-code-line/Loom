@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/session";
 import { CLIP_FAILURE_MESSAGES, clipWebPage } from "@/lib/wiki/clip";
 
 /**
- * POST /api/wiki/clip —— 网页剪藏（docs/外部上下文源方案.md P0）。
+ * POST /api/wiki/clip —— 网页剪藏（docs/05-对话与Agent/外部上下文源方案.md P0）。
  *
  * 收一个 URL，服务端抓取 → 正文提取 → Inbox 草稿（带出处）。
  * 幂等：同 URL 重复剪藏返回既有文档（duplicated=true，200），不产生副本。

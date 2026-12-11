@@ -17,7 +17,7 @@ import { z, type ZodTypeAny } from "zod";
  *
  * 不支持的类型会退化为"仅展示 JSON"，而不是抛错——保证任何第三方 schema 都能打开检视器。
  *
- * zod 4 升级（docs/上线前准备方案.md §7.1）：不再走 `_def.typeName` 私有
+ * zod 4 升级（docs/06-工程与基础设施/上线前准备方案.md §7.1）：不再走 `_def.typeName` 私有
  * 内部（zod 4 已移除），改用公共判别字段 `schema.def.type`；description
  * 走 `.description` getter；number 的 min/max/step 从 `z.toJSONSchema`
  * 的输出里提取（zod 4 把检查挪进了内部 registry，JSON Schema 是官方出口）。

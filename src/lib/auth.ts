@@ -1,5 +1,5 @@
 /**
- * Better Auth 服务端实例（docs/上线前准备方案.md §1.1）。
+ * Better Auth 服务端实例（docs/06-工程与基础设施/上线前准备方案.md §1.1）。
  *
  * 选型记录：better-auth（而不是 Auth.js v5）——DX 更好、Prisma adapter 现成、
  * 插件内置魔法链接；不引 Clerk/Supabase 这类 SaaS（用户数据不出自己的库）。

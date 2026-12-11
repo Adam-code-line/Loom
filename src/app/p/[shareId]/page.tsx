@@ -13,7 +13,7 @@ import { SharedDoc } from "@/components/share/SharedDoc";
  * 只读、无需登录、服务端渲染。内容来自发布时冻结的 DocSnapshot，因此作者之后
  * 继续编辑文档不会影响这里。
  *
- * 工件整页线退役后（docs/UI优化与旧功能淘汰方案.md §2）这里只剩文档一种来源；
+ * 工件整页线退役后（docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md §2）这里只剩文档一种来源；
  * 旧工件链接对应的 Snapshot 已随退役脚本迁移成文档（或随删除失效）。
  *
  * 渲染策略：`dynamic = "force-dynamic"` 而不是静态生成——浏览量要实时累加。

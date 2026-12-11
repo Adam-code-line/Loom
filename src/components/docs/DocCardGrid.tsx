@@ -8,7 +8,7 @@ import { groupDocsByDay } from "@/lib/documents/group-days";
 import type { DocSummary } from "@/lib/documents/types";
 
 /**
- * 文档列表的两种版式（docs/知识视图布局优化方案.md §3.2/§4.6）。
+ * 文档列表的两种版式（docs/04-知识区与Wiki/知识视图布局优化方案.md §3.2/§4.6）。
  *
  * 网格：按天分组、`auto-fill minmax(250px,1fr)` 铺开，卡片 2 行标题 + 1 行摘要；
  * 列表：同样按天分组，组标题 sticky，行样式复用 `DocList`。

@@ -7,7 +7,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { PROPOSAL_KIND_LABELS, type ProposalKind } from "@/lib/agent/types";
 
 /**
- * 文档页的「待签收提案」条（docs/Agent编排方案.md §M6.3）。
+ * 文档页的「待签收提案」条（docs/05-对话与Agent/Agent编排方案.md §M6.3）。
  *
  * 任务台是签收的兜底入口；但修提案的目标文档就在这里——在文档页就地
  * 看见"AI 想改这篇哪里"比跳去任务台更符合"关联由产品建立"。

@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 /**
- * 文档可见性谓词（docs/团队协作方案.md §四，P0 的核心）。
+ * 文档可见性谓词（docs/03-文档系统与协作/团队协作方案.md §四，P0 的核心）。
  *
  * 一条谓词管住所有读路径：`ownerId = 我 OR 存在 role 达标的 DocumentShare
  * （授给我本人 OR 授给我所在的某个团队）`。语义要点：

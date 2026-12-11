@@ -1,5 +1,5 @@
 /**
- * 上线准备 P1 的守卫测试（docs/上线前准备方案.md §1.3 / §2.2）。
+ * 上线准备 P1 的守卫测试（docs/06-工程与基础设施/上线前准备方案.md §1.3 / §2.2）。
  *
  *   npx vitest run verify/auth-guard.test.ts
  *
@@ -48,7 +48,7 @@ const PUBLIC_API = new Set([
   // 路由内部 requireMcpToken 现查令牌哈希 + 作用域，越权 401/403。
   "src/app/api/mcp/route.ts",
   "src/app/api/external/context/route.ts",
-  // 外部内容投递入口（docs/外部内容投递入口方案.md §4）：同样 Bearer + inbox-write。
+  // 外部内容投递入口（docs/05-对话与Agent/外部内容投递入口方案.md §4）：同样 Bearer + inbox-write。
   "src/app/api/external/inbox/route.ts",
   "src/app/api/external/clip/route.ts",
 ]);

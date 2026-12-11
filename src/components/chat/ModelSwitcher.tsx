@@ -30,7 +30,7 @@ export function ModelSwitcher({
   /**
    * 目录到达时通知父组件。ChatPanel 需要它来查"当前模型能不能调工具"——
    * 那个字段（ModelInfo.supportsTools）只有服务端知道，而系统提示词是在客户端生成的
-   * （见 docs/组件签名获取策略.md §6.4）。
+   * （见 docs/01-渲染与块管线/组件签名获取策略.md §6.4）。
    */
   onCatalog?: (catalog: ModelCatalog) => void;
   /** 本会话累计 token（来自流式收尾帧的累加）。null / 未传时面板里不显示用量区。 */

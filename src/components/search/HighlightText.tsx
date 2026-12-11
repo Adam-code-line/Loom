@@ -1,7 +1,7 @@
 import { uniqueTokens } from "@/lib/search/tokenize";
 
 /**
- * 关键词高亮（docs/知识库左栏与搜索优化方案.md §四 P3）。
+ * 关键词高亮（docs/04-知识区与Wiki/知识库左栏与搜索优化方案.md §四 P3）。
  *
  * 只做 React 文本切分：命中词渲染 `<mark>`，其余原样输出，
  * 由 React 正常转义，不使用 `dangerouslySetInnerHTML`。

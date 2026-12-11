@@ -1,5 +1,5 @@
 /**
- * 团队协作 P0 的守卫（docs/团队协作方案.md §四/§九）。
+ * 团队协作 P0 的守卫（docs/03-文档系统与协作/团队协作方案.md §四/§九）。
  *
  *   npx vitest run verify/team-collab.test.ts
  *

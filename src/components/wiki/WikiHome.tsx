@@ -33,7 +33,7 @@ import type { KnowledgeBadges } from "@/lib/wiki/load";
 import type { TopicCard, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
 
 /**
- * Wiki 首页主体（docs/Wiki主界面重构方案.md §6）。
+ * Wiki 首页主体（docs/04-知识区与Wiki/Wiki主界面重构方案.md §6）。
  *
  * 空间选择器 + 常驻左栏 + 中栏门户（精选主题 / 分类门户 / 最近更新）
  * + 右栏（概况 / 更新流 / 待处理 / 维护）。

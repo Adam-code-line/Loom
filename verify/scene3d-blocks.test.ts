@@ -261,7 +261,7 @@ check(
   /[a-z0-9]+/.test(searchText) && searchText.includes("sphere"),
 );
 
-// ── 7. 体素结构（docs/scene3d体素结构扩展方案.md P1 验收）────────────
+// ── 7. 体素结构（docs/02-3D与世界块/scene3d体素结构扩展方案.md P1 验收）────────────
 // 测试基准：两层小塔（与 README 文档示例同款形状，数字都是手算的）
 const tower = {
   name: "瞭望塔",
@@ -365,7 +365,7 @@ check(
 // 检索：新 example 里体素部件的中文名进索引
 check("searchText 含体素部件名（台基，来自 example 的 names）", searchText.includes("台基"));
 
-// ── 8. 合并网格：面剔除 + voxel AO（P2，docs/scene3d体素结构扩展方案.md §2.2–2.3）
+// ── 8. 合并网格：面剔除 + voxel AO（P2，docs/02-3D与世界块/scene3d体素结构扩展方案.md §2.2–2.3）
 const geos = buildVoxelGeometries(tower);
 check("按图例字符分成 s / w 两组", geos.size === 2);
 check(
@@ -440,7 +440,7 @@ check("法线数据存在 ±x/±y/±z 六向", (() => {
   return [-1, 0, 1].every((n) => set.has(n));
 })());
 
-// ── 9. 游戏块 G1（docs/游戏块能力方案.md §2）：schema + 无头引擎 ──
+// ── 9. 游戏块 G1（docs/02-3D与世界块/游戏块能力方案.md §2）：schema + 无头引擎 ──
 // 引擎是确定性的：全部断言都是"固定输入序列 → 手算终态"，不依赖 WebGL。
 
 /* ---- 9.1 controls / player schema ---- */

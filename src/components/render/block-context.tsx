@@ -31,7 +31,7 @@ export interface BlockContextValue {
    * 仍在用户手里（可以改字、可以取消，也不会误触打断正在进行的生成）。
    *
    * `images`：随草稿附带的图片（画板「发给 AI」把画布快照 PNG 走这里，
-   * docs/画板方案.md §4.2）。图片同样进草稿等确认，用户可以撤掉再发。
+   * docs/02-3D与世界块/画板方案.md §4.2）。图片同样进草稿等确认，用户可以撤掉再发。
    */
   ask: (prompt: string, images?: MessageImage[]) => void;
 

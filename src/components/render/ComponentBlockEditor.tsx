@@ -6,7 +6,7 @@ import type { CustomBlockEditorProps } from "@/lib/extensions/types";
 import { FieldControl } from "@/components/workspace/FieldControl";
 
 /**
- * component 块的委托编辑器（docs/块编辑方案.md §3）。
+ * component 块的委托编辑器（docs/01-渲染与块管线/块编辑方案.md §3）。
  *
  * component 块自己只有两个协议字段：blockKind（指向哪个已注册组件）和
  * props（交给目标渲染器的 payload）。这两个字段**都不该以原始形态给用户改**：

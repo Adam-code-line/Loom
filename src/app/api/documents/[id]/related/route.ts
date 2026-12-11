@@ -6,7 +6,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { findRelatedDocHits } from "@/lib/documents/related";
 
 /**
- * GET /api/documents/[id]/related —— 相关文档（docs/上下文系统设计.md §4.5）。
+ * GET /api/documents/[id]/related —— 相关文档（docs/03-文档系统与协作/上下文系统设计.md §4.5）。
  *
  * 查询时现算、不建边表：目标文档的代表向量（标题+summary）与当前用户全部
  * 文档的代表向量算余弦，取最近 K 篇（排除自身）。

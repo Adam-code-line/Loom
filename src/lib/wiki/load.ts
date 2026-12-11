@@ -207,7 +207,7 @@ export interface KnowledgeBadges {
 }
 
 /**
- * 轻量角标取数（docs/知识库左栏与搜索优化方案.md §四 P2）。
+ * 轻量角标取数（docs/04-知识区与Wiki/知识库左栏与搜索优化方案.md §四 P2）。
  *
  * 只查 2 个 count，不调用完整的 `loadAgentSignals`（后者还会做热点扫描等 6+ 查询）。
  * 所有知识区页面统一用它装配左栏，避免"有的页面有角标、有的没有"。

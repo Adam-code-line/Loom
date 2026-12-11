@@ -3,7 +3,7 @@ import { z, type ZodTypeAny } from "zod";
 /**
  * 把 Zod schema 转成 JSON Schema —— 用来告诉模型"工具的参数长什么样"。
  *
- * zod 4 升级后（docs/上线前准备方案.md §7.1）这层从 128 行手写遍历
+ * zod 4 升级后（docs/06-工程与基础设施/上线前准备方案.md §7.1）这层从 128 行手写遍历
  * 缩成了 `z.toJSONSchema()` 的薄壳。行为约定与旧版一致：
  *
  *   1. 这是**发给第三方 API 的描述**，不是校验依据——真正的校验在服务端

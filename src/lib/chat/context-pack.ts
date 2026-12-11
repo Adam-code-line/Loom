@@ -6,7 +6,7 @@ import { searchDocumentIds } from "@/lib/documents/search";
 import { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
 
 /**
- * 上下文包（Context Pack，docs/上下文系统设计.md §5.1）—— 组包入口（IO 层）。
+ * 上下文包（Context Pack，docs/03-文档系统与协作/上下文系统设计.md §5.1）—— 组包入口（IO 层）。
  *
  * 不把检索结果裸塞 system prompt，而是组装成一个结构化文本节：文档级元数据
  * 先行（标题/类型/标签/摘要——最便宜、信息密度最高），命中片段按相似度补在

@@ -1,5 +1,5 @@
 /**
- * 邮件入库 D3 的守卫（docs/外部内容投递入口方案.md §七）。
+ * 邮件入库 D3 的守卫（docs/05-对话与Agent/外部内容投递入口方案.md §七）。
  *
  *   npx vitest run verify/inbox-mail.test.ts
  *

@@ -3,7 +3,7 @@
  *
  *   npx vitest run verify/world-session.test.ts
  *
- * 覆盖（docs/世界块能力方案.md §九 的批 1 部分）：
+ * 覆盖（docs/02-3D与世界块/世界块能力方案.md §九 的批 1 部分）：
  *   1. 会话层：ensureWorld / travel / 订阅 / 环境隔离 / 旧存档兼容
  *   2. 持久化：localStorage 恢复（模拟刷新）+ LRU 20 世界淘汰最旧
  *   3. 房间注册表：先到者胜 / 卸载退回 / pendingEntry 读后即清

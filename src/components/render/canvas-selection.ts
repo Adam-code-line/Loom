@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * canvas 图元选中总线（docs/块编辑方案.md §3，P2）。
+ * canvas 图元选中总线（docs/01-渲染与块管线/块编辑方案.md §3，P2）。
  *
  * 编辑面板（锚定浮层里）和画布（流内）是兄弟组件，选中状态要**双向同步**：
  * 列表点行 → 画布高亮；画布点图元 → 列表展开该行。把状态提升到 ChatBlock
@@ -12,7 +12,7 @@ import { useSyncExternalStore } from "react";
  *
  * 为什么手写而不是 zustand：状态就一个双键 Map，`useSyncExternalStore`
  * 的 20 行等价物足够，不值得为一个 ephemeral 选中态加依赖。API 形状与
- * zustand 对齐——将来偏好层（`docs/块个性化定制方案.md`）若需要真状态库
+ * zustand 对齐——将来偏好层（`docs/01-渲染与块管线/块个性化定制方案.md`）若需要真状态库
  * （persist / devtools / 跨面板共享），把这里换成 `create()` 即可，
  * 消费方几乎不动。
  */

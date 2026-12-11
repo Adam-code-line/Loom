@@ -80,7 +80,7 @@ function useScene3dUserPalette(): readonly string[] | undefined {
  * scene3d 的真正画布 —— three / R3F / drei 的唯一聚居地。
  *
  * 本文件只允许被 `Scene3dBlock.tsx` 经 `next/dynamic` 加载（加载硬规矩，见
- * `docs/Three.js三维能力方案.md` §1.2）：three 进独立 chunk，块不出现就不下载。
+ * `docs/02-3D与世界块/Three.js三维能力方案.md` §1.2）：three 进独立 chunk，块不出现就不下载。
  *
  * 交互从 BlockContext 探测，不假设自己在对话流里：
  *   - 对话页（canAsk=true）→ 点击对象以用户身份追问；
@@ -347,7 +347,7 @@ function ObjectNode({
   );
 }
 
-// === 体素结构渲染（docs/scene3d体素结构扩展方案.md §2，P2 合并网格）══════
+// === 体素结构渲染（docs/02-3D与世界块/scene3d体素结构扩展方案.md §2，P2 合并网格）══════
 
 /**
  * 单个材料分组的合并网格：面剔除 + voxel AO 已在 voxel.ts 烘焙成
@@ -536,7 +536,7 @@ function autoFitFrame(
   return { position, target };
 }
 
-// === 可玩场景（G1 游戏块，docs/游戏块能力方案.md §2）══════════════════
+// === 可玩场景（G1 游戏块，docs/02-3D与世界块/游戏块能力方案.md §2）══════════════════
 
 /** 键位 → 输入向量：wasd 与 arrows 两套都收（schema 的 move 只是声明意图）。 */
 const KEY_AXIS: Record<string, [number, number]> = {

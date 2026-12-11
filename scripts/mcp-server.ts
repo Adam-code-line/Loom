@@ -1,5 +1,5 @@
 /**
- * MCP 服务端传输壳（docs/MCP服务端方案.md §三）。
+ * MCP 服务端传输壳（docs/05-对话与Agent/MCP服务端方案.md §三）。
  *
  *   pnpm mcp:server        （通常由 MCP 客户端按配置拉起，不手动长跑）
  *

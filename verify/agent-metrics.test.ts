@@ -1,5 +1,5 @@
 /**
- * 来源度量纯函数契约（docs/对话与Agent边界收敛方案.md B4）。
+ * 来源度量纯函数契约（docs/05-对话与Agent/对话与Agent边界收敛方案.md B4）。
  */
 import { summarizeSourceStats } from "../src/lib/agent/metrics";
 

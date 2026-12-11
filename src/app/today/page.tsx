@@ -22,7 +22,7 @@ import { TasksWorkbench } from "./TasksWorkbench";
  *   - `今天`：第一屏回答"现在要处理什么"——待签收提案与值得做的动作；
  *   - `?view=all`：全量任务、模板、待处理、质量与来源度量（原 /tasks）。
  *
- * 今日上下文已迁到 Wiki 首页（docs/主题视图与分层知识图谱方案.md §4.3）：
+ * 今日上下文已迁到 Wiki 首页（docs/04-知识区与Wiki/主题视图与分层知识图谱方案.md §4.3）：
  * 它是"知识库今天的状态"，不是待执行任务；工作台只留一行入口链接。
  */
 export const dynamic = "force-dynamic";

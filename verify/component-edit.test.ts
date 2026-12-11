@@ -1,5 +1,5 @@
 /**
- * component 块委托编辑的回归（docs/块编辑方案.md §3，P1 补充）。
+ * component 块委托编辑的回归（docs/01-渲染与块管线/块编辑方案.md §3，P1 补充）。
  *
  *   npx vitest run verify/component-edit.test.ts
  *

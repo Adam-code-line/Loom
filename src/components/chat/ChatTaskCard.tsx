@@ -7,7 +7,7 @@ import { ArrowRight, CheckCircle2, ListTodo, Loader2, XCircle } from "lucide-rea
 import type { ChatTaskRef } from "@/lib/chat/types";
 
 /**
- * 对话内任务卡（docs/对话与Agent边界收敛方案.md D1）。
+ * 对话内任务卡（docs/05-对话与Agent/对话与Agent边界收敛方案.md D1）。
  *
  * 派发成功后才出现：显示任务类型与目标，给「看进度 / 去签收」两个出口。
  * B2 起从 Message.meta 恢复，并轮询轻量状态接口——只拉状态与提案数，

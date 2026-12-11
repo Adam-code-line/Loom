@@ -1,5 +1,5 @@
 /**
- * Agent worker 独立进程（生产默认形态，docs/Agent编排方案.md §5.2）。
+ * Agent worker 独立进程（生产默认形态，docs/05-对话与Agent/Agent编排方案.md §5.2）。
  *
  *   pnpm agent:worker
  *

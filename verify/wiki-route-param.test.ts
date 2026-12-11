@@ -1,5 +1,5 @@
 /**
- * 动态路由段解码回归（docs/知识库左栏与搜索优化方案.md §四 P0）。
+ * 动态路由段解码回归（docs/04-知识区与Wiki/知识库左栏与搜索优化方案.md §四 P0）。
  *
  *   npx vitest run verify/wiki-route-param.test.ts
  *

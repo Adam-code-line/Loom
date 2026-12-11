@@ -12,7 +12,7 @@ import { useBlockContext } from "./block-context";
 import { WhiteboardCanvas, exportWhiteboardPng } from "./WhiteboardCanvas";
 
 /**
- * 白板块渲染器（docs/画板方案.md §4.1 / §5）。
+ * 白板块渲染器（docs/02-3D与世界块/画板方案.md §4.1 / §5）。
  *
  * 事实源是 payload.elements（Excalidraw 场景 JSON 字符串）：用户画的过程中
  * 防抖 800ms 写回消息原文（ctx.patch → block-patch 只换那段围栏），刷新/切页不丢；

@@ -1,7 +1,7 @@
 import { scanBlockSpans } from "@/lib/chat/blocks-parser";
 
 /**
- * 保存冲突的块级降级（C4，docs/实时协作优化方案.md）。
+ * 保存冲突的块级降级（C4，docs/03-文档系统与协作/实时协作优化方案.md）。
  *
  * 409 时用户只有"全要服务端 / 全要我的"两个粗暴选项，实际冲突往往只是
  * 一两段不同。这里把两份 content 切成可对齐的单元（围栏块 + markdown

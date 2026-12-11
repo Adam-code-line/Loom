@@ -4,7 +4,7 @@
  * 对话消息的附件通道只序列化 `MessageImage`（图片，见 `lib/extensions/types`），
  * 所以文本文件不进 `Message.attachments`，而是在发送那一刻把内容以围栏块
  * 附加到消息正文末尾：不改存储结构、不改 provider 组装，历史会话回看时
- * 文件内容仍然完整可见（对齐 `docs/对话输入栏工具条方案.md` §5.2）。
+ * 文件内容仍然完整可见（对齐 `docs/05-对话与Agent/对话输入栏工具条方案.md` §5.2）。
  *
  * 只收文本类（扩展名白名单 + text/* MIME）；PDF / Office 明确拒绝，不做静默丢弃。
  */

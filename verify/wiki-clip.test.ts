@@ -1,5 +1,5 @@
 /**
- * 网页剪藏 P0 的守卫（docs/外部上下文源方案.md §5.4）。
+ * 网页剪藏 P0 的守卫（docs/05-对话与Agent/外部上下文源方案.md §5.4）。
  *
  *   npx vitest run verify/wiki-clip.test.ts
  *

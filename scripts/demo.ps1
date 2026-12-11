@@ -1,5 +1,5 @@
 ﻿# /**
-#  * Loom 临时演示部署（docs/上线前准备方案.md §八）。
+#  * Loom 临时演示部署（docs/06-工程与基础设施/上线前准备方案.md §八）。
 #  *
 #  * 一条命令把本机跑的 Loom 挂上 Cloudflare 临时隧道，拿到公网链接发给朋友：
 #  *
@@ -74,7 +74,7 @@ if (-not $hasResend) {
   $env:MAGIC_LINK_LOG = "1"
   Write-Host "[demo] 未配置 RESEND_API_KEY → 演示模式：登录链接打到本脚本窗口，" -ForegroundColor Yellow
   Write-Host "       朋友输入邮箱后你把日志里的链接复制给他点开即登录。" -ForegroundColor Yellow
-  Write-Host "       （要正式邮件发信：resend.com 注册 + 验证域名，见 docs/上线前准备方案.md §八）"
+  Write-Host "       （要正式邮件发信：resend.com 注册 + 验证域名，见 docs/06-工程与基础设施/上线前准备方案.md §八）"
 } elseif (-not (($envAll -match "^MAGIC_LINK_FROM=.+").Count)) {
   Write-Host "[demo] 提示：MAGIC_LINK_FROM 未配置，将用默认 onboarding@resend.dev 发信——" -ForegroundColor Yellow
   Write-Host "       该地址只能发给你自己的 Resend 注册邮箱，朋友收不到！请配置已验证域名。" -ForegroundColor Yellow

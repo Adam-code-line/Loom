@@ -4,7 +4,7 @@ import { taskDefinition } from "./definitions";
 import type { TaskKind, TaskScope } from "./types";
 
 /**
- * Agent 任务提示词（docs/Agent编排方案.md §5.3）。
+ * Agent 任务提示词（docs/05-对话与Agent/Agent编排方案.md §5.3）。
  *
  * 共同前言是提示词注入防护的第一层（文档正文是数据不是指令）；
  * 其余三层在工具输出包装（tools.ts 的 <<<DOC>>> 分隔符）与提案制

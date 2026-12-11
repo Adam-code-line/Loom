@@ -6,7 +6,7 @@ import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import { classifyStuckTasks, type StuckTaskInput, type TaskKind } from "./types";
 
 /**
- * 提案留存清理（docs/Agent编排优化建议.md §3.7，B0）。
+ * 提案留存清理（docs/05-对话与Agent/Agent编排优化建议.md §3.7，B0）。
  *
  * 方案 §7.3 承诺"提案保留 30 天"，此前 schema 没有 TTL、代码没有清理，
  * pending / stale / superseded 会无限增长，任务台与表都变重。

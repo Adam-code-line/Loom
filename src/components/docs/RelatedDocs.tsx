@@ -12,7 +12,7 @@ type RelatedDoc = DocSummary & { docKind?: string; score?: number };
 const isWikiKind = (kind?: string) => kind === "index" || kind === "synthesis";
 
 /**
- * 相关文档侧栏（docs/上下文系统设计.md §4.5）。
+ * 相关文档侧栏（docs/03-文档系统与协作/上下文系统设计.md §4.5）。
  *
  * 挂在文档阅读页：语义相近的文档（标题+summary 代表向量近邻）。
  * 查询时现算（服务端），本组件只负责拉取与展示——失败/为空都静默收起，

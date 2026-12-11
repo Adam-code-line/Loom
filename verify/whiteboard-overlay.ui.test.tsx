@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 手动打开画板的**组件级**回归（docs/画板方案.md §4.5）。
+ * 手动打开画板的**组件级**回归（docs/02-3D与世界块/画板方案.md §4.5）。
  *
  * 纯函数照不到的东西全在这条链上：输入栏按钮 → portal 浮层 → 草稿恢复 →
  * 「发给 AI」导出 → 图片进待发送区 → 用户点发送。尤其要锁住两条产品约定：
@@ -199,7 +199,7 @@ test("用户点「发送」才把图带进消息，并清掉待发送区", async
   expect(q('img[alt="附件图 1"]')).toBeNull();
 });
 
-// 布局契约（docs/对话输入栏工具条方案.md §3）：输入区独占整行，工具条在它之后。
+// 布局契约（docs/05-对话与Agent/对话输入栏工具条方案.md §3）：输入区独占整行，工具条在它之后。
 test("工具条位于输入区之后，且附件入口与发送都在工具条里", () => {
   const composer = q('[data-testid="input-composer"]');
   const ta = composer?.querySelector("textarea");

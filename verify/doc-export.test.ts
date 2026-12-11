@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { check } from "./_harness";
 
 /**
- * D7 导出 / 打印（docs/文档功能体验与扩展方案.md）。
+ * D7 导出 / 打印（docs/03-文档系统与协作/文档功能体验与扩展方案.md）。
  *
  * 导出 markdown 的事实来源必须是 content 原文（不做二次序列化）；打印走
  * 浏览器原生，项目层只负责分页、链接展开与暗色代码面转浅。

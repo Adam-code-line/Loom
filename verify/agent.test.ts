@@ -1,5 +1,5 @@
 /**
- * Agent 编排回归（docs/Agent编排方案.md §13，A0–A4）。
+ * Agent 编排回归（docs/05-对话与Agent/Agent编排方案.md §13，A0–A4）。
  *
  * 只测纯函数与提示词契约（verify 不拉数据库、不调模型）：
  * 预算表、scope 解析、租约判定、工具子集隔离、提案负载 schema、标签合并、

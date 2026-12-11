@@ -14,7 +14,7 @@ import {
 import type { DocSemantics } from "@/lib/documents/types";
 
 /**
- * 文档语义面板（docs/上下文系统设计.md §3.2，P0）。
+ * 文档语义面板（docs/03-文档系统与协作/上下文系统设计.md §3.2，P0）。
  *
  * 展示 AI 生成的 summary / aiTags / docKind，三者都可人工改（改了就停止自动覆盖），
  * 还有"重新生成"按钮（清 semanticsHash → 后台立即重跑）。

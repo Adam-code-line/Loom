@@ -6,10 +6,10 @@ import { BRAND_HEX, NEUTRAL_HEX } from "@/lib/theme/tokens";
  * 唯一消费者：`extensions/providers/demo.ts`（服务端）——把它按 token 节奏
  * 流式吐出，作为"离线演示 Provider"的回复；没配 Key 时对话页的演示模式
  * 播的就是它。首页在 P5 已不再本地回放剧本（交互演示换成织机画布，
- * 见 docs/UI优化与旧功能淘汰方案.md §5）。
+ * 见 docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md §5）。
  *
  * 围栏语法必须与 lib/chat/blocks-parser.ts 的正则严格对齐。工件整页线
- * 退役后剧本里不再有 artifact 围栏（docs/UI优化与旧功能淘汰方案.md §2）。
+ * 退役后剧本里不再有 artifact 围栏（docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md §2）。
  *
  * 这个文件必须是纯数据 + 纯函数：客户端 bundle 不应直接 import 它，
  * 不允许牵进任何服务端依赖（registerProvider、db、node API）。

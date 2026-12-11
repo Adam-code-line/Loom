@@ -1,7 +1,7 @@
 import type { Scene3dBlockT, Scene3dDoorT } from "@/lib/chat/blocks-schema";
 
 /**
- * 世界会话层（docs/世界块能力方案.md §三）——批 1 的唯一新基建。
+ * 世界会话层（docs/02-3D与世界块/世界块能力方案.md §三）——批 1 的唯一新基建。
  *
  * scene3d 的房间块是各自独立挂载的 React 组件，"同一个世界"意味着玩家状态
  * （所在房间）必须活到块外面。这里用项目既有的

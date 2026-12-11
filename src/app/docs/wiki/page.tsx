@@ -19,7 +19,7 @@ import { parseWikiQuery, spaceLabel } from "@/lib/wiki/navigation";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 
 /**
- * 知识库首页 /docs/wiki（docs/Wiki主界面重构方案.md）。
+ * 知识库首页 /docs/wiki（docs/04-知识区与Wiki/Wiki主界面重构方案.md）。
  *
  * 文档区的默认首页：空间 Tab 切换内容宇宙，分类门户负责「点大类 → 找主题」，
  * 更新流回答「最近整理了什么」。`/docs` 已 308 重定向到这里，

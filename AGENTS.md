@@ -31,12 +31,12 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 
 **三条理念（判断一个新功能该不该做：先过理念，再看阶段，不跳步）**：
 ① 面向人的展示优先于面向机器的组织；② 上下文的联系可以加强人的联系；
-③ 上下文的关联胜过上下文的切换。权威出处：`docs/智库理念与LLM-Wiki融合.md`
+③ 上下文的关联胜过上下文的切换。权威出处：`docs/00-总览与理念/智库理念与LLM-Wiki融合.md`
 （含 LLM Wiki 与 RAG 的互补架构、已拍板决策、落地路径 §七）。
 
 六阶段路线：一、富渲染对话 ✅ → 二、文档载体 ✅ → 三、自托管底座 🔶（登录/隔离/演示已落地）→
 四、上下文语义 ✅（P0–P2 + 智库 P0–P3）→ 五、团队协作 🔶（P0 共享 ACL + P1 评论/活动流）→
-六、Agent 编排 🔶（A0–A4 已实施 2026-12-03：任务模型 + worker + 收件箱整理 + 任务台 + 文档体检与编辑提案签收 + 每日简报与调度 + 主题页编译；方案见 `docs/Agent编排方案.md`）。
+六、Agent 编排 🔶（A0–A4 已实施 2026-12-03：任务模型 + worker + 收件箱整理 + 任务台 + 文档体检与编辑提案签收 + 每日简报与调度 + 主题页编译；方案见 `docs/05-对话与Agent/Agent编排方案.md`）。
 
 最重要的四条规矩（违反了会出真故障）：
 
@@ -56,22 +56,22 @@ Loom 要做的是**本地自托管的个人/团队智库**（Next.js 15）——
 | --- | --- | --- |
 | 框架 | Next.js 15（App Router + Turbopack dev） | React 19 |
 | 语言 | TypeScript 6.0，`strict: true`（TS6 起默认） | 路径别名 `@/* → src/*`、`~/* → 项目根`；`noUncheckedSideEffectImports` 默认开，普通 `*.css` 的声明在 `src/global.d.ts`（Next 只声明了 `*.module.css`） |
-| 样式 | Tailwind 3.4 + CSS 变量 + `tailwindcss-animate` | shadcn 风格（`components.json`）；交互原语 = Radix（对话框/菜单/浮层/select）+ sonner 轻提示 + **cmdk 命令面板（⌘K）**，统一包装在 `components/ui/*`，样式只吃 tokens（方案 `docs/UI优化与旧功能淘汰方案.md`） |
+| 样式 | Tailwind 3.4 + CSS 变量 + `tailwindcss-animate` | shadcn 风格（`components.json`）；交互原语 = Radix（对话框/菜单/浮层/select）+ sonner 轻提示 + **cmdk 命令面板（⌘K）**，统一包装在 `components/ui/*`，样式只吃 tokens（方案 `docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md`） |
 | 图标 | lucide-react | |
-| 校验 | Zod 4（4.6） | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生。JSON Schema 出口用原生 `z.toJSONSchema()`（128 行手写包装器已随 2026-11-08 升级删除，见 `docs/上线前准备方案.md` §7.1）。**写 schema 必须用 zod 4 语法**：`z.record` 双参必填、表单派生走 `def.type` / `def.entries` / `z.toJSONSchema` 等公共 API，禁止 `_def.typeName` 这类 zod 3 私有内部 |
+| 校验 | Zod 4（4.6） | **块的 schema 是单一事实来源**：校验 + 编辑表单 + 提示词示例都从它派生。JSON Schema 出口用原生 `z.toJSONSchema()`（128 行手写包装器已随 2026-11-08 升级删除，见 `docs/06-工程与基础设施/上线前准备方案.md` §7.1）。**写 schema 必须用 zod 4 语法**：`z.record` 双参必填、表单派生走 `def.type` / `def.entries` / `z.toJSONSchema` 等公共 API，禁止 `_def.typeName` 这类 zod 3 私有内部 |
 | LLM | 自研 Provider 层：OpenAI-compatible REST 适配，覆盖任意网关 | Vercel AI SDK 3 与 `@ai-sdk/*` 是脚手架遗留的 0-import 死依赖，已于 2026-11-08 移除（同 §7.1），不要在代码里重新引入 |
-| Embedding | **Ollama 自托管**（OpenAI-兼容 `/v1/embeddings` 端点，自写 fetch，**不引 SDK**） | 本地配 `nomic-embed-text` / `bge-m3`；配置 `CUSTOM_OPENAI_EMBEDDING_URL/MODEL/DIM`（云端 OpenAI 兼容网关同样可用）。**DIM 必须部署期定死**（换模型 = 全量重算，有幂等回填脚本）；向量主路 pgvector HNSW、降级进程内余弦。见 `docs/上下文系统实现记录.md` §3 |
+| Embedding | **Ollama 自托管**（OpenAI-兼容 `/v1/embeddings` 端点，自写 fetch，**不引 SDK**） | 本地配 `nomic-embed-text` / `bge-m3`；配置 `CUSTOM_OPENAI_EMBEDDING_URL/MODEL/DIM`（云端 OpenAI 兼容网关同样可用）。**DIM 必须部署期定死**（换模型 = 全量重算，有幂等回填脚本）；向量主路 pgvector HNSW、降级进程内余弦。见 `docs/03-文档系统与协作/上下文系统实现记录.md` §3 |
 | 数据 | Prisma 5 + PostgreSQL 18 + pgvector（Docker 容器 `loom-db`，`docker-compose.yml`） | 26 张表（含 `User` / `Session` / `Account` / `Verification` 登录态、`Document` 系、共享/评论/活动流、`DocumentChunk` / `DocumentLink` 派生表、`AgentTask` / `AgentProposal`）。`DATABASE_URL` 在 `.env`（见 §8.5），指向 `localhost:5433`（避开 Windows 服务版 PG 的 5432）；缺省兜底 `localhost:5432/loom`（不含密码） |
 | 运行时 | Node ≥ 20 | 扩展注册在 `instrumentation.ts` 启动时预加载 |
 | 客户端缓存 | TanStack Query 5.105 + `idb-keyval` | 对话取数 / 缓存 / IndexedDB 持久化。**所有 `@tanstack/*` 必须同版本**（peer 会卡），见 §5.5 |
-| 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
+| 客户端全局状态 | **zustand 5.1**（2026-11-18 引入，服务块个性化定制/偏好层） | **三条规矩**（`docs/01-渲染与块管线/块个性化定制方案.md` §12.4）：① 服务端数据不进 zustand——偏好表是 source of truth，读取走 Query，zustand 只放渲染合并需要的已解析快照；② SSR hydration：`persist` 配 `skipHydration`，首帧防闪烁沿用明暗模式的 next-themes 内联脚本先例；③ 旧手写单例不强制迁移，渐进替换。selector 订阅是"几十个块各订各的偏好"场景的正解 |
 | 服务端日志 | pino 10（+ `pino-pretty` 仅开发） | 只在 `observability-pino.ts` 里 import，客户端 bundle 里没有它。细节见 §5.9 |
 | 回归测试 | Vitest 5 | `verify/**/*.test.ts(x)`（1787 条断言；`pnpm verify` 默认 1574 条、不含 3D 的 213 条，`pnpm verify:all` 全量，本机全量约 4 分钟）。断言入口是 `verify/_harness.ts` 的 `check()`，**一条 `check` = 一条 test**；不参与 Next 构建，配置在 `vitest.config.ts`（全量）与 `vitest.fast.config.ts`（默认）。`.tsx` 是组件级回归，跑在 **jsdom** 里（唯一为此新增的 devDependency，见 §3） |
 
 **没有**的东西：没有组件库依赖（shadcn 风格手写）、没有 CI 与 git hooks（所以 `pnpm verify` 要自己记得跑）。
 全局状态分层：服务端数据走 Query，客户端全局状态用 zustand（规矩见上表），局部 UI 状态照旧 useState。
 
-> 2026-10-30 已从 SQLite 迁到本机 PostgreSQL（记录见 `docs/对话缓存方案.md` §12）。
+> 2026-10-30 已从 SQLite 迁到本机 PostgreSQL（记录见 `docs/05-对话与Agent/对话缓存方案.md` §12）。
 > 原 `data/app.db` 已停用，保留作备份。业务代码一行没改。
 
 ---
@@ -110,7 +110,7 @@ pnpm verify                  # 跑全部回归（Vitest，约 16s，1644 条断�
 pnpm verify -- blocks        # 只跑名字里含 blocks 的文件
 pnpm verify:watch            # watch 模式
 
-# ---- Agent worker（阶段六，docs/Agent编排方案.md）----
+# ---- Agent worker（阶段六，docs/05-对话与Agent/Agent编排方案.md）----
 pnpm agent:worker            # worker 独立进程（生产形态；dev 默认内嵌，LOOM_AGENT_INLINE=0 关）
 pnpm agent:smoke [--wait]    # 冒烟：建一条 custom 任务，--wait 等终态（需 worker 在跑）
 pnpm agent:a1                # A1 端到端验收：种子 10 草稿 → 整理 → 签收 → 验证 → 清理（自带执行，不依赖 worker）
@@ -120,11 +120,11 @@ pnpm agent:a4                # A4 端到端验收：3 篇同标签 → 主题页
 # 定时调度默认关：LOOM_AGENT_AUTO=1 才启用；LOOM_BRIEF_AT（默认 08:00）/
 # LOOM_LINT_AT（默认 09:00，周一）调时刻
 
-# ---- MCP 只读出口（docs/MCP服务端方案.md）----
+# ---- MCP 只读出口（docs/05-对话与Agent/MCP服务端方案.md）----
 pnpm mcp:server            # MCP stdio 服务（通常由客户端拉起；LOOM_MCP_USER=邮箱 绑身份，缺失拒绝启动）
 pnpm mcp:smoke             # 端到端冒烟：握手 → 三件套 → 拒绝路径 → stdout 纯净（需 loom-db，不需 Web）
 
-# ---- 外部内容投递（docs/外部内容投递入口方案.md）----
+# ---- 外部内容投递（docs/05-对话与Agent/外部内容投递入口方案.md）----
 pnpm ext:build             # 编译浏览器扩展到 extension/dist（Chrome「加载已解压」）
 pnpm ext:typecheck         # 扩展独立类型检查（不混进 Next 的 tsc）
 pnpm inbox:mail            # 邮件 IMAP 轮询 worker（LOOM_INBOX_* 见 .env.local.example）
@@ -152,7 +152,7 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/docs`
     `IntersectionObserver`；
   - 这一层专门锁**纯函数照不到的东西**：注册/卸载时序、`useSyncExternalStore`
     的快照引用、同名块接管、卸载后的 UI 状态。为什么必须有这一层：
-    `docs/世界块能力方案.md` §14.2（前 9 个线上故障里 4 个只有它能抓到）。
+    `docs/02-3D与世界块/世界块能力方案.md` §14.2（前 9 个线上故障里 4 个只有它能抓到）。
 
 `vitest.config.ts` 的 `include` 是 `verify/**/*.test.ts(x)`，跑全量；
 `vitest.fast.config.ts` 在此基础上排除 3D / 世界块 / 画布共 5 个文件——
@@ -175,7 +175,7 @@ Prisma 是懒连接——`pnpm dev` 起成功不代表库通了，打开 `/docs`
 | `extension.test.ts` | 浏览器扩展 D1：MV3 清单与权限最小（无 `<all_urls>`、域名运行时申请）、两个右键动作与端点映射、Bearer 与只投递不读取、构建接线 |
 | `inbox-mail.test.ts` | 邮件入库 D3：自动回复过滤、Message-ID 幂等、text/HTML 正文选择、远程图片占位、截断、worker 标记已读/限次/凭据不落日志、依赖与入口接线 |
 | `blocks-parser-incremental.test.ts` | 流式增量解析：块 id 跨帧稳定、定型块复用同一对象引用 |
-| `block-cache.test.ts` | 块解析缓存：按消息分桶、淘汰最旧而非全清（机制见 `docs/block-cache.md`） |
+| `block-cache.test.ts` | 块解析缓存：按消息分桶、淘汰最旧而非全清（机制见 `docs/01-渲染与块管线/块解析缓存.md`） |
 | `block-patch.test.ts` | 就地编辑回写：只换改动的那一段、未知字段保留、块 id 稳定 |
 | `retire-artifacts.test.ts` | 退役迁移：旧工件快照 → 文档围栏（块回 ```kind JSON、markdown 回原文） |
 | `table-form-blocks.test.ts` | 表格块 / 表单块：解析、编辑、存为文档 |
@@ -249,17 +249,17 @@ src/
 │   ├── extensions/              ★ 扩展机制核心：registry / loader / builtins / types
 │   ├── llm/                     Provider 接口 + SSE 解析 + 各家适配 + 工厂
 │   ├── chat/                    blocks-schema（块协议）/ blocks-parser（增量解析）/ system-prompt（八节，按需拼装）/ block-catalog（页面积木 + 组件两级清单）/ block-examples（示例生成 + 意图规则 + BM25 词法检索） / builtin-tools（emit_*）/ tool-gate（网关不认 tools 的进程内记忆）
-│   ├── agent/                   ★ Agent 任务（阶段六 A0–A4）：types(预算/租约/工具子集) / queue / runner / prompts / tools / clusters(主题页标签聚类·纯函数) / model / worker / scheduler(定时·默认关) / proposals(负载 schema + 建提案) / review(签收：抢占→落库→stale)——任务工具不入全局注册表，见 docs/Agent编排方案.md §十三
-│   ├── mcp/                     ★ MCP 只读工具层（三件套 handler，全复用现有 lib；传输壳在 scripts/mcp-server.ts，见 docs/MCP服务端方案.md）
+│   ├── agent/                   ★ Agent 任务（阶段六 A0–A4）：types(预算/租约/工具子集) / queue / runner / prompts / tools / clusters(主题页标签聚类·纯函数) / model / worker / scheduler(定时·默认关) / proposals(负载 schema + 建提案) / review(签收：抢占→落库→stale)——任务工具不入全局注册表，见 docs/05-对话与Agent/Agent编排方案.md §十三
+│   ├── mcp/                     ★ MCP 只读工具层（三件套 handler，全复用现有 lib；传输壳在 scripts/mcp-server.ts，见 docs/05-对话与Agent/MCP服务端方案.md）
 │   ├── observability.ts         ★ 结构化事件日志门面层（logEvent / logEventOnce / installSink），排查静默失效的唯一抓手
 │   ├── observability-node.ts    服务端：把 AsyncLocalStorage 注册进门面层（turn 上下文）
 │   ├── observability-pino.ts    服务端输出层：pino + redact + 落盘（只在 instrumentation 里 import）
-│   ├── artifacts/serialize.ts   仅退役迁移用（旧工件快照 → 文档围栏），工件线已退役见 docs/UI优化与旧功能淘汰方案.md
+│   ├── artifacts/serialize.ts   仅退役迁移用（旧工件快照 → 文档围栏），工件线已退役见 docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md
 │   ├── documents/               types / compose（消息→文档：标题、带不带提问、Inbox 去重）/ serialize（删·移·插入·骨架）/ folders（树·层深·能否移动）/ search（ts_rank 原生 SQL）/ revisions（快照与保留策略）/ diff（行级 LCS）
 │   ├── search/tokenize.ts       ★ 全项目唯一分词：中文词 + bigram 双份（词典外的词靠 bigram 召回）
 │   ├── schema/inspector-fields  Zod → 编辑表单字段（同时服务对话就地编辑与提示词目录）
 │   ├── theme/tokens.ts          ★ 全项目颜色唯一来源
-│   ├── mascot/                  ★ 鲁姆状态机协议（sprite 素材映射 + 丝线换装 filter / machine 纯函数转移表 + 块感知脉冲映射 / store(zustand,skipHydration，pulse 瞬时态) / bind 聊天事件）；素材在 public/mascot/，方案见 docs/虚拟形象方案.md
+│   ├── mascot/                  ★ 鲁姆状态机协议（sprite 素材映射 + 丝线换装 filter / machine 纯函数转移表 + 块感知脉冲映射 / store(zustand,skipHydration，pulse 瞬时态) / bind 聊天事件）；素材在 public/mascot/，方案见 docs/02-3D与世界块/虚拟形象方案.md
 │   ├── hooks/                   use-chat-stream（SSE 消费）/ use-conversation-sync（消息幂等同步）
 │   └── db.ts / db-mappers.ts    Prisma 单例 / 行↔应用层映射
 ├── extensions/                  ★ 用户扩展点（唯一该放扩展的地方）
@@ -289,8 +289,8 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 `table`（可排序、点行追问）/ `form`（输入回传）/ `component` /
 `scene3d`（声明式 3D 场景，含体素扩展）/ `source`（引用来源）/ `whiteboard`
 （自由绘图白板：AI 递块与输入栏按钮打开的浮层共用 `WhiteboardCanvas` 内核，
-方案见 `docs/画板方案.md`）/ `degraded`（解析失败的内部降级卡，模型不产出）。
-`artifact`（整页提案）已于 2026-12-03 随工件线退役（`docs/UI优化与旧功能淘汰方案.md` §2）。
+方案见 `docs/02-3D与世界块/画板方案.md`）/ `degraded`（解析失败的内部降级卡，模型不产出）。
+`artifact`（整页提案）已于 2026-12-03 随工件线退役（`docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md` §2）。
 
 要点：
 
@@ -329,7 +329,7 @@ AI 在回复里写**围栏**，客户端增量解析成块：
 
 ### 5.4 工件（已退役，仅分享页兼容）
 
-工件整页线于 2026-12-03 退役（`docs/UI优化与旧功能淘汰方案.md` §2）：`/workspace/[id]`、
+工件整页线于 2026-12-03 退役（`docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md` §2）：`/workspace/[id]`、
 `/projects`、「转工件」入口均已删除，`artifact` 块不再注册。存量数据由
 `scripts/retire-artifacts.ts` 一键转成文档；`/p/<shareId>` 仍能渲染**历史工件快照**
 （`components/workspace` + `components/blocks` 白名单因此保留）。
@@ -421,7 +421,7 @@ blocks 缓存之前先剥掉；渲染层 `InlineImage` 给小缩略 + 点击灯�
 
 > 别把"刷新秒开"算到 IndexedDB 头上：那是**服务端预取**做到的（磁盘那份反而更旧，
 > 合并时按 `dataUpdatedAt` 比较，不会覆盖新的）。
-> 完整方案、五步实施记录与侧边栏占位的细节见 `docs/对话缓存方案.md`（§13 / §14）。
+> 完整方案、五步实施记录与侧边栏占位的细节见 `docs/05-对话与Agent/对话缓存方案.md`（§13 / §14）。
 
 ### 5.6 `key` 的范围要收到最小
 
@@ -448,7 +448,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 
 ### 5.8 按需注入（提示词 / 工具）
 
-**一句话：提示词按本轮输入裁剪，工具是全量注入。** 详见 `docs/按需注入-提示词与工具.md`。
+**一句话：提示词按本轮输入裁剪，工具是全量注入。** 详见 `docs/01-渲染与块管线/按需注入-提示词与工具.md`。
 
 三道闸门，越早越硬（L0 没过则 L1/L2 连看都看不到）：
 
@@ -458,7 +458,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 | L1 模型 / 网关能力 | `/api/chat` 每次请求 | `supportsTools === true`；网关不认 `tools` 时去掉工具重试一次（只在启动阶段），**并记住结论**（`lib/chat/tool-gate.ts`，下次不再白撞 400） |
 | L2 本轮输入 | `buildChatSystemPrompt(userText)` | `INTENT_RULES` / `PAGE_INTENT` 关键词 **∪ BM25 词法检索**（`lexicalComponentPicks`）+ 签名上限 6 |
 
-改动时最容易踩的五点（理由与实测数据见 `docs/按需注入-提示词与工具.md`）：
+改动时最容易踩的五点（理由与实测数据见 `docs/01-渲染与块管线/按需注入-提示词与工具.md`）：
 
 1. **第八节（整页提案）只有命中 `PAGE_INTENT` 才注入**——挪回"总是注入"会把模型往
    "答什么都生成一张落地页"上带。
@@ -473,7 +473,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
    至少留 `table` + `chart`）、**component**（命中任一组件就必须给完整围栏示例）。
 
 > `BlockSpec.description` 会被注入提示词，它不是注释：写"什么时候用它"比"它是什么"有用，
-> 它同时是 BM25 的检索字段。组件签名的完整策略见 `docs/组件签名获取策略.md`。
+> 它同时是 BM25 的检索字段。组件签名的完整策略见 `docs/01-渲染与块管线/组件签名获取策略.md`。
 
 ### 5.9 可观测性（静默失效的唯一抓手）
 
@@ -481,7 +481,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 模型就不用那个块、`emit_component` props 写错被自愈掉了。所以所有静默路径都要打事件：
 `src/lib/observability.ts`，一行一条 JSON、前缀 `[loom]`，`grep "[loom]"` 即可读。
 
-**分层、级别、schema、turn 上下文、环境变量全在 `docs/可观测性方案.md`**（P0 + P1 已实施）。
+**分层、级别、schema、turn 上下文、环境变量全在 `docs/06-工程与基础设施/可观测性方案.md`**（P0 + P1 已实施）。
 
 事件清单（语义稳定，改名要连 `verify/observability.test.ts` 一起改）：
 
@@ -515,7 +515,7 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
 ## 6. 主题色与样式约定（重要）
 
 **唯一来源：`src/lib/theme/tokens.ts`。** `mode.ts` 只留三态类型与存储键，
-明暗机制由 next-themes 接管（细节见 `docs/主题色与明暗模式.md`）。
+明暗机制由 next-themes 接管（细节见 `docs/06-工程与基础设施/主题色与明暗模式.md`）。
 不要在任何其它地方写颜色字面量——包括 `globals.css`、组件内联 `style`、SVG 属性。
 
 | 场景 | 用什么 |
@@ -548,12 +548,12 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
    胶囊 `full`。**新代码禁用 `text-[Npx]` 与 `rounded-[…]`**，`theme-tokens.test.ts` 全库扫描把守。
 
 派生关系、Tailwind 落地、首页背景层（`.cosmic-field`）、明暗模式机制的细节见
-`docs/主题色与明暗模式.md`。守着这些的是 `npx vitest run verify/theme-tokens.test.ts`。
+`docs/06-工程与基础设施/主题色与明暗模式.md`。守着这些的是 `npx vitest run verify/theme-tokens.test.ts`。
 
 ### 6.1 布局与信息架构规范（知识视图，重要）
 
 适用于 `/docs`、`/docs/wiki`、`/docs/[id]` 以及所有"列表 + 详情"式知识页面。
-完整线框、组件规范与分批计划见 `docs/知识视图布局优化方案.md`。
+完整线框、组件规范与分批计划见 `docs/04-知识区与Wiki/知识视图布局优化方案.md`。
 
 **四条硬规矩**：
 
@@ -608,12 +608,12 @@ ChatPanel（外壳）   取数；不重挂（queryKey 变了，useQuery 自己�
     `npx vitest run verify/prompt-engineering.test.ts`；不要把"产出整页"写回提示词主线（§5.8）。
     改提示词里的**手写示例**时，顺手加一条断言锁住它——示例是模型照抄的对象，
     写错的示例比没有示例更糟（真实故障：示例把 `doors[].at` 写成 `[0,0,-5]`，
-    模型照抄后整块降级，见 `docs/世界块能力方案.md` §13.13）。
+    模型照抄后整块降级，见 `docs/02-3D与世界块/世界块能力方案.md` §13.13）。
 12. **新增"会静默失败的路径"必须打事件**（§5.9）：解析失败、校验失败、预取没命中都要
     `logEvent`，且只记结构与原因。改完跑 `npx vitest run verify/observability.test.ts`。
 13. **知识视图动版面前先过布局规范（§6.1）**：列表/详情/首页不允许"每个对象占一整行、
     同一信息重复多次、未归档清单吃满首屏"的旧版式。改完按 §6.1 的四条硬规矩与自检清单
-    走一遍；完整线框见 `docs/知识视图布局优化方案.md`。
+    走一遍；完整线框见 `docs/04-知识区与Wiki/知识视图布局优化方案.md`。
 
 ---
 
@@ -624,7 +624,7 @@ barrel（`lib/extensions/index.ts`）曾经还 `export * from "./loader"`，而 
 `import "@/extensions"`；扩展文件再 `import "@/lib/extensions"` 就成环 → `registerPack === undefined`。
 修法：barrel 只导出无副作用的 `types` / `registry`；框架内部用 `@/lib/extensions/loader`，
 扩展作者用 `@/lib/extensions`。`verify/packs.ts` 有三条守卫，改回去会立刻红。
-详见 `docs/故障-扩展入口的循环依赖.md`。
+详见 `docs/01-渲染与块管线/故障-扩展入口的循环依赖.md`。
 
 **8.2 消息同步必须幂等**
 按 id upsert（不是 append）。否则重发 / 刷新 / 快速连发会产出重复消息或丢块索引。
@@ -649,7 +649,7 @@ Prisma CLI 只读 `.env`，不读 `.env.local`（那是 Next 的约定）。放�
 **8.7 客户端缓存不更新 = 编辑看起来丢了**
 保存成功但缓存还是旧数据时，切走再切回会看到**编辑前**的内容；即使后台拉到新数据，
 `ChatPanel` 已挂载完、`useState` 不会再读，**显示不会自动修正**。所以保存后必须
-`setQueryData` 直接写（§5.5）。详见 `docs/对话缓存方案.md` §13.6。
+`setQueryData` 直接写（§5.5）。详见 `docs/05-对话与Agent/对话缓存方案.md` §13.6。
 
 **8.8 `prefetchQuery` 在 5.105.0 已弃用**
 `@tanstack/query-core@5.105.0` 把 `prefetchQuery` / `fetchQuery` 标了 `@deprecated`，替代是
@@ -687,18 +687,18 @@ Prisma CLI 只读 `.env`，不读 `.env.local`（那是 Next 的约定）。放�
 
 ## 9. 当前状态
 
-**长期方向**：智库定位与三条理念见 §1；权威出处 `docs/智库理念与LLM-Wiki融合.md`。
+**长期方向**：智库定位与三条理念见 §1；权威出处 `docs/00-总览与理念/智库理念与LLM-Wiki融合.md`。
 六阶段路线见 README「项目方向」——一（富渲染对话）、二（文档载体）、
 四（上下文语义 P0–P2）已完成，三（自托管底座）登录/隔离/演示部署已落地，
-五（团队协作）**P0 共享 ACL + P1 评论/活动流已实施**（见 `docs/团队协作方案.md`，
+五（团队协作）**P0 共享 ACL + P1 评论/活动流已实施**（见 `docs/03-文档系统与协作/团队协作方案.md`，
 presence 与实时同编未做），六（Agent 编排）**A0–A4 已实施**（任务模型 / worker /
 收件箱整理 + 任务台 / 文档体检与编辑提案签收 / 每日简报 + 调度 / 主题页编译，2026-12-03；
 阶段六路线到此全部落地，检索信号选题等后置项见方案 §八表）
-（`docs/Agent编排方案.md`：指令下发 / 提案签收 / 收件箱整理 / 体检 / 简报 / 主题页编译）。
-智库能力层 P0–P3 与感知层四阶段均已实施（`docs/智库实施方案.md`、`docs/智库可感知方案.md`）。
+（`docs/05-对话与Agent/Agent编排方案.md`：指令下发 / 提案签收 / 收件箱整理 / 体检 / 简报 / 主题页编译）。
+智库能力层 P0–P3 与感知层四阶段均已实施（`docs/04-知识区与Wiki/智库实施方案.md`、`docs/04-知识区与Wiki/智库可感知方案.md`）。
 外部上下文源 **P0 网页剪藏已实施（2026-12-03）**：`/docs` 工具条「剪藏」→ Inbox 草稿
 （带出处与原文链接），复用 import 落库管线；P1 RSS / P2 Notion 未排期
-（`docs/外部上下文源方案.md`）。
+（`docs/05-对话与Agent/外部上下文源方案.md`）。
 新功能先过三条理念，再对号入座，别跳步。
 
 路线文档五个核心任务**全部完成**：块可交互 + 回流、就地编辑回写、工具产出块、表格/表单块、
@@ -706,21 +706,21 @@ presence 与实时同编未做），六（Agent 编排）**A0–A4 已实施**�
 
 **UI 重构（2026-12-03）**：素麻/夜织双主题、织机壳 + 左轨导航、首页交互织机与知识织锦、
 ⌘K 命令面板、Radix + cmdk 原语收编、字号/圆角阶梯全部落地（P1–P7，方案与批次记录见
-`docs/UI优化与旧功能淘汰方案.md` §10）。
+`docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md` §10）。
 
 **文档系统（P0–P2）已全部实施**：定稿 / 可写 / 目录 / 标签 / 检索 / 版本 / 导出 / 分享。
 动 `src/lib/documents/*` 前看 §10 的文档系统三篇。
 
 **登录与多用户隔离已实施**：邮箱魔法链接（better-auth，`/login` + `/api/auth`），
-数据按用户隔离。上线前其余事项（chat 防护、运维、合规）见 `docs/上线前准备方案.md`。
+数据按用户隔离。上线前其余事项（chat 防护、运维、合规）见 `docs/06-工程与基础设施/上线前准备方案.md`。
 
 **刻意不做**（有触发条件，别提前做，尤其"引用来源块"——没有检索时做引用等于教模型编出处）：
 接真实数据源 / 可运行代码预览块 / 引用来源块 / 事件回传 `emit`（等第二个消费者）。
-理由与触发条件见 `docs/未来可能的扩展（暂不做）.md`。
+理由与触发条件见 `docs/00-总览与理念/未来可能的扩展（暂不做）.md`。
 
 **对话缓存（2026-10-30）**：方案五步全部实施完（取数接口、客户端 `useQuery`、SSR 预取、
 IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这块前看 §5.5 与
-`docs/对话缓存方案.md` §13。
+`docs/05-对话与Agent/对话缓存方案.md` §13。
 
 **提示词回到对话本体（2026-10-31）**：`system-prompt.ts` 主线改成**富渲染 / 富交互 / 可扩展对话**，
 "生成整页"降级为按需（命中 `PAGE_INTENT` 才注入）。工具侧仍全量注入，别提前加选择器（§5.8）。
@@ -728,75 +728,122 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 **组件签名获取策略（2026-11-01，Phase 0/1/2 已实施）**：索引行永远全给，**props 签名分两级**——
 预取（正则 ∪ BM25）命中才给，没命中的 kind **不许用**（禁止凭名字猜 props）；
 有工具时模型可 `describe_component` → `emit_component`（服务端 Zod 校验），
-没工具时降级 Markdown / 完整示例围栏。详见 `docs/组件签名获取策略.md`。
+没工具时降级 Markdown / 完整示例围栏。详见 `docs/01-渲染与块管线/组件签名获取策略.md`。
 
 **可观测性 P0 + P1（2026-11-02 已提交）**：门面层加级别 / schema 版本 / turn 上下文 / sink 抽象，
-服务端输出层换成 pino（装配点只在 `instrumentation.ts`）。详见 §5.9 与 `docs/可观测性方案.md`。
+服务端输出层换成 pino（装配点只在 `instrumentation.ts`）。详见 §5.9 与 `docs/06-工程与基础设施/可观测性方案.md`。
 
 ---
 
 ## 10. 文档索引
 
+> 完整分类索引（按 7 个业务域 + 状态分组，含状态图例）见 [`docs/README.md`](docs/README.md)。
+> 下表是 Agent 改代码前的速查，按业务域分组；新增 / 归档文档时同步更新本表与 `docs/README.md`。
+
+### 00 · 总览与理念
+
 | 文档 | 什么时候看 |
 | --- | --- |
-| `docs/项目计划书.md` | **新人入门第一份**：项目定位、目标形态、技术地图、红线与优化起点（本页之前的「人话版」） |
-| `docs/项目运作机制与块渲染管线.md` | 想理解完整链路（输入 → 流 → 解析 → 渲染） |
-| `docs/项目依赖图.md` | 想看模块依赖关系 |
-| `docs/富交互与块能力扩展路线.md` | 想看五个任务的路线与设计取舍 |
-| `docs/任务3-块由工具产出.md` | 改 / 加"AI 可调用工具"时 |
-| `docs/任务5-成功率与扩展包.md` | 改提示词、示例、扩展包时 |
-| `docs/流式渲染机制与优化.md` | 动 `blocks-parser` / `markdown` / 流式提交与滚动时（六层链路 + 每层实测与代价） |
-| `docs/画布块颜色修复记录.md` | 动 `canvas-color` / `CanvasBlock` 配色、或要在提示词里教新 CSS 变量时（黑块 bug 的根因与三层修复） |
-| `docs/按需注入-提示词与工具.md` | 改系统提示词 / 块清单 / 工具清单，或问"按需注入怎么做的"时 |
-| `docs/组件签名获取策略.md` | 动组件清单 / `describe_component` / `emit_component` / 签名预取时 |
-| `docs/可观测性方案.md` | 动 `src/lib/observability.ts`、加日志事件、查环境变量、或问"要不要上 pino / OTel"时 |
-| `docs/主题色与明暗模式.md` | 动 `src/lib/theme/*`、改配色、改图表 / SVG 颜色、或碰明暗模式机制时 |
-| `docs/测试体系方案.md` | 动 `verify/`、或问"要不要加测试框架"时（P1 已实施：§10 是实施记录，§11 是待定提案） |
-| `docs/文档系统方案.md` | 动 `src/lib/documents/*` / `/api/documents` / `/docs` 时，或想推进 P2 目录与检索（**P0 + P1 已实施**：§12 定稿、§13 写路径；含开源编辑器选型与五条已定决策） |
-| `docs/文档写路径实施说明.md` | 改文档写入（`serialize` / `patchBlockContent` / 自动保存 / 乐观锁）前必读：三条写路径各自的算法、不变量、代价 |
-| `docs/文档系统P2方案.md` | 动目录 / 标签 / 检索 / 版本 / 分享时（**P2 已实施**，§9 是实施记录：六处实现时才想清楚的取舍） |
-| `docs/技术难点与踩坑记录.md` | 排查历史问题前先看 |
-| `docs/对话缓存方案.md` | 动对话/消息缓存（§13 五步实施记录、§14 侧边栏占位细节）；§12 是 SQLite→PostgreSQL 迁移记录 |
-| `docs/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |
-| `docs/AI如何决定渲染什么.md` | 模型视角：它只知道提示词里写的那点东西 |
-| `docs/Three.js三维能力方案.md` | 想给项目加 3D 能力时（`scene3d` 声明式场景块 + 与文档系统的结合，**已实施 2026-11-06**，含实施发现回填） |
-| `docs/scene3d体素结构扩展方案.md` | 想让 AI 表达 Minecraft 式方块结构时（scene3d 的体素扩展：ASCII 分层 + 图例，**P1+P2 已实施 2026-11-07**） |
-| `docs/游戏块能力方案.md` | 想在对话/文档里做可玩小游戏块时（scene3d 的交互扩展：世界是数据、规则是参数、引擎在渲染器；**G1 已实施 2026-11-15**，含"空白画面"故障复盘；**玩法层（collectible/hazard/rules/钥匙门/背包）已于 2026-11-16 下线**，恢复时从 git 历史找回；G3 沙箱未实施） |
-| `docs/世界块能力方案.md` | 动多房间 / 门 / 传送 / 世界会话（`src/lib/game/world-session.ts`、`LiveRoom`）时必读：**批 1 已实施并验收 2026-11-16**；§十三 是九轮真实使用复盘（几何容错三层、注册表与快照引用、组件级测试），§十四 是收尾结论与遗留 |
-| `docs/上线前准备方案.md` | 上线/内测前的准备：多用户隔离、chat 防护、环境管理、运维与合规（**P1 已实施 2026-11-08**；**P2 进行中**：临时演示部署 §八 + zod 4 升级 §7.1） |
-| `docs/自托管与SaaS部署方案.md` | 部署形态：自托管怎么实现/将怎么 Docker 化、SaaS 主路（我部署运营、用户即开即用）、两种模式环境变量对照、任务清单 |
-| `docs/上下文系统设计.md` | **阶段四开工方案（P0–P2 已实施 2026-11-15）**：对话→文档→语义化→混合检索→上下文注入对话；做 summary/chunk/向量/注入前必读，外部源只留接口 |
-| `docs/上下文系统实现记录.md` | 动语义生成 / 切片 / embedding / 混合检索 / 注入链路时（**P0–P2 实施记录**：全流程图、时序图、踩坑、与设计的偏差） |
-| `docs/团队协作方案.md` | **阶段五方案（P0 已实施）**：文档级共享 ACL、统一可见性谓词（`lib/documents/access.ts`——**新增任何文档读路径必须过闸**，回归 verify/team-collab.test.ts）、评论/通知/presence、实时同编的触发条件。动共享/权限/团队前必读 |
-| `docs/定位与差异化.md` | 对外口径与阶段取舍依据：与 Outline/飞书的定位差异（AI 是第一作者、文档反哺 AI、权限对 AI 生效） |
-| `docs/智库理念与LLM-Wiki融合.md` | **三条产品理念的权威出处 + LLM Wiki 方向**（前置编译/长效沉淀/动态迭代/零检索查询，与现有 RAG 互补：RAG 管长尾、Wiki 管高频，§五 五操作与 Loom 对位、§七 落地路径、§八 已拍板决策）。做 AI 整理归档/主题页/文档相关联功能前必读 |
-| `docs/智库实施方案.md` | **智库能力层 P0–P3（已实施）**：主题页/索引页 docKind、QUERY 三级注入、`wiki_upsert` 整理进 Inbox、SAVE 段落去重并入、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱。动 `src/lib/wiki/*`、source 块、docKind 前必读 |
-| `docs/智库可感知方案.md` | **感知层四阶段（已实施）**：模板卡/状态行/演示种子、知识图谱 2D/3D、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入。动 `/docs/graph`、整理状态帧、导入管线前必读 |
-| `docs/Wiki知识库能力补强方案.md` | **Wiki 能力补强（已实施 2026-12-09）**：P0 摄入归并/矛盾标记/缺失互链/疑似矛盾，P1 索引页自动维护与人改冻结、主题页结构校验，P2 编译页整页注入与规模导航，P3 自动体检开关与高频引用信号。动 `src/lib/wiki/*`、`context-pack*`、`lint`/`signals` 相关链路前必读 |
-| `docs/Wiki主界面重构方案.md` | **Wiki 主界面重构（P0–P2 已实施 2026-12-09）**：参考 minecraft.wiki 的「空间 Tab + 常驻左栏 + 分类门户 + 右栏更新流」；`/docs` 308 进 Wiki、列表迁 `/docs/all`；新增 `/docs/wiki/c/<key>`、`/docs/wiki/search`、`/docs/wiki/updates`；synthesis/index 文章套左栏壳；index.md 降级为「完整索引」工具。动文档区路由/`src/components/wiki/*`/`src/lib/wiki/navigation.ts`/导航前必读；§十四 是实施记录与偏差 |
-| `docs/主题视图与分层知识图谱方案.md` | **wiki 可视化（P0–P2 已实施 2026-12-07）**：`/docs/wiki` 统一主题页（今日上下文从工作台迁入、重要主题、分类导航、主题卡/待编译红链/未归档/派生目录）+ 知识图谱改"主题外层 + 文档内层"（默认主题概览、文档弱化、文档间边默认隐藏）。动 `/docs` 视图、`/today` 简报块、`/api/wiki/graph`、`src/lib/wiki/{topics,topic-graph,load}.ts`、`src/lib/agent/clusters.ts` 前必读 |
-| `docs/知识视图布局优化方案.md` | **布局体验优化（L0–L4 已实施 2026-12-07）**：Wiki 首页三栏 + 瓦片矩阵 + 未归档折叠；文档列表按天分组网格/列表双视图 + 右栏；文档详情元信息前置信息带（因编辑器已有右侧旁注栏，未再加第三栏）；动效与降级规范。动 `WikiHome.tsx`、`DocCardGrid.tsx`、`/docs/[id]` 排版前必读；§十三 是实施记录与偏差 |
-| `docs/知识区三视图统一方案.md` | **知识区三视图统一与差异化（设计方案，未实施）**：把 Wiki / 文档阅读 / 图谱定义为同一知识区的三种镜头；取消顶部空间 Tab、改空间选择器 + 面包屑；阅读页常驻左栏（目录 / 同空间 / 关系），大纲从右栏迁出；图谱去掉常驻左栏、改浮动工具条与来源返回。动文档区导航、`/docs/[id]` 阅读布局、`/docs/graph` 壳层前必读 |
-| `docs/知识库左栏与搜索优化方案.md` | **知识库左栏与搜索体验（设计方案，未实施）**：分类门户 404 的根因（Next 15.5 动态参数 percent-encode）、待整理改独立页、工具与维护与任务台的职责边界（体检/签收/过期重编译留在 `/today`）、搜索摘要清洗与高亮。动 `KnowledgeSidebar`、`/docs/wiki/c/[key]`、`/docs/wiki/search` 前必读 |
-| `docs/Agent编排方案.md` | **阶段六方案（A0–A4 已实施 2026-12-03）**：Agent 任务（指令）/ 提案 / 签收三层；`AgentTask`+`AgentProposal` 数据模型、worker 运行时、KB 工具面、四类任务（收件箱整理/体检/简报/主题页编译）、调度与预算、开源参考。**Agent 永不直接改定稿文档，只产提案**；§十三有 A0–A4 实施记录、验收数据与偏差清单 |
-| `docs/主题页编译一致性与自动化方案.md` | **主题页编译一致性 + 自动化（设计方案，未实施）**：并入提案漏写 `sourceDocIds`、标签覆盖掩盖真实归属、来源数/知识树/索引三层割裂的诊断；P0 一致性（并入携带来源、强/弱归属拆分、待并入入口、素材收窄、索引可观测、存量回填）、P1 自动编译（确定性归属 + 防抖批量）、P2 队列（事件唤醒 + DB 出队表 vs pg-boss）。动 `wiki_compile`、`propose_edit` 签收、`topics.ts` 覆盖口径、`precompute.ts` 编译素材前必读 |
-| `docs/对话与Agent边界收敛方案.md` | **对话与 Agent 是否重复、怎么收敛（评审稿，未实施）**：一个工作请求三种执行档位、唯一信任口径、对话任务卡状态回流、统一待处理读模型、今天=驾驶舱/任务台=工作台；动对话派发、待处理入口、`/today` 与 `/tasks` 分工前必读 |
-| `docs/MCP服务端方案.md` | **MCP 只读出口（已实施 2026-12-03）**：stdio + 直连库 + SDK、三件套 search_docs/read_doc/list_topics、`LOOM_MCP_USER` 绑身份、stdout 只走协议。动 `src/lib/mcp/*` / `scripts/mcp-server.ts` 前必读；§十一有实施记录与偏差 |
-| `docs/外部使用与集成优化方案.md` | **外部使用与集成（P0–P2 已实施 2026-12-07，P3 预留）**：P0 修补三件套（反链 inbox、read_doc summary/offset、检索作用域与分页、structuredContent/instructions）、P1 新增 get_context/get_topic/get_related/list_docs、P2 save_to_inbox + HTTP/令牌 + REST 上下文端点、P3 飞书入口/出口。§十有实施记录、偏差与验收；动 `src/lib/mcp/*`、`/api/mcp`、`/settings/tokens` 前必读 |
-| `docs/对话检索工具方案.md` | **对话主动检索（P0 已实施 2026-12-09）**：给 AI 对话接入 `search_docs/read_doc/list_topics` 只读工具（复用 MCP handler），保留自动注入兜底；含预算/去重、状态帧、提示词与 source 规则、验收清单。动 `src/lib/chat/retrieval-tools.ts`、`/api/chat` 工具循环、对话提示词检索节前必读 |
-| `docs/外部内容投递入口方案.md` | **外部内容投递入口（D0–D4 已实施 2026-12-08）**：一套 Inbox 入库内核（`src/lib/inbox/ingest.ts`）+ 三类薄适配器——`/api/external/inbox`（正文投递）、`/api/external/clip`（URL 剪藏）、`extension/` 浏览器扩展（MV3，右键选中文字/整页）、iOS/Android 快捷指令、`pnpm inbox:mail` 邮件 IMAP 轮询（imapflow + mailparser）。含统一幂等键、写限流/`external.ingest` 审计、安全不变量；§十五有实施记录、偏差与验证。做投递端点、扩展、邮件入库前必读 |
-| `docs/移动端投递快捷指令.md` | **移动端投递（D2 已实施）**：iOS 快捷指令 / Android HTTP Shortcuts 配置步骤、两个端点的请求体、401/403/413/429 排错与令牌安全；不装 App 的分享面板入口 |
-| `docs/文档编辑器升级方案.md` | **动文档编辑面（DocEditor/源码模式/保存撤销）前必读**：P0 撤销与保存体感、P1 slash/拖拽、P2 BlockNote 换编辑面（markdown 单一事实来源不动，拍板记录与往返无损验收在内）；**方案未实施** |
-| `docs/文档编辑器优化方案.md` | **文档编辑面 P0–P2 已实施记录**：代码块皮肤/高亮、评论入口与右栏、历史快照与 diff、DocEditor/BlockNote 解耦；§十五 已拆成下面两份方向文档 |
-| `docs/文档功能体验与扩展方案.md` | **单人面对文档的体验方向**：大纲、查找替换、图片/附件上传、移动端格式条、行号/换行、长文性能、导出打印、快捷键；做这些需求前先看 |
-| `docs/实时协作优化方案.md` | **多人协作方向**：选区级评论、未读状态、presence、多标签冲突、统一渲染层评估、Yjs 实时同编（含触发条件）；动评论精度/在线状态/同编前必读 |
-| `docs/对话输入栏工具条方案.md` | **对话输入卡片重构（P0–P3 已实施 2026-12-11）**：输入区独占整行、工具条贴卡片底部（+ 附件 / 画板 / 清空 / 存为文档 / 发送）、附件只留缩略图、「存为文档」按会话 id 条件出现、文本文件 chip 与发送时围栏拼接。动 `InputBar.tsx`、`BlockActions.tsx` 的会话级按钮、`src/lib/chat/file-attachments.ts` 前必读；§十二 是实施记录与偏差 |
-| `docs/块编辑方案.md` | **动块编辑/编辑表单前必读**：可编辑面（editSchema，"编辑面板给意图，追问给结构"）、保存 safeParse + diff + editValidate 兜底、面板锚定浮层与 panel-pop 动画、canvas 图元点选高亮与正交字段列表（P0–P2 已实施） |
-| `docs/块个性化定制方案.md` | 动块取色/默认值/偏好注入前先看（**方案未实施**）：BlockPrefs 模型、applyBlockDefaults 渲染合并、生成注入与快照冻结；含与用户个性化系统的合流点清单 |
-| `docs/UI优化与旧功能淘汰方案.md` | **UI 重构与旧功能淘汰（P1–P7 已实施 2026-12-03）**：素麻/夜织双主题、织机壳 + 左轨、首页交互织机、Radix+cmdk 原语、字号/圆角阶梯、工件整页线拆除与 `/projects` 下线；§10 是七批实施记录。动 UI/交互件/落地页或问「工件/项目页去哪了」时看 |
+| `docs/00-总览与理念/项目计划书.md` | **新人入门第一份**：项目定位、目标形态、技术地图、红线与优化起点（本页之前的「人话版」） |
+| `docs/00-总览与理念/定位与差异化.md` | 对外口径与阶段取舍依据：与 Outline/飞书的定位差异（AI 是第一作者、文档反哺 AI、权限对 AI 生效） |
+| `docs/00-总览与理念/智库理念与LLM-Wiki融合.md` | **三条产品理念的权威出处 + LLM Wiki 方向**（前置编译/长效沉淀/动态迭代/零检索查询，与现有 RAG 互补：RAG 管长尾、Wiki 管高频，§五 五操作与 Loom 对位、§七 落地路径、§八 已拍板决策）。做 AI 整理归档/主题页/文档相关联功能前必读 |
+| `docs/00-总览与理念/项目依赖图.md` | 想看模块依赖关系 |
+| `docs/00-总览与理念/相关论文选编.md` | 契合 Loom 方向的权威论文清单（引用背书） |
+| `docs/00-总览与理念/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
+
+### 01 · 渲染与块管线
+
+| 文档 | 什么时候看 |
+| --- | --- |
+| `docs/01-渲染与块管线/项目运作机制与块渲染管线.md` | 想理解完整链路（输入 → 流 → 解析 → 渲染） |
+| `docs/01-渲染与块管线/富交互与块能力扩展路线.md` | 想看五个任务的路线与设计取舍 |
+| `docs/01-渲染与块管线/任务3-块由工具产出.md` | 改 / 加"AI 可调用工具"时 |
+| `docs/01-渲染与块管线/任务5-成功率与扩展包.md` | 改提示词、示例、扩展包时 |
+| `docs/01-渲染与块管线/流式渲染机制与优化.md` | 动 `blocks-parser` / `markdown` / 流式提交与滚动时（六层链路 + 每层实测与代价） |
+| `docs/01-渲染与块管线/AI如何决定渲染什么.md` | 模型视角：它只知道提示词里写的那点东西 |
+| `docs/01-渲染与块管线/按需注入-提示词与工具.md` | 改系统提示词 / 块清单 / 工具清单，或问"按需注入怎么做的"时 |
+| `docs/01-渲染与块管线/组件签名获取策略.md` | 动组件清单 / `describe_component` / `emit_component` / 签名预取时 |
+| `docs/01-渲染与块管线/块编辑方案.md` | **动块编辑/编辑表单前必读**：可编辑面（editSchema，"编辑面板给意图，追问给结构"）、保存 safeParse + diff + editValidate 兜底、面板锚定浮层与 panel-pop 动画、canvas 图元点选高亮与正交字段列表（P0–P2 已实施） |
+| `docs/01-渲染与块管线/块个性化定制方案.md` | 动块取色/默认值/偏好注入前先看（**方案未实施**）：BlockPrefs 模型、applyBlockDefaults 渲染合并、生成注入与快照冻结；含与用户个性化系统的合流点清单 |
+| `docs/01-渲染与块管线/块解析缓存.md` | 动块解析缓存命中 / 失效策略时（原 `block-cache`） |
+| `docs/01-渲染与块管线/Canvas围栏裸数组解析容错.md` | `tryParseFence` 对 canvas 围栏的三次容错修复；改动集中在 `src/lib/chat/blocks-parser.ts` |
+| `docs/01-渲染与块管线/画布块颜色修复记录.md` | 动 `canvas-color` / `CanvasBlock` 配色、或要在提示词里教新 CSS 变量时（黑块 bug 的根因与三层修复） |
+| `docs/01-渲染与块管线/故障-扩展入口的循环依赖.md` | 扩展报 `undefined` 时 |
+
+### 02 · 3D 与世界块
+
+| 文档 | 什么时候看 |
+| --- | --- |
+| `docs/02-3D与世界块/Three.js三维能力方案.md` | 想给项目加 3D 能力时（`scene3d` 声明式场景块 + 与文档系统的结合，**已实施 2026-11-06**，含实施发现回填） |
+| `docs/02-3D与世界块/scene3d体素结构扩展方案.md` | 想让 AI 表达 Minecraft 式方块结构时（scene3d 的体素扩展：ASCII 分层 + 图例，**P1+P2 已实施 2026-11-07**） |
+| `docs/02-3D与世界块/游戏块能力方案.md` | 想在对话/文档里做可玩小游戏块时（scene3d 的交互扩展：世界是数据、规则是参数、引擎在渲染器；**G1 已实施 2026-11-15**，含"空白画面"故障复盘；**玩法层（collectible/hazard/rules/钥匙门/背包）已于 2026-11-16 下线**，恢复时从 git 历史找回；G3 沙箱未实施） |
+| `docs/02-3D与世界块/世界块能力方案.md` | 动多房间 / 门 / 传送 / 世界会话（`src/lib/game/world-session.ts`、`LiveRoom`）时必读：**批 1 已实施并验收 2026-11-16**；§十三 是九轮真实使用复盘（几何容错三层、注册表与快照引用、组件级测试），§十四 是收尾结论与遗留 |
+| `docs/02-3D与世界块/2D棋盘块能力方案.md` | `board` 块的 2D 交互扩展（**纯方案，未写代码、未装依赖**） |
+| `docs/02-3D与世界块/画板方案.md` | 让「画」成为对话的输入与输出（**已评审定案，实施中**） |
+| `docs/02-3D与世界块/虚拟形象方案.md` | 鲁姆 / Lum 像素蚕宝宝（**P0~P2 已完成**，P3 硬件暂缓） |
+
+### 03 · 文档系统与协作
+
+| 文档 | 什么时候看 |
+| --- | --- |
+| `docs/03-文档系统与协作/文档系统方案.md` | 动 `src/lib/documents/*` / `/api/documents` / `/docs` 时，或想推进 P2 目录与检索（**P0 + P1 已实施**：§12 定稿、§13 写路径；含开源编辑器选型与五条已定决策） |
+| `docs/03-文档系统与协作/文档写路径实施说明.md` | 改文档写入（`serialize` / `patchBlockContent` / 自动保存 / 乐观锁）前必读：三条写路径各自的算法、不变量、代价 |
+| `docs/03-文档系统与协作/文档系统P2方案.md` | 动目录 / 标签 / 检索 / 版本 / 分享时（**P2 已实施**，§9 是实施记录：六处实现时才想清楚的取舍） |
+| `docs/03-文档系统与协作/上下文系统设计.md` | **阶段四开工方案（P0–P2 已实施 2026-11-15）**：对话→文档→语义化→混合检索→上下文注入对话；做 summary/chunk/向量/注入前必读，外部源只留接口 |
+| `docs/03-文档系统与协作/上下文系统实现记录.md` | 动语义生成 / 切片 / embedding / 混合检索 / 注入链路时（**P0–P2 实施记录**：全流程图、时序图、踩坑、与设计的偏差） |
+| `docs/03-文档系统与协作/团队协作方案.md` | **阶段五方案（P0 已实施）**：文档级共享 ACL、统一可见性谓词（`lib/documents/access.ts`——**新增任何文档读路径必须过闸**，回归 verify/team-collab.test.ts）、评论/通知/presence、实时同编的触发条件。动共享/权限/团队前必读 |
+| `docs/03-文档系统与协作/文档编辑器升级方案.md` | **动文档编辑面（DocEditor/源码模式/保存撤销）前必读**：P0 撤销与保存体感、P1 slash/拖拽、P2 BlockNote 换编辑面（markdown 单一事实来源不动，拍板记录与往返无损验收在内）；**方案未实施** |
+| `docs/03-文档系统与协作/文档编辑器优化方案.md` | **文档编辑面 P0–P2 已实施记录**：代码块皮肤/高亮、评论入口与右栏、历史快照与 diff、DocEditor/BlockNote 解耦；§十五 已拆成下面两份方向文档 |
+| `docs/03-文档系统与协作/文档功能体验与扩展方案.md` | **单人面对文档的体验方向**：大纲、查找替换、图片/附件上传、移动端格式条、行号/换行、长文性能、导出打印、快捷键；做这些需求前先看 |
+| `docs/03-文档系统与协作/实时协作优化方案.md` | **多人协作方向**：选区级评论、未读状态、presence、多标签冲突、统一渲染层评估、Yjs 实时同编（含触发条件）；动评论精度/在线状态/同编前必读 |
+
+### 04 · 知识区与 Wiki
+
+| 文档 | 什么时候看 |
+| --- | --- |
+| `docs/04-知识区与Wiki/智库实施方案.md` | **智库能力层 P0–P3（已实施）**：主题页/索引页 docKind、QUERY 三级注入、`wiki_upsert` 整理进 Inbox、SAVE 段落去重并入、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱。动 `src/lib/wiki/*`、source 块、docKind 前必读 |
+| `docs/04-知识区与Wiki/智库可感知方案.md` | **感知层四阶段（已实施）**：模板卡/状态行/演示种子、知识图谱 2D/3D、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入。动 `/docs/graph`、整理状态帧、导入管线前必读 |
+| `docs/04-知识区与Wiki/Wiki知识库能力补强方案.md` | **Wiki 能力补强（已实施 2026-12-09）**：P0 摄入归并/矛盾标记/缺失互链/疑似矛盾，P1 索引页自动维护与人改冻结、主题页结构校验，P2 编译页整页注入与规模导航，P3 自动体检开关与高频引用信号。动 `src/lib/wiki/*`、`context-pack*`、`lint`/`signals` 相关链路前必读 |
+| `docs/04-知识区与Wiki/Wiki主界面重构方案.md` | **Wiki 主界面重构（P0–P2 已实施 2026-12-09）**：参考 minecraft.wiki 的「空间 Tab + 常驻左栏 + 分类门户 + 右栏更新流」；`/docs` 308 进 Wiki、列表迁 `/docs/all`；新增 `/docs/wiki/c/<key>`、`/docs/wiki/search`、`/docs/wiki/updates`；synthesis/index 文章套左栏壳；index.md 降级为「完整索引」工具。动文档区路由/`src/components/wiki/*`/`src/lib/wiki/navigation.ts`/导航前必读；§十四 是实施记录与偏差 |
+| `docs/04-知识区与Wiki/主题视图与分层知识图谱方案.md` | **wiki 可视化（P0–P2 已实施 2026-12-07）**：`/docs/wiki` 统一主题页（今日上下文从工作台迁入、重要主题、分类导航、主题卡/待编译红链/未归档/派生目录）+ 知识图谱改"主题外层 + 文档内层"（默认主题概览、文档弱化、文档间边默认隐藏）。动 `/docs` 视图、`/today` 简报块、`/api/wiki/graph`、`src/lib/wiki/{topics,topic-graph,load}.ts`、`src/lib/agent/clusters.ts` 前必读 |
+| `docs/04-知识区与Wiki/知识视图布局优化方案.md` | **布局体验优化（L0–L4 已实施 2026-12-07）**：Wiki 首页三栏 + 瓦片矩阵 + 未归档折叠；文档列表按天分组网格/列表双视图 + 右栏；文档详情元信息前置信息带（因编辑器已有右侧旁注栏，未再加第三栏）；动效与降级规范。动 `WikiHome.tsx`、`DocCardGrid.tsx`、`/docs/[id]` 排版前必读；§十三 是实施记录与偏差 |
+| `docs/04-知识区与Wiki/知识区三视图统一方案.md` | **知识区三视图统一与差异化（设计方案，未实施）**：把 Wiki / 文档阅读 / 图谱定义为同一知识区的三种镜头；取消顶部空间 Tab、改空间选择器 + 面包屑；阅读页常驻左栏（目录 / 同空间 / 关系），大纲从右栏迁出；图谱去掉常驻左栏、改浮动工具条与来源返回。动文档区导航、`/docs/[id]` 阅读布局、`/docs/graph` 壳层前必读 |
+| `docs/04-知识区与Wiki/知识库左栏与搜索优化方案.md` | **知识库左栏与搜索体验（设计方案，未实施）**：分类门户 404 的根因（Next 15.5 动态参数 percent-encode）、待整理改独立页、工具与维护与任务台的职责边界（体检/签收/过期重编译留在 `/today`）、搜索摘要清洗与高亮。动 `KnowledgeSidebar`、`/docs/wiki/c/[key]`、`/docs/wiki/search` 前必读 |
+| `docs/04-知识区与Wiki/主题页编译一致性与自动化方案.md` | **主题页编译一致性 + 自动化（设计方案，未实施）**：并入提案漏写 `sourceDocIds`、标签覆盖掩盖真实归属、来源数/知识树/索引三层割裂的诊断；P0 一致性（并入携带来源、强/弱归属拆分、待并入入口、素材收窄、索引可观测、存量回填）、P1 自动编译（确定性归属 + 防抖批量）、P2 队列（事件唤醒 + DB 出队表 vs pg-boss）。动 `wiki_compile`、`propose_edit` 签收、`topics.ts` 覆盖口径、`precompute.ts` 编译素材前必读 |
+
+### 05 · 对话与 Agent
+
+| 文档 | 什么时候看 |
+| --- | --- |
+| `docs/05-对话与Agent/Agent编排方案.md` | **阶段六方案（A0–A4 已实施 2026-12-03）**：Agent 任务（指令）/ 提案 / 签收三层；`AgentTask`+`AgentProposal` 数据模型、worker 运行时、KB 工具面、四类任务（收件箱整理/体检/简报/主题页编译）、调度与预算、开源参考。**Agent 永不直接改定稿文档，只产提案**；§十三有 A0–A4 实施记录、验收数据与偏差清单 |
+| `docs/05-对话与Agent/Agent编排优化建议.md` | 对 `Agent编排方案` 与 `src/lib/agent/*` 现状的核对与下一步方向（**评审稿，未实施**） |
+| `docs/05-对话与Agent/对话与Agent边界收敛方案.md` | **对话与 Agent 是否重复、怎么收敛（评审稿，未实施）**：一个工作请求三种执行档位、唯一信任口径、对话任务卡状态回流、统一待处理读模型、今天=驾驶舱/任务台=工作台；动对话派发、待处理入口、`/today` 与 `/tasks` 分工前必读 |
+| `docs/05-对话与Agent/对话检索工具方案.md` | **对话主动检索（P0 已实施 2026-12-09）**：给 AI 对话接入 `search_docs/read_doc/list_topics` 只读工具（复用 MCP handler），保留自动注入兜底；含预算/去重、状态帧、提示词与 source 规则、验收清单。动 `src/lib/chat/retrieval-tools.ts`、`/api/chat` 工具循环、对话提示词检索节前必读 |
+| `docs/05-对话与Agent/对话输入栏工具条方案.md` | **对话输入卡片重构（P0–P3 已实施 2026-12-11）**：输入区独占整行、工具条贴卡片底部（+ 附件 / 画板 / 清空 / 存为文档 / 发送）、附件只留缩略图、「存为文档」按会话 id 条件出现、文本文件 chip 与发送时围栏拼接。动 `InputBar.tsx`、`BlockActions.tsx` 的会话级按钮、`src/lib/chat/file-attachments.ts` 前必读；§十二 是实施记录与偏差 |
+| `docs/05-对话与Agent/对话缓存方案.md` | 动对话/消息缓存（§13 五步实施记录、§14 侧边栏占位细节）；§12 是 SQLite→PostgreSQL 迁移记录 |
+| `docs/05-对话与Agent/外部使用与集成优化方案.md` | **外部使用与集成（P0–P2 已实施 2026-12-07，P3 预留）**：P0 修补三件套（反链 inbox、read_doc summary/offset、检索作用域与分页、structuredContent/instructions）、P1 新增 get_context/get_topic/get_related/list_docs、P2 save_to_inbox + HTTP/令牌 + REST 上下文端点、P3 飞书入口/出口。§十有实施记录、偏差与验收；动 `src/lib/mcp/*`、`/api/mcp`、`/settings/tokens` 前必读 |
+| `docs/05-对话与Agent/MCP服务端方案.md` | **MCP 只读出口（已实施 2026-12-03）**：stdio + 直连库 + SDK、三件套 search_docs/read_doc/list_topics、`LOOM_MCP_USER` 绑身份、stdout 只走协议。动 `src/lib/mcp/*` / `scripts/mcp-server.ts` 前必读；§十一有实施记录与偏差 |
+| `docs/05-对话与Agent/外部上下文源方案.md` | **外部内容进水口（P0 网页剪藏已实施 2026-12-03）**：信任级三档入口（自有转正 / 剪藏订阅进 Inbox / 实时数据走工具）、provenance 列、剪藏管线（readability+linkedom+turndown+gfm）、SSRF 防护；P1 RSS / P2 Notion 未排期；查询时联邦检索已废弃。做剪藏/订阅/外部导入前必读 |
+| `docs/05-对话与Agent/外部内容投递入口方案.md` | **外部内容投递入口（D0–D4 已实施 2026-12-08）**：一套 Inbox 入库内核（`src/lib/inbox/ingest.ts`）+ 三类薄适配器——`/api/external/inbox`（正文投递）、`/api/external/clip`（URL 剪藏）、`extension/` 浏览器扩展（MV3，右键选中文字/整页）、iOS/Android 快捷指令、`pnpm inbox:mail` 邮件 IMAP 轮询（imapflow + mailparser）。含统一幂等键、写限流/`external.ingest` 审计、安全不变量；§十五有实施记录、偏差与验证。做投递端点、扩展、邮件入库前必读 |
+| `docs/05-对话与Agent/移动端投递快捷指令.md` | **移动端投递（D2 已实施）**：iOS 快捷指令 / Android HTTP Shortcuts 配置步骤、两个端点的请求体、401/403/413/429 排错与令牌安全；不装 App 的分享面板入口 |
+
+### 06 · 工程与基础设施
+
+| 文档 | 什么时候看 |
+| --- | --- |
+| `docs/06-工程与基础设施/测试体系方案.md` | 动 `verify/`、或问"要不要加测试框架"时（P1 已实施：§10 是实施记录，§11 是待定提案） |
+| `docs/06-工程与基础设施/可观测性方案.md` | 动 `src/lib/observability.ts`、加日志事件、查环境变量、或问"要不要上 pino / OTel"时 |
+| `docs/06-工程与基础设施/主题色与明暗模式.md` | 动 `src/lib/theme/*`、改配色、改图表 / SVG 颜色、或碰明暗模式机制时 |
+| `docs/06-工程与基础设施/UI优化与旧功能淘汰方案.md` | **UI 重构与旧功能淘汰（P1–P7 已实施 2026-12-03）**：素麻/夜织双主题、织机壳 + 左轨、首页交互织机、Radix+cmdk 原语、字号/圆角阶梯、工件整页线拆除与 `/projects` 下线；§10 是七批实施记录。动 UI/交互件/落地页或问「工件/项目页去哪了」时看 |
+| `docs/06-工程与基础设施/上线前准备方案.md` | 上线/内测前的准备：多用户隔离、chat 防护、环境管理、运维与合规（**P1 已实施 2026-11-08**；**P2 进行中**：临时演示部署 §八 + zod 4 升级 §7.1） |
+| `docs/06-工程与基础设施/自托管与SaaS部署方案.md` | 部署形态：自托管怎么实现/将怎么 Docker 化、SaaS 主路（我部署运营、用户即开即用）、两种模式环境变量对照、任务清单 |
+| `docs/06-工程与基础设施/技术难点与踩坑记录.md` | 排查历史问题前先看 |
+
+### 其他入口
+
+| 文档 | 什么时候看 |
+| --- | --- |
 | `scripts/demo.ps1` | 临时演示部署：一键起隧道出公网链接（`pnpm demo`，前置与原理见方案 §八） |
-| `docs/外部上下文源方案.md` | **外部内容进水口（P0 网页剪藏已实施 2026-12-03）**：信任级三档入口（自有转正 / 剪藏订阅进 Inbox / 实时数据走工具）、provenance 列、剪藏管线（readability+linkedom+turndown+gfm）、SSRF 防护；P1 RSS / P2 Notion 未排期；查询时联邦检索已废弃。做剪藏/订阅/外部导入前必读 |
-| `docs/未来可能的扩展（暂不做）.md` | 有人提议做那四项时 |
 | `PLAN.md` | 里程碑进度 |
 
 ---
@@ -820,7 +867,7 @@ IndexedDB 持久化、失效）。消息走 Query 而不是 RSC props。动这�
 2. **新增大块内容先看 `docs/` 有没有对应文档**：有 → 加索引；没有 → 先写进 `docs/`，
    AGENTS 只留链接与结论。
 3. **叙事压缩成结论**。踩坑记录保留"`症状 → 原因 → 规则`"三件套即可，
-   排查过程和试错路径属于 `docs/技术难点与踩坑记录.md`。
+   排查过程和试错路径属于 `docs/06-工程与基础设施/技术难点与踩坑记录.md`。
 4. **表格优于段落**（速查页的定位），一条规则写一行，别写成长段落。
 5. **改了行为就顺手改这一页**。文档过期比没有文档更糟——它会被当成对的。
 6. 语言一律**简体中文**；代码注释与提交信息同样。

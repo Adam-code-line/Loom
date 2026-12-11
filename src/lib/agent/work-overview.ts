@@ -13,7 +13,7 @@ import { loadAgentSignals, type SignalSnapshot } from "./signals";
 import { PROPOSAL_KIND_LABELS, type ProposalKind } from "./types";
 
 /**
- * 统一「待处理」读模型（docs/对话与Agent边界收敛方案.md D2/B2）。
+ * 统一「待处理」读模型（docs/05-对话与Agent/对话与Agent边界收敛方案.md D2/B2）。
  *
  * 之前 `/today` 与 `/tasks` 各自查一遍待签收、失效、信号，口径靠人工对齐。
  * 这里把四类**待处理**一次查齐：

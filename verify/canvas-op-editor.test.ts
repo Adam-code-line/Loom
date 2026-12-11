@@ -1,5 +1,5 @@
 /**
- * canvas 可视化编辑（P2）的回归（docs/块编辑方案.md §3 / §7）。
+ * canvas 可视化编辑（P2）的回归（docs/01-渲染与块管线/块编辑方案.md §3 / §7）。
  *
  *   npx vitest run verify/canvas-op-editor.test.ts
  *

@@ -217,7 +217,7 @@ export const FormBlockSchema = z.object({
 // === 8. scene3d 块 ===
 /**
  * 三维场景：AI 用**有限原语**声明一个可旋转缩放的 3D 场景（方案见
- * `docs/Three.js三维能力方案.md`）。
+ * `docs/02-3D与世界块/Three.js三维能力方案.md`）。
  *
  * 最关键的决策是"AI 只声明、不写代码"：
  *   - 几何体是枚举而不是任意 mesh——Zod 校验得了枚举，校验不了代码；
@@ -267,7 +267,7 @@ export const Scene3dObjectSchema = z.object({
     ),
 });
 
-// === 8b. 体素结构（scene3d 的宏观原语，方案 docs/scene3d体素结构扩展方案.md）===
+// === 8b. 体素结构（scene3d 的宏观原语，方案 docs/02-3D与世界块/scene3d体素结构扩展方案.md）===
 /**
  * Minecraft 式方块堆叠：AI 写"每层的字符画 + 字符→颜色的图例"，
  * 坐标由字符位置自动算出——数学错误在结构上不可能发生。
@@ -299,7 +299,7 @@ export const VoxelStructureSchema = z.object({
     ),
 });
 
-// === 8c. 可玩场景（scene3d 的交互扩展，方案 docs/游戏块能力方案.md G1）===
+// === 8c. 可玩场景（scene3d 的交互扩展，方案 docs/02-3D与世界块/游戏块能力方案.md G1）===
 /**
  * 游戏块 = scene3d + controls：世界是数据、规则是参数、引擎在渲染器里
  * （schema 不写一行游戏逻辑，逻辑在 scene3d 渲染器的确定性引擎中）。
@@ -352,7 +352,7 @@ export const MAP_MAX_ROWS = 24;
 export const MAP_MAX_WIDTH = 48;
 export const MAP_MAX_ENTITIES = 256;
 
-// === 8e. 世界与门（scene3d 的多房间扩展，docs/世界块能力方案.md §二，批 1）===
+// === 8e. 世界与门（scene3d 的多房间扩展，docs/02-3D与世界块/世界块能力方案.md §二，批 1）===
 /**
  * 房间标识：**语义 id，绝不复用块 id**（blk_<kind>_<offset> 随消息编辑漂移，
  * 会话进度、房间注册表都以这个键索引——键不稳，进度全丢）。
@@ -569,7 +569,7 @@ export const Scene3dBlockSchema = z.object({
 
 // === 9. source 块 ===
 /**
- * 引用来源（docs/上下文系统设计.md §5.3）：模型回答引用了用户文档时，
+ * 引用来源（docs/03-文档系统与协作/上下文系统设计.md §5.3）：模型回答引用了用户文档时，
  * 在回复末尾发一个 source 块声明"这段结论来自哪篇文档"。
  *
  * 数据就是上下文包里的溯源标记（docId + 标题）：检索上线前这个块没有存在意义
@@ -616,7 +616,7 @@ export const DegradedBlockSchema = z.object({
 
 // === 11. whiteboard 块 ===
 /**
- * 自由绘图白板（docs/画板方案.md §4.1）：内核是 Excalidraw 的场景 JSON。
+ * 自由绘图白板（docs/02-3D与世界块/画板方案.md §4.1）：内核是 Excalidraw 的场景 JSON。
  *
  * - elements 存字符串（项目惯例：复杂对象一律 JSON 字符串），Zod 只做粗校验
  *   不深挖内部结构——坏数据走"渲染器降级成空画板"的既有哲学，协议层不抛错；

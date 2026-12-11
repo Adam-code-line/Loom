@@ -4,7 +4,7 @@ import { logEvent } from "@/lib/observability";
 import { CLIP_FAILURE_MESSAGES, clipWebPage } from "@/lib/wiki/clip";
 
 /**
- * POST /api/external/clip —— 通用 URL 投递（docs/外部内容投递入口方案.md §4.1-B）。
+ * POST /api/external/clip —— 通用 URL 投递（docs/05-对话与Agent/外部内容投递入口方案.md §4.1-B）。
  *
  * 只发 URL，正文由服务端抓取（复用剪藏的 SSRF 守卫 / readability / URL 幂等）。
  * 与 `/api/external/inbox` 拆开的理由：URL 投递会触发抓取与提取，

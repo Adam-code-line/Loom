@@ -1,5 +1,5 @@
 /**
- * A4 验收冒烟（docs/Agent编排方案.md §13-A4）：同标签三篇 → wiki_compile
+ * A4 验收冒烟（docs/05-对话与Agent/Agent编排方案.md §13-A4）：同标签三篇 → wiki_compile
  * → 主题页提案（docKind=synthesis，每条结论可追溯）→ 签收转正
  * → 全部提案处理完任务自动收尾 done
  * → 预算耗尽的「部分完成」软着陆 → 清理。

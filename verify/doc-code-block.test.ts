@@ -10,7 +10,7 @@ import { normalizeMarkdownCodeFences } from "@/lib/code-highlight";
 import { check } from "./_harness";
 
 /**
- * D4 代码块行号与换行开关（docs/文档功能体验与扩展方案.md）。
+ * D4 代码块行号与换行开关（docs/03-文档系统与协作/文档功能体验与扩展方案.md）。
  *
  * 关键约束：行号/换行**不改变文档**——行号在只读面是 CSS counter、编辑面是
  * ProseMirror widget；换行只是 CSS（`html[data-code-wrap]`）。

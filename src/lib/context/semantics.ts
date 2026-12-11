@@ -1,5 +1,5 @@
 /**
- * 文档语义字段的生成（docs/上下文系统设计.md §3.2，P0）。
+ * 文档语义字段的生成（docs/03-文档系统与协作/上下文系统设计.md §3.2，P0）。
  *
  * 职责：给 Document 生成 `summary` / `aiTags` / `docKind` 三个 AI 建议字段。
  * 设计要点（全部有回归守着，见 verify/doc-semantics.test.ts）：
@@ -41,7 +41,7 @@ export function hashContent(content: string): string {
 
 /**
  * docKind 的合法取值（"" = 未分类，DB 默认值）。
- * index / synthesis 是"编译知识"两类（docs/智库实施方案.md 任务 0.1），
+ * index / synthesis 是"编译知识"两类（docs/04-知识区与Wiki/智库实施方案.md 任务 0.1），
  * brief 是每日简报流程产出的《今日上下文》：这三类都只由人工或流程设置，
  * **语义生成永远不会自动产出**——AI 输出的校验枚举用 AUTO_DOC_KINDS
  * （不含它们），落库时还要经 shouldAdoptAiDocKind 再挡一道。

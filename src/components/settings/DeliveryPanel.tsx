@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 
 /**
- * 设置页「投递方式」区块（docs/外部内容投递入口方案.md §四 / §六）。
+ * 设置页「投递方式」区块（docs/05-对话与Agent/外部内容投递入口方案.md §四 / §六）。
  *
  * 把三个入口写在令牌旁边：浏览器扩展、HTTP 脚本、移动端快捷指令。
  * 示例里的域名取当前页面 origin，用户复制后只需替换令牌即可用。

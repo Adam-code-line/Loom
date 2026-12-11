@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 
 /**
- * MCP 个人访问令牌（docs/外部使用与集成优化方案.md §3.3.2）。
+ * MCP 个人访问令牌（docs/05-对话与Agent/外部使用与集成优化方案.md §3.3.2）。
  *
  * 三条硬规矩：
  *   1. 库里只存 sha256 哈希，明文只在创建响应里出现一次；

@@ -1,5 +1,5 @@
 /**
- * 搜索摘要清洗回归（docs/知识库左栏与搜索优化方案.md §四 P3）。
+ * 搜索摘要清洗回归（docs/04-知识区与Wiki/知识库左栏与搜索优化方案.md §四 P3）。
  *
  *   npx vitest run verify/search-snippet.test.ts
  *

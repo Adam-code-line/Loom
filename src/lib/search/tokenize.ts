@@ -72,7 +72,7 @@ export function buildSearchText(input: {
   title: string;
   content: string;
   tags?: string[];
-  /** AI 生成的摘要（docs/上下文系统设计.md §3.2）：最浓缩的语义文本，进检索列。 */
+  /** AI 生成的摘要（docs/03-文档系统与协作/上下文系统设计.md §3.2）：最浓缩的语义文本，进检索列。 */
   summary?: string;
 }): string {
   /**

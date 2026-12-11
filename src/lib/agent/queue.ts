@@ -19,7 +19,7 @@ import { wakeAgentWorker } from "./wakeup";import {
 } from "./types";
 
 /**
- * Agent 任务队列（docs/Agent编排方案.md §5.2，A0）。
+ * Agent 任务队列（docs/05-对话与Agent/Agent编排方案.md §5.2，A0）。
  *
  * 队列就是 AgentTask 表本身，不引 pg-boss / Redis：
  *   - 抢占用"findFirst + updateMany where status=queued"的乐观更新——

@@ -180,7 +180,7 @@ const DOC_KINDS = [
   "table",
   "form",
   "component",
-  // scene3d：围栏 JSON 自包含（方案 docs/Three.js三维能力方案.md §3.1），
+  // scene3d：围栏 JSON 自包含（方案 docs/02-3D与世界块/Three.js三维能力方案.md §3.1），
   // 骨架取 BlockSpec.example；three 由渲染器内部按需加载，插入菜单零成本。
   "scene3d",
 ] as const;

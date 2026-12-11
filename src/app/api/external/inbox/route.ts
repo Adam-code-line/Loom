@@ -10,7 +10,7 @@ import {
 import { requireMcpToken, requireWriteRateLimit } from "@/lib/mcp/auth";
 
 /**
- * POST /api/external/inbox —— 通用正文投递（docs/外部内容投递入口方案.md §4.1-A）。
+ * POST /api/external/inbox —— 通用正文投递（docs/05-对话与Agent/外部内容投递入口方案.md §4.1-A）。
  *
  * 任何脚本、浏览器扩展、系统快捷指令都能把一段 Markdown/纯文本存进 Inbox：
  * 身份只来自 Bearer 令牌（需 inbox-write），正文一律进草稿，

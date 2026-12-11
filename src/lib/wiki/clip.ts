@@ -18,7 +18,7 @@ import type { ToolExecContext } from "@/lib/extensions/types";
 export { htmlToMarkdown } from "@/lib/wiki/markdown";
 
 /**
- * 网页剪藏（docs/外部上下文源方案.md P0）：外部内容的进水口。
+ * 网页剪藏（docs/05-对话与Agent/外部上下文源方案.md P0）：外部内容的进水口。
  *
  * 立场（方案决策 1/2）：剪藏产物是 **Inbox 草稿**，不是转正文档——
  * 检索 / 三级注入 / MCP 一致排除草稿，所以"不签收 = 对 AI 不存在"，

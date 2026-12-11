@@ -1,5 +1,5 @@
 /**
- * 外部内容投递入口 D0 的守卫（docs/外部内容投递入口方案.md §四 / §九 / §十）。
+ * 外部内容投递入口 D0 的守卫（docs/05-对话与Agent/外部内容投递入口方案.md §四 / §九 / §十）。
  *
  *   npx vitest run verify/external-inbox.test.ts
  *
@@ -195,7 +195,7 @@ check(
   deliveryPanel.includes("iOS 快捷指令") && deliveryPanel.includes("HTTP Shortcuts"),
 );
 
-const mobileDoc = readFileSync("docs/移动端投递快捷指令.md", "utf8");
+const mobileDoc = readFileSync("docs/05-对话与Agent/移动端投递快捷指令.md", "utf8");
 check(
   "文档写清两端点、请求头、分享菜单与错误码",
   ["/api/external/clip", "/api/external/inbox", "Authorization", "共享表单", "401", "403", "429"].every(

@@ -8,7 +8,7 @@ import { voxelSummary } from "@/lib/chat/voxel";
 import { logEventOnce } from "@/lib/observability";
 
 /**
- * scene3d 块渲染器宿主（方案：`docs/Three.js三维能力方案.md` §1.2 / §2.3）。
+ * scene3d 块渲染器宿主（方案：`docs/02-3D与世界块/Three.js三维能力方案.md` §1.2 / §2.3）。
  *
  * 这一层刻意保持很薄，它只做三件事，three 本体全部在 dynamic 边界之后：
  *

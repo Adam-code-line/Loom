@@ -1,5 +1,5 @@
 /**
- * 可编辑面（editSchema / edit 插槽）的回归（docs/块编辑方案.md §3，P1）。
+ * 可编辑面（editSchema / edit 插槽）的回归（docs/01-渲染与块管线/块编辑方案.md §3，P1）。
  *
  *   npx vitest run verify/edit-schema.test.ts
  *

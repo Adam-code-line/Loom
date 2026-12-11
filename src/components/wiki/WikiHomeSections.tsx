@@ -9,7 +9,7 @@ import { categoryAccentVar } from "@/lib/wiki/style";
 import type { TopicCard } from "@/lib/wiki/topics";
 
 /**
- * Wiki 首页中栏的三块门户内容（docs/Wiki主界面重构方案.md §6.4）：
+ * Wiki 首页中栏的三块门户内容（docs/04-知识区与Wiki/Wiki主界面重构方案.md §6.4）：
  * 精选主题 → 分类门户网格 → 最近更新。
  * 全部数据由 RSC 从 TopicIndex 派生后传入，组件不造数。
  */

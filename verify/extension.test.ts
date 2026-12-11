@@ -1,5 +1,5 @@
 /**
- * 浏览器扩展 D1 的守卫（docs/外部内容投递入口方案.md §5）。
+ * 浏览器扩展 D1 的守卫（docs/05-对话与Agent/外部内容投递入口方案.md §5）。
  *
  *   npx vitest run verify/extension.test.ts
  *

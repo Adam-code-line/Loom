@@ -14,7 +14,7 @@ import { logEvent } from "@/lib/observability";
 import { loadTopicCard } from "@/lib/wiki/load";
 
 /**
- * MCP 只读工具层（docs/MCP服务端方案.md §四、docs/外部使用与集成优化方案.md §3.1）。
+ * MCP 只读工具层（docs/05-对话与Agent/MCP服务端方案.md §四、docs/05-对话与Agent/外部使用与集成优化方案.md §3.1）。
  *
  * 与 Agent 工具面同一条分层原则：业务逻辑在这里（可单测），
  * scripts/mcp-server.ts 只是传输壳。所有 handler 全部复用现有 lib，

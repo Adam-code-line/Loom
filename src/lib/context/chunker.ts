@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { parseBlocks, type ParsedBlock } from "@/lib/chat/blocks-parser";
 
 /**
- * 文档切片器（docs/上下文系统设计.md §3.3）。
+ * 文档切片器（docs/03-文档系统与协作/上下文系统设计.md §3.3）。
  *
  * 块围栏天然就是 RAG 的分块结果——**切分不需要重新发明**：
  *   一个 chunk = 一个结构化块（chart / table / form / scene3d 整块算一个）

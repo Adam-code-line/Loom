@@ -1,5 +1,5 @@
 /**
- * 主题派生层回归（docs/主题视图与分层知识图谱方案.md §4.10）。
+ * 主题派生层回归（docs/04-知识区与Wiki/主题视图与分层知识图谱方案.md §4.10）。
  *
  *   npx vitest run verify/wiki-topics.test.ts
  *

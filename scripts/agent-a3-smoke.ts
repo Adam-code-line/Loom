@@ -1,5 +1,5 @@
 /**
- * A3 验收冒烟（docs/Agent编排方案.md §13-A3）：调度开关 → 到点建简报任务
+ * A3 验收冒烟（docs/05-对话与Agent/Agent编排方案.md §13-A3）：调度开关 → 到点建简报任务
  * → 空库日跑简报（不编造）→ 签收转正 → 活动流合流（type=agent）→ 清理。
  *
  *   npx tsx scripts/agent-a3-smoke.ts            # 默认清理探针数据

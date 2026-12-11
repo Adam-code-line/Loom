@@ -13,7 +13,7 @@ import {
 } from "./embedding";
 
 /**
- * 向量存储层（docs/上下文系统设计.md §4.2）。
+ * 向量存储层（docs/03-文档系统与协作/上下文系统设计.md §4.2）。
  *
  * 主路 pgvector（`$queryRaw` + HNSW），降级进程内余弦（JSON 列 + JS 计算）。
  * 检索入口 `searchChunkVectors` 对调用方只暴露一个签名——两套实现可互换，

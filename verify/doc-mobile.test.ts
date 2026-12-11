@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { check } from "./_harness";
 
 /**
- * D5 移动端格式条（docs/文档功能体验与扩展方案.md）。
+ * D5 移动端格式条（docs/03-文档系统与协作/文档功能体验与扩展方案.md）。
  *
  * 结论：BlockNote 0.57 自带 MobileFormattingToolbarController（粗体/斜体/
  * 链接/代码），不重复实现；项目层只补安全区与超窄屏兜底。这个测试锁住

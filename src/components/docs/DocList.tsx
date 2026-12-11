@@ -30,7 +30,7 @@ export function DocList({
    */
   actions?: (doc: DocSummary) => ReactNode;
   /**
-   * 混合检索的命中片段（docs/上下文系统设计.md §4.3）：docId → 片段。
+   * 混合检索的命中片段（docs/03-文档系统与协作/上下文系统设计.md §4.3）：docId → 片段。
    * 有片段时替换正文摘要行——"为什么搜到它"比"它大概是什么"更相关。
    */
   chunks?: Record<string, Array<{ text: string }>>;

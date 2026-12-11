@@ -24,7 +24,7 @@ import {
 import type { PendingTopic, TopicCard, TopicIndex } from "@/lib/wiki/topics";
 
 /**
- * Wiki 右信息栏（docs/Wiki主界面重构方案.md §6.4）：
+ * Wiki 右信息栏（docs/04-知识区与Wiki/Wiki主界面重构方案.md §6.4）：
  * 知识库概况 → 最新主题更新 → 待处理 → 维护。
  *
  * 与中栏「最近更新」同源但用途不同：中栏给浏览，右栏给"刚刚发生了什么"，

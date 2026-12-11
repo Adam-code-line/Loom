@@ -16,7 +16,7 @@ import {
 import { FINISH_TOOL, TOOLS_BY_KIND, type TaskKind } from "./types";
 
 /**
- * Agent 工具面（docs/Agent编排方案.md §5.4，A0 读面 + A1 提案面）。
+ * Agent 工具面（docs/05-对话与Agent/Agent编排方案.md §5.4，A0 读面 + A1 提案面）。
  *
  * 与聊天工具**刻意分开**：这里不入全局 Registry（否则 /api/chat 的
  * listTools() 会把 list_docs / finish_task 一起发给聊天模型，污染对话的

@@ -5,7 +5,7 @@ import { requireMcpRateLimit, requireMcpToken } from "@/lib/mcp/auth";
 import { buildMcpServer } from "@/lib/mcp/server";
 
 /**
- * /api/mcp —— Streamable HTTP 传输壳（docs/外部使用与集成优化方案.md §3.3.2）。
+ * /api/mcp —— Streamable HTTP 传输壳（docs/05-对话与Agent/外部使用与集成优化方案.md §3.3.2）。
  *
  * 无状态：每个请求新建 server + transport，不保留 session（`sessionIdGenerator: undefined`）。
  * 工具层与 stdio 完全同一套（lib/mcp/server.ts），这里只负责：

@@ -17,7 +17,7 @@
  * 需要加载编排（`ensureExtensions` / `snapshot`）的框架代码请用
  * `@/lib/extensions/loader`，**扩展文件永远不要导入它**。
  *
- * 完整排查过程见 docs/故障-扩展入口的循环依赖.md。
+ * 完整排查过程见 docs/01-渲染与块管线/故障-扩展入口的循环依赖.md。
  */
 export * from "./types";
 export * from "./registry";

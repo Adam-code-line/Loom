@@ -70,7 +70,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * 钱包防护（docs/上线前准备方案.md §2.1/§2.2）：
+ * 钱包防护（docs/06-工程与基础设施/上线前准备方案.md §2.1/§2.2）：
  *   - 输入约束：条数与单条长度上限（超限 4xx 拒绝，不静默截断——截断会把
  *     system 提示词悄悄丢掉，模型行为突然变化比明确报错更糟）；
  *   - maxTokens 钳制：客户端传多大都不好使，服务端套上限；
@@ -131,7 +131,7 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
       { status: 400 },
     );
   }
-  // 图片入参约束（docs/画板方案.md §4.2）：数量与体积双重上限，超限明确拒绝。
+  // 图片入参约束（docs/02-3D与世界块/画板方案.md §4.2）：数量与体积双重上限，超限明确拒绝。
   const hasImages = params.messages.some(
     (m) => Array.isArray(m?.images) && m.images.length > 0,
   );
@@ -169,7 +169,7 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
   registerWikiTool();
   // dispatch_task（B1）：对话 → 任务层的桥。同为服务端写库工具，注册口径一致。
   registerAgentTool();
-  // 只读检索三件套（docs/对话检索工具方案.md）：复用 MCP handler，
+  // 只读检索三件套（docs/05-对话与Agent/对话检索工具方案.md）：复用 MCP handler，
   // 同样只在服务端入口注册，避免 prisma 进客户端 bundle。
   registerRetrievalTools();
   const provider = getProvider(params.providerId);
@@ -244,7 +244,7 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
             controller.enqueue(encoder.encode(JSON.stringify(frame) + "\n"));
 
           const usage = { inputTokens: 0, outputTokens: 0 };
-          // 图片上下文收敛（docs/画板方案.md §4.2）：只对声明了 supportsVision 的模型
+          // 图片上下文收敛（docs/02-3D与世界块/画板方案.md §4.2）：只对声明了 supportsVision 的模型
           // 发图；只保留最近 N 条消息内的图片，其余替换成占位文本。收敛只影响
           // 这次请求，存储层（Message.attachments）仍是完整图片。
           const supportsVision =
@@ -253,7 +253,7 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
             supportsVision,
           });
 
-          // P2 上下文注入（docs/上下文系统设计.md §5.1）：
+          // P2 上下文注入（docs/03-文档系统与协作/上下文系统设计.md §5.1）：
           // 取末轮用户输入 → L1 意图判定 → 混合检索 → 组包 → 追加进首条 system 消息。
           // 三道闸门都在 buildContextPack / decideContextIntent 内；注入失败绝不打断
           // 对话（上下文是锦上添花，不是回答的前提），失败打 error 事件留痕。
@@ -359,7 +359,7 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
               }
             };
 
-            // 单轮检索预算（docs/对话检索工具方案.md §4.3 D7）：
+            // 单轮检索预算（docs/05-对话与Agent/对话检索工具方案.md §4.3 D7）：
             // 同参去重 / 次数上限 / 字符上限，跨工具循环的所有步骤共用一份。
             const retrievalBudget = new RetrievalTurnBudget();
 

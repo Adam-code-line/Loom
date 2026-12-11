@@ -25,7 +25,7 @@ import { decodeRouteSegment } from "@/lib/wiki/route-param";
 import type { TopicStatus } from "@/lib/wiki/topics";
 
 /**
- * 分类门户 /docs/wiki/c/<categoryKey>（docs/Wiki主界面重构方案.md §6.5）。
+ * 分类门户 /docs/wiki/c/<categoryKey>（docs/04-知识区与Wiki/Wiki主界面重构方案.md §6.5）。
  *
  * 分类 key 直接进路径（`folder:<id>` / `tag:<name>`），可分享、可后退。
  * 空分类、非法状态筛选都给稳定空态，不 404 合法分类。

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { check } from "./_harness";
 
 /**
- * D8 快捷键帮助与无障碍（docs/文档功能体验与扩展方案.md）。
+ * D8 快捷键帮助与无障碍（docs/03-文档系统与协作/文档功能体验与扩展方案.md）。
  *
  * 新增 surface（大纲 tab、查找条、代码块偏好、快捷键面板）都要有可访问名，
  * 并且 `?` 不能抢输入框里的问号。

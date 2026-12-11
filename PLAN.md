@@ -6,7 +6,7 @@
 > **状态**：阶段一~四已完成；阶段五 P0（共享 ACL）与 P1 的评论/活动流已完成；
 > 阶段六（Agent 编排）**A0–A4 已实施**（任务模型 + worker + 收件箱整理 + 任务台 +
 > 文档体检 + 每日简报与调度 + 主题页编译，2026-12-03），方案与验收记录见
-> `docs/Agent编排方案.md` §十三。
+> `docs/05-对话与Agent/Agent编排方案.md` §十三。
 > 本文件取代 v1「AI 对话 + 富渲染平台」的里程碑记录（v1 历史见 git 与各 `docs/`）。
 
 ---
@@ -29,7 +29,7 @@
 2. **上下文的单位是文档**——搜索、共享、权限、版本都以文档为边界；
 3. **关联由产品建立，不靠人维护**——相关文档、双链、图谱、体检报告都是"被看见的关联"。
 
-三条理念的权威出处与 LLM Wiki 架构见 `docs/智库理念与LLM-Wiki融合.md`。
+三条理念的权威出处与 LLM Wiki 架构见 `docs/00-总览与理念/智库理念与LLM-Wiki融合.md`。
 
 ---
 
@@ -37,21 +37,21 @@
 
 | 能力 | 落地内容 | 关键文档 |
 | --- | --- | --- |
-| 块协议 + 富渲染对话 | 10 种块（markdown/chart/canvas/table/form/component/scene3d/source/whiteboard/degraded）、流式增量解析、块 id 跨帧稳定 | `docs/项目运作机制与块渲染管线.md` |
-| 工具产块 + 扩展机制 | `emit_*` / `describe_component` / `emit_component`、扩展包与能力门禁 | `docs/任务3-块由工具产出.md`、`docs/任务5-成功率与扩展包.md` |
-| 文档系统 P0–P2 | 定稿、可写编辑（乐观锁 409）、目录/标签/置顶/检索/版本 diff/导出/分享 | `docs/文档系统方案.md`、`docs/文档系统P2方案.md` |
-| 上下文语义 P0–P2 | 摘要/aiTags/docKind（人改冻结）、chunk + pgvector 混合检索、意图闸门 → 注入 → source 引用 | `docs/上下文系统设计.md`、`docs/上下文系统实现记录.md` |
-| 自托管底座 | 邮箱魔法链接登录、多用户隔离、Docker 化数据库、演示部署 | `docs/上线前准备方案.md`、`docs/自托管与SaaS部署方案.md` |
-| 团队协作 P0/P1 | 文档级共享 ACL + 统一可见性谓词（六条读路径过闸）、块级旁注评论 + @提及、活动流 | `docs/团队协作方案.md` |
-| 智库能力 P0–P3 | 主题页/索引页（docKind）、QUERY 三级注入、source 层级徽标、`wiki_upsert` 整理进 Inbox、SAVE 并入去重、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱 | `docs/智库实施方案.md` |
-| 智库可感知四阶段 | 模板卡 + 状态行 + 演示种子、知识图谱（2D/3D）、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入 | `docs/智库可感知方案.md` |
-| 工程底座 | pino 结构化事件（静默路径留痕）、Vitest 回归（1172 条）、演示 Provider | `docs/可观测性方案.md`、`docs/测试体系方案.md` |
+| 块协议 + 富渲染对话 | 10 种块（markdown/chart/canvas/table/form/component/scene3d/source/whiteboard/degraded）、流式增量解析、块 id 跨帧稳定 | `docs/01-渲染与块管线/项目运作机制与块渲染管线.md` |
+| 工具产块 + 扩展机制 | `emit_*` / `describe_component` / `emit_component`、扩展包与能力门禁 | `docs/01-渲染与块管线/任务3-块由工具产出.md`、`docs/01-渲染与块管线/任务5-成功率与扩展包.md` |
+| 文档系统 P0–P2 | 定稿、可写编辑（乐观锁 409）、目录/标签/置顶/检索/版本 diff/导出/分享 | `docs/03-文档系统与协作/文档系统方案.md`、`docs/03-文档系统与协作/文档系统P2方案.md` |
+| 上下文语义 P0–P2 | 摘要/aiTags/docKind（人改冻结）、chunk + pgvector 混合检索、意图闸门 → 注入 → source 引用 | `docs/03-文档系统与协作/上下文系统设计.md`、`docs/03-文档系统与协作/上下文系统实现记录.md` |
+| 自托管底座 | 邮箱魔法链接登录、多用户隔离、Docker 化数据库、演示部署 | `docs/06-工程与基础设施/上线前准备方案.md`、`docs/06-工程与基础设施/自托管与SaaS部署方案.md` |
+| 团队协作 P0/P1 | 文档级共享 ACL + 统一可见性谓词（六条读路径过闸）、块级旁注评论 + @提及、活动流 | `docs/03-文档系统与协作/团队协作方案.md` |
+| 智库能力 P0–P3 | 主题页/索引页（docKind）、QUERY 三级注入、source 层级徽标、`wiki_upsert` 整理进 Inbox、SAVE 并入去重、LINT 脚本 + 事件、`[[双链]]` + 反链 + 图谱 | `docs/04-知识区与Wiki/智库实施方案.md` |
+| 智库可感知四阶段 | 模板卡 + 状态行 + 演示种子、知识图谱（2D/3D）、整理卡 + 鲁姆联动 + 注入横幅、Markdown 批量导入 | `docs/04-知识区与Wiki/智库可感知方案.md` |
+| 工程底座 | pino 结构化事件（静默路径留痕）、Vitest 回归（1172 条）、演示 Provider | `docs/06-工程与基础设施/可观测性方案.md`、`docs/06-工程与基础设施/测试体系方案.md` |
 
 ---
 
 ## 2 · 阶段六：Agent 编排（A0–A4 已实施）
 
-方案与实施细节：`docs/Agent编排方案.md`。本节只记里程碑与验收口径。
+方案与实施细节：`docs/05-对话与Agent/Agent编排方案.md`。本节只记里程碑与验收口径。
 
 目标：把"人肉逐次操作"升级为**指令下发 → 后台编排 → 提案签收**。
 核心不变量：**Agent 永不直接改定稿文档，只产出提案；人签收才落库。**
@@ -59,7 +59,7 @@
 ### M6.0 · 文档对齐（本次）
 
 - [x] README 定位改为 Agent 智库；PLAN 重写为 v2；
-- [x] 新增 `docs/Agent编排方案.md`（诊断 / 架构 / 数据模型 / 运行时 / 工具面 / 分期）；
+- [x] 新增 `docs/05-对话与Agent/Agent编排方案.md`（诊断 / 架构 / 数据模型 / 运行时 / 工具面 / 分期）；
 - [x] AGENTS.md 文档索引登记。
 
 验收：三份文档互链、与既有拍板不冲突；`npx tsc --noEmit` / `pnpm verify` 不受影响。
@@ -116,10 +116,10 @@
 ### 阶段六之后（不排期）
 
 - **MCP 只读出口（已实施 2026-12-03）**：stdio + 直连库 + 官方 SDK，三件套
-  search_docs / read_doc / list_topics，`LOOM_MCP_USER` 绑身份——见 `docs/MCP服务端方案.md`；
+  search_docs / read_doc / list_topics，`LOOM_MCP_USER` 绑身份——见 `docs/05-对话与Agent/MCP服务端方案.md`；
 - 团队任务分配 / 通知中心深化（与团队协作 P1 剩余合流）；
 - **外部上下文源 P0 网页剪藏（已实施 2026-12-03）**：URL → 正文提取 → Inbox 草稿（带出处），
-  复用 import 落库管线——见 `docs/外部上下文源方案.md`；RSS 订阅 / Notion 直迁仍未排期；
+  复用 import 落库管线——见 `docs/05-对话与Agent/外部上下文源方案.md`；RSS 订阅 / Notion 直迁仍未排期；
 - 检索信号驱动的自动选题（需轻量统计表）；
 - LLM Wiki QUERY 的索引页深化（索引页自动维护）。
 
@@ -162,7 +162,7 @@
 - 满足以下之一才引入：`croner`（需要完整 cron 表达式，且自实现成本明显）；
   `pg-boss`（多 worker / 复杂重试成为真实需求）；
 - 不引入：图数据库、LangGraph/Temporal、记忆中间件、可视化工作流引擎
-  （理由见 `docs/Agent编排方案.md` §二 / §十二）。
+  （理由见 `docs/05-对话与Agent/Agent编排方案.md` §二 / §十二）。
 
 ---
 

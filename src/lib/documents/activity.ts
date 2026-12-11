@@ -3,7 +3,7 @@ import { logEvent } from "@/lib/observability";
 import { maybeSendDigestEmail } from "@/lib/documents/email-digest";
 
 /**
- * 协作活动流写入（docs/团队协作方案.md §5.2，P1）。
+ * 协作活动流写入（docs/03-文档系统与协作/团队协作方案.md §5.2，P1）。
  *
  * 唯一的写入口：各真实写入点（授/撤共享、发评论、接收者编辑落库、
  * @ 提及、标记 resolved）**顺手**调一行——与"派生数据在写入点一起算"

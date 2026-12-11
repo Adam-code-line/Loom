@@ -22,7 +22,7 @@ import type { ZodError } from "zod";
  * 加到 4 是因为组件块的检索路径：describe_component（拿签名）→ emit_component（产出）= 2 步，
  * 而模型可能还想在同一轮里再产一张图表（任务：按签名获取策略 Phase 1）。
  *
- * 2026-12-09 加到 6（docs/对话检索工具方案.md D8）：对话接入只读检索后，
+ * 2026-12-09 加到 6（docs/05-对话与Agent/对话检索工具方案.md D8）：对话接入只读检索后，
  * 一条完整路径可能是 search_docs → read_doc → search_docs → read_doc，再留出
  * 块工具与收尾步。真正的成本护栏是单轮检索预算（retrieval-tools.ts），
  * 步数上限仍然只是防呆，避免模型陷入循环调用。
@@ -41,7 +41,7 @@ export const MAX_TOOL_STEPS = 6;
  *   - `block` → 序列化成围栏写进回复流
  *   - `text`  → 作为 tool 消息回传给模型，让它继续
  *
- * `lookup` 参数给 Agent 任务用（docs/Agent编排方案.md §5.4）：任务工具有
+ * `lookup` 参数给 Agent 任务用（docs/05-对话与Agent/Agent编排方案.md §5.4）：任务工具有
  * 自己的子集（TOOLS_BY_KIND），不进全局 Registry——但校验、自愈与事件
  * 的语义与聊天工具完全一致，所以复用这一个执行器。
  */

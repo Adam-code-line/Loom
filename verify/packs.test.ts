@@ -27,7 +27,7 @@ import type { ExtensionPack } from "../src/lib/extensions/types";
 
 // barrel 入口本身也要 import 一次：它必须在**不触发 loader 副作用**的前提下可用，
 // 否则扩展文件写 `import { registerPack } from "@/lib/extensions"` 就会成环。
-// 详见 docs/故障-扩展入口的循环依赖.md。
+// 详见 docs/01-渲染与块管线/故障-扩展入口的循环依赖.md。
 import * as barrel from "../src/lib/extensions";
 
 import { check, withEnv } from "./_harness";

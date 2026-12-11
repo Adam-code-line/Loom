@@ -3,7 +3,7 @@ import type { ToolExecContext, ToolResult, ToolSpec } from "@/lib/extensions/typ
 import { MCP_TOOLS, type McpToolDef, type McpToolOutput } from "@/lib/mcp/tools";
 
 /**
- * 对话侧只读检索工具（docs/对话检索工具方案.md §4.1–4.2）。
+ * 对话侧只读检索工具（docs/05-对话与Agent/对话检索工具方案.md §4.1–4.2）。
  *
  * 只做三件事：选子集、把 MCP handler 包成 ToolSpec、透传身份与结果。
  * **不在这里写任何检索 SQL**——实现全部复用 `src/lib/mcp/tools.ts`，

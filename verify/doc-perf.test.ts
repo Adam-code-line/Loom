@@ -4,6 +4,8 @@ import { parseBlocks, scanBlockSpans } from "@/lib/chat/blocks-parser";
 import { blockHash } from "@/lib/documents/comment-anchor";
 import { buildOutline } from "@/lib/documents/outline";
 
+import { makeLongDoc } from "../scripts/long-doc-fixture";
+
 import { check } from "./_harness";
 
 /**
@@ -17,25 +19,7 @@ import { check } from "./_harness";
  *   blockHash(全部 span) 0.26ms / buildOutline 0.49ms。
  */
 
-function makeDoc(targetChars: number): string {
-  const parts: string[] = [];
-  let size = 0;
-  let index = 0;
-  while (size < targetChars) {
-    const block =
-      index % 10 === 0
-        ? `## 第 ${index} 节`
-        : index % 7 === 0
-          ? "```ts\nconst value = 1;\nconsole.log(value);\n```"
-          : `第 ${index} 段：` + "长文基准段落，包含中文与 English words。".repeat(2);
-    parts.push(block);
-    size += block.length + 2;
-    index += 1;
-  }
-  return parts.join("\n\n");
-}
-
-const big = makeDoc(200_000);
+const big = makeLongDoc(200_000);
 const started = performance.now();
 const spans = scanBlockSpans(big);
 parseBlocks(big, { messageId: "perf" });

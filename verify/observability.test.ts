@@ -408,17 +408,27 @@ async function main() {
   const prettyOut = await withEnv({ LOOM_LOG: "1", LOOM_LOG_PRETTY: "1" }, async () => {
     const log = path.join(os.tmpdir(), `loom-pretty-${Date.now()}.log`);
     const fd = openSync(log, "w");
-    installSink(createPrettySink({ destination: fd }));
+    // 持有 sink 引用到轮询结束：`resetSink()` 只清 globalThis，
+    // 全量并发时 GC 可能在 transport 刷盘前回收它，导致输出为空。
+    const pretty = createPrettySink({ destination: fd });
+    installSink(pretty);
     withTurnContext({ turnId: "pretty-turn" }, () => {
       logEvent("component.emit", { blockKind: "faq", outcome: "ok" });
       logEvent("block.degraded", { kind: "chart", reason: "json_parse_failed" });
     });
     resetSink();
-    // pino-pretty 走 worker 线程，启动 + 写回要比落盘那条路慢，多给它一点时间。
-    await new Promise((r) => setTimeout(r, 800));
+    // pino-pretty 走 worker 线程，启动 + 写回比落盘慢；并发跑全量时
+    // 固定 800ms 偶发不够，这里按内容轮询，最多等 5s。
+    const deadline = Date.now() + 5_000;
+    let out = "";
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 100));
+      out = await readFile(log, "utf8").catch(() => "");
+      if (out.includes("block.degraded")) break;
+    }
     closeSync(fd);
-    const out = await readFile(log, "utf8");
     await unlink(log).catch(() => {});
+    void pretty;
     return out;
   });
   check(

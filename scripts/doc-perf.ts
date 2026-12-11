@@ -18,27 +18,10 @@ import { parseBlocks, scanBlockSpans } from "../src/lib/chat/blocks-parser";
 import { blockHash } from "../src/lib/documents/comment-anchor";
 import { buildOutline } from "../src/lib/documents/outline";
 
+import { makeLongDoc } from "./long-doc-fixture";
+
 const SIZES = [10_000, 50_000, 200_000];
 const ROUNDS = 5;
-
-function makeDoc(targetChars: number): string {
-  const parts: string[] = [];
-  let size = 0;
-  let index = 0;
-  while (size < targetChars) {
-    const block =
-      index % 10 === 0
-        ? `## 第 ${index} 节`
-        : index % 7 === 0
-          ? "```ts\nconst value = 1;\nconsole.log(value);\n```"
-          : `第 ${index} 段：` +
-            "这是一个用于长文基准测试的段落，包含一些中文、English words 和 123 数字。".repeat(2);
-    parts.push(block);
-    size += block.length + 2;
-    index += 1;
-  }
-  return parts.join("\n\n");
-}
 
 interface Timing {
   label: string;
@@ -131,7 +114,7 @@ async function main(): Promise<void> {
   console.log(`长文派生基准（每项预热 1 次 + ${ROUNDS} 轮取平均）\n`);
 
   for (const size of SIZES) {
-    const content = makeDoc(size);
+    const content = makeLongDoc(size);
     console.log(`— ${size.toLocaleString()} 字符 / ${(content.length / 1024).toFixed(1)}KB —`);
 
     const lines: Timing[] = [

@@ -156,6 +156,11 @@ export type LoomEvent =
   /** 待签收任务收敛（第 2 步）：提案处理完或超期后补写 done / expired 的条数。 */
   | "agent.task.reconciled"
   /**
+   * worker 唤醒通道（B7）：LISTEN 建立 / 断开 / 通知通道报错。
+   * 只记结果，不记任务内容——跨进程通知只是"看一眼队列"。
+   */
+  | "agent.worker"
+  /**
    * MCP 只读出口（docs/MCP服务端方案.md §7.1）：身份绑定 / 工具调用 / 检索降级。
    * 只记结构与原因——query 截断记前 40 字符，正文一概不进事件。
    */
@@ -396,6 +401,7 @@ function defaultLevel(
     case "agent.task.deduped":
     case "agent.brief.deduped":
     case "agent.schedule.fired":
+    case "agent.worker":
       return "debug";
     case "mcp.start":
       // 身份绑定失败 = 进程拒绝启动的原因，必须看得见。

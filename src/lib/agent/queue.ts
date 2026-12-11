@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 
 import { checkAgentModel, resolveAgentModel } from "./model";
-import {
+import { wakeAgentWorker } from "./wakeup";import {
   DEFAULT_BUDGETS,
   MAX_ATTEMPTS,
   isLeaseExpired,
@@ -172,6 +172,8 @@ export async function createAgentTask(input: CreateAgentTaskInput): Promise<Crea
     source: task.source,
     scopeKeys: Object.keys(input.scope ?? {}).join(","),
   });
+  // 唤醒（B7）：同进程闩锁 + 跨进程 pg_notify。worker 没在跑时通知自然丢弃。
+  wakeAgentWorker();
   return { ...task, deduped: false };
 }
 

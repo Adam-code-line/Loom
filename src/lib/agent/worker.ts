@@ -5,6 +5,7 @@ import { dispatchDueCompileRequests } from "./compile-queue";
 import { claimNextTask, requeueStaleTasks } from "./queue";
 import { runAgentTask } from "./runner";
 import { startScheduler, stopScheduler } from "./scheduler";
+import { startWakeupListener, stopWakeupListener, waitForWork } from "./wakeup";
 
 /**
  * Agent worker（docs/Agent编排方案.md §5.2，A0）。
@@ -13,7 +14,8 @@ import { startScheduler, stopScheduler } from "./scheduler";
  *   - 生产：`pnpm agent:worker` 独立进程（scripts/agent-worker.ts）；
  *   - 开发：instrumentation 内嵌（LOOM_AGENT_INLINE=1，`pnpm dev` 零额外终端）。
  *
- * 循环语义：抢一条 → 跑完 → 立刻抢下一条；抢不到就睡 POLL_MS。
+ * 循环语义：抢一条 → 跑完 → 立刻抢下一条；抢不到就等唤醒 / 指数退避
+ * （5s → 10s → 30s → 60s，`enqueue` 的进程内唤醒或跨进程 LISTEN/NOTIFY 会立即复位）。
  * 任务串行跑（单循环天然串行 + claimNextTask 的同 owner 互斥），
  * 避免两个任务同时给同一篇文档出提案。
  *
@@ -22,6 +24,8 @@ import { startScheduler, stopScheduler } from "./scheduler";
  */
 
 const POLL_MS = 5_000;
+/** 空队列退避上限：没有新任务时最长 60s 查一次（有唤醒立即复位）。 */
+const POLL_MAX_MS = 60_000;
 const LEASE_SWEEP_MS = 60_000;
 /** 提案清理是低频旁路（6 小时一次），不跟着 60s 巡检刷库。 */
 const CLEANUP_SWEEP_MS = 6 * 60 * 60_000;
@@ -54,6 +58,9 @@ export function startAgentWorker(): void {
   ensureExtensions();
   // 定时调度与 worker 同生命周期（方案 §8，A3）：开关关着时它是空操作。
   startScheduler();
+  // 跨进程唤醒（B7）：web 进程 enqueue 后 pg_notify，这里 LISTEN 后立即抢任务。
+  // 连不上数据库只降级为轮询，不影响 worker 本身。
+  startWakeupListener();
   void loop(state);
 }
 
@@ -62,12 +69,15 @@ export function stopAgentWorker(): void {
   const state = globalThis.__loomAgentWorker;
   if (state) state.stopped = true;
   stopScheduler();
+  void stopWakeupListener();
 }
 
 async function loop(state: WorkerState): Promise<void> {
   let lastSweep = 0;
   let lastCleanup = 0;
   let lastDispatch = 0;
+  /** 空队列退避（B7）：被唤醒即复位，避免 5s 空转又不牺牲延迟。 */
+  let backoff = POLL_MS;
   while (!state.stopped) {
     try {
       const now = Date.now();
@@ -103,9 +113,11 @@ async function loop(state: WorkerState): Promise<void> {
       const task = await claimNextTask(new Set(), WORKER_ID);
       if (task) {
         await runAgentTask(task.id);
+        backoff = POLL_MS;
         continue; // 跑完立刻看下一条，不等轮询间隔
       }
-      await sleep(POLL_MS);
+      const woken = await waitForWork(backoff);
+      backoff = woken ? POLL_MS : Math.min(backoff * 2, POLL_MAX_MS);
     } catch (e) {
       // 库连不上等基础设施问题：退避后继续（这条路径不进任务事件——
       // 它不属于任何任务；排查看进程日志）。
@@ -113,11 +125,9 @@ async function loop(state: WorkerState): Promise<void> {
       console.warn(
         "[loom][agent] worker 轮询失败：" + (e instanceof Error ? e.message : String(e)),
       );
-      await sleep(POLL_MS * 3);
+      // 基础设施抖动：等一个较长的间隔，但有新任务时仍可被立即唤醒。
+      await waitForWork(POLL_MS * 3);
+      backoff = POLL_MS;
     }
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

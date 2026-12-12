@@ -167,6 +167,18 @@ describe("嵌套索引与当前路径", () => {
     expect(tree.prev?.kind).toBe("index");
     expect(tree.next).toBeUndefined();
   });
+
+  it("索引页投影带直接子节点（正文外目录），主题页 / 普通文档没有", () => {
+    const indexTree = buildReaderTree(makeNav("web"), current("web", "index"));
+    expect(indexTree.currentIndex?.id).toBe("web");
+    expect(indexTree.currentIndex?.children.map((node) => node.id)).toEqual(["frontend"]);
+
+    const topicTree = buildReaderTree(makeNav("frontend"), current("frontend", "synthesis"));
+    expect(topicTree.currentIndex).toBeUndefined();
+
+    const docTree = buildReaderTree(makeNav("d1"), current("d1"));
+    expect(docTree.currentIndex).toBeUndefined();
+  });
 });
 
 describe("未归入索引与未归档", () => {

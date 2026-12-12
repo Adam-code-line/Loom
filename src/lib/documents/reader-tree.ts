@@ -79,6 +79,11 @@ export interface ReaderTree {
   currentIndexTrail: ReaderTreeIndexCrumb[];
   currentTopicId?: string;
   currentTopicTitle?: string;
+  /**
+   * 当前文档是索引页时的树节点（正文外直接子节点目录用）。
+   * 主题页 / 普通文档为 undefined；草稿索引也不在可见树里。
+   */
+  currentIndex?: ReaderTreeIndexNode;
   /** 当前文档（普通文档）所属的其他主题。 */
   alsoIn: ReaderTopicRef[];
   /** 当前普通文档没有归入任何主题；索引页 / 主题页不会标记为未归档。 */
@@ -191,6 +196,9 @@ export function buildReaderTree(
     if (leaf) alsoIn = leaf.alsoIn;
   }
 
+  const currentIndex =
+    currentNode?.kind === "index" ? projectIndex(currentNode) : undefined;
+
   const currentIndexTrail = currentPath.flatMap((id) => {
     if (id === current.id) return [];
     const node = navigation.nodeById.get(id);
@@ -221,6 +229,7 @@ export function buildReaderTree(
     currentIndexTrail,
     currentTopicId: currentTopic?.id,
     currentTopicTitle: currentTopic?.title,
+    currentIndex,
     alsoIn,
     unfiled,
     prev,

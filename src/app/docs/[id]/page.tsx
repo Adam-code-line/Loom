@@ -17,11 +17,12 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { Backlinks } from "@/components/docs/Backlinks";
 import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
+import { WikiIndexChildren } from "@/components/wiki/WikiIndexChildren";
 import { TopicSources } from "@/components/wiki/TopicContext";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
 import { loadBacklinks } from "@/lib/documents/backlinks";
-import { isTopicDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { isIndexDoc, isTopicDoc } from "@/lib/documents/taxonomy";
 import {
   loadFolderReaderNav,
   loadReaderTree,
@@ -126,7 +127,7 @@ export default async function DocPage({
   // 「草稿」属于**状态**而不是类型，由 DocMetaCard 单独一行展示；这里只描述内容形态。
   const kindLabel = isTopicDoc(row)
     ? "主题页"
-    : row.docKind === "index"
+    : isIndexDoc(row)
       ? "索引页"
       : doc.sourceType === "rss"
         ? "RSS 订阅"
@@ -191,7 +192,7 @@ export default async function DocPage({
     ...(breadcrumbTopic ? [breadcrumbTopic] : []),
     ...(breadcrumbIndexes.length === 0
       ? [
-          row.docKind === "index"
+          isIndexDoc(row)
             ? { label: "完整索引", href: "/docs/wiki" }
             : {
                 label: doc.inbox ? "草稿" : "全部文档",
@@ -250,6 +251,12 @@ export default async function DocPage({
 
         {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
         {canEdit ? <DocAgentActions docId={doc.id} /> : null}
+
+        {/* 索引页正文外目录（§八）：直接子索引 / 直属主题来自统一树，
+            不解析正文、不覆盖正文；非索引页不渲染。 */}
+        {!doc.inbox && readerTree?.currentIndex ? (
+          <WikiIndexChildren node={readerTree.currentIndex} />
+        ) : null}
       </div>
 
       <div className="mt-8">

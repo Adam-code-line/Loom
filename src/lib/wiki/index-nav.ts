@@ -68,3 +68,29 @@ export function buildWikiIndexNav(navigation: WikiNavigationTree): WikiIndexNav 
     topicCount: navigation.stats.topicCount,
   };
 }
+
+export interface WikiIndexPathCrumb {
+  id: string;
+  title: string;
+}
+
+/**
+ * 搜索结果 / 任意文档的「索引路径」：统一树路径里的索引节点标题链。
+ *
+ * 路径来自 `pathByDocId`，只过滤出索引节点（不含当前文档自身与主题），
+ * 因此页面不需要、也不允许自己用 Folder 层级拼面包屑。
+ */
+export function buildIndexPathsByDocId(
+  navigation: WikiNavigationTree,
+): Map<string, WikiIndexPathCrumb[]> {
+  const paths = new Map<string, WikiIndexPathCrumb[]>();
+  for (const [docId, path] of navigation.pathByDocId) {
+    const crumbs = path.flatMap((id) => {
+      if (id === docId) return [];
+      const node = navigation.nodeById.get(id);
+      return node?.kind === "index" ? [{ id: node.id, title: node.title }] : [];
+    });
+    if (crumbs.length > 0) paths.set(docId, crumbs);
+  }
+  return paths;
+}

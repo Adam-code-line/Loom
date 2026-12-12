@@ -23,7 +23,7 @@ import {
   type WikiNodeDocument,
   type WikiTopicTreeNode,
 } from "../src/lib/wiki/index-tree";
-import { buildWikiIndexNav } from "../src/lib/wiki/index-nav";
+import { buildIndexPathsByDocId, buildWikiIndexNav } from "../src/lib/wiki/index-nav";
 
 const indexDoc = (
   id: string,
@@ -472,5 +472,41 @@ describe("首页知识目录投影", () => {
       { kind: "topic", id: "loose", title: "散落主题", sourceCount: 0 },
     ]);
     expect(nav).toMatchObject({ indexCount: 2, topicCount: 2 });
+  });
+});
+
+describe("索引路径投影（搜索结果用）", () => {
+  const tree = build({
+    rows: [
+      row("tech", null, 0),
+      row("web", "tech", 0),
+      row("frontend", "web", 0),
+      row("loose", null, 1),
+    ],
+    documents: [
+      indexDoc("tech", { title: "技术" }),
+      indexDoc("web", { title: "前端" }),
+      topicDoc("frontend", ["cors"], { title: "前端笔记" }),
+      topicDoc("loose", ["misc"], { title: "散落主题" }),
+    ],
+    sourceDocs: [sourceDoc("cors"), sourceDoc("misc")],
+  });
+
+  it("主题与来源文档都得到索引标题链，不含自身与主题", () => {
+    const paths = buildIndexPathsByDocId(tree);
+    expect(paths.get("frontend")).toEqual([
+      { id: "tech", title: "技术" },
+      { id: "web", title: "前端" },
+    ]);
+    expect(paths.get("cors")).toEqual([
+      { id: "tech", title: "技术" },
+      { id: "web", title: "前端" },
+    ]);
+  });
+
+  it("未归入索引的主题没有索引路径，不伪造分类面包屑", () => {
+    const paths = buildIndexPathsByDocId(tree);
+    expect(paths.has("loose")).toBe(false);
+    expect(paths.has("misc")).toBe(false);
   });
 });

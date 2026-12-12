@@ -16,7 +16,7 @@ import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
 import { prisma } from "@/lib/db";
 import { searchDocumentIds } from "@/lib/documents/search";
-import { isTopicDoc } from "@/lib/documents/taxonomy";
+import { isIndexDoc, isTopicDoc } from "@/lib/documents/taxonomy";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { buildSearchSnippet } from "@/lib/search/snippet";
 import { sessionUser } from "@/lib/session";
@@ -32,6 +32,11 @@ import {
   topicsForSpace,
 } from "@/lib/wiki/navigation";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
+import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
+import {
+  buildIndexPathsByDocId,
+  type WikiIndexPathCrumb,
+} from "@/lib/wiki/index-nav";
 import { documentCategoryKey } from "@/lib/wiki/topics";
 
 /**
@@ -56,10 +61,13 @@ export default async function WikiSearchPage({
     redirect(`/login?next=${encodeURIComponent(`/docs/wiki/search?q=${encodeURIComponent(q)}`)}`);
   }
 
-  const [bundle, badges] = await Promise.all([
+  const [bundle, badges, navigation] = await Promise.all([
     loadTopicIndex(user.id, { withInFlight: true }),
     loadKnowledgeBadges(user.id),
+    // 结果里的索引路径来自统一树（与首页 / 阅读左栏同源），不在页面拼 Folder 层级。
+    q ? loadWikiIndexTree(user.id) : Promise.resolve(null),
   ]);
+  const indexPaths = navigation ? buildIndexPathsByDocId(navigation) : null;
   const index = bundle.index;
   const query = parseWikiQuery(params, index.categories);
   const spaceOptions = buildSpaceOptions(index.categories);
@@ -243,7 +251,9 @@ export default async function WikiSearchPage({
 
               {topicResults.length > 0 ? (
                 <ResultSection title="主题页" count={topicResults.length}>
-                  {topicResults.map((card) => (
+                  {topicResults.map((card) => {
+                    const indexPath = indexPaths?.get(card.id) ?? [];
+                    return (
                     <li key={card.id}>
                       <Link
                         href={`/docs/${card.id}`}
@@ -261,6 +271,7 @@ export default async function WikiSearchPage({
                               <HighlightText text={card.title} query={q} />
                             </span>
                           </span>
+                          <IndexPathLine crumbs={indexPath} />
                           <span className="mt-0.5 line-clamp-2 block break-words text-3xs text-muted-foreground">
                             <HighlightText text={card.lead} query={q} />
                           </span>
@@ -271,13 +282,16 @@ export default async function WikiSearchPage({
                         </span>
                       </Link>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ResultSection>
               ) : null}
 
               {docResults.length > 0 ? (
                 <ResultSection title="文档" count={docResults.length}>
-                  {docResults.map((row) => (
+                  {docResults.map((row) => {
+                    const indexPath = indexPaths?.get(row.id) ?? [];
+                    return (
                     <li key={row.id}>
                       <Link
                         href={`/docs/${row.id}`}
@@ -285,11 +299,12 @@ export default async function WikiSearchPage({
                       >
                         <span className="min-w-0 flex-1">
                           <span className="flex min-w-0 items-center gap-1.5">
-                            <TypeBadge label={row.docKind === "index" ? "索引" : "文档"} />
+                            <TypeBadge label={isIndexDoc(row) ? "索引" : "文档"} />
                             <span className="min-w-0 truncate text-xs text-foreground">
                               <HighlightText text={row.title} query={q} />
                             </span>
                           </span>
+                          <IndexPathLine crumbs={indexPath} />
                           <span className="mt-0.5 line-clamp-2 block break-words text-3xs text-muted-foreground">
                             <HighlightText text={row.snippet} query={q} />
                           </span>
@@ -299,7 +314,8 @@ export default async function WikiSearchPage({
                         </span>
                       </Link>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ResultSection>
               ) : null}
             </>
@@ -335,6 +351,27 @@ function TypeBadge({ label }: { label: string }) {
   return (
     <span className="shrink-0 rounded border border-foreground/10 bg-secondary/50 px-1 py-0.5 text-3xs leading-none text-muted-foreground">
       {label}
+    </span>
+  );
+}
+
+/**
+ * 结果所属的索引路径（统一树 `pathByDocId`，纯展示）。
+ *
+ * 结果行整块是链接，路径不再嵌套链接（a 内不能有 a）；
+ * 需要跳转时点主题 / 文档本身即可。
+ */
+function IndexPathLine({ crumbs }: { crumbs: WikiIndexPathCrumb[] }) {
+  if (crumbs.length === 0) return null;
+  return (
+    <span className="mt-0.5 block truncate text-3xs text-muted-foreground/80">
+      <span className="sr-only">索引路径：</span>
+      {crumbs.map((crumb, index) => (
+        <span key={crumb.id}>
+          {index > 0 ? " / " : ""}
+          {crumb.title}
+        </span>
+      ))}
     </span>
   );
 }

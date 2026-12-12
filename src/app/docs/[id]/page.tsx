@@ -28,6 +28,7 @@ import {
   loadReaderTree,
   type ReaderNav,
 } from "@/lib/documents/reader-nav";
+import { buildDocBreadcrumb } from "@/lib/documents/breadcrumb";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
 import { isIndexSnapshotDoc } from "@/lib/wiki/index-page";
@@ -175,34 +176,20 @@ export default async function DocPage({
     readerNav.backlinks = backlinks.map(({ id, title, updatedAt }) => ({ id, title, updatedAt }));
   }
 
-  // 面包屑跟着统一索引树走：索引可嵌套，逐级显示「索引 → 主题 → 文档」，
-  // 不再只有主题页才显示空间。没有树时保持原来的「全部文档 / 草稿」。
-  const breadcrumbIndexes = (readerTree?.currentIndexTrail ?? []).map((index) => ({
-    label: index.title,
-    href: `/docs/${index.id}`,
-  }));
-  const breadcrumbTopic =
-    readerTree?.currentTopicId &&
-    readerTree.currentTopicTitle &&
-    readerTree.currentTopicId !== doc.id
-      ? { label: readerTree.currentTopicTitle, href: `/docs/${readerTree.currentTopicId}` }
-      : undefined;
-  const breadcrumbTrail = [
-    { label: "知识库", href: "/docs/wiki" },
-    ...breadcrumbIndexes,
-    ...(breadcrumbTopic ? [breadcrumbTopic] : []),
-    ...(breadcrumbIndexes.length === 0
-      ? [
-          isIndexDoc(row)
-            ? { label: "完整索引", href: "/docs/wiki" }
-            : {
-                label: doc.inbox ? "草稿" : "全部文档",
-                href: doc.inbox ? undefined : "/docs/all",
-              },
-        ]
-      : []),
-    { label: doc.title },
-  ];
+  // 面包屑跟着统一索引树走：索引可嵌套，逐级显示「索引 → 主题 → 文档」；
+  // 未归入索引时用「全部文档 / 草稿 / 完整索引」作为虚拟父级，且必须排在
+  // 主题之前，避免主题页 → 子文档页之间出现「全部文档 / 主题」顺序置换。
+  const breadcrumbTrail = buildDocBreadcrumb({
+    indexTrail: readerTree?.currentIndexTrail ?? [],
+    topic:
+      readerTree?.currentTopicId && readerTree.currentTopicTitle
+        ? { id: readerTree.currentTopicId, title: readerTree.currentTopicTitle }
+        : null,
+    currentDocId: doc.id,
+    currentDocTitle: doc.title,
+    isIndex: isIndexDoc(row),
+    inbox: doc.inbox,
+  });
 
   /**
    * 元信息卡两种落点，同一份数据：
@@ -233,13 +220,11 @@ export default async function DocPage({
       <div className="xl:pr-72">
         <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />
 
-        {/* AI 语义面板（P0）：摘要 / 类型 / 建议标签。草稿不生成，不渲染；
-            人工修改类动作随 canEdit 收敛（P1）。 */}
+        {/* AI 语义面板（P0）：摘要 / 类型。标签由 AI 自动采用，不在这里确认。 */}
         {doc.semantics && !doc.inbox ? (
           <DocSemanticsPanel
             id={doc.id}
             semantics={doc.semantics}
-            tags={doc.tags}
             inbox={doc.inbox}
             canEdit={canEdit}
           />

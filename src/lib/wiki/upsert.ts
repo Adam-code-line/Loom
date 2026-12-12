@@ -6,6 +6,7 @@ import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
 import { ensureIndexPage } from "./ensure-index";
 import { conflictMarker, detectConflict, type ParagraphConflict } from "./conflict";
+import { extractDocIdRefs, filterVisibleSourceIds, unionSourceDocIds } from "./sources";
 import { splitParagraphs, tokenOverlap, tokenSet } from "./text-similarity";
 import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
 import type { ToolExecContext } from "@/lib/extensions/types";
@@ -60,7 +61,7 @@ export type WikiUpsertMeta = {
   docId?: string;
   kept?: number;
   dropped?: number;
-  /** 模型声明引用的源文档数。 */
+  /** 校准后实际可用的来源文档数。 */
   sources: number;
   /** 本次命中的疑似矛盾段数（已写入「待确认」标记）。 */
   conflicts?: number;
@@ -202,7 +203,11 @@ export async function wikiUpsert(
   ctx: ToolExecContext,
 ): Promise<{ text: string; meta: WikiUpsertMeta }> {
   const page = input.page.trim() || "未命名主题页";
-  const sources = input.sourceDocIds.length;
+  // 模型声明 + 正文 [doc_x] 引用合并后统一校准：真实存在、可见、且不是派生内容。
+  // 不能直接把模型传入的 id 写库——那会把主题页 / 索引页 / 简报 / 幽灵 id 写成来源。
+  const declaredSources = unionSourceDocIds(input.sourceDocIds, extractDocIdRefs(input.content));
+  const sourceDocIds = await filterVisibleSourceIds(ctx.ownerId, declaredSources);
+  const sources = sourceDocIds.length;
   const lockKey = `${ctx.ownerId}:${normalizeTitle(page)}`;
 
   const result = await prisma.$transaction(async (tx) => {
@@ -288,7 +293,7 @@ export async function wikiUpsert(
         sourceMessageIds: parseMessageIds(existing.sourceMessageIds),
         // 引用取并集：同一主题页多轮整理，源文档集合只增不减——
         // 这列是 P2 体检查"引用的源文档已删除"的数据源。
-        sourceDocIds: unionIds(parseStringArray(existing.sourceDocIds ?? "[]"), input.sourceDocIds),
+        sourceDocIds: unionIds(parseStringArray(existing.sourceDocIds ?? "[]"), sourceDocIds),
       });
       const write = docWriteData(doc);
       const { id: _omit, ...updateData } = write;
@@ -323,7 +328,7 @@ export async function wikiUpsert(
       content: input.content.trim(),
       inbox: true,
       sourceConversationId: ctx.conversationId || undefined,
-      sourceDocIds: input.sourceDocIds,
+      sourceDocIds,
     });
     const created = await tx.document.create({
       data: { ...docWriteData(doc), ownerId: ctx.ownerId, docKind: "synthesis" },

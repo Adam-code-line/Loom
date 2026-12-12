@@ -126,6 +126,11 @@ export interface TopicIndex {
 export interface TopicIndexInput {
   /** 正式普通文档（不含主题页与索引页），用于覆盖、未归档、待编译。 */
   docs: TopicDocInput[];
+  /**
+   * 主题声明引用、但不在 `docs` 里的可见正式文档（共享来源）。
+   * 只参与来源解析与状态判定，不进入主题成员、待并入与统计。
+   */
+  externalSources?: TopicDocInput[];
   /** 全部主题页（含 inbox 草稿），用于主题卡与标签覆盖判定。 */
   syntheses: TopicPageInput[];
   /** 正式索引页（v1 只用于目录占位与统计，不参与主题派生）。 */
@@ -393,14 +398,21 @@ export function computePendingMerge(input: {
 /* ------------------------------ 主入口 ------------------------------ */
 
 export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
-  const { docs, syntheses, indexes, folders, existingDocIds } = input;
+  const { docs, syntheses, indexes, folders } = input;
+  const externalSources = input.externalSources ?? [];
   const explicitLinks = input.explicitLinks ?? [];
+  // 外部来源也是「仍存在的文档」：来源数 / broken 判定必须认得它们。
+  const existingDocIds = new Set([
+    ...input.existingDocIds,
+    ...externalSources.map((doc) => doc.id),
+  ]);
 
   const docById = new Map(docs.map((doc) => [doc.id, doc]));
   const allById = new Map<string, TopicDocInput>([
     ...docs.map((doc) => [doc.id, doc] as const),
     ...syntheses.map((doc) => [doc.id, doc] as const),
     ...indexes.map((doc) => [doc.id, doc] as const),
+    ...externalSources.map((doc) => [doc.id, doc] as const),
   ]);
   const foldersByRoot = rootFolders(folders);
 

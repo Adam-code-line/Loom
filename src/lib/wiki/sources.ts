@@ -90,3 +90,63 @@ export async function filterVisibleSourceIds(
   const visible = new Set(rows.map((row) => row.id));
   return unique.filter((id) => visible.has(id));
 }
+
+/**
+ * 主题声明引用、但不在当前用户自有文档集内的来源（共享文档）。
+ *
+ * 只用于来源解析与主题状态判定：不进入主题成员、待并入与 Wiki 文档列表。
+ * 可见性按 view 收口——共享给我看，就允许它作为我的主题来源。
+ */
+export interface ExternalSourceDoc {
+  id: string;
+  title: string;
+  summary: string;
+  docKind: string;
+  inbox: boolean;
+  folderId: string | null;
+  pinned: boolean;
+  tags: string;
+  aiTags: string;
+  sourceDocIds: string;
+  updatedAt: Date;
+}
+
+const EXTERNAL_SOURCE_SELECT = {
+  id: true,
+  title: true,
+  summary: true,
+  docKind: true,
+  inbox: true,
+  folderId: true,
+  pinned: true,
+  tags: true,
+  aiTags: true,
+  sourceDocIds: true,
+  updatedAt: true,
+} as const;
+
+/**
+ * 取「被主题声明、但不在 knownIds 里」的可见正式文档。
+ *
+ * 只查缺失的 id；没有缺失时不产生额外查询。写入端 `filterVisibleSourceIds`
+ * 与这里使用同一份可见性 + 正式文档谓词，避免「写入通过、读取判 broken」。
+ */
+export async function loadExternalSourceDocs(
+  viewerId: string,
+  declaredIds: readonly string[],
+  knownIds: ReadonlySet<string>,
+): Promise<ExternalSourceDoc[]> {
+  const missing = [...new Set(declaredIds)].filter((id) => id && !knownIds.has(id));
+  if (missing.length === 0) return [];
+  const visibility = await loadVisibility(viewerId);
+  return prisma.document.findMany({
+    where: {
+      AND: [
+        { id: { in: missing } },
+        docVisibleWhere(visibility, "view"),
+        formalDocWhere(),
+      ],
+    },
+    select: EXTERNAL_SOURCE_SELECT,
+  });
+}

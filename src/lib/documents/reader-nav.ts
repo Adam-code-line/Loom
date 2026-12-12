@@ -11,6 +11,7 @@
 
 import { prisma } from "@/lib/db";
 import { formalDocWhere, isFormalDoc } from "@/lib/documents/taxonomy";
+import { loadExternalSourceDocs } from "@/lib/wiki/sources";
 import {
   buildTopicIndex,
   parseStringList,
@@ -175,6 +176,12 @@ export async function loadReaderTree(
       : [];
 
   const docs = sourceRows.slice();
+  // 主题来源可能包含共享给我的文档：读取端与写入端用同一份可见性口径，
+  // 否则来源数会少、主题状态会被误判为 broken。
+  const knownIds = new Set([...published.map((row) => row.id), current.id]);
+  const externalRows = await loadExternalSourceDocs(ownerId, [...sourceIds], knownIds);
+  const externalSources = externalRows.map(toTopicDoc);
+  docs.push(...externalRows);
   const isPlainDoc = isFormalDoc({
     inbox: current.inbox,
     docKind: current.docKind,
@@ -185,6 +192,7 @@ export async function loadReaderTree(
 
   const topicIndex = buildTopicIndex({
     docs: docs.map(toTopicDoc),
+    externalSources,
     syntheses: published.map(toTopicDoc),
     indexes: [],
     folders: folderRows,

@@ -8,6 +8,7 @@
  * 的 dry-run 与冒烟脚本覆盖，不在 verify 里连库。
  */
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 
 import { extractDocIdRefs, unionSourceDocIds } from "../src/lib/wiki/sources";
 
@@ -50,5 +51,13 @@ describe("unionSourceDocIds", () => {
   it("重复并集幂等", () => {
     const once = unionSourceDocIds(["a"], ["b", "c"]);
     expect(unionSourceDocIds(once, ["b", "c"])).toEqual(once);
+  });
+});
+
+describe("写入口径守卫", () => {
+  it("wiki_upsert 写库前必须走 filterVisibleSourceIds，不能直写模型入参", () => {
+    const source = readFileSync("src/lib/wiki/upsert.ts", "utf8");
+    expect(source).toContain("filterVisibleSourceIds(");
+    expect(source).not.toContain("sourceDocIds: input.sourceDocIds");
   });
 });

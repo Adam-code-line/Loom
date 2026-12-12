@@ -5,6 +5,7 @@ import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
 import { formalDocWhere } from "@/lib/documents/taxonomy";
+import { loadExternalSourceDocs } from "./sources";
 import {
   buildTopicIndex,
   computePendingMerge,
@@ -182,6 +183,20 @@ export async function loadTopicIndex(
     updatedAt: row.updatedAt.getTime(),
   }));
   const indexes = indexRows.map(toInput);
+  // 共享来源：声明了、但不在自有文档集里的可见正式文档。
+  // 只参与来源解析与状态判定，不进入主题成员 / 待并入 / 统计。
+  const knownIds = new Set([
+    ...synthesisIds,
+    ...docRows.map((row) => row.id),
+    ...indexRows.map((row) => row.id),
+  ]);
+  const declaredSourceIds = new Set<string>();
+  for (const row of synthesisRows) {
+    for (const id of parseStringArray(row.sourceDocIds ?? "[]")) declaredSourceIds.add(id);
+  }
+  const externalSources = (await loadExternalSourceDocs(ownerId, [...declaredSourceIds], knownIds)).map(
+    toInput,
+  );
   const indexPages: IndexPageEntry[] = indexRows.map((row) => {
     const state = indexPageFreezeState(row);
     return {
@@ -198,6 +213,7 @@ export async function loadTopicIndex(
 
   const index = buildTopicIndex({
     docs,
+    externalSources,
     syntheses,
     indexes,
     folders: folderRows,
@@ -205,6 +221,7 @@ export async function loadTopicIndex(
       ...synthesisIds,
       ...docRows.map((row) => row.id),
       ...indexRows.map((row) => row.id),
+      ...externalSources.map((row) => row.id),
     ]),
     explicitLinks: topicLinks,
     lastCompiledAt: lastCompile
@@ -357,8 +374,20 @@ export async function loadTopicCard(
 
   const docs = docRows.map(toInput);
   const indexes = indexRows.map(toInput);
+  const knownIds = new Set([
+    ...synthesisIds,
+    ...docRows.map((row) => row.id),
+    ...indexRows.map((row) => row.id),
+  ]);
+  const declaredSourceIds = new Set<string>();
+  for (const row of allSynthesisRows) {
+    for (const id of parseStringArray(row.sourceDocIds ?? "[]")) declaredSourceIds.add(id);
+  }
+  const externalRows = await loadExternalSourceDocs(ownerId, [...declaredSourceIds], knownIds);
+  const externalSources = externalRows.map(toInput);
   const index = buildTopicIndex({
     docs,
+    externalSources,
     syntheses,
     indexes,
     folders: folderRows,
@@ -366,6 +395,7 @@ export async function loadTopicCard(
       ...synthesisIds,
       ...docRows.map((row) => row.id),
       ...indexRows.map((row) => row.id),
+      ...externalSources.map((row) => row.id),
     ]),
     explicitLinks: explicitLinks
       .filter((link): link is { sourceId: string; targetId: string } => link.targetId !== null)
@@ -376,7 +406,7 @@ export async function loadTopicCard(
   if (!card) return null;
 
   const titleById = new Map<string, { title: string; updatedAt: number }>();
-  for (const row of [...docRows, ...indexRows]) {
+  for (const row of [...docRows, ...indexRows, ...externalRows]) {
     titleById.set(row.id, { title: row.title, updatedAt: row.updatedAt.getTime() });
   }
   for (const row of syntheses) {

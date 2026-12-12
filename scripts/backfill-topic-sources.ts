@@ -55,8 +55,13 @@ async function main(): Promise<void> {
     const existing = parseStringArray(row.sourceDocIds ?? "[]");
     if (existing.length === 0) empty += 1;
 
-    const invalid = existing.filter((id) => derived.has(id));
-    const kept = existing.filter((id) => !derived.has(id));
+    // 存量来源也要按「存在 + 可见 + 非派生」重算：幽灵 id、已撤权、
+    // 主题页 / 索引页 / 简报都不能继续留在声明层。
+    const validExisting =
+      existing.length > 0 ? await filterVisibleSourceIds(row.ownerId, existing) : [];
+    const validSet = new Set(validExisting);
+    const invalid = existing.filter((id) => !validSet.has(id));
+    const kept = validExisting;
     const known = new Set(kept);
     const refs = extractDocIdRefs(row.content).filter((id) => id !== row.id && !derived.has(id));
     const candidates = refs.filter((id) => !known.has(id));
@@ -68,7 +73,9 @@ async function main(): Promise<void> {
     touchedOwners.add(row.ownerId);
     const removedNote =
       invalid.length > 0
-        ? `，移除派生来源 ${invalid.map((id) => `《${derived.get(id)}》`).join("、")}`
+        ? `，移除失效/派生来源 ${invalid
+            .map((id) => (derived.has(id) ? `《${derived.get(id)}》` : id))
+            .join("、")}`
         : "";
     console.log(
       `${apply ? "写入" : "差异"} 《${row.title}》(${row.id})：来源 ${existing.length} → ${next.length}` +
@@ -94,7 +101,7 @@ async function main(): Promise<void> {
 
   console.log(
     `\n[loom] 主题页来源回填：检查 ${rows.length} 篇，${apply ? "写入" : "待写入"} ${changed} 篇，` +
-      `清理派生来源 ${pruned} 篇，无来源声明 ${empty} 篇${apply ? "" : "（dry-run，加 --apply 落库）"}`,
+      `清理失效/派生来源 ${pruned} 篇，无来源声明 ${empty} 篇${apply ? "" : "（dry-run，加 --apply 落库）"}`,
   );
 }
 

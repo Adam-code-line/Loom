@@ -61,6 +61,19 @@ describe("来源计数与状态", () => {
     expect(card.status).toBe("broken");
   });
 
+  it("共享来源传入 externalSources 后计入来源数，且不误判 broken", () => {
+    const index = build({
+      docs: [doc({ id: "a" })],
+      externalSources: [doc({ id: "shared" })],
+      syntheses: [topic({ id: "s", sourceDocIds: ["a", "shared"] })],
+      existingDocIds: new Set(["a", "s"]),
+    });
+    const card = index.topics[0];
+    expect(card.sourceDocIds).toEqual(["a", "shared"]);
+    expect(card.sourceCount).toBe(2);
+    expect(card.status).not.toBe("broken");
+  });
+
   it("有效来源 ≤ 1 篇标记「来源不足」", () => {
     const index = build({
       docs: [doc({ id: "a" })],

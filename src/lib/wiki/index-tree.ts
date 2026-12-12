@@ -37,6 +37,8 @@ export interface WikiNodeDocument {
   inbox: boolean;
   pinned?: boolean;
   updatedAt: number;
+  /** 主题导语（全局快照展示用）；索引页忽略。 */
+  summary?: string;
   /** 主题来源声明；索引页忽略。JSON 列在 loader 层已解析成数组。 */
   sourceDocIds?: readonly string[];
   ownerId?: string;
@@ -72,6 +74,8 @@ export interface WikiTopicTreeNode {
   updatedAt: number;
   pinned: boolean;
   position: number;
+  /** 主题导语（可能为空；快照只做展示，不参与导航）。 */
+  summary: string;
   /** 有效来源（已剔除自引、不存在与重复 id），保持声明顺序。 */
   sourceDocIds: string[];
   /** 有效来源总数（不等于本主题下展开的叶子数）。 */
@@ -288,6 +292,7 @@ export function buildWikiIndexTree(input: BuildWikiIndexTreeInput): WikiNavigati
         updatedAt: doc.updatedAt,
         pinned: Boolean(doc.pinned),
         position,
+        summary: doc.summary?.trim() ?? "",
         sourceDocIds: [],
         sourceCount: 0,
         children: [],

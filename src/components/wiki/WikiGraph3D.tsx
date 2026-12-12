@@ -52,6 +52,7 @@ const LINK_WIDTH: Record<GraphLinkType, number> = {
   "topic-shared-source": 1,
   "topic-shared-tag": 1,
   "unfiled-member": 0.8,
+  "index-parent": 1.5,
   similar: 0.8,
 };
 

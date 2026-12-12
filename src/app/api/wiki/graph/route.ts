@@ -3,6 +3,7 @@ import { route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { buildWikiGraph } from "@/lib/wiki/graph";
 import { loadTopicIndex } from "@/lib/wiki/load";
+import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { buildTopicGraph } from "@/lib/wiki/topic-graph";
 
 /**
@@ -32,13 +33,17 @@ export const GET = route(async (req: Request): Promise<Response> => {
   const needsDocGraph = view === "docs" || includeDocLinks;
 
   if (!needsDocGraph) {
-    const bundle = await loadTopicIndex(user.id);
+    const [bundle, navigation] = await Promise.all([
+      loadTopicIndex(user.id),
+      loadWikiIndexTree(user.id),
+    ]);
     return Response.json(
       buildTopicGraph({
         index: bundle.index,
         docs: bundle.docs,
         indexes: bundle.indexes,
         topicLinks: bundle.topicLinks,
+        navigation,
       }),
     );
   }
@@ -91,7 +96,10 @@ export const GET = route(async (req: Request): Promise<Response> => {
 
   if (view === "docs") return Response.json(docGraph);
 
-  const bundle = await loadTopicIndex(user.id);
+  const [bundle, navigation] = await Promise.all([
+    loadTopicIndex(user.id),
+    loadWikiIndexTree(user.id),
+  ]);
   return Response.json(
     buildTopicGraph({
       index: bundle.index,
@@ -99,6 +107,7 @@ export const GET = route(async (req: Request): Promise<Response> => {
       indexes: bundle.indexes,
       topicLinks: bundle.topicLinks,
       docLinks: docGraph.links,
+      navigation,
     }),
   );
 });

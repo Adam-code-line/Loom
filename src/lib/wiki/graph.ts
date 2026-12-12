@@ -52,14 +52,20 @@ export type GraphLinkType =
   /** 分层图谱：两个主题共享主题标签。 */
   | "topic-shared-tag"
   /** 分层图谱：未归档虚拟节点 → 文档。 */
-  | "unfiled-member";
+  | "unfiled-member"
+  /**
+   * 分层图谱：父索引 → 子索引 / 主题（统一索引树的层级边）。
+   * 与 member-strong（主题 → 来源文档）及横向主题边分开，避免把
+   * 「父索引」误读成「正文引用了子主题」。
+   */
+  | "index-parent";
 
 export interface GraphLink {
   source: string;
   target: string;
   type: GraphLinkType;
-  /** 分层图谱的边层级；文档平铺视图不填。 */
-  layer?: "topic" | "cross" | "doc";
+  /** 分层图谱的边层级；文档平铺视图不填。hierarchy = 索引树层级边。 */
+  layer?: "topic" | "cross" | "doc" | "hierarchy";
 }
 
 export interface WikiGraph {

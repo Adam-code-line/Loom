@@ -10,6 +10,8 @@ export const WIKI_INDEX_LIMITS = {
   docs: 1000,
   indexes: 200,
   links: 2000,
+  /** 首页「知识目录」每张索引卡最多列几个主题（其余走索引页）。 */
+  navTopicsPerIndex: 6,
 } as const;
 
 export interface WikiIndexTruncated {

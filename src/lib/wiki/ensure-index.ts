@@ -1,12 +1,13 @@
 import { prisma } from "@/lib/db";
 import { docWriteData } from "@/lib/db-mappers";
 import { createDoc } from "@/lib/documents/types";
+import { formalDocWhere } from "@/lib/documents/taxonomy";
 import { logEvent } from "@/lib/observability";
 
 import { contentHash } from "./content-hash";
 import { indexPageFreezeState } from "./index-status";
 import { buildIndexPage, INDEX_PAGE_TITLE } from "./index-page";
-import { loadTopicIndex } from "./load";
+import { loadWikiIndexTree } from "./load-index-tree";
 import { syncDocumentLinks } from "./links-sync";
 
 /**
@@ -51,14 +52,19 @@ export async function ensureIndexPage(
   options?: { force?: boolean },
 ): Promise<EnsureIndexResult> {
   try {
-    const bundle = await loadTopicIndex(ownerId);
+    // 快照只消费统一索引树：层级、顺序与 Wiki 首页 / 阅读左栏同源，
+    // 不再从 TopicCategory 重新拼一份主目录。
+    const [navigation, totalDocs] = await Promise.all([
+      loadWikiIndexTree(ownerId),
+      prisma.document.count({ where: { ownerId, ...formalDocWhere() } }),
+    ]);
     // 空库不建页：一页"还没有主题"的索引没有存在意义（空库交给 Wiki 首页空状态）。
-    if (bundle.index.topics.length === 0) {
+    if (navigation.stats.topicCount === 0) {
       logEvent("wiki.index", { outcome: "empty" });
       return { outcome: "empty" };
     }
 
-    const page = buildIndexPage(bundle.index);
+    const page = buildIndexPage({ navigation, totalDocs });
     const existing = await prisma.document.findFirst({
       where: { ownerId, docKind: "index", title: INDEX_PAGE_TITLE },
       orderBy: { updatedAt: "desc" },

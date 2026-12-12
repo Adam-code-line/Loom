@@ -9,6 +9,8 @@ import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TopicWall } from "@/components/wiki/TopicWall";
 import { UnfiledDisclosure } from "@/components/wiki/UnfiledDisclosure";
 import { WikiHero } from "@/components/wiki/WikiHero";
+import { WikiIndexDirectory } from "@/components/wiki/WikiIndexDirectory";
+import { WikiIndexTreeNav } from "@/components/wiki/WikiIndexTreeNav";
 import {
   WikiCategoryPortals,
   WikiFeaturedTopics,
@@ -17,6 +19,7 @@ import {
 import { WikiRail } from "@/components/wiki/WikiRail";
 import type { WikiBriefView, WikiCatalogPage } from "@/components/wiki/types";
 import { formatRelativeTime } from "@/lib/format";
+import type { WikiIndexNav } from "@/lib/wiki/index-nav";
 import {
   buildRecentUpdates,
   buildSpaceOptions,
@@ -43,6 +46,7 @@ import type { TopicCard, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
  */
 export function WikiHome({
   index,
+  indexNav,
   brief,
   duplicateBriefCount,
   query,
@@ -52,6 +56,8 @@ export function WikiHome({
   truncated,
 }: {
   index: TopicIndex;
+  /** 统一索引树投影：左栏知识目录与中栏索引门户的主结构。 */
+  indexNav: WikiIndexNav;
   brief: WikiBriefView;
   duplicateBriefCount: number;
   query: WikiQuery;
@@ -110,6 +116,7 @@ export function WikiHome({
             view={activeCategory || query.view === "all" ? "topics" : "home"}
             categories={categories}
             activeCategory={activeCategory?.key}
+            indexTree={<WikiIndexTreeNav nav={indexNav} />}
             commonPages={commonPages}
             unfiledCount={stats.unfiledCount}
             badges={badges}
@@ -159,6 +166,7 @@ export function WikiHome({
           ) : (
             <>
               <WikiFeaturedTopics topics={featured} space={space} />
+              <WikiIndexDirectory nav={indexNav} />
               <WikiCategoryPortals portals={portals} space={space} />
               <WikiRecentUpdates updates={recentUpdates} />
             </>

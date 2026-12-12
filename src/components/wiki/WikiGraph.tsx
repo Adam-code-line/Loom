@@ -80,6 +80,7 @@ const LINK_VAR: Record<GraphLink["type"], string> = {
   "topic-shared-source": "--chart-4",
   "topic-shared-tag": "--chart-grid",
   "unfiled-member": "--chart-grid",
+  "index-parent": "--chart-3",
 };
 
 type GraphColors = Record<string, string>;
@@ -108,6 +109,7 @@ function readColors(): GraphColors {
     "topic-shared-source": read(LINK_VAR["topic-shared-source"]),
     "topic-shared-tag": read(LINK_VAR["topic-shared-tag"]),
     "unfiled-member": read(LINK_VAR["unfiled-member"]),
+    "index-parent": read(LINK_VAR["index-parent"]),
     text: read("--chart-axis"),
   };
 }
@@ -535,6 +537,7 @@ export function WikiGraph({
                 <span>— 来源</span>
                 <span>- - 同主题</span>
                 <span>⇢ 主题关联</span>
+                <span>└─ 索引层级</span>
                 {includeDocLinks ? <span>··· 文档关联</span> : null}
               </>
             ) : (

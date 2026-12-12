@@ -19,6 +19,8 @@ import {
   DOC_NODE_LIMIT,
   TOPIC_EDGE_LIMIT,
 } from "../src/lib/wiki/topic-graph";
+import { buildWikiIndexTree } from "../src/lib/wiki/index-tree";
+import { INDEX_DOC_KIND, TOPIC_DOC_KIND } from "../src/lib/documents/taxonomy";
 
 const doc = (partial: Partial<TopicDocInput> & { id: string }): TopicDocInput => ({
   title: `文档${partial.id}`,
@@ -179,5 +181,101 @@ describe("文档间边与规模", () => {
   it("文档节点有上限（防止大库一次画爆）", () => {
     expect(DOC_NODE_LIMIT).toBeGreaterThan(0);
     expect(DOC_NODE_LIMIT).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe("索引层级边", () => {
+  const navigation = buildWikiIndexTree({
+    rows: [
+      { documentId: "idx", parentId: null, position: 0 },
+      { documentId: "sub", parentId: "idx", position: 1 },
+      { documentId: "s", parentId: "idx", position: 0 },
+    ],
+    documents: [
+      {
+        id: "idx",
+        title: "索引",
+        docKind: INDEX_DOC_KIND,
+        inbox: false,
+        updatedAt: 0,
+      },
+      {
+        id: "sub",
+        title: "子索引",
+        docKind: INDEX_DOC_KIND,
+        inbox: false,
+        updatedAt: 0,
+      },
+      {
+        id: "s",
+        title: "主题",
+        docKind: TOPIC_DOC_KIND,
+        inbox: false,
+        updatedAt: 0,
+        sourceDocIds: ["a"],
+      },
+    ],
+    sourceDocs: [{ id: "a", title: "A", updatedAt: 0 }],
+  });
+
+  it("父索引 → 子索引 / 主题是独立的 hierarchy 边，不混进横向主题边", () => {
+    const docs = [doc({ id: "a" })];
+    const syntheses = [topic({ id: "s", sourceDocIds: ["a"] })];
+    const index = indexOf({
+      docs,
+      syntheses,
+      indexes: [
+        doc({ id: "idx", docKind: INDEX_DOC_KIND }),
+        doc({ id: "sub", docKind: INDEX_DOC_KIND }),
+      ],
+      existingDocIds: new Set(["a", "s", "idx", "sub"]),
+    });
+
+    const graph = buildTopicGraph({
+      index,
+      docs,
+      indexes: [
+        { id: "idx", title: "索引", summary: "" },
+        { id: "sub", title: "子索引", summary: "" },
+      ],
+      navigation,
+    });
+
+    const hierarchy = graph.links.filter((link) => link.layer === "hierarchy");
+    expect(hierarchy).toEqual([
+      { source: "idx", target: "s", type: "index-parent", layer: "hierarchy" },
+      { source: "idx", target: "sub", type: "index-parent", layer: "hierarchy" },
+    ]);
+    expect(graph.links.some((link) => link.layer === "cross")).toBe(false);
+    // 成员边仍只表示主题来源，不被层级边替代。
+    expect(
+      graph.links.filter((link) => link.type === "member-strong"),
+    ).toEqual([{ source: "s", target: "a", type: "member-strong", layer: "topic" }]);
+  });
+
+  it("索引节点不在图谱节点集时不画悬空层级线", () => {
+    const docs = [doc({ id: "a" })];
+    const syntheses = [topic({ id: "s", sourceDocIds: ["a"] })];
+    const index = indexOf({
+      docs,
+      syntheses,
+      existingDocIds: new Set(["a", "s"]),
+    });
+
+    const graph = buildTopicGraph({ index, docs, indexes: [], navigation });
+    expect(graph.links.some((link) => link.type === "index-parent")).toBe(false);
+  });
+
+  it("不传统一树时保持旧输出（无层级边）", () => {
+    const docs = [doc({ id: "a" })];
+    const syntheses = [topic({ id: "s", sourceDocIds: ["a"] })];
+    const index = indexOf({
+      docs,
+      syntheses,
+      existingDocIds: new Set(["a", "s"]),
+    });
+
+    const graph = buildTopicGraph({ index, docs, indexes: [] });
+    expect(graph.links.some((link) => link.layer === "hierarchy")).toBe(false);
   });
 });

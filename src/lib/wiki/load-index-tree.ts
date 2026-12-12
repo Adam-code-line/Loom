@@ -31,6 +31,7 @@ export const WIKI_NODE_DOC_SELECT = {
   inbox: true,
   pinned: true,
   updatedAt: true,
+  summary: true,
   sourceDocIds: true,
   ownerId: true,
 } as const;
@@ -48,6 +49,7 @@ export function toWikiNodeDocument(row: WikiNodeDocRow): WikiNodeDocument {
     inbox: row.inbox,
     pinned: row.pinned,
     updatedAt: row.updatedAt.getTime(),
+    summary: row.summary,
     sourceDocIds: parseStringArray(row.sourceDocIds),
     ownerId: row.ownerId,
   };

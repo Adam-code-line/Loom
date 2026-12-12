@@ -17,6 +17,8 @@ import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
 import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
 import { parseWikiQuery, spaceLabel } from "@/lib/wiki/navigation";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
+import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
+import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 
 /**
  * 知识库首页 /docs/wiki（docs/04-知识区与Wiki/Wiki主界面重构方案.md）。
@@ -47,35 +49,39 @@ export default async function WikiPage({
   const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
 
-  const [bundle, briefProposalRows, briefDoc, activeBriefTasks, badges] = await Promise.all([
-    loadTopicIndex(user.id, { withInFlight: true }),
-    prisma.agentProposal.findMany({
-      where: { ownerId: user.id, status: "pending", kind: "new_doc" },
-      orderBy: { createdAt: "asc" },
-      take: BRIEF_PENDING_LIMIT,
-      select: { id: true, payload: true, createdAt: true },
-    }),
-    prisma.document.findFirst({
-      where: {
-        ownerId: user.id,
-        ...briefDocWhere(),
-      },
-      orderBy: { updatedAt: "desc" },
-      select: { id: true, title: true, summary: true, content: true, updatedAt: true },
-    }),
-    prisma.agentTask.findMany({
-      where: {
-        ownerId: user.id,
-        kind: "daily_brief",
-        status: { in: [...DEDUPE_ACTIVE_STATUSES] },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-      select: { id: true, status: true, createdAt: true },
-    }),
-    loadKnowledgeBadges(user.id),
-  ]);
+  const [bundle, briefProposalRows, briefDoc, activeBriefTasks, badges, navigation] =
+    await Promise.all([
+      loadTopicIndex(user.id, { withInFlight: true }),
+      prisma.agentProposal.findMany({
+        where: { ownerId: user.id, status: "pending", kind: "new_doc" },
+        orderBy: { createdAt: "asc" },
+        take: BRIEF_PENDING_LIMIT,
+        select: { id: true, payload: true, createdAt: true },
+      }),
+      prisma.document.findFirst({
+        where: {
+          ownerId: user.id,
+          ...briefDocWhere(),
+        },
+        orderBy: { updatedAt: "desc" },
+        select: { id: true, title: true, summary: true, content: true, updatedAt: true },
+      }),
+      prisma.agentTask.findMany({
+        where: {
+          ownerId: user.id,
+          kind: "daily_brief",
+          status: { in: [...DEDUPE_ACTIVE_STATUSES] },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: { id: true, status: true, createdAt: true },
+      }),
+      loadKnowledgeBadges(user.id),
+      // 主目录与阅读左栏共用同一棵树：首页不再从分类另建一套层级。
+      loadWikiIndexTree(user.id),
+    ]);
   const index = bundle.index;
+  const indexNav = buildWikiIndexNav(navigation);
 
   // ── 今日上下文：在飞 → 待签收 → 已定稿 → 空 ──
   const briefProposals = briefProposalRows.flatMap((row) => {
@@ -161,6 +167,7 @@ export default async function WikiPage({
       />
       <WikiHome
         index={index}
+        indexNav={indexNav}
         brief={brief}
         duplicateBriefCount={duplicateBriefCount}
         query={query}

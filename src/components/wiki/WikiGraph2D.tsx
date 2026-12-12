@@ -63,6 +63,7 @@ const LINK_WIDTH: Record<GraphLinkType, number> = {
   "topic-shared-source": 0.8,
   "topic-shared-tag": 0.8,
   "unfiled-member": 0.6,
+  "index-parent": 1.2,
   similar: 0.6,
 };
 
@@ -73,6 +74,7 @@ const DASHED: ReadonlySet<GraphLinkType> = new Set<GraphLinkType>([
   "topic-shared-source",
   "topic-shared-tag",
   "unfiled-member",
+  "index-parent",
 ]);
 
 /** 库的 LinkObject 泛型与我们的 GraphLink 不完全重合，安全取 type。 */

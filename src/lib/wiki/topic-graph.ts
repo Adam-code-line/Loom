@@ -9,6 +9,7 @@
  */
 
 import type { GraphLink, GraphNode } from "./graph";
+import type { WikiIndexTreeNode, WikiNavigationTree } from "./index-tree";
 import { documentTopicTags, type TopicDocInput, type TopicIndex } from "./topics";
 
 /** 文档节点上限：与文档平铺图同规模（WebGL 500 节点 60fps 无压力）。 */
@@ -28,6 +29,11 @@ export interface TopicGraphInput {
   topicLinks?: Array<{ sourceId: string; targetId: string }>;
   /** 文档层四类边（只有 include=doc-links 时才传）。 */
   docLinks?: GraphLink[];
+  /**
+   * 统一索引树：提供后画 index-parent 层级边（父索引 → 子索引 / 主题）。
+   * 缺失时退化为只有成员边与横向边，不影响其它口径。
+   */
+  navigation?: WikiNavigationTree;
 }
 
 export interface TopicGraphResponse {
@@ -224,6 +230,25 @@ export function buildTopicGraph(input: TopicGraphInput): TopicGraphResponse {
       }
     }
   }
+
+  // ── 索引层级边：父索引 → 子索引 / 主题（统一索引树）──
+  // 与横向主题边、成员边分开成 layer=hierarchy：层级是导航结构，
+  // 不代表「正文引用了子主题」。两端都必须在图节点集里，避免悬空线。
+  const graphNodeIds = new Set(nodes.map((node) => node.id));
+  const pushHierarchy = (parent: WikiIndexTreeNode): void => {
+    for (const child of parent.children) {
+      if (graphNodeIds.has(parent.id) && graphNodeIds.has(child.id)) {
+        pushLink({
+          source: parent.id,
+          target: child.id,
+          type: "index-parent",
+          layer: "hierarchy",
+        });
+      }
+      if (child.kind === "index") pushHierarchy(child);
+    }
+  };
+  for (const root of input.navigation?.roots ?? []) pushHierarchy(root);
 
   // ── 可选的文档间边（「显示文档间关联」开关）──
   for (const link of docLinks) {

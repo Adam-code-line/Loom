@@ -23,6 +23,7 @@ import {
   type WikiNodeDocument,
   type WikiTopicTreeNode,
 } from "../src/lib/wiki/index-tree";
+import { buildWikiIndexNav } from "../src/lib/wiki/index-nav";
 
 const indexDoc = (
   id: string,
@@ -437,5 +438,39 @@ describe("taxonomy 口径", () => {
     expect(COMPILED_DOC_KINDS).toContain(TOPIC_DOC_KIND);
     expect(isIndexDoc({ docKind: INDEX_DOC_KIND })).toBe(true);
     expect(isIndexDoc({ docKind: TOPIC_DOC_KIND })).toBe(false);
+  });
+});
+
+describe("首页知识目录投影", () => {
+  it("索引 → 子索引 / 主题的层级与顺序不变，来源叶子不进入目录", () => {
+    const tree = build({
+      rows: [
+        row("tech", null, 0),
+        row("web", "tech", 0),
+        row("frontend", "web", 0),
+        row("loose", null, 1),
+      ],
+      documents: [
+        indexDoc("tech", { title: "技术" }),
+        indexDoc("web", { title: "前端" }),
+        topicDoc("frontend", ["cors"], { title: "前端笔记" }),
+        topicDoc("loose", [], { title: "散落主题" }),
+      ],
+      sourceDocs: [sourceDoc("cors")],
+    });
+
+    const nav = buildWikiIndexNav(tree);
+    expect(nav.roots.map((node) => node.title)).toEqual(["技术"]);
+    const tech = nav.roots[0];
+    expect(tech.topicCount).toBe(1);
+    expect(tech.children[0]).toMatchObject({ kind: "index", title: "前端" });
+    const web = tech.children[0];
+    expect(web.kind === "index" ? web.children : []).toEqual([
+      { kind: "topic", id: "frontend", title: "前端笔记", sourceCount: 1 },
+    ]);
+    expect(nav.unplacedTopics).toEqual([
+      { kind: "topic", id: "loose", title: "散落主题", sourceCount: 0 },
+    ]);
+    expect(nav).toMatchObject({ indexCount: 2, topicCount: 2 });
   });
 });

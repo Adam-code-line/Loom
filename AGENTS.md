@@ -211,6 +211,9 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 5. **派生数据在写入点一起算**（blocks / searchText 随 content 更新）。
 6. 文档页包 `BlockContextProvider`（`canPatch: true, canAsk: false`）；分享页不包。
 7. 写路径按"改什么"选：块内文字 → `patchBlockContent`；增删移块 → `serialize.ts`；整篇 → 源码模式。
+8. **标签只有一个事实源**：`Document.tags` 是有效标签（人工 ∪ AI 自动采用），`aiTags` 只是建议快照、
+   `tagRejected` 是拒绝名单；归一 / 去重 / 上限 / 自动采用只认 `documents/tags.ts`，
+   消费端不得再写 `tags ∪ aiTags`。
 
 检索切词只认 `lib/search/tokenize.ts`；SQL 的 `'simple'::regconfig` 必须与 `prisma/sql/doc-search-index.sql` 逐字一致。
 详见 `docs/03-文档系统与协作/文档系统方案.md` / `文档写路径实施说明.md` / `文档系统P2方案.md`。
@@ -386,6 +389,7 @@ Agent 编排（任务/提案/签收）、智库能力层与感知层、网页剪
 | `docs/00-总览与理念/项目计划书.md` | 新人入门第一份：定位、目标形态、红线 |
 | `docs/00-总览与理念/智库理念与LLM-Wiki融合.md` | 三条理念权威出处；做 AI 整理归档 / 主题页前必读 |
 | `docs/03-文档系统与协作/文档系统方案.md`（+ 写路径 / P2 两篇） | 动 `src/lib/documents/*` / `/api/documents` 前 |
+| `docs/03-文档系统与协作/文档标签自动采用与主题编译联动方案.md` | 动标签生成 / 采纳 / 删除 / 主题归属前（标签唯一口径 `documents/tags.ts`） |
 | `docs/03-文档系统与协作/团队协作方案.md` | 动共享 / 权限前；新增文档读路径必须过 `access.ts` 闸 |
 | `docs/04-知识区与Wiki/智库实施方案.md` | 动 `src/lib/wiki/*`、docKind、source 块前 |
 | `docs/04-知识区与Wiki/Wiki主界面重构方案.md` | 动文档区路由 / wiki 组件 / 导航前 |

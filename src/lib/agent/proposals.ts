@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { notifyActivity } from "@/lib/documents/activity";
 import { appendSection } from "@/lib/documents/compose";
+import { DOC_TAGS_MAX, normalizeTag } from "@/lib/documents/tags";
 import { logEvent } from "@/lib/observability";
 
 import type { ProposalKind } from "./types";
@@ -150,13 +151,14 @@ export function parseProposalPayload(
   }
 }
 
-/** 标签归一：trim + 小写（项目统一口径，见 AGENTS §5.4c「写前统一小写 + 去重」）。 */
-export function normalizeTag(raw: string): string {
-  return raw.trim().toLowerCase();
-}
+/**
+ * 标签归一（唯一实现在 `documents/tags.ts`：trim + 去前导 `#` + 小写）。
+ * 保留同名导出，既有调用点与回归不动。
+ */
+export { normalizeTag };
 
-/** 文档标签总数上限：与 UI 的标签编辑器保持一致，防止提案把 tags 灌爆。 */
-export const MAX_DOC_TAGS = 24;
+/** 文档标签总数上限（唯一来源 `DOC_TAGS_MAX`，防止提案把 tags 灌爆）。 */
+export const MAX_DOC_TAGS = DOC_TAGS_MAX;
 
 /**
  * 合并标签：现有 ∪ add，再应用 remove（**remove 优先**——同一标签同时出现在

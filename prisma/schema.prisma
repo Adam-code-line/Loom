@@ -341,6 +341,10 @@ model Document {
   summary     String    @default("")
   /// AI 建议标签（JSON 字符串数组）。与人工 `tags` 分列：用户打的是"承诺"，AI 的是"建议"。
   aiTags      String    @default("[]")
+  /// 拒绝名单（JSON 字符串数组）：用户删掉的 AI 标签。语义生成"只增不删"，
+  /// 但人删过的不能被下一轮生成加回来——这里记着他删了什么
+  /// （docs/03-文档系统与协作/文档标签自动采用与主题编译联动方案.md §3）。
+  tagRejected String    @default("[]")
   /// 枚举分类：""（未分类）/ note / plan / analysis / reference / session。
   docKind     String    @default("")
   /// 生成这些字段时的 content 哈希（sha1 前 16 位）。

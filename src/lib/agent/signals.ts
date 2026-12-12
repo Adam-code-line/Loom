@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { normalizeTag } from "@/lib/documents/tags";
 import { parseStringArray } from "@/lib/db-mappers";
 
 /**
@@ -109,10 +110,6 @@ export interface HotTopicCandidate {
   tag: string;
   hits: number;
   docIds: string[];
-}
-
-function normalizeTag(tag: string): string {
-  return tag.trim().toLowerCase();
 }
 
 /** 从助手消息正文里数 source 块声明的 docId（只认 `"docId":"..."`）。 */

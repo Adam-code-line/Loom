@@ -20,6 +20,7 @@ import {
   uncoveredClusters,
   type ClusterDoc,
 } from "@/lib/agent/clusters";
+import { normalizeTag } from "@/lib/documents/tags";
 import { markdownToPlainText } from "@/lib/format";
 
 /** wiki_compile 产出主题页时固定追加的伪标签；它不参与分类与主题标签判断。 */
@@ -171,10 +172,11 @@ export function parseStringList(raw: unknown): string[] {
   }
 }
 
-/** 标签归一：trim + 小写（与 mergeTags / clusterByTags 同口径）。 */
-export function normalizeTag(raw: string): string {
-  return raw.trim().toLowerCase();
-}
+/**
+ * 标签归一（唯一实现在 `documents/tags.ts`：trim + 去前导 `#` + 小写）。
+ * 这里保留同名导出，既有调用点与回归不动。
+ */
+export { normalizeTag };
 
 /** 文档的全部主题标签（人工 ∪ AI，归一、去空、去伪标签）。 */
 export function documentTopicTags(doc: Pick<TopicDocInput, "tags" | "aiTags">): string[] {

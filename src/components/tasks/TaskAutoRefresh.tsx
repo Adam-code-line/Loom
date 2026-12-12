@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 /**
@@ -12,12 +12,16 @@ import { useRouter } from "next/navigation";
  */
 export function TaskAutoRefresh({ active }: { active: boolean }) {
   const router = useRouter();
+  const [refreshing, startTransition] = useTransition();
 
   useEffect(() => {
     if (!active) return;
-    const timer = setInterval(() => router.refresh(), 5_000);
+    const timer = setInterval(() => {
+      if (document.hidden || refreshing) return;
+      startTransition(() => router.refresh());
+    }, 5_000);
     return () => clearInterval(timer);
-  }, [active, router]);
+  }, [active, refreshing, router]);
 
   return null;
 }

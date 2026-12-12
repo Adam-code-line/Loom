@@ -252,15 +252,14 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
 
   const weekCounts = reviewedWeek.map((row) => ({ status: row.status, count: row._count._all }));
   const weekRate = acceptanceRate(weekCounts);
-  const runningCount = taskViews.filter((task) => isInFlightTaskStatus(task.status)).length;
 
-  // 首屏只保留"值得看一眼"的数：0 与「暂无」不是信息，不占位置。
+  // 固定四项让空态与有数据共用同一骨架；数量使用全量计数，不受列表上限影响。
   const metrics = [
-    pendingViews.length > 0 ? { label: "待签收", value: String(pendingViews.length) } : null,
-    signals.inboxCount > 0 ? { label: "收件箱草稿", value: String(signals.inboxCount) } : null,
-    weekRate !== null ? { label: "本周签收率", value: `${weekRate}%` } : null,
-    runningCount > 0 ? { label: "进行中", value: String(runningCount) } : null,
-  ].filter((item): item is { label: string; value: string } => item !== null);
+    { label: "待签收", value: String(overview.counts.pendingProposals) },
+    { label: "收件箱草稿", value: String(signals.inboxCount) },
+    { label: "进行中", value: String(board.inFlightCount) },
+    { label: "本周签收率", value: weekRate !== null ? `${weekRate}%` : "—" },
+  ];
 
   // ── 失效提案（B2）：给"重跑 / 清理"两个出口 ──
   const staleItems: StaleProposalItem[] = staleRows.map((row) => {
@@ -300,20 +299,18 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
     <>
       <TaskAutoRefresh active={hasRunning} />
 
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        {/* 库的当前状态：一条紧凑指标行，只留非零项（0 不是信息）。 */}
-        {metrics.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-foreground/[0.08] pb-4">
-            {metrics.map((metric) => (
-              <span key={metric.label} className="inline-flex items-baseline gap-1.5">
-                <span className="text-lg font-semibold tabular-nums text-foreground">
-                  {metric.value}
-                </span>
-                <span className="text-xs text-muted-foreground">{metric.label}</span>
+      <main className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4">
+        {/* 固定两乘二 / 四列指标骨架：数字更新不再增删整行。 */}
+        <div className="grid grid-cols-2 items-center gap-x-6 gap-y-3 border-b border-foreground/[0.08] pb-4 sm:grid-cols-4">
+          {metrics.map((metric) => (
+            <span key={metric.label} className="inline-flex items-baseline gap-1.5">
+              <span className="min-w-5 text-lg font-semibold tabular-nums text-foreground">
+                {metric.value}
               </span>
-            ))}
-          </div>
-        ) : null}
+              <span className="text-xs text-muted-foreground">{metric.label}</span>
+            </span>
+          ))}
+        </div>
 
         <section className="mt-8">
           <h2 className="text-sm font-semibold tracking-tight text-foreground">模板任务</h2>
@@ -322,54 +319,40 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
           </div>
         </section>
 
-        {/* 任务优先（B2）：先看"Agent 在干什么 / 干过什么"，再看产出。 */}
-        <section className="mt-8">
+        {/* 审阅固定在任务状态之前：签收引发的完成 / 归档不会推动当前操作区。 */}
+        <section id="review" className="mt-8 scroll-mt-4" aria-labelledby="work-review">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-sm font-semibold tracking-tight text-foreground">任务</h2>
-            <span className="text-3xs text-muted-foreground">
-              {activeTasks.length} 活跃 · {archivedTasks.length} 历史
+            <h2 id="work-review" className="text-sm font-semibold tracking-tight text-foreground">
+              待处理
+            </h2>
+            <span className="text-3xs tabular-nums text-muted-foreground">
+              {overview.counts.inbox} 份草稿 · {overview.counts.pendingProposals} 条提案
             </span>
           </div>
-          {taskViews.length === 0 ? (
-            <p className="mt-3 text-xs text-muted-foreground">
-              还没有任务记录。用上面的模板或一句话让 Agent 开始整理。
-            </p>
-          ) : (
-            <>
-              <TaskGroup title="待你处理" tasks={actionTasks} />
-              <TaskGroup title="进行中" tasks={progressTasks} />
-              {actionTasks.length === 0 && progressTasks.length === 0 ? (
-                <p className="mt-3 text-xs text-muted-foreground">没有进行中的任务。</p>
-              ) : null}
-
-              {archivedTasks.length > 0 ? (
-                <details className="group mt-5 rounded-xl border border-foreground/10">
-                  <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-2xs text-muted-foreground transition [&::-webkit-details-marker]:hidden">
-                    历史任务（{archivedTasks.length}）
-                    <span className="group-open:hidden">展开</span>
-                    <span className="hidden group-open:inline">收起</span>
-                  </summary>
-                  <ul className="divide-y divide-foreground/[0.06] border-t border-foreground/[0.06]">
-                    {archivedTasks.map((task) => (
-                      <TaskRow key={task.id} task={task} />
-                    ))}
-                  </ul>
-                </details>
-              ) : null}
-            </>
-          )}
-        </section>
-
-        <section id="review" className="mt-10">
-          <h2 className="text-sm font-semibold tracking-tight text-foreground">待处理</h2>
 
           {inboxItems.length === 0 && pendingViews.length === 0 ? (
-            <p className="mt-3 text-xs text-muted-foreground">没有待处理项。</p>
+            <p className="mt-3 rounded-xl border border-dashed border-foreground/10 px-3 py-3 text-xs text-muted-foreground">
+              没有待处理项。
+            </p>
           ) : null}
 
-          {/* AI 整理草稿（D2）：只为"有草稿"这一态出列表，空态不占版面。 */}
-          {inboxItems.length > 0 ? (
+          {pendingViews.length > 0 ? (
             <div className="mt-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold tracking-tight text-foreground">待签收提案</h3>
+                <span className="text-3xs text-muted-foreground">
+                  {overview.counts.pendingProposals} 条
+                </span>
+              </div>
+              <div className="mt-4">
+                <ProposalReview proposals={pendingViews} />
+              </div>
+            </div>
+          ) : null}
+
+          {/* 草稿位于审阅提案之后，导入新增草稿不会改变现有提案的位置。 */}
+          {inboxItems.length > 0 ? (
+            <div className="mt-8">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="text-sm font-semibold tracking-tight text-foreground">AI 整理草稿</h3>
                 <span className="text-3xs text-muted-foreground">
@@ -380,7 +363,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
                 {inboxItems.map((item) => (
                   <li
                     key={item.id}
-                    className="rounded-xl border border-foreground/10 bg-card px-3 py-2.5"
+                    className="rounded-xl border border-foreground/10 bg-card px-3 py-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <Link
@@ -407,20 +390,45 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
               </ul>
             </div>
           ) : null}
+        </section>
 
-          {pendingViews.length > 0 ? (
-            <div className="mt-8">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-sm font-semibold tracking-tight text-foreground">待签收提案</h3>
-                <span className="text-3xs text-muted-foreground">
-                  {overview.counts.pendingProposals} 条
-                </span>
-              </div>
-              <div className="mt-4">
-                <ProposalReview proposals={pendingViews} />
-              </div>
-            </div>
-          ) : null}
+        <section className="mt-10" aria-labelledby="work-tasks">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="work-tasks" className="text-sm font-semibold tracking-tight text-foreground">
+              任务
+            </h2>
+            <span className="text-3xs text-muted-foreground">
+              {activeTasks.length} 活跃 · {archivedTasks.length} 历史
+            </span>
+          </div>
+          {taskViews.length === 0 ? (
+            <p className="mt-3 rounded-xl border border-dashed border-foreground/10 px-3 py-3 text-xs text-muted-foreground">
+              还没有任务记录。用上面的模板或一句话让 Agent 开始整理。
+            </p>
+          ) : (
+            <>
+              <TaskGroup title="待你处理" tasks={actionTasks} />
+              <TaskGroup title="进行中" tasks={progressTasks} />
+              {actionTasks.length === 0 && progressTasks.length === 0 ? (
+                <p className="mt-3 text-xs text-muted-foreground">没有进行中的任务。</p>
+              ) : null}
+
+              {archivedTasks.length > 0 ? (
+                <details className="group mt-5 rounded-xl border border-foreground/10">
+                  <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-2xs text-muted-foreground transition [&::-webkit-details-marker]:hidden">
+                    历史任务（{archivedTasks.length}）
+                    <span className="group-open:hidden">展开</span>
+                    <span className="hidden group-open:inline">收起</span>
+                  </summary>
+                  <ul className="divide-y divide-foreground/[0.06] border-t border-foreground/[0.06]">
+                    {archivedTasks.map((task) => (
+                      <TaskRow key={task.id} task={task} />
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </>
+          )}
         </section>
 
         {/* 质量与来源是运营视角的盘点数据，默认收起，不占首屏。 */}
@@ -556,7 +564,7 @@ function TaskRow({ task }: { task: TaskView }) {
   });
   const detail = isFailed && task.error ? task.error : (result?.text ?? task.goal);
   return (
-    <li className="flex items-center gap-3 px-3 py-2.5">
+    <li className="flex items-center gap-3 px-3 py-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
       <span
         className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[task.status] ?? "bg-muted-foreground/40"}`}
         aria-hidden

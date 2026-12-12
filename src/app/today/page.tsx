@@ -119,7 +119,7 @@ export default async function TodayPage({
         <WorkbenchTabs active="today" />
       </div>
 
-      <main className="mx-auto max-w-5xl px-4 pb-8 pt-4">
+      <main className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4">
         {/* 今日上下文已迁到 Wiki 首页（方案 §4.3）：只留一行入口，
             避免用户以为入口消失；生成/刷新也只在 Wiki 首页提供。 */}
         <Link
@@ -133,64 +133,63 @@ export default async function TodayPage({
           <ArrowRight className="size-3" />
         </Link>
 
+        {/* 当前操作区固定在动态建议之前：签收或导入时，建议的增减不会推动提案。 */}
+        <section className="mt-6" aria-labelledby="today-pending">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="today-pending" className="text-sm font-semibold tracking-tight text-foreground">
+              待处理
+            </h2>
+            <Link
+              href="/today?view=all#review"
+              className="text-2xs text-muted-foreground transition hover:text-foreground"
+            >
+              全部待处理与任务 →
+            </Link>
+          </div>
+          {pendingItems.length === 0 ? (
+            <p className="mt-3 rounded-xl border border-dashed border-foreground/10 px-3 py-3 text-xs text-muted-foreground">
+              没有待签收的提案。Agent 的整理结果会先落到这里。
+            </p>
+          ) : (
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+              {pendingItems.map((item) => (
+                <li
+                  key={item.id}
+                  className="min-w-0 rounded-xl border border-foreground/10 bg-card px-3 py-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {item.title}
+                    </span>
+                    <span className="shrink-0 rounded border border-foreground/12 px-1.5 py-0.5 text-3xs text-muted-foreground">
+                      {item.kindLabel}
+                    </span>
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
+                    {item.detail || "（无说明）"}
+                  </p>
+                  <p className="mt-1 text-3xs text-muted-foreground/70">{item.timeLabel}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          {overview.counts.inbox > 0 ? (
+            <Link
+              href="/today?view=all#review"
+              className="mt-3 flex items-center gap-2 rounded-xl border border-foreground/10 bg-secondary/40 px-3 py-2 text-2xs text-muted-foreground transition hover:border-brand/40 hover:text-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
+            >
+              <Inbox className="size-3.5 shrink-0 text-brand" aria-hidden />
+              另有 {overview.counts.inbox} 份 AI 整理草稿待确认
+              <ArrowRight className="ml-auto size-3" aria-hidden />
+            </Link>
+          ) : null}
+        </section>
+
         {suggestions.length > 0 ? (
-          <div className="mt-4">
+          <div className="mt-6">
             <SuggestionBar suggestions={suggestions} source="today" />
           </div>
         ) : null}
-
-        <div className="mt-8">
-          {/* 待处理（B3）：提案优先，草稿只给一条汇总入口——今天页只回答
-              "现在要处理什么"，全量任务/质量/草稿列表在「全部任务」。 */}
-          <section>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold tracking-tight text-foreground">待处理</h2>
-              <Link
-                href="/today?view=all#review"
-                className="text-2xs text-muted-foreground transition hover:text-foreground"
-              >
-                全部待处理与任务 →
-              </Link>
-            </div>
-            {overview.counts.inbox > 0 ? (
-              <Link
-                href="/today?view=all#review"
-                className="mt-3 flex items-center gap-2 rounded-xl border border-foreground/10 bg-secondary/40 px-3 py-2 text-2xs text-muted-foreground transition hover:border-brand/40 hover:text-foreground"
-              >
-                <Inbox className="size-3.5 shrink-0 text-brand" aria-hidden />
-                另有 {overview.counts.inbox} 份 AI 整理草稿待确认
-                <ArrowRight className="ml-auto size-3" aria-hidden />
-              </Link>
-            ) : null}
-            {pendingItems.length === 0 ? (
-              <p className="mt-3 text-xs text-muted-foreground">
-                没有待签收的提案。Agent 的整理结果会先落到这里。
-              </p>
-            ) : (
-              <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-                {pendingItems.map((item) => (
-                  <li
-                    key={item.id}
-                    className="min-w-0 rounded-xl border border-foreground/10 bg-card px-3 py-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-medium text-foreground">
-                        {item.title}
-                      </span>
-                      <span className="shrink-0 rounded border border-foreground/12 px-1.5 py-0.5 text-3xs text-muted-foreground">
-                        {item.kindLabel}
-                      </span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
-                      {item.detail || "（无说明）"}
-                    </p>
-                    <p className="mt-1 text-3xs text-muted-foreground/70">{item.timeLabel}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
       </main>
     </AppShell>
   );

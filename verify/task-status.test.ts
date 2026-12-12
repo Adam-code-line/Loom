@@ -64,3 +64,49 @@ describe("任务台读模型守卫", () => {
     expect(source).not.toContain("const STATUS_LABELS");
   });
 });
+
+describe("任务台界面稳定性契约", () => {
+  const today = readFileSync("src/app/today/page.tsx", "utf8");
+  const board = readFileSync("src/app/today/TasksWorkbench.tsx", "utf8");
+  const review = readFileSync("src/components/tasks/ProposalReview.tsx", "utf8");
+  const autoRefresh = readFileSync("src/components/tasks/TaskAutoRefresh.tsx", "utf8");
+  const workOverview = readFileSync("src/lib/agent/work-overview.ts", "utf8");
+
+  it("两个标签共享宽度，当前审阅区位于动态建议和任务状态之前", () => {
+    expect(today).toContain("max-w-6xl");
+    expect(today).not.toContain("max-w-5xl");
+    expect(board).toContain("max-w-6xl");
+    expect(today.indexOf('aria-labelledby="today-pending"')).toBeLessThan(
+      today.indexOf("<SuggestionBar"),
+    );
+    expect(board.indexOf('id="review"')).toBeLessThan(
+      board.indexOf('aria-labelledby="work-tasks"'),
+    );
+  });
+
+  it("指标不随有无数据卸载，新增草稿也不会推动待签收提案", () => {
+    expect(board).toContain('value: String(overview.counts.pendingProposals)');
+    expect(board).toContain('value: String(board.inFlightCount)');
+    expect(board).not.toContain("metrics.length > 0");
+    expect(workOverview).toContain("inFlightCount,");
+    expect(workOverview).toContain("status: { in: [...IN_FLIGHT_TASK_STATUSES] }");
+    expect(board.indexOf("{pendingViews.length > 0")).toBeLessThan(
+      board.indexOf("{inboxItems.length > 0"),
+    );
+  });
+
+  it("签收反馈不挤占列表，退出过渡尊重减少动效且失败项保持可见", () => {
+    expect(review).toContain("toast.success");
+    expect(review).toContain("toast.error");
+    expect(review).toContain("grid-rows-[0fr]");
+    expect(review).toContain("prefers-reduced-motion: reduce");
+    expect(review).not.toContain("setNotice");
+    expect(review).toContain('result.status === "accepted" || result.status === "stale"');
+  });
+
+  it("自动刷新避开后台标签页并阻止刷新重入", () => {
+    expect(autoRefresh).toContain("document.hidden");
+    expect(autoRefresh).toContain("useTransition");
+    expect(autoRefresh).toContain("if (document.hidden || refreshing) return");
+  });
+});

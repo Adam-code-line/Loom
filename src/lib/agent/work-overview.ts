@@ -11,7 +11,7 @@ import {
 } from "./proposals";
 import { STALE_PROPOSAL_STATUSES } from "./proposal-status";
 import { loadAgentSignals, type SignalSnapshot } from "./signals";
-import { ACTIVE_TASK_STATUSES } from "./task-status";
+import { ACTIVE_TASK_STATUSES, IN_FLIGHT_TASK_STATUSES } from "./task-status";
 import { PROPOSAL_KIND_LABELS, type ProposalKind } from "./types";
 
 /**
@@ -195,6 +195,8 @@ export interface TaskBoard {
   active: TaskBoardTask[];
   /** 最近已收尾任务（done / canceled / expired），仅用于回看。 */
   recent: TaskBoardTask[];
+  /** 排队 + 运行的全量计数，不从有限量的 active 数组推导。 */
+  inFlightCount: number;
   /** 是否因为上限被截断；UI 必须诚实标注，不能把数组长度当总数。 */
   truncated: { active: boolean; recent: boolean };
 }
@@ -229,7 +231,7 @@ export async function loadTaskBoard(
   ownerId: string,
   limits: TaskBoardLimits = DEFAULT_TASK_BOARD_LIMITS,
 ): Promise<TaskBoard> {
-  const [activeRows, recentRows] = await Promise.all([
+  const [activeRows, recentRows, inFlightCount] = await Promise.all([
     prisma.agentTask.findMany({
       where: { ownerId, status: { in: [...ACTIVE_TASK_STATUSES] } },
       orderBy: { createdAt: "desc" },
@@ -242,11 +244,15 @@ export async function loadTaskBoard(
       take: limits.recent + 1,
       select: TASK_BOARD_SELECT,
     }),
+    prisma.agentTask.count({
+      where: { ownerId, status: { in: [...IN_FLIGHT_TASK_STATUSES] } },
+    }),
   ]);
 
   return {
     active: activeRows.slice(0, limits.active),
     recent: recentRows.slice(0, limits.recent),
+    inFlightCount,
     truncated: {
       active: activeRows.length > limits.active,
       recent: recentRows.length > limits.recent,

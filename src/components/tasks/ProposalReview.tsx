@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   FilePenLine,
   FilePlus2,
@@ -93,7 +94,7 @@ export function ProposalReview({
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [leavingIds, setLeavingIds] = useState<ReadonlySet<string>>(new Set());
 
   const groups = useMemo<ProposalGroup[]>(() => {
     const map = new Map<string, ProposalGroup>();
@@ -111,13 +112,20 @@ export function ProposalReview({
     return [...map.values()];
   }, [proposals, groupByTask]);
 
+  async function refreshAfterExit(ids: string[]) {
+    setLeavingIds((current) => new Set([...current, ...ids]));
+    if (ids.length > 0 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    router.refresh();
+  }
+
   async function act(
     id: string,
     action: "accept" | "reject",
     options?: { title?: string; content?: string; reason?: RejectReason },
   ) {
     setBusy(id);
-    setNotice(null);
     try {
       const res = await fetch(`/api/agent/proposals/${id}/${action}`, {
         method: "POST",
@@ -139,11 +147,13 @@ export function ProposalReview({
       const data = (await res.json().catch(() => ({}))) as { error?: string; status?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       if (action === "accept" && data.status === "stale") {
-        setNotice("该提案已失效：目标被删 / 撤权 / 目录没了，或文档已有新版本。可在任务详情里一键重跑。");
+        toast.info("提案已失效，可在任务详情里基于最新版重跑");
+      } else {
+        toast.success(action === "accept" ? "提案已签收" : "提案已拒绝");
       }
-      router.refresh();
+      await refreshAfterExit([id]);
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "操作失败，请稍后重试");
+      toast.error(e instanceof Error ? e.message : "操作失败，请稍后重试");
     } finally {
       setBusy(null);
     }
@@ -151,7 +161,6 @@ export function ProposalReview({
 
   async function batchAccept(ids: string[]) {
     setBusy("batch");
-    setNotice(null);
     try {
       const res = await fetch("/api/agent/proposals/batch-accept", {
         method: "POST",
@@ -160,21 +169,24 @@ export function ProposalReview({
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
-        results?: Array<{ status: string }>;
+        results?: Array<{ id: string; status: string }>;
       };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       const results = data.results ?? [];
       const ok = results.filter((r) => r.status === "accepted").length;
       const stale = results.filter((r) => r.status === "stale").length;
       const failed = results.length - ok - stale;
-      setNotice(
-        `批量签收完成：接受 ${ok} 条${stale ? `，失效 ${stale} 条` : ""}${
-          failed ? `，失败 ${failed} 条` : ""
-        }。`,
-      );
-      router.refresh();
+      const message = `批量签收完成：接受 ${ok} 条${stale ? `，失效 ${stale} 条` : ""}${
+        failed ? `，失败 ${failed} 条` : ""
+      }。`;
+      if (failed > 0) toast.warning(message);
+      else toast.success(message);
+      const processedIds = results
+        .filter((result) => result.status === "accepted" || result.status === "stale")
+        .map((result) => result.id);
+      await refreshAfterExit(processedIds);
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "批量签收失败");
+      toast.error(e instanceof Error ? e.message : "批量签收失败");
     } finally {
       setBusy(null);
     }
@@ -182,7 +194,7 @@ export function ProposalReview({
 
   if (proposals.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-foreground/15 p-8 text-center text-sm text-muted-foreground">
+      <div className="rounded-xl border border-dashed border-foreground/15 px-3 py-3 text-xs text-muted-foreground">
         没有待签收的提案。下发一个任务，AI 的整理结果会出现在这里。
       </div>
     );
@@ -190,17 +202,14 @@ export function ProposalReview({
 
   return (
     <div className="space-y-4">
-      {notice ? (
-        <p className="rounded-lg border border-foreground/12 bg-muted/40 px-3 py-2 text-xs text-foreground">
-          {notice}
-        </p>
-      ) : null}
-
       {groups.map((group) => {
         const previews = group.items.filter((p) => !p.lowRisk);
         const lowRisk = group.items.filter((p) => p.lowRisk);
         return (
-          <section key={group.taskId} className="space-y-3">
+          <section
+            key={group.taskId}
+            className="space-y-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
+          >
             {groupByTask ? (
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-foreground/10 pb-1.5">
                 <div className="flex min-w-0 items-baseline gap-2">
@@ -225,6 +234,7 @@ export function ProposalReview({
                     key={proposal.id}
                     proposal={proposal}
                     busy={busy === proposal.id}
+                    leaving={leavingIds.has(proposal.id)}
                     onAccept={(edits) => void act(proposal.id, "accept", edits)}
                     onReject={(reason) => void act(proposal.id, "reject", { reason })}
                   />
@@ -256,6 +266,7 @@ export function ProposalReview({
                       key={proposal.id}
                       proposal={proposal}
                       busy={busy === proposal.id}
+                      leaving={leavingIds.has(proposal.id)}
                       onAccept={() => void act(proposal.id, "accept")}
                       onReject={(reason) => void act(proposal.id, "reject", { reason })}
                       compact
@@ -274,12 +285,14 @@ export function ProposalReview({
 function ProposalCard({
   proposal,
   busy,
+  leaving,
   onAccept,
   onReject,
   compact = false,
 }: {
   proposal: PendingProposalView;
   busy: boolean;
+  leaving: boolean;
   onAccept: (edits?: { title?: string; content?: string }) => void;
   onReject: (reason?: RejectReason) => void;
   compact?: boolean;
@@ -316,12 +329,20 @@ function ProposalCard({
 
   return (
     <li
-      className={
-        compact
-          ? "flex items-start gap-3 rounded-xl border border-foreground/10 bg-card/60 px-3 py-2.5"
-          : "flex items-start gap-3 rounded-xl border border-foreground/10 bg-card px-4 py-3 shadow-panel"
-      }
+      aria-busy={busy}
+      className={`grid motion-safe:transition-[grid-template-rows] motion-safe:duration-200 motion-safe:ease-out ${
+        leaving
+          ? "pointer-events-none grid-rows-[0fr] motion-safe:animate-out motion-safe:fade-out-0"
+          : "grid-rows-[1fr] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1"
+      }`}
     >
+      <div
+        className={`min-h-0 overflow-hidden ${
+          compact
+            ? "flex items-start gap-3 rounded-xl border border-foreground/10 bg-card/60 px-3 py-2.5"
+            : "flex items-start gap-3 rounded-xl border border-foreground/10 bg-card px-4 py-3 shadow-panel"
+        }`}
+      >
       <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -483,7 +504,7 @@ function ProposalCard({
         {editable && !editing ? (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || leaving}
             onClick={() => setEditing(true)}
             className="mt-2 inline-flex items-center gap-1 text-3xs text-muted-foreground transition hover:text-foreground"
           >
@@ -499,7 +520,7 @@ function ProposalCard({
           <>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || leaving}
               onClick={accept}
               className="inline-flex items-center justify-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
             >
@@ -508,7 +529,7 @@ function ProposalCard({
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || leaving}
               onClick={() => {
                 setEditing(false);
                 setTitle(initialTitle);
@@ -523,7 +544,7 @@ function ProposalCard({
           <>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || leaving}
               onClick={accept}
               className="inline-flex items-center justify-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
             >
@@ -532,7 +553,7 @@ function ProposalCard({
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || leaving}
               onClick={() => setShowReject((v) => !v)}
               className="rounded-lg border border-foreground/12 px-2.5 py-1 text-2xs text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
             >
@@ -559,7 +580,7 @@ function ProposalCard({
                 <button
                   key={reason}
                   type="button"
-                  disabled={busy}
+                  disabled={busy || leaving}
                   onClick={() => onReject(reason)}
                   className="rounded px-1.5 py-1 text-left text-3xs text-muted-foreground transition hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
                 >
@@ -569,6 +590,7 @@ function ProposalCard({
             </div>
           </div>
         ) : null}
+      </div>
       </div>
     </li>
   );

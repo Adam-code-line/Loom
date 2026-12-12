@@ -5,6 +5,7 @@ import { buildContextPack } from "@/lib/chat/context-pack";
 import { parseStringArray } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { loadBacklinks } from "@/lib/documents/backlinks";
 import { COMPILED_DOC_KINDS } from "@/lib/documents/taxonomy";
 import { descendantIds } from "@/lib/documents/folders";
 import { stripInlineImages } from "@/lib/documents/images";
@@ -267,30 +268,14 @@ async function readDoc(userId: string, raw: unknown): Promise<McpToolOutput> {
   const body = plain.slice(offset, offset + MAX_READ_CHARS);
   const remaining = plain.length - offset - body.length;
 
-  // 反链（仿 Backlinks.tsx 两步查）：resolved 行 + 来源文档过可见性与草稿闸。
-  const links = await prisma.documentLink.findMany({
-    where: { targetId: doc.id },
-    select: { sourceId: true },
-    take: 100,
-  });
-  const backlinkRows = links.length
-    ? await prisma.document.findMany({
-        where: {
-          id: { in: links.map((l) => l.sourceId) },
-          inbox: false,
-          ...docVisibleWhere(visibility),
-        },
-        orderBy: { updatedAt: "desc" },
-        take: 50,
-        select: { id: true, title: true },
-      })
-    : [];
+  // 反链与阅读页共用 loadBacklinks：同一份可见性 + 草稿 + 索引页排除口径。
+  const backlinks = await loadBacklinks(visibility.userId, doc.id, 50);
 
   return ok({
     ...head,
     content: body,
     ...(remaining > 0 ? { truncated: true, remaining } : {}),
-    backlinks: backlinkRows.map((r) => ({ docId: r.id, title: r.title })),
+    backlinks: backlinks.map((row) => ({ docId: row.id, title: row.title })),
   });
 }
 

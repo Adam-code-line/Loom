@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
@@ -38,7 +38,7 @@ import { SEED_PAGES } from "@/lib/wiki/seed-pages";
  * 这一页刻意不做客户端筛——它筛的是正文与目录，必须服务端参与。
  *
  * 分组（决策 #1）：**草稿**（inbox，每会话一份）单独一块、**不参与分页**；
- * 正式文档才分页。否则"第 2 页里混着两条草稿"会让页码失去意义。
+ * 已转正文档（inbox=false，含主题页/索引页/简报）才分页。否则"第 2 页里混着两条草稿"会让页码失去意义。
  */
 export const dynamic = "force-dynamic";
 
@@ -182,8 +182,12 @@ export default async function DocsPage({
   ]);
   const kindCounts = new Map(kindRows.map((row) => [row.docKind, row._count._all]));
 
-  let formalRows: Awaited<ReturnType<typeof prisma.document.findMany>> = [];
-  let formalTotal = 0;
+  /**
+   * 已转正文档（inbox=false）：包含主题页、索引页与简报。
+   * 注意与 taxonomy 的「正式文档」区分：后者还要求非派生内容。
+   */
+  let publishedRows: Awaited<ReturnType<typeof prisma.document.findMany>> = [];
+  let publishedTotal = 0;
   /** 混合检索（P1 §4.3）的命中片段：docId → 片段，列表行优先展示片段。 */
   let hitChunks: Record<string, Array<{ text: string }>> | undefined;
 
@@ -200,17 +204,17 @@ export default async function DocsPage({
       },
       { skip, take: PAGE_SIZE, sort: sortRelevance ? "relevance" : "recent" },
     );
-    formalTotal = found.total;
+    publishedTotal = found.total;
     hitChunks = found.chunks;
     const rows = found.ids.length
       ? await prisma.document.findMany({ where: { id: { in: found.ids }, ownerId: user.id } })
       : [];
     const byId = new Map(rows.map((row) => [row.id, row]));
-    formalRows = found.ids
+    publishedRows = found.ids
       .map((id) => byId.get(id))
       .filter((row): row is (typeof rows)[number] => Boolean(row));
   } else {
-    [formalRows, formalTotal] = await Promise.all([
+    [publishedRows, publishedTotal] = await Promise.all([
       prisma.document.findMany({
         where: { ...baseWhere, inbox: false },
         orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
@@ -222,7 +226,7 @@ export default async function DocsPage({
   }
 
   const drafts = draftRows.map(toDocSummary);
-  const docs = formalRows.map(toDocSummary);
+  const docs = publishedRows.map(toDocSummary);
   // 非检索态按更新时间重排后再按天分组（pin 只作为徽标，不把旧文档顶到最前）；
   // 检索态保留服务端排序（相关度时尤其不能重排）。
   const orderedDocs = q ? docs : [...docs].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -274,7 +278,7 @@ export default async function DocsPage({
   const sourceTitles = new Map(sources.map((row) => [row.id, row.title]));
 
   const breadcrumb = activeFolder ? folderPath(folderRows, activeFolder) : [];
-  const totalPages = Math.max(1, Math.ceil(formalTotal / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(publishedTotal / PAGE_SIZE));
 
   const linkWith = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams();
@@ -299,7 +303,7 @@ export default async function DocsPage({
     <AppShell>
       <KnowledgeChrome
         breadcrumb={[{ label: "知识库", href: "/docs/wiki" }, { label: "全部文档" }]}
-        meta={<span className="shrink-0 text-xs text-muted-foreground">{formalTotal} 份</span>}
+        meta={<span className="shrink-0 text-xs text-muted-foreground">{publishedTotal} 份</span>}
         actions={
           <>
             {/* 搜索用原生 GET 表单：回车即提交，URL 可分享、可后退，不需要客户端状态。
@@ -335,7 +339,7 @@ export default async function DocsPage({
                 folders={folderItems}
                 counts={counts}
                 totals={totals}
-                total={formalTotal}
+                total={publishedTotal}
                 activeId={activeFolder || undefined}
                 q={q || undefined}
               />
@@ -344,7 +348,7 @@ export default async function DocsPage({
         }
         rail={
           <DocsRail
-            totalDocs={formalTotal}
+            totalDocs={publishedTotal}
             draftCount={drafts.length}
             topicCount={kindCounts.get("synthesis") ?? 0}
             recentTopics={recentTopicRows.map((row) => ({
@@ -396,7 +400,7 @@ export default async function DocsPage({
                   </span>
                 ) : null}
                 <span>
-                  命中 {formalTotal} 份{drafts.length > 0 ? `，另有 ${drafts.length} 份草稿` : ""}
+                  命中 {publishedTotal} 份{drafts.length > 0 ? `，另有 ${drafts.length} 份草稿` : ""}
                 </span>
                 {q ? (
                   <>
@@ -420,7 +424,7 @@ export default async function DocsPage({
 
             {/* 窄屏库状态（右栏在 <1280 隐藏时接管；不重复主题列表）。 */}
             <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground xl:hidden print:hidden">
-              <span className="text-foreground">{formalTotal} 篇</span>
+              <span className="text-foreground">{publishedTotal} 篇</span>
               <span aria-hidden>·</span>
               <span>{kindCounts.get("synthesis") ?? 0} 个主题</span>
               {drafts.length > 0 ? (

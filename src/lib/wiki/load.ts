@@ -36,6 +36,8 @@ export interface TopicIndexBundle {
   indexPages: IndexPageEntry[];
   /** 主题页之间的 resolved 双链（方向 source→target）。 */
   topicLinks: Array<{ sourceId: string; targetId: string }>;
+  /** 分类派生所需的目录（搜索按空间筛选文档时复用同一口径）。 */
+  folders: Array<{ id: string; name: string; parentId: string | null }>;
   /** 哪些列表因上限被截断；UI 必须诚实标注，不能把数组长度当总数。 */
   truncated: WikiIndexTruncated;
   /** 在途 wiki_compile 的 tag 集合（仅 withInFlight 时填充）：右栏按钮显示「处理中…」。 */
@@ -252,6 +254,7 @@ export async function loadTopicIndex(
     indexes,
     indexPages,
     topicLinks,
+    folders: folderRows,
     truncated,
     ...(opts.withInFlight ? { inFlightCompileTags: [...inFlightTags].sort() } : {}),
   };

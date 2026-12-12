@@ -9,8 +9,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  UNCATEGORIZED_KEY,
   buildTopicIndex,
   computePendingMerge,
+  documentCategoryKey,
   topicLead,
   type TopicDocInput,
   type TopicIndexInput,
@@ -59,6 +61,22 @@ describe("来源计数与状态", () => {
     expect(card.sourceDocIds).toEqual(["a"]);
     expect(card.sourceCount).toBe(1);
     expect(card.status).toBe("broken");
+  });
+
+  it("单篇文档空间分类：根目录优先 → 标签 → 未分类", () => {
+    const folders = [
+      { id: "root", name: "工程", parentId: null },
+      { id: "child", name: "前端", parentId: "root" },
+    ];
+    expect(documentCategoryKey({ folderId: "child", tags: "[]", aiTags: "[]" }, folders)).toBe(
+      "folder:root",
+    );
+    expect(
+      documentCategoryKey({ folderId: null, tags: '["React","前端"]', aiTags: "[]" }, folders),
+    ).toBe("tag:react");
+    expect(documentCategoryKey({ folderId: null, tags: "[]", aiTags: "[]" }, folders)).toBe(
+      UNCATEGORIZED_KEY,
+    );
   });
 
   it("共享来源传入 externalSources 后计入来源数，且不误判 broken", () => {

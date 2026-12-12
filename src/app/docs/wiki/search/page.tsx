@@ -32,6 +32,7 @@ import {
   topicsForSpace,
 } from "@/lib/wiki/navigation";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
+import { documentCategoryKey } from "@/lib/wiki/topics";
 
 /**
  * Wiki 范围搜索 /docs/wiki/search?q=（docs/04-知识区与Wiki/Wiki主界面重构方案.md §9.3）。
@@ -81,7 +82,16 @@ export default async function WikiSearchPage({
     found && found.ids.length > 0
       ? await prisma.document.findMany({
           where: { id: { in: found.ids }, ownerId: user.id },
-          select: { id: true, title: true, summary: true, docKind: true, updatedAt: true },
+          select: {
+            id: true,
+            title: true,
+            summary: true,
+            docKind: true,
+            folderId: true,
+            tags: true,
+            aiTags: true,
+            updatedAt: true,
+          },
         })
       : [];
   const rowById = new Map(rows.map((row) => [row.id, row]));
@@ -99,6 +109,12 @@ export default async function WikiSearchPage({
     ? found.ids.flatMap((id) => {
         const row = rowById.get(id);
         if (!row || row.docKind === "synthesis") return [];
+        if (
+          query.space !== "all" &&
+          !spaceKeys.has(documentCategoryKey(row, bundle.folders))
+        ) {
+          return [];
+        }
         const chunkText = found.chunks?.[id]?.[0]?.text ?? "";
         return [
           {

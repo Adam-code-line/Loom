@@ -287,6 +287,23 @@ function deriveCategory(
   return { key: UNCATEGORIZED_KEY, name: UNCATEGORIZED_NAME };
 }
 
+/**
+ * 单篇文档的空间分类键（搜索按空间筛选文档时用）。
+ *
+ * 与主题分类共用「根目录优先 → 首个主题标签 → 未分类」的规则；
+ * 主题按来源标签频次取最高，这里只有一篇文档，取归一化后的首个标签。
+ * 不允许页面再手写一套 folder/tag 判断。
+ */
+export function documentCategoryKey(
+  doc: { folderId: string | null; tags: string; aiTags: string },
+  folders: TopicIndexInput["folders"],
+): string {
+  const root = doc.folderId ? rootFolders(folders).get(doc.folderId) : undefined;
+  if (root) return `folder:${root.id}`;
+  const tags = documentTopicTags(doc);
+  return tags.length > 0 ? `tag:${tags[0]}` : UNCATEGORIZED_KEY;
+}
+
 /* ------------------------------ 相关主题 ------------------------------ */
 
 /** 两个主题页的相关度：共享来源 / 共享主题标签 / 显式双链。 */

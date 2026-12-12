@@ -164,6 +164,11 @@ check(
     ),
 );
 check("read_doc 复用 agent 的 MAX_READ_CHARS（20k）", MAX_READ_CHARS === 20_000);
+check(
+  "read_doc 反链复用 loadBacklinks，不再自己拼 documentLink 查询",
+  readFileSync("src/lib/mcp/tools.ts", "utf8").includes("loadBacklinks(") &&
+    !readFileSync("src/lib/mcp/tools.ts", "utf8").includes("documentLink.findMany"),
+);
 check("topics 上限 50", MCP_TOPICS_LIMIT === 50);
 
 /* ── 1b. 协议化输出（outputSchema / annotations / instructions） ── */
@@ -207,7 +212,11 @@ check("工具层引用可见性谓词（docVisibleWhere + loadVisibility）", to
 check("检索固定 inbox: false（草稿不出站）", toolsSrc.includes("inbox: false"));
 check("read_doc 对草稿拒绝（doc.inbox 判断）", toolsSrc.includes("doc.inbox"));
 check("正文先剥 base64（stripInlineImages）", toolsSrc.includes("stripInlineImages(doc.content)"));
-check("反链过可见性（两步查：documentLink → docVisibleWhere）", toolsSrc.includes("documentLink.findMany") && toolsSrc.includes("targetId"));
+check(
+  "反链走 loadBacklinks（阅读页与 MCP 同一口径）",
+  toolsSrc.includes("loadBacklinks(") &&
+    readFileSync("src/lib/documents/backlinks.ts", "utf8").includes("docVisibleWhere"),
+);
 const backlinksSrc = readFileSync("src/lib/documents/backlinks.ts", "utf8");
 check(
   "反链来源过滤草稿（阅读页与 MCP 同一口径）",

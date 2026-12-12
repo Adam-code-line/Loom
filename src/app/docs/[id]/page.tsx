@@ -18,9 +18,7 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { Backlinks } from "@/components/docs/Backlinks";
 import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
-import { PendingMergeSources } from "@/components/wiki/PendingMergeSources";
 import { TopicSources } from "@/components/wiki/TopicContext";
-import { getInFlightWikiCompileTags } from "@/lib/agent/queue";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
 import { loadBacklinks } from "@/lib/documents/backlinks";
@@ -32,8 +30,6 @@ import {
 } from "@/lib/documents/reader-nav";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
-import { loadTopicPendingMerge } from "@/lib/wiki/load";
-import { documentTopicTags } from "@/lib/wiki/topics";
 
 /**
  * 文档页 /docs/[id]（P1：可写）
@@ -126,20 +122,6 @@ export default async function DocPage({
     take: 10,
     select: { id: true, kind: true, rationale: true },
   });
-
-  // 主题页「待并入文档」：仅 owner 可并入（编译任务按发起人取自己的文档簇，
-  // 非 owner 派发拿不到簇）。自动化档位「关闭」时 loadTopicPendingMerge 返回空，
-  // 区块自动收起——与首页 showPendingMerge 同口径。
-  const showPendingMerge = isTopicDoc(row) && !row.inbox && isOwner;
-  const [pendingMergeDocs, inFlightCompileTags] = showPendingMerge
-    ? await Promise.all([
-        loadTopicPendingMerge(row.ownerId, id),
-        getInFlightWikiCompileTags(user.id),
-      ])
-    : [[], new Set<string>()];
-  const mergeTag = showPendingMerge
-    ? documentTopicTags({ tags: row.tags, aiTags: row.aiTags })[0]
-    : undefined;
 
   // 元信息带的内容（标题下方一次给全）：类型、来源、标签与所属主题。
   const kindLabel = doc.inbox
@@ -271,14 +253,6 @@ export default async function DocPage({
           />
         </WikiLinkProvider>
       </div>
-
-      {/* 主题页：待并入 → 已并入，主流程闭环（待并入在上，来源在下）。 */}
-      {showPendingMerge && pendingMergeDocs.length > 0 && mergeTag ? (
-        <PendingMergeSources
-          docs={pendingMergeDocs}
-          inFlight={mergeTag ? inFlightCompileTags.has(mergeTag) : false}
-        />
-      ) : null}
 
       {/* 主题页来源区（P2）：浓缩结论下钻到依据。 */}
       {!doc.inbox && isTopicDoc(row) ? (

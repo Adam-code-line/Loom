@@ -333,10 +333,10 @@ function relateTopics(
 /**
  * 「待并入」分配：把标签相关但未被声明为来源的正式文档，指派到唯一主主题。
  *
- * 抽成纯函数是为了让两个取数入口用同一份口径：
- *   - `buildTopicIndex`（Wiki 首页 / 图谱）全量计算；
- *   - `loadTopicPendingMerge`（主题页）只取单主题，但分配规则必须一致，
- *     否则会出现「首页说待并入 1、点开主题页说 0」。
+ * 抽成纯函数是为了让派生与写入共用同一份排序规则：
+ *   - `buildTopicIndex`（Wiki 首页 / 图谱）全量计算「待并入」；
+ *   - `pickDeterministicMerges`（唯一命中直接补来源）只取严格唯一的第一名，
+ *     并列时留给编译任务判断。
  *
  * 一篇文档只计入一个主主题（交集数 → 置顶 → 更新时间 → id），与 reader-tree 的
  * `pickPrimaryTopic` 同口径，避免同一篇文档在多张主题卡上重复计数。

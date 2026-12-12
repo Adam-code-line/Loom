@@ -61,17 +61,6 @@ export function WikiFeaturedTopics({
             <span>{lead.sourceCount} 篇来源</span>
             <span aria-hidden>·</span>
             <span>{formatRelativeTime(lead.updatedAt)}</span>
-            {lead.pendingMergeCount > 0 ? (
-              <Link
-                href={`/docs/${lead.id}#pending-merge`}
-                title={`标签相关但还没并入主题页：${lead.pendingMergeDocs
-                  .map((doc) => doc.title)
-                  .join("、")}`}
-                className="relative z-10 rounded border border-brand/25 bg-brand/5 px-1 py-0.5 text-brand transition hover:border-brand/40 hover:bg-brand/10"
-              >
-                待并入 {lead.pendingMergeCount}
-              </Link>
-            ) : null}
             <StatusDot status={lead.status} className="ml-auto" />
           </div>
           <Link
@@ -98,15 +87,6 @@ export function WikiFeaturedTopics({
                 </span>
                 <span className="mt-0.5 block truncate text-3xs text-muted-foreground">
                   {card.categoryName} · {card.sourceCount} 篇来源
-                  {card.pendingMergeCount > 0 ? (
-                    <Link
-                      href={`/docs/${card.id}#pending-merge`}
-                      className="relative z-10 text-brand hover:underline"
-                    >
-                      {" "}
-                      · 待并入 {card.pendingMergeCount}
-                    </Link>
-                  ) : null}
                 </span>
               </span>
               <StatusDot status={card.status} />

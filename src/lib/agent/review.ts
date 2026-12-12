@@ -7,6 +7,7 @@ import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { notifyActivity } from "@/lib/documents/activity";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
+import { autoMergeOwner } from "@/lib/wiki/auto-merge";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
 import { notifyMembership } from "./compile-signal";
@@ -154,8 +155,12 @@ export async function acceptProposal(
     // 事务外的派生：语义排程 / 双链重算（与 POST /api/documents 的直写路径同款）。
     scheduleSemantics(created.id, 0);
     await syncDocumentLinks(created.id, ownerId, doc.content);
-    // 索引页跟着主题页走（P1-1）：签收一篇 synthesis 后重建目录。
-    if ((p.docKind ?? "") === TOPIC_DOC_KIND) await ensureIndexPage(ownerId);
+    // 主题页落库后：先把已存在的同标签文档确定性补进来源（覆盖「先有文档后建主题」），
+    // 再重建索引页——顺序反了索引里的来源数会少算这一批。
+    if ((p.docKind ?? "") === TOPIC_DOC_KIND) {
+      await autoMergeOwner(ownerId).catch(() => 0);
+      await ensureIndexPage(ownerId);
+    }
     // L0 归属（B5）：只判定 + 记日志，不写来源；主题页本身不参与。
     if ((p.docKind ?? "") !== TOPIC_DOC_KIND) notifyMembership(ownerId, created.id, "proposal");
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });

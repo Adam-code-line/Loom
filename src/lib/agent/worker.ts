@@ -4,6 +4,7 @@ import { cleanupAgentProposals, reconcileStuckTasks } from "./cleanup";
 import { dispatchDueCompileRequests } from "./compile-queue";
 import { claimNextTask, requeueStaleTasks } from "./queue";
 import { runAgentTask } from "./runner";
+import { autoMergeAllOwners } from "@/lib/wiki/auto-merge";
 import { startScheduler, stopScheduler } from "./scheduler";
 import { startWakeupListener, stopWakeupListener, waitForWork } from "./wakeup";
 
@@ -34,6 +35,11 @@ const CLEANUP_SWEEP_MS = 6 * 60 * 60_000;
  * 不必跟着 5s 的抢占节奏空转。
  */
 const COMPILE_DISPATCH_MS = 15_000;
+/**
+ * 确定性并入的每日兜底：覆盖「先有文档、后建主题页」以及编译失败后不再有
+ * 写事件的存量。只做元数据追加，不调模型，所以可以低频全量跑。
+ */
+const AUTO_MERGE_SWEEP_MS = 24 * 60 * 60_000;
 
 /**
  * 本进程的 worker 标识（B4）：写入 AgentTask.leaseOwner，多实例时能看出
@@ -76,6 +82,7 @@ async function loop(state: WorkerState): Promise<void> {
   let lastSweep = 0;
   let lastCleanup = 0;
   let lastDispatch = 0;
+  let lastAutoMerge = 0;
   /** 空队列退避（B7）：被唤醒即复位，避免 5s 空转又不牺牲延迟。 */
   let backoff = POLL_MS;
   while (!state.stopped) {
@@ -93,6 +100,15 @@ async function loop(state: WorkerState): Promise<void> {
           await dispatchDueCompileRequests(now);
         } catch {
           // 队列侧抖动（或模型未配置）：下一个周期再试。
+        }
+      }
+      // 确定性并入兜底（每日）：只补来源声明，不花 token；失败下一轮再来。
+      if (now - lastAutoMerge >= AUTO_MERGE_SWEEP_MS) {
+        lastAutoMerge = now;
+        try {
+          await autoMergeAllOwners();
+        } catch {
+          // 并入是旁路：失败不影响任务抢占。
         }
       }
       if (now - lastCleanup >= CLEANUP_SWEEP_MS) {

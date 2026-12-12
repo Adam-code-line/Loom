@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
+import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
-import { formalDocWhere } from "@/lib/documents/taxonomy";
+import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
 /**
  * 主题页来源声明（`Document.sourceDocIds`）的归一（主题页编译一致性方案 P0-1）。
@@ -60,6 +61,40 @@ export function unionSourceDocIds(
     out.add(value);
   }
   return [...out];
+}
+
+/**
+ * 把 docIds 追加进某个主题页的来源声明（只增不减）。
+ *
+ * 只写 `sourceDocIds` 元数据：不碰正文、不产提案、不调模型。用于「唯一命中」
+ * 的低风险自动并入；多候选仍走 wiki_compile 提案。
+ *
+ * 用 compare-and-set（where sourceDocIds = 读到的旧值）避免与人工编辑 / 并发
+ * 并入侵吞：命中 0 行说明期间被改过，重读后重试一次即可。
+ */
+export async function appendSourceDocIds(
+  ownerId: string,
+  topicId: string,
+  docIds: readonly string[],
+): Promise<number> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const row = await prisma.document.findFirst({
+      where: { ownerId, id: topicId, docKind: TOPIC_DOC_KIND, inbox: false },
+      select: { sourceDocIds: true },
+    });
+    if (!row) return 0;
+    const existing = parseStringArray(row.sourceDocIds);
+    const next = unionSourceDocIds(existing, docIds, { excludeId: topicId });
+    const before = new Set(existing);
+    const added = next.filter((id) => !before.has(id)).length;
+    if (added === 0) return 0;
+    const updated = await prisma.document.updateMany({
+      where: { id: topicId, ownerId, sourceDocIds: row.sourceDocIds },
+      data: { sourceDocIds: JSON.stringify(next) },
+    });
+    if (updated.count > 0) return added;
+  }
+  return 0;
 }
 
 /**

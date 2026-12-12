@@ -78,7 +78,6 @@ export function buildIndexPage(input: IndexPageInput): IndexPageContent {
     const sourceRecords = input.topics.reduce((sum, topic) => sum + topic.sourceCount, 0);
     lines.push(
       `共 ${stats.topicCount} 个主题 · 来源记录 ${sourceRecords} 篇 · 覆盖 ${stats.coveredDocs} / ${stats.totalDocs} 篇文档` +
-        (stats.pendingMergeDocs > 0 ? ` · 待并入 ${stats.pendingMergeDocs} 篇` : "") +
         (stats.lastCompiledAt ? ` · 最近编译 ${formatDate(stats.lastCompiledAt)}` : ""),
       "",
     );

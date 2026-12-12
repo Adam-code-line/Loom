@@ -70,17 +70,6 @@ function TopicTile({ card }: { card: TopicCard }) {
         <span>{card.sourceCount} 篇来源</span>
         <span aria-hidden>·</span>
         <span>{formatRelativeTime(card.updatedAt)}</span>
-        {card.pendingMergeCount > 0 ? (
-          <Link
-            href={`/docs/${card.id}#pending-merge`}
-            title={`标签相关但还没并入主题页：${card.pendingMergeDocs
-              .map((doc) => doc.title)
-              .join("、")}`}
-            className="relative z-10 rounded border border-brand/25 bg-brand/5 px-1 py-0.5 text-brand transition hover:border-brand/40 hover:bg-brand/10"
-          >
-            待并入 {card.pendingMergeCount}
-          </Link>
-        ) : null}
         <StatusDot status={card.status} className="ml-auto" />
       </div>
       <Link

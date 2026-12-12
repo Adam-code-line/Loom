@@ -103,6 +103,12 @@ export type LoomEvent =
    */
   | "wiki.membership"
   /**
+   * 确定性自动并入（主题页编译一致性 §12.4）：唯一命中主题页时直接追加来源声明。
+   * added = 本次真正新增的来源数；outcome=error 只出现在每日兜底单个 owner 失败。
+   * 不花 token、不动正文，是「并入不再需要签收」的唯一证据。
+   */
+  | "wiki.merge.auto"
+  /**
    * 自动编译请求（主题页编译一致性 §5.4 / §6.3）：DB 队列的入队与派发。
    * outcome：queued / merged / skipped / deferred / dispatched / canceled / error。
    * "deferred" 是护栏在工作（owner 忙 / 冷却 / 每日预算），不是故障。
@@ -373,6 +379,9 @@ function defaultLevel(
     case "wiki.compile.request":
       // 智库事件都是低频正常路径：debug 够用（noop 也走这里——它是好消息）。
       return "debug";
+    case "wiki.merge.auto":
+      // 并入失败要看得见（每日兜底里单个 owner 出错不能静默）。
+      return outcome === "error" ? "warn" : "debug";
     case "wiki.clip":
       // 剪藏失败（抓取/提取/私网拒绝）必须看得见；成功与幂等命中是正常路径。
       return outcome === "error" ? "warn" : "debug";

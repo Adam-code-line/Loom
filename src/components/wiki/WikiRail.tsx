@@ -59,7 +59,6 @@ export function WikiRail({
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-2xs">
             <KnowledgeFact label="主题" value={stats.topicCount} />
             <KnowledgeFact label="覆盖文档" value={`${stats.coveredDocs}/${stats.totalDocs}`} />
-            <KnowledgeFact label="待并入" value={stats.pendingMergeDocs} />
             <KnowledgeFact label="待生成主题" value={stats.pendingCount} />
             <KnowledgeFact label="草稿" value={draftCount} />
             <KnowledgeFact label="未归档" value={stats.unfiledCount} />
@@ -111,30 +110,28 @@ export function WikiRail({
             <PendingLine href="/docs/wiki/updates" label="可能过期" count={staleCount} />
             <PendingLine
               href={`#${WIKI_RAIL_PENDING_ANCHOR}`}
-              label="待并入"
-              count={stats.pendingMergeDocs}
-            />
-            <PendingLine
-              href={`#${WIKI_RAIL_PENDING_ANCHOR}`}
               label="待生成主题"
               count={pending.length}
             />
           </ul>
           <p className="mt-1.5 text-3xs leading-relaxed text-muted-foreground">
-            待并入 = 已有主题页、但来源还没声明的文档（Agent 会自动整理，签收在任务台）；
-            待生成主题 = 还没有主题页的标签簇（点「生成主题」新建）。过期主题重整、签收与收件箱整理在任务台。
+            草稿与过期主题在任务台处理；待生成主题 = 还没有主题页的标签簇（点「生成主题」新建）。
           </p>
 
+          {/* 待并入只在这里出现：有候选才挂载，零命中时不留空行。 */}
           {mergeTopics.length > 0 ? (
             <div className="mt-2">
               <div className="mb-1 flex items-center gap-1 text-3xs font-medium text-muted-foreground">
                 <ArrowDownToLine className="size-3" aria-hidden />
-                待并入主题
+                待并入主题 · {stats.pendingMergeDocs} 篇
               </div>
+              <p className="mb-1 text-3xs leading-relaxed text-muted-foreground">
+                唯一命中会自动补进来源，多候选交给 Agent 整理。
+              </p>
               <ul className="space-y-1.5">
                 {mergeTopics.slice(0, 3).map((topic) => {
-                  const tag = topic.tags[0];
-                  const merging = Boolean(tag && inFlightCompileTags.includes(tag));
+                  // 编译 scope 取的是命中的标签，不一定是 tags[0]；任一标签在途都算整理中。
+                  const merging = topic.tags.some((tag) => inFlightCompileTags.includes(tag));
                   const preview = topic.pendingMergeDocs.slice(0, 2);
                   const rest = topic.pendingMergeDocs.length - preview.length;
                   return (
@@ -144,7 +141,7 @@ export function WikiRail({
                     >
                       <div className="flex min-w-0 items-center gap-1.5">
                         <Link
-                          href={`/docs/${topic.id}#pending-merge`}
+                          href={`/docs/${topic.id}`}
                           className="flex min-w-0 flex-1 items-center gap-1.5"
                           title={`${topic.pendingMergeCount} 篇文档待并入《${topic.title}》：${topic.pendingMergeDocs
                             .map((doc) => doc.title)
@@ -181,7 +178,7 @@ export function WikiRail({
                       ) : null}
                       {rest > 0 ? (
                         <Link
-                          href={`/docs/${topic.id}#pending-merge`}
+                          href={`/docs/${topic.id}`}
                           className="mt-0.5 block pl-5 text-3xs text-brand hover:underline"
                         >
                           还有 {rest} 篇 →

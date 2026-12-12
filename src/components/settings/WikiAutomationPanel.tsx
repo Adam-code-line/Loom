@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
  *
  * 两个开关：
  *   - 每周自动体检（默认关）：只产报告与修复提案，不自动改文档；
- *   - 主题页自动整理档位：关闭 / 只提示 / 自动生成提案（默认，产品拍板）。
+ *   - 主题页自动整理档位：关闭 / 只提示 / 自动整理（默认，产品拍板）。
+ *     自动整理 = 唯一命中直接补来源声明（元数据，不调模型）；多候选才产提案。
  *
  * 自动整理**不受** `LOOM_AGENT_AUTO` 约束：它是用户写操作（转正 / 导入 /
  * 改标签）的延续，开关就是这里的档位。`LOOM_AGENT_AUTO` 只管定时体检与简报。
@@ -25,7 +26,7 @@ const COMPILE_OPTIONS: Array<{
 }> = [
   { value: "off", label: "关闭", hint: "只记事件，不做任何提示" },
   { value: "suggest", label: "只提示", hint: "显示待并入，不自动建任务" },
-  { value: "propose", label: "自动整理", hint: "按标签防抖合并，产出待签收提案" },
+  { value: "propose", label: "自动整理", hint: "唯一命中直接补来源；多候选产出待签收提案" },
 ];
 
 export function WikiAutomationPanel({
@@ -100,8 +101,9 @@ export function WikiAutomationPanel({
       <div className="mt-4 border-t border-foreground/[0.06] pt-3">
         <p className="text-sm font-medium text-foreground">主题页自动整理</p>
         <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
-          文档转正 / 导入 / 改标签后先做确定性归属判定：命中已有主题页的文档会自动并入，
-          产物是待签收提案（正文变更永远要人工签收）。新建主题页仍由你手动触发。
+          文档转正 / 导入 / 改标签后先做确定性归属判定：唯一命中某个主题页的直接补进来源声明；
+          多个主题并列时交给 Agent 整理，产物是待签收提案（正文变更永远要人工签收）。
+          新建主题页仍由你手动触发。
         </p>
         <div className="mt-2.5 grid gap-1.5 sm:grid-cols-3">
           {COMPILE_OPTIONS.map((option) => {

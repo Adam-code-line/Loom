@@ -23,7 +23,16 @@ const toolbar = readFileSync("src/components/docs/DocToolbar.tsx", "utf8");
 check("工具条有可发现的快捷键入口", toolbar.includes('aria-label="键盘快捷键"'));
 
 const rail = readFileSync("src/components/docs/DocRail.tsx", "utf8");
-check("右栏回归评论旁注（不再承载大纲 Tab）", rail.includes('aria-label="文档评论"') && !rail.includes('role="tablist"'));
+const railTabs = readFileSync("src/components/docs/DocRailTabs.tsx", "utf8");
+check(
+  "右栏只承载评论 / 信息两态（不再出现大纲 Tab），栏头统一分段键",
+  rail.includes('aria-label="文档评论"') &&
+    rail.includes("DocRailTabs") &&
+    railTabs.includes('aria-label="右栏内容"') &&
+    railTabs.includes("评论") &&
+    railTabs.includes("信息") &&
+    !railTabs.includes("大纲"),
+);
 
 const readerSidebar = readFileSync("src/components/knowledge/ReaderSidebar.tsx", "utf8");
 check(

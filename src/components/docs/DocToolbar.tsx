@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Code2, Keyboard, ListTree, MessageSquare, Redo2, Undo2 } from "lucide-react";
+import { ChevronDown, Code2, Keyboard, ListTree, Redo2, Undo2 } from "lucide-react";
 
 import { CodeBlockPrefsMenu } from "./CodeBlockPrefsMenu";
 import { SaveIndicator, type SaveState } from "./SaveIndicator";
@@ -10,8 +10,8 @@ import { SaveIndicator, type SaveState } from "./SaveIndicator";
  * 文档编辑工具条（从 DocEditor 抽出，行为不变）。
  *
  * 左边是"加东西"（源码模式，撤销/重做只服务源码路径），右边是"存到哪了"
- * + 评论入口 + 历史版本。评论按钮保留为状态指示与兜底入口；右缘竖向拉手
- * 是主入口（§13.1），两者通过同一个 `commentsOpen` 同步。
+ * + 大纲入口 + 历史版本。评论入口不在这里：xl 在右栏栏头的统一切换键，
+ * 窄屏是右缘竖向拉手（§13.1），工具条不再重复一份。
  */
 export interface DocToolbarProps {
   readOnly: boolean;
@@ -22,12 +22,6 @@ export interface DocToolbarProps {
   onRedo: () => void;
   onToggleSourceMode: () => void;
   blocksCount: number;
-  canViewComments: boolean;
-  commentsOpen: boolean;
-  unresolvedCount: number;
-  /** 别人发的、我还没看过的评论数（C2）；面板关闭时优先展示它。 */
-  unreadCount: number;
-  onToggleComments: () => void;
   /** 大纲入口（D1）：所有可见者都能用（只读也是导航）。 */
   outlineCount: number;
   onToggleOutline: () => void;
@@ -49,11 +43,6 @@ export function DocToolbar({
   onRedo,
   onToggleSourceMode,
   blocksCount,
-  canViewComments,
-  commentsOpen,
-  unresolvedCount,
-  unreadCount,
-  onToggleComments,
   outlineCount,
   onToggleOutline,
   onOpenShortcuts,
@@ -128,42 +117,6 @@ export function DocToolbar({
           ) : null}
         </button>
         {presenceSlot}
-        {/* 评论开关：能看文档就能看评论流（view 只读）；「与我共享」接收者
-            虽然 readOnly，面板是旁注不是写动作，不撞权限。未解决计数做
-            徽标——不点开面板也知道有讨论在进行。 */}
-        {canViewComments ? (
-          <button
-            type="button"
-            onClick={onToggleComments}
-            title={unreadCount > 0 ? `评论（${unreadCount} 条未读）` : "块级评论"}
-            aria-expanded={commentsOpen}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition ${
-              commentsOpen
-                ? "border-brand/50 bg-brand/10 text-foreground"
-                : "border-foreground/12 bg-card text-muted-foreground shadow-panel hover:border-foreground/25 hover:text-foreground"
-            }`}
-          >
-            <MessageSquare className="size-3" />
-            评论
-            {commentsOpen ? (
-              unresolvedCount > 0 ? (
-                <span className="rounded-full bg-brand/15 px-1.5 text-3xs text-foreground">
-                  {unresolvedCount}
-                </span>
-              ) : null
-            ) : unreadCount > 0 ? (
-              // 关闭状态下未读优先：它回答"有没有新东西"，未解决数回答
-              // "还有多少没处理"，前者才是回到文档的那一眼需要的信号。
-              <span className="rounded-full bg-brand px-1.5 text-3xs font-semibold text-brand-foreground">
-                {unreadCount > 99 ? "99+" : unreadCount}
-              </span>
-            ) : unresolvedCount > 0 ? (
-              <span className="rounded-full bg-brand/15 px-1.5 text-3xs text-foreground">
-                {unresolvedCount}
-              </span>
-            ) : null}
-          </button>
-        ) : null}
         {/* 代码块阅读偏好（D4）：只读视角也要能调（行号/换行是读的偏好）。 */}
         <CodeBlockPrefsMenu />
         <button

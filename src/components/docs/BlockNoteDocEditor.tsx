@@ -62,6 +62,11 @@ export interface BlockNoteDocEditorProps {
   onPostDraft?: (body: string, mentions: string[], draft: CommentAnchorDraft) => Promise<void>;
   /** 已发表评论的块旁淡显行（按块 hint 匹配，与只读路径共用同一份数据）。 */
   inlineComments?: InlineCommentItem[];
+  /**
+   * 是否画块旁批注行（页边小字）。xl 右页边被右栏占着时传 false——
+   * 批注行是 15rem 的页边内容，会和右栏叠在一起；块旁的 brand 点不受影响。
+   */
+  showMarginNotes?: boolean;
   /** 点击块旁评论行 → 打开底部评论面板看全量。 */
   onOpenComments?: () => void;
   /** 选中一段正文后的评论入口（阶段 2）：草稿 + 选区视口矩形交给 DocEditor 弹就地浮层。 */
@@ -83,6 +88,7 @@ export function BlockNoteDocEditor({
   mentionOptions,
   onPostDraft,
   inlineComments,
+  showMarginNotes = true,
   onOpenComments,
   onSelectionComment,
   showMarginActions = true,
@@ -267,41 +273,43 @@ export function BlockNoteDocEditor({
           点击打开底部评论面板看全量。absolute 定位不参与 BlockNote 的
           文档流，top 由测量 effect 按 DOM 实测给出；同一 span 的多块按
           hint 分挂，key 不能只用 seq（会同 seq 多行）。 */}
-      {inlineRows.map((row) => (
-        <div
-          key={`${row.blockId}-${Math.round(row.top)}`}
-          style={{ top: row.top }}
-          className="pointer-events-none absolute left-full z-10 ml-3 hidden w-60 xl:block print:hidden"
-        >
-          <div className="space-y-0.5 border-l-2 border-foreground/[0.08] pl-2.5 text-2xs leading-relaxed text-muted-foreground/80">
-            {row.items.slice(0, 2).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={onOpenComments}
-                disabled={!onOpenComments}
-                title={`${item.author}：${item.body}`}
-                className="pointer-events-auto block max-w-full truncate text-left transition disabled:cursor-default hover:text-foreground"
-              >
-                <span className={item.moved ? "italic" : undefined}>
-                  {item.author}
-                  {item.moved ? "（已移动）" : ""}：
-                </span>
-                {item.body}
-              </button>
-            ))}
-            {row.items.length > 2 && onOpenComments ? (
-              <button
-                type="button"
-                onClick={onOpenComments}
-                className="pointer-events-auto block transition hover:text-foreground"
-              >
-                还有 {row.items.length - 2} 条评论…
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ))}
+      {showMarginNotes
+        ? inlineRows.map((row) => (
+            <div
+              key={`${row.blockId}-${Math.round(row.top)}`}
+              style={{ top: row.top }}
+              className="pointer-events-none absolute left-full z-10 ml-3 hidden w-60 xl:block print:hidden"
+            >
+              <div className="space-y-0.5 border-l-2 border-foreground/[0.08] pl-2.5 text-2xs leading-relaxed text-muted-foreground/80">
+                {row.items.slice(0, 2).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={onOpenComments}
+                    disabled={!onOpenComments}
+                    title={`${item.author}：${item.body}`}
+                    className="pointer-events-auto block max-w-full truncate text-left transition disabled:cursor-default hover:text-foreground"
+                  >
+                    <span className={item.moved ? "italic" : undefined}>
+                      {item.author}
+                      {item.moved ? "（已移动）" : ""}：
+                    </span>
+                    {item.body}
+                  </button>
+                ))}
+                {row.items.length > 2 && onOpenComments ? (
+                  <button
+                    type="button"
+                    onClick={onOpenComments}
+                    className="pointer-events-auto block transition hover:text-foreground"
+                  >
+                    还有 {row.items.length - 2} 条评论…
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ))
+        : null}
       <BlockNoteView
         editor={editor}
         editable={editable}

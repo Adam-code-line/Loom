@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import dynamic from "next/dynamic";
@@ -37,6 +38,7 @@ import { mascotSend } from "@/lib/mascot/store";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 import { DocConflictBanner } from "./DocConflictBanner";
+import { DocInfoRail } from "./DocInfoRail";
 import { DocRail } from "./DocRail";
 import { DocShortcutsDialog } from "./DocShortcutsDialog";
 import { DocToolbar } from "./DocToolbar";
@@ -155,6 +157,7 @@ export function DocEditor({
   canComment = false,
   canViewComments = false,
   linkTargets,
+  railInfo,
 }: {
   docId: string;
   initialContent: string;
@@ -174,6 +177,12 @@ export function DocEditor({
   /** 能打开评论流（§5.1：view 档可读不可写）——可见文档恒 true。 */
   canViewComments?: boolean;
   linkTargets?: Array<{ id: string; title: string }>;
+  /**
+   * 收起评论时右栏显示什么（xl）。页面注入「本页信息」——元信息卡，
+   * 让恒定为评论预留的 18rem 沟槽在不看评论时也有内容，不再空出一大块；
+   * 栏头的统一分段键在「评论 / 信息」两态间切换。不传则右栏收起时留白。
+   */
+  railInfo?: ReactNode;
 }) {
   const {
     content,
@@ -353,13 +362,20 @@ export function DocEditor({
   });
 
   /**
-   * 右栏展开时收起"页边旁注"（块右侧的淡显评论行 / 悬停评论钮）。
+   * 页边淡显旁注（块右侧的评论小字）只在窄屏之外让位：
    *
-   * 页边旁注是 `left-full` 定位在正文列右侧的，而右栏就在正文列右边——
-   * 两者会叠在一起，旁注还会盖住右栏里的评论卡片（用户看到的"侧栏遮挡
-   * 评论"）。打开右栏 = 已经在看全量评论，页边旁注本来也冗余。
+   * xl 的右页边现在常驻右栏（评论 / 信息两页签），15rem 栏位与 15rem
+   * 旁注行重叠，只能留一个。旁注行退役后，块右侧的小 brand 点仍保留
+   * （它只探出正文 20px，落在正文与右栏之间 48px 的空隙里），“这段有
+   * 讨论”的信号不丢，全量内容进右栏看。
    */
-  const hideMarginComments = isXl && commentsOpen;
+  const showMarginNotes = !isXl;
+
+  /**
+   * 右栏信息态（xl）：评论收起时，恒定为评论预留的沟槽显示「本页信息」。
+   * 两态由栏头的统一切换键互切，右栏在 xl 始终有内容、正文宽度不变。
+   */
+  const showInfoRail = isXl && !commentsOpen && Boolean(railInfo);
 
   // 在线/编辑中（C3）：能看文档就订阅；只有真的有别人时才在工具条出现头像。
   const { others: presenceMembers, connected: presenceConnected } = useDocPresence({
@@ -595,14 +611,14 @@ export function DocEditor({
         </div>
       ) : null}
 
-      {/* 编辑区 + 评论旁注栏：宽屏时右栏覆盖在预留的 18rem 沟槽上，
-          不参与网格分栏，展开/收起不会改变正文与工具条宽度；右栏用
-          15rem，左侧留 3rem 空隙，和正文拉开距离、不贴在一起。更窄的
-          屏评论走抽屉。短文档展开评论时给包裹层补足一屏高度，保证覆盖
-          层里的 sticky 右栏有足够行程。 */}
+      {/* 编辑区 + 右栏：宽屏时右栏覆盖在预留的 18rem 沟槽上，不参与网格
+          分栏，展开/收起不会改变正文与工具条宽度；右栏用 15rem，左侧留
+          3rem 空隙，和正文拉开距离、不贴在一起。更窄的屏评论走抽屉。
+          短文档有右栏（评论或信息）时给包裹层补足一屏高度，保证覆盖层里
+          的 sticky 右栏有足够行程。 */}
       <div
         className={`relative ${
-          isXl && commentsOpen
+          isXl && (commentsOpen || showInfoRail)
             ? "xl:min-h-[calc(100dvh-var(--doc-rail-top,5rem)-1.5rem)]"
             : ""
         }`}
@@ -620,19 +636,11 @@ export function DocEditor({
             onRedo={runRedo}
             onToggleSourceMode={toggleSourceMode}
             blocksCount={blocks.length}
-            canViewComments={canViewComments}
-            commentsOpen={commentsOpen}
-            unresolvedCount={unresolvedCount}
-            unreadCount={unreadCount}
             presenceSlot={
               presenceMembers.length > 0 ? (
                 <DocPresence members={presenceMembers} connected={presenceConnected} />
               ) : null
             }
-            onToggleComments={() => {
-              if (commentsOpen) setCommentsOpenPersist(false);
-              else openComments(null);
-            }}
             outlineCount={outline.length}
             onToggleOutline={openOutline}
             onOpenShortcuts={() => setShortcutsOpen(true)}
@@ -696,9 +704,10 @@ export function DocEditor({
           canComment={canComment}
           mentionOptions={commentsData.mentionOptions}
           onPostDraft={postComment}
-          inlineComments={hideMarginComments ? undefined : inlineComments}
-          // 评论栏开着时仍保留悬停 💬：用户要的是"在旁边就能评论"，
-          // 不能因为打开了全量列表就只剩栏底那个整篇输入框。淡显行才该收起。
+          inlineComments={inlineComments}
+          showMarginNotes={showMarginNotes}
+          // 悬停 💬 任何时候都保留：用户要的是"在旁边就能评论"，
+          // 不能因为打开全量列表就只剩栏底那个整篇输入框。
           showMarginActions={canComment}
           onOpenComments={() => openComments(null)}
           onSelectionComment={onEditorSelectionComment}
@@ -715,9 +724,8 @@ export function DocEditor({
               const blockSource =
                 block.kind === "markdown" ? block.source : (spanRaws[index] ?? block.id);
               const blockNorm = normalizeAnchorText(blockSource);
-              const marginItems = hideMarginComments
-                ? undefined
-                : inlineComments
+              const marginItems = showMarginNotes
+                ? inlineComments
                     .filter((c) =>
                       c.seq !== undefined
                         ? c.seq === index
@@ -725,7 +733,8 @@ export function DocEditor({
                           ? hintMatches(c.hint, blockNorm)
                           : false,
                     )
-                    .map(({ id, author, body, moved }) => ({ id, author, body, moved }));
+                    .map(({ id, author, body, moved }) => ({ id, author, body, moved }))
+                : [];
               const hint = blockHintFor(blockSource);
               const quickAnchor: CommentAnchorDraft = {
                 seq: null,
@@ -807,9 +816,9 @@ export function DocEditor({
       ) : null}
         </div>
 
-        {/* xl 常驻右侧旁注栏（仅宽屏且展开时挂载）：绝对定位覆盖在预留
-            沟槽的右侧，与正文留出 1rem 空隙，不挤压正文。关闭入口统一收在
-            栏头右上角的关闭键，栏左缘不再挂吸附拉手。 */}
+        {/* xl 常驻右栏（评论页签）：绝对定位覆盖在预留沟槽的右侧，与正文
+            留出 1rem 空隙，不挤压正文。栏头是「评论 / 信息」统一切换键，
+            不在栏里再放关闭键——右栏在 xl 始终有内容，没有"关闭"这一态。 */}
         {isXl && commentsOpen && canViewComments ? (
           <aside
             aria-label="文档侧栏"
@@ -822,6 +831,8 @@ export function DocEditor({
               <DocRail
                 variant="rail"
                 onClose={() => setCommentsOpenPersist(false)}
+                onShowInfo={() => setCommentsOpenPersist(false)}
+                unread={unreadCount}
                 commentProps={{
                   docId,
                   canEdit: !readOnly,
@@ -838,13 +849,37 @@ export function DocEditor({
             </div>
           </aside>
         ) : null}
+
+        {/* xl 右栏信息态：评论收起时，同一条 15rem 栏位改放「本页信息」——
+            恒定为评论预留的沟槽不再空置。几何与评论栏一致（贴右、sticky），
+            切换时正文宽度不动。 */}
+        {showInfoRail ? (
+          <aside
+            aria-label="本页信息"
+            className="absolute inset-y-0 right-0 z-10 hidden w-[15rem] xl:block print:hidden"
+          >
+            {/* 信息栏按内容定高（评论栏是定高满屏），只把最大高度压到一屏：
+                内容少时不留一大截空卡片，内容多时栏内自己滚。 */}
+            <div className="xl:sticky xl:top-[var(--doc-rail-top,5rem)] xl:flex xl:flex-col">
+              <DocInfoRail
+                unresolved={unresolvedCount}
+                unread={unreadCount}
+                onShowComments={
+                  canViewComments ? () => setCommentsOpenPersist(true) : undefined
+                }
+              >
+                {railInfo}
+              </DocInfoRail>
+            </div>
+          </aside>
+        ) : null}
       </div>
 
-      {/* 右缘竖向拉手（§13.1）：收起时任何滚动位置都在，不用回顶部找入口。
+      {/* 右缘竖向拉手（§13.1）：**窄屏**的评论入口（点开右侧抽屉）。
           视口中线右侧，避开右下角可拖动的鲁姆；right 用实测滚动条宽度回退，
-          有滚动条时让开它（否则长文档拖不动滚动条）。展开后由栏头关闭键
-          收起，本拉手随 `commentsOpen` 一起隐藏。 */}
-      {canViewComments && !commentsOpen ? (
+          有滚动条时让开它（否则长文档拖不动滚动条）。xl 不用它——右栏常驻，
+          栏头就有「评论 / 信息」切换键，两个入口叠在一起会互相遮挡。 */}
+      {canViewComments && !commentsOpen && !showInfoRail ? (
         <button
           ref={commentTabRef}
           type="button"

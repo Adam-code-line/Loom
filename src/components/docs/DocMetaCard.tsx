@@ -9,10 +9,15 @@ import { formatRelativeTime } from "@/lib/format";
 /**
  * 文档元信息卡（docs/04-知识区与Wiki/知识视图布局优化方案.md §4.7 的落地形态）。
  *
- * 原方案把 infobox 放右栏；但 `DocEditor` 在 xl 已有自己的右侧旁注栏
- * （评论 / 本页目录），再加一列会把正文压到 300px 级。这里折中为
- * **标题下的常驻信息带**：更新 / 类型 / 来源 / 依据篇数 / 标签 / 所属主题
- * 一次给全，正文仍走 Editor 自带的目录与评论栏。
+ * 两种形态，同一份数据：
+ *
+ *   - `band`（默认）：**标题下的常驻信息带**，窄屏（<xl）用——那里没有右栏，
+ *     信息带就是唯一入口；
+ *   - `rail`：xl 宽屏放进右侧常驻信息栏（`DocInfoRail`），做成单列紧凑排版，
+ *     把标题到正文那一整排都收进阅读列，右页边不再空出一大块。
+ *
+ * 右栏不再是"额外一列"：它占的是 `DocEditor` 本来就为评论预留的 18rem
+ * 沟槽，评论收起时显示信息、展开时切评论，正文宽度全程不变。
  */
 export function DocMetaCard({
   docId,
@@ -24,6 +29,7 @@ export function DocMetaCard({
   source,
   sourceDocCount,
   showTopics,
+  variant = "band",
 }: {
   docId: string;
   updatedAt: number;
@@ -36,10 +42,25 @@ export function DocMetaCard({
   /** 主题页的有效来源篇数；普通文档传 undefined。 */
   sourceDocCount?: number;
   showTopics: boolean;
+  /** band = 标题下信息带（<xl）；rail = 右栏紧凑形态（xl）。 */
+  variant?: "band" | "rail";
 }) {
+  const rail = variant === "rail";
   return (
-    <section className="mt-5 rounded-2xl border border-foreground/10 bg-card/60 px-4 py-3">
-      <dl className="grid gap-x-6 gap-y-2.5 text-2xs sm:grid-cols-2 lg:grid-cols-3">
+    <section
+      className={
+        rail
+          ? "text-2xs"
+          : "mt-5 rounded-2xl border border-foreground/10 bg-card/60 px-4 py-3"
+      }
+    >
+      <dl
+        className={
+          rail
+            ? "grid gap-y-2.5 text-2xs"
+            : "grid gap-x-6 gap-y-2.5 text-2xs sm:grid-cols-2 lg:grid-cols-3"
+        }
+      >
         <div className="min-w-0">
           <dt className="flex items-center gap-1 text-3xs text-muted-foreground">
             <FileText className="size-3" aria-hidden />

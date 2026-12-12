@@ -207,38 +207,53 @@ export default async function DocPage({
     { label: doc.title },
   ];
 
+  /**
+   * 元信息卡两种落点，同一份数据：
+   *   - <xl：标题下的信息带（那里没有右栏）；
+   *   - xl：右栏（`railInfo`），标题到正文这一整排因此可以收窄到与正文同宽。
+   */
+  const metaCard = (variant: "band" | "rail") => (
+    <DocMetaCard
+      docId={doc.id}
+      updatedAt={doc.updatedAt}
+      tags={doc.tags}
+      canEdit={canEdit}
+      viewer={vis}
+      kindLabel={kindLabel}
+      source={sourceMeta}
+      showTopics={!doc.inbox}
+      variant={variant}
+    />
+  );
+
   const content = (
     <>
-      <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />
+      {/* 阅读列统一右边界（xl 预留 18rem 右页边）：标题 / 语义面板 / 元信息 /
+          提案 / Agent 动作与工具条、正文同宽，不再出现"上宽下窄"的台阶。
+          右页边由 DocEditor 的右栏接管（评论或本页信息）。 */}
+      <div className="xl:pr-72">
+        <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />
 
-      {/* AI 语义面板（P0）：摘要 / 类型 / 建议标签。草稿不生成，不渲染；
-          人工修改类动作随 canEdit 收敛（P1）。 */}
-      {doc.semantics && !doc.inbox ? (
-        <DocSemanticsPanel
-          id={doc.id}
-          semantics={doc.semantics}
-          tags={doc.tags}
-          inbox={doc.inbox}
-          canEdit={canEdit}
-        />
-      ) : null}
+        {/* AI 语义面板（P0）：摘要 / 类型 / 建议标签。草稿不生成，不渲染；
+            人工修改类动作随 canEdit 收敛（P1）。 */}
+        {doc.semantics && !doc.inbox ? (
+          <DocSemanticsPanel
+            id={doc.id}
+            semantics={doc.semantics}
+            tags={doc.tags}
+            inbox={doc.inbox}
+            canEdit={canEdit}
+          />
+        ) : null}
 
-      <DocMetaCard
-        docId={doc.id}
-        updatedAt={doc.updatedAt}
-        tags={doc.tags}
-        canEdit={canEdit}
-        viewer={vis}
-        kindLabel={kindLabel}
-        source={sourceMeta}
-        showTopics={!doc.inbox}
-      />
+        <div className="xl:hidden">{metaCard("band")}</div>
 
-      {/* 待签收提案（A2）：AI 想改这篇哪里，就地签收；diff 预览在任务台。 */}
-      <DocProposalStrip proposals={docProposals} />
+        {/* 待签收提案（A2）：AI 想改这篇哪里，就地签收；diff 预览在任务台。 */}
+        <DocProposalStrip proposals={docProposals} />
 
-      {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
-      {canEdit ? <DocAgentActions docId={doc.id} /> : null}
+        {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
+        {canEdit ? <DocAgentActions docId={doc.id} /> : null}
+      </div>
 
       <div className="mt-8">
         <WikiLinkProvider map={wikiLinkMap}>
@@ -250,30 +265,33 @@ export default async function DocPage({
             canComment={canComment}
             canViewComments
             linkTargets={canEdit ? linkTargets : undefined}
+            railInfo={metaCard("rail")}
           />
         </WikiLinkProvider>
       </div>
 
-      {/* 主题页来源区（P2）：浓缩结论下钻到依据。 */}
-      {!doc.inbox && isTopicDoc(row) ? (
-        <TopicSources docId={doc.id} sourceDocIds={row.sourceDocIds} viewer={vis} />
-      ) : null}
+      <div className="xl:pr-72">
+        {/* 主题页来源区（P2）：浓缩结论下钻到依据。 */}
+        {!doc.inbox && isTopicDoc(row) ? (
+          <TopicSources docId={doc.id} sourceDocIds={row.sourceDocIds} viewer={vis} />
+        ) : null}
 
-      {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。
-          阅读左栏「关系」直接锚到这里。 */}
-      {!doc.inbox ? (
-        <div id="related-docs" className="mt-12 scroll-mt-24">
-          <RelatedDocs id={doc.id} />
-        </div>
-      ) : null}
+        {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。
+            阅读左栏「关系」直接锚到这里。 */}
+        {!doc.inbox ? (
+          <div id="related-docs" className="mt-12 scroll-mt-24">
+            <RelatedDocs id={doc.id} />
+          </div>
+        ) : null}
 
-      {/* 反链区（P3）：谁的双链指向这里。RSC 内联直查、可见性过闸，
-          空列表静默收起。草稿不显示（同 RelatedDocs 口径）。 */}
-      {!doc.inbox ? (
-        <div id="backlinks" className="mt-12 scroll-mt-24">
-          <Backlinks id={doc.id} viewerId={user.id} />
-        </div>
-      ) : null}
+        {/* 反链区（P3）：谁的双链指向这里。RSC 内联直查、可见性过闸，
+            空列表静默收起。草稿不显示（同 RelatedDocs 口径）。 */}
+        {!doc.inbox ? (
+          <div id="backlinks" className="mt-12 scroll-mt-24">
+            <Backlinks id={doc.id} viewerId={user.id} />
+          </div>
+        ) : null}
+      </div>
     </>
   );
 

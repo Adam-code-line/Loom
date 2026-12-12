@@ -478,12 +478,12 @@ check("前端已读上报节流 + 打开评论栏才推进游标", (() => {
   );
 })());
 
-check("未读入口：工具栏与右缘拉手在关闭态优先显示未读数", (() => {
-  const toolbar = readFileSync("src/components/docs/DocToolbar.tsx", "utf8");
+check("未读入口：右栏统一分段键与右缘拉手在关闭态优先显示未读数", (() => {
+  const tabs = readFileSync("src/components/docs/DocRailTabs.tsx", "utf8");
   const editor = readFileSync("src/components/docs/DocEditor.tsx", "utf8");
   return (
-    toolbar.includes("unreadCount > 0") &&
-    toolbar.includes("条未读") &&
+    tabs.includes("unread > 0") &&
+    tabs.includes("条未读") &&
     editor.includes("unreadCount > 0") &&
     editor.includes("条未读评论")
   );

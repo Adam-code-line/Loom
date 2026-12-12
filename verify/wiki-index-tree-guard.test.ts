@@ -56,6 +56,22 @@ check(
   `白名单里不存在的文件：${missingAllowed.join("、")}`,
 );
 
+// 移动 / 环校验只能调用纯树领域函数：事务里另写一套会让写读两边判定分叉。
+const navigationService = source("src/lib/wiki/index-navigation.ts");
+check(
+  "导航写路径的移动与环校验调用 validateWikiNodeMove",
+  /validateWikiNodeMove/.test(navigationService),
+  "index-navigation 必须复用 index-tree 的移动校验",
+);
+
+// 来源声明仍归 sources.ts 校准：索引树模块只读不写，避免出现第二份来源事实。
+const loaderSource = source("src/lib/wiki/load-index-tree.ts");
+check(
+  "索引树读模型只读来源声明，不写文档",
+  !/prisma\.document\.(create|update|delete)|prisma\.\$transaction/.test(loaderSource),
+  "sourceDocIds 的写入与校准仍归 sources.ts",
+);
+
 // ── 2. 节点类型判断只来自 taxonomy ───────────────────────────────────
 // `isIndexDoc` / `isTopicDoc` / `INDEX_DOC_KIND` 是唯一来源；字面量会让
 // 将来类型改名时 tsc 不报错、只静默漏判。

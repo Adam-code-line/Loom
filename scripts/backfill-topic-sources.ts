@@ -16,9 +16,8 @@
 import { prisma } from "../src/lib/db";
 import { parseStringArray } from "../src/lib/db-mappers";
 import { ensureIndexPage } from "../src/lib/wiki/ensure-index";
+import { derivedDocWhere } from "../src/lib/documents/taxonomy";
 import {
-  BRIEF_TAG,
-  DERIVED_DOC_KINDS,
   extractDocIdRefs,
   filterVisibleSourceIds,
   unionSourceDocIds,
@@ -41,12 +40,7 @@ async function main(): Promise<void> {
       orderBy: { updatedAt: "desc" },
     }),
     prisma.document.findMany({
-      where: {
-        OR: [
-          { docKind: { in: [...DERIVED_DOC_KINDS] } },
-          { tags: { contains: `"${BRIEF_TAG}"` } },
-        ],
-      },
+      where: derivedDocWhere(),
       select: { id: true, title: true },
     }),
   ]);

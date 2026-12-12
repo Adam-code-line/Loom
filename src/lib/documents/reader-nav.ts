@@ -10,7 +10,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { formalDocWhere } from "@/lib/wiki/sources";
+import { formalDocWhere, isFormalDoc } from "@/lib/documents/taxonomy";
 import {
   buildTopicIndex,
   parseStringList,
@@ -175,8 +175,12 @@ export async function loadReaderTree(
       : [];
 
   const docs = sourceRows.slice();
-  const isPlainDoc =
-    !current.inbox && current.docKind !== "synthesis" && current.docKind !== "index";
+  const isPlainDoc = isFormalDoc({
+    inbox: current.inbox,
+    docKind: current.docKind,
+    title: current.title,
+    tags: current.tags,
+  });
   if (isPlainDoc && !docs.some((row) => row.id === current.id)) docs.push(current);
 
   const topicIndex = buildTopicIndex({

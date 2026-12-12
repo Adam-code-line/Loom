@@ -12,7 +12,8 @@ import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { prisma } from "@/lib/db";
 import { sessionUser } from "@/lib/session";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
-import { BRIEF_TITLE_PREFIX, isBriefPayload } from "@/lib/agent/brief";
+import { briefDocWhere } from "@/lib/documents/taxonomy";
+import { isBriefPayload } from "@/lib/agent/brief";
 import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
 import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
 import { parseWikiQuery, spaceLabel } from "@/lib/wiki/navigation";
@@ -56,7 +57,7 @@ export default async function WikiPage({
     prisma.document.findFirst({
       where: {
         ownerId: user.id,
-        OR: [{ docKind: "brief" }, { title: { startsWith: BRIEF_TITLE_PREFIX } }],
+        ...briefDocWhere(),
       },
       orderBy: { updatedAt: "desc" },
       select: { id: true, title: true, summary: true, content: true, updatedAt: true },

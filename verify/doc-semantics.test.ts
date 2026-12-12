@@ -11,14 +11,13 @@
 import { check, withEnv } from "./_harness";
 
 import {
-  AUTO_DOC_KINDS,
-  DOC_KINDS,
   buildSemanticsPrompt,
   hashContent,
   parseSemanticsResponse,
   resolveSemanticsModel,
   statusForOutcome,
 } from "../src/lib/context/semantics";
+import { AUTO_DOC_KINDS, DOC_KINDS } from "../src/lib/documents/taxonomy";
 import { buildSearchText } from "../src/lib/search/tokenize";
 import { docWriteData, toDoc } from "../src/lib/db-mappers";
 import { createDoc, type Doc } from "../src/lib/documents/types";

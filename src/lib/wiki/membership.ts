@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
+import { formalDocWhere, isDerivedDoc } from "@/lib/documents/taxonomy";
 import { documentTopicTags, normalizeTag } from "@/lib/wiki/topics";
-import { BRIEF_TAG, DERIVED_DOC_KINDS, formalDocWhere } from "@/lib/wiki/sources";
 
 /**
  * L0 确定性归属（主题页编译一致性方案 §5.3）。
@@ -217,15 +217,13 @@ export async function evaluateDocMembership(
 ): Promise<MembershipDecision | null> {
   const doc = await prisma.document.findFirst({
     where: { id: docId, ownerId },
-    select: { tags: true, aiTags: true, inbox: true, docKind: true },
+    select: { title: true, tags: true, aiTags: true, inbox: true, docKind: true },
   });
   if (!doc || doc.inbox) return null;
-  if ((DERIVED_DOC_KINDS as readonly string[]).includes(doc.docKind)) return null;
+  // 派生内容（索引 / 主题页）与简报不参与主题覆盖；标题与标签兜底也在同一处判定。
+  if (isDerivedDoc({ docKind: doc.docKind, title: doc.title, tags: doc.tags })) return null;
 
   const tags = documentTopicTags(doc);
-  // 历史简报的 docKind 是 note/session，只能按约定标签识别。它不是可并入的正文：
-  // 放进来会让每生成一份简报就入队一次编译请求（白烧 token，且永远并不掉）。
-  if (tags.includes(BRIEF_TAG)) return null;
 
   const [topics, clusterSizes] = await Promise.all([
     loadTopicRefs(ownerId),

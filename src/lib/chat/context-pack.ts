@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
-import { COMPILED_DOC_KINDS } from "@/lib/documents/constants";
+import { COMPILED_DOC_KINDS } from "@/lib/documents/taxonomy";
 import { searchDocumentIds } from "@/lib/documents/search";
 
 import { renderContextPack, contextPackBudgetChars } from "./context-pack-render";

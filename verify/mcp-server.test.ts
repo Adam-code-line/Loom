@@ -155,11 +155,13 @@ check(
 );
 
 check(
-  "编译知识名单收敛到 documents/constants.ts（tools 与 context-pack 同源）",
+  "编译知识名单收敛到 documents/taxonomy.ts（tools 与 context-pack 同源）",
   JSON.stringify(COMPILED_DOC_KINDS) === JSON.stringify(["index", "synthesis"]) &&
-    readFileSync("src/lib/documents/constants.ts", "utf8").includes('["index", "synthesis"]') &&
-    readFileSync("src/lib/mcp/tools.ts", "utf8").includes('from "@/lib/documents/constants"') &&
-    readFileSync("src/lib/chat/context-pack.ts", "utf8").includes('from "@/lib/documents/constants"'),
+    readFileSync("src/lib/documents/taxonomy.ts", "utf8").includes('["index", "synthesis"]') &&
+    readFileSync("src/lib/mcp/tools.ts", "utf8").includes('from "@/lib/documents/taxonomy"') &&
+    readFileSync("src/lib/chat/context-pack.ts", "utf8").includes(
+      'from "@/lib/documents/taxonomy"',
+    ),
 );
 check("read_doc 复用 agent 的 MAX_READ_CHARS（20k）", MAX_READ_CHARS === 20_000);
 check("topics 上限 50", MCP_TOPICS_LIMIT === 50);

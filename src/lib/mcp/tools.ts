@@ -5,7 +5,7 @@ import { buildContextPack } from "@/lib/chat/context-pack";
 import { parseStringArray } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
-import { COMPILED_DOC_KINDS } from "@/lib/documents/constants";
+import { COMPILED_DOC_KINDS } from "@/lib/documents/taxonomy";
 import { descendantIds } from "@/lib/documents/folders";
 import { stripInlineImages } from "@/lib/documents/images";
 import { findRelatedDocHits } from "@/lib/documents/related";
@@ -33,8 +33,8 @@ export const MCP_SEARCH_LIMIT_MAX = 20;
 /** list_topics 条数上限与默认值（方案 §3.1.3）。 */
 export const MCP_TOPICS_LIMIT = 50;
 
-/** 编译知识名单从 documents/constants.ts 统一出口（避免与 context-pack 漂移）。 */
-export { COMPILED_DOC_KINDS } from "@/lib/documents/constants";
+/** 编译知识名单从 documents/taxonomy.ts 统一出口（避免与 context-pack 漂移）。 */
+export { COMPILED_DOC_KINDS } from "@/lib/documents/taxonomy";
 
 /**
  * 服务端 instructions：写清调用顺序与不可信内容口径。

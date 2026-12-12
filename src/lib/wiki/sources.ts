@@ -1,7 +1,6 @@
-import type { Prisma } from "@prisma/client";
-
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { formalDocWhere } from "@/lib/documents/taxonomy";
 
 /**
  * 主题页来源声明（`Document.sourceDocIds`）的归一（主题页编译一致性方案 P0-1）。
@@ -27,32 +26,9 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 const DOC_ID_REF = /(?<![a-z0-9_])doc_[a-z0-9]{6,16}(?![a-z0-9])/g;
 
 /**
- * 派生内容的 docKind：索引页 / 主题页 / 每日简报本身都是生成物，
- * 不能作为主题页来源，也不该进编译素材（曾把《知识库索引》《今日上下文》写成来源）。
- * 回填、签收、新建提案与 wiki_compile 素材共用这一份口径。
+ * 文档分类（正式 / 派生 / 简报）统一由 `@/lib/documents/taxonomy` 定义。
+ * 本模块只负责**来源声明**这一层：引用解析、并集、进库前校准。
  */
-export const DERIVED_DOC_KINDS = ["index", "synthesis", "brief"] as const;
-
-/** 历史简报的 docKind 是 note/session，回填与素材只能按约定标签识别。 */
-export const BRIEF_TAG = "简报";
-
-/**
- * 「正式文档」的统一 where：**非草稿 + 非派生内容**（索引页 / 主题页 / 简报）。
- *
- * 覆盖统计、待并入、未归档、编译素材、来源声明、阅读导航必须共用这一份口径。
- *
- * 为什么把 `inbox` 也收进来：只排派生内容会让人以为"正式"已经涵盖草稿，
- * 于是各处自己补 `inbox: false`——同一条业务定义散成多份，迟早漂移。
- * 事实上已经漂移过一次：主题页排了简报、首页没排，《今日上下文》被算成
- * 「前端」的待并入文档，而且永远并不掉。
- */
-export function formalDocWhere(): Prisma.DocumentWhereInput {
-  return {
-    inbox: false,
-    docKind: { notIn: [...DERIVED_DOC_KINDS] },
-    NOT: { tags: { contains: `"${BRIEF_TAG}"` } },
-  };
-}
 
 /** 按出现顺序去重，提取正文里的 docId 引用。 */
 export function extractDocIdRefs(content: string): string[] {

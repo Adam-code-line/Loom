@@ -1,0 +1,142 @@
+import type { Prisma } from "@prisma/client";
+
+/**
+ * 文档分类的**唯一来源**（领域口径单一来源修复方案 P1）。
+ *
+ * 同一个业务概念在项目里有两种技术形态：
+ *   - SQL 取数：`formalDocWhere()` / `briefDocWhere()` / `derivedDocWhere()`；
+ *   - 已加载对象判断：`isFormalDoc()` / `isBriefDoc()` / `isDerivedDoc()`。
+ *
+ * 两种形态必须由同一组常量派生，并有等价性测试（`verify/doc-taxonomy.test.ts`）。
+ * 禁止在页面、API、组件里再手写 `docKind: { notIn: [...] }`、「今日上下文」或
+ * 「简报」标签判断——那正是之前《今日上下文》被反复算成待并入文档的根因。
+ */
+
+/** docKind 合法取值（"" = 未分类，DB 默认值）。 */
+export const DOC_KINDS = [
+  "note",
+  "plan",
+  "analysis",
+  "reference",
+  "session",
+  "index",
+  "synthesis",
+  "brief",
+] as const;
+export type DocKind = (typeof DOC_KINDS)[number];
+
+/** 语义生成可自动判定的类型（人工 / 流程设定的专门类型不在此列）。 */
+export const AUTO_DOC_KINDS = ["note", "plan", "analysis", "reference", "session"] as const;
+
+/** 编译知识：索引页与主题页。站内注入与 MCP 出口共用这一份。 */
+export const COMPILED_DOC_KINDS = ["index", "synthesis"] as const;
+
+/**
+ * 派生内容：索引页 / 主题页 / 每日简报本身都是生成物。
+ * 不能作为主题页来源，也不该进编译素材。
+ */
+export const DERIVED_DOC_KINDS = ["index", "synthesis", "brief"] as const;
+
+/** 简报的约定标签：历史简报的 docKind 可能被改写，但标签仍在。 */
+export const BRIEF_TAG = "简报";
+
+/** 简报的约定标题前缀（今日上下文 YYYY-MM-DD）。 */
+export const BRIEF_TITLE_PREFIX = "今日上下文";
+
+/** 标签列的两种形态：DB 里的 JSON 字符串，或已解析的字符串数组。 */
+export type DocTags = string | readonly string[] | null | undefined;
+
+/** 把标签列归一成数组；坏 JSON 按空数组处理，不让分类判断抛错。 */
+export function docTagList(tags: DocTags): string[] {
+  if (!tags) return [];
+  if (typeof tags !== "string") return tags.filter((tag): tag is string => typeof tag === "string");
+  const raw = tags.trim();
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((tag): tag is string => typeof tag === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isCompiledDocKind(kind: string | null | undefined): boolean {
+  return (COMPILED_DOC_KINDS as readonly string[]).includes(kind ?? "");
+}
+
+export function isDerivedDocKind(kind: string | null | undefined): boolean {
+  return (DERIVED_DOC_KINDS as readonly string[]).includes(kind ?? "");
+}
+
+export interface DocClassificationLike {
+  docKind: string | null;
+  title?: string | null;
+  tags?: DocTags;
+}
+
+/**
+ * 一份文档是不是简报：显式类型 / 约定标题 / 约定标签，任一命中即可。
+ *
+ * 标题与标签兜底是为历史数据保留的：后台语义生成曾把 brief 改写成
+ * note/analysis，只有标题和标签仍然可靠。
+ */
+export function isBriefDoc(doc: DocClassificationLike): boolean {
+  if (doc.docKind === "brief") return true;
+  if ((doc.title ?? "").startsWith(BRIEF_TITLE_PREFIX)) return true;
+  return docTagList(doc.tags).includes(BRIEF_TAG);
+}
+
+/** 派生内容：索引页 / 主题页 / 简报。 */
+export function isDerivedDoc(doc: DocClassificationLike): boolean {
+  return isDerivedDocKind(doc.docKind) || isBriefDoc(doc);
+}
+
+/** 「正式文档」：非草稿 + 非派生内容，可作为编译素材与主题来源。 */
+export function isFormalDoc(
+  doc: DocClassificationLike & { inbox: boolean },
+): boolean {
+  return !doc.inbox && !isDerivedDoc(doc);
+}
+
+/**
+ * 「正式文档」的统一 SQL 谓词：非草稿 + 非派生内容。
+ *
+ * 用 `NOT: { OR: [...] }` 表达「标签与标题都不命中」，避免 Prisma
+ * `NOT` 数组在「任一」与「全部」语义上的歧义。
+ */
+export function formalDocWhere(): Prisma.DocumentWhereInput {
+  return {
+    inbox: false,
+    docKind: { notIn: [...DERIVED_DOC_KINDS] },
+    NOT: {
+      OR: [
+        { tags: { contains: `"${BRIEF_TAG}"` } },
+        { title: { startsWith: BRIEF_TITLE_PREFIX } },
+      ],
+    },
+  };
+}
+
+/** 查简报的 SQL 谓词：新数据看 docKind，历史数据看标题与标签。 */
+export function briefDocWhere(): Prisma.DocumentWhereInput {
+  return {
+    OR: [
+      { docKind: "brief" },
+      { title: { startsWith: BRIEF_TITLE_PREFIX } },
+      { tags: { contains: `"${BRIEF_TAG}"` } },
+    ],
+  };
+}
+
+/** 查派生内容的 SQL 谓词：索引页 / 主题页 / 简报。 */
+export function derivedDocWhere(): Prisma.DocumentWhereInput {
+  return {
+    OR: [
+      { docKind: { in: [...DERIVED_DOC_KINDS] } },
+      { title: { startsWith: BRIEF_TITLE_PREFIX } },
+      { tags: { contains: `"${BRIEF_TAG}"` } },
+    ],
+  };
+}

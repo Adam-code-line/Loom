@@ -9,12 +9,9 @@
  */
 import { check } from "./_harness";
 
-import { BRIEF_TITLE_PREFIX, isBriefDoc, isBriefPayload } from "../src/lib/agent/brief";
-import {
-  AUTO_DOC_KINDS,
-  DOC_KINDS,
-  shouldAdoptAiDocKind,
-} from "../src/lib/context/semantics";
+import { AUTO_DOC_KINDS, BRIEF_TITLE_PREFIX, DOC_KINDS, isBriefDoc } from "../src/lib/documents/taxonomy";
+import { isBriefPayload } from "../src/lib/agent/brief";
+import { shouldAdoptAiDocKind } from "../src/lib/context/semantics";
 
 check(
   "docKind 枚举包含 brief，但 AI 不会自动产出它",

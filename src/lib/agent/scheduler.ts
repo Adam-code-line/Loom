@@ -2,7 +2,9 @@ import { prisma } from "@/lib/db";
 import { getAgentPrefs } from "@/lib/preferences/server";
 import { logEvent } from "@/lib/observability";
 
-import { BRIEF_TITLE_PREFIX, isBriefPayload } from "./brief";
+import { briefDocWhere } from "@/lib/documents/taxonomy";
+
+import { isBriefPayload } from "./brief";
 import { createAgentTask } from "./queue";
 import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import { DEFAULT_GOALS } from "./types";
@@ -225,10 +227,7 @@ async function briefAvailableToday(ownerId: string, now: Date): Promise<boolean>
       where: {
         ownerId,
         updatedAt: { gte: dayStart },
-        OR: [
-          { docKind: "brief" },
-          { title: { startsWith: BRIEF_TITLE_PREFIX } },
-        ],
+        ...briefDocWhere(),
       },
       select: { id: true },
     }),

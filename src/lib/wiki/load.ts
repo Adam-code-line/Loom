@@ -4,7 +4,7 @@ import { parseStringArray } from "@/lib/db-mappers";
 import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
-import { formalDocWhere } from "./sources";
+import { formalDocWhere } from "@/lib/documents/taxonomy";
 import {
   buildTopicIndex,
   computePendingMerge,

@@ -14,7 +14,7 @@ import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { prisma } from "@/lib/db";
 import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
-import { DOC_KINDS } from "@/lib/context/semantics";
+import { DOC_KINDS } from "@/lib/documents/taxonomy";
 import { sessionUser } from "@/lib/session";
 import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppShell } from "@/components/layout/AppShell";

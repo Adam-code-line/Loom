@@ -5,11 +5,8 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
 import { buildSearchText } from "@/lib/search/tokenize";
-import {
-  DOC_KINDS,
-  SEMANTICS_DEBOUNCE_MS,
-  scheduleSemantics,
-} from "@/lib/context/semantics";
+import { DOC_KINDS } from "@/lib/documents/taxonomy";
+import { SEMANTICS_DEBOUNCE_MS, scheduleSemantics } from "@/lib/context/semantics";
 import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";

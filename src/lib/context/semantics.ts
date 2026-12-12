@@ -40,26 +40,12 @@ export function hashContent(content: string): string {
 }
 
 /**
- * docKind 的合法取值（"" = 未分类，DB 默认值）。
- * index / synthesis 是"编译知识"两类（docs/04-知识区与Wiki/智库实施方案.md 任务 0.1），
- * brief 是每日简报流程产出的《今日上下文》：这三类都只由人工或流程设置，
- * **语义生成永远不会自动产出**——AI 输出的校验枚举用 AUTO_DOC_KINDS
- * （不含它们），落库时还要经 shouldAdoptAiDocKind 再挡一道。
+ * docKind 的合法取值由 `@/lib/documents/taxonomy` 统一定义。
+ * index / synthesis / brief 是流程设定的专门类型，语义生成永远不会自动产出。
  */
-export const DOC_KINDS = [
-  "note",
-  "plan",
-  "analysis",
-  "reference",
-  "session",
-  "index",
-  "synthesis",
-  "brief",
-] as const;
-export type DocKind = (typeof DOC_KINDS)[number];
+import { AUTO_DOC_KINDS, DOC_KINDS } from "@/lib/documents/taxonomy";
 
-/** 语义生成可自动判定的类型（人工/流程可设的全部 DOC_KINDS 的子集）。 */
-export const AUTO_DOC_KINDS = ["note", "plan", "analysis", "reference", "session"] as const;
+export type { DocKind } from "@/lib/documents/taxonomy";
 
 /**
  * 后台语义生成是否可以改写 docKind。

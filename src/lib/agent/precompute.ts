@@ -3,7 +3,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { lintWiki } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
 import { documentTopicTags } from "@/lib/wiki/topics";
-import { formalDocWhere } from "@/lib/wiki/sources";
+import { formalDocWhere } from "@/lib/documents/taxonomy";
 
 import { clusterByTags, type ClusterDoc } from "./clusters";
 import { scopeFilters } from "./scope";

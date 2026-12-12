@@ -5,6 +5,7 @@ import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
 import { formalDocWhere } from "@/lib/documents/taxonomy";
+import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "./limits";
 import { loadExternalSourceDocs } from "./sources";
 import {
   buildTopicIndex,
@@ -35,6 +36,8 @@ export interface TopicIndexBundle {
   indexPages: IndexPageEntry[];
   /** 主题页之间的 resolved 双链（方向 source→target）。 */
   topicLinks: Array<{ sourceId: string; targetId: string }>;
+  /** 哪些列表因上限被截断；UI 必须诚实标注，不能把数组长度当总数。 */
+  truncated: WikiIndexTruncated;
   /** 在途 wiki_compile 的 tag 集合（仅 withInFlight 时填充）：右栏按钮显示「处理中…」。 */
   inFlightCompileTags?: string[];
 }
@@ -126,24 +129,24 @@ export async function loadTopicIndex(
   ownerId: string,
   opts: { withInFlight?: boolean } = {},
 ): Promise<TopicIndexBundle> {
-  const [synthesisRows, docRows, indexRows, folderRows, lastCompile, prefs, inFlightTags] =
+  const [synthesisRowsRaw, docRowsRaw, indexRowsRaw, folderRows, lastCompile, prefs, inFlightTags] =
     await Promise.all([
       prisma.document.findMany({
         where: { ownerId, docKind: "synthesis" },
         orderBy: { updatedAt: "desc" },
-        take: 500,
+        take: WIKI_INDEX_LIMITS.syntheses + 1,
         select: SYNTHESIS_SELECT,
       }),
     prisma.document.findMany({
       where: { ownerId, ...formalDocWhere() },
       orderBy: { updatedAt: "desc" },
-      take: 1000,
+      take: WIKI_INDEX_LIMITS.docs + 1,
       select: DOC_SELECT,
     }),
     prisma.document.findMany({
       where: { ownerId, inbox: false, docKind: "index" },
       orderBy: { updatedAt: "desc" },
-      take: 200,
+      take: WIKI_INDEX_LIMITS.indexes + 1,
       select: INDEX_SELECT,
     }),
     prisma.folder.findMany({
@@ -163,6 +166,16 @@ export async function loadTopicIndex(
     opts.withInFlight ? getInFlightWikiCompileTags(ownerId) : Promise.resolve(new Set<string>()),
   ]);
 
+  const synthesisRows = synthesisRowsRaw.slice(0, WIKI_INDEX_LIMITS.syntheses);
+  const docRows = docRowsRaw.slice(0, WIKI_INDEX_LIMITS.docs);
+  const indexRows = indexRowsRaw.slice(0, WIKI_INDEX_LIMITS.indexes);
+  const truncated: WikiIndexTruncated = {
+    syntheses: synthesisRowsRaw.length > WIKI_INDEX_LIMITS.syntheses,
+    docs: docRowsRaw.length > WIKI_INDEX_LIMITS.docs,
+    indexes: indexRowsRaw.length > WIKI_INDEX_LIMITS.indexes,
+    topicLinks: false,
+  };
+
   const synthesisIds = synthesisRows.map((row) => row.id);
   const explicitLinks =
     synthesisIds.length > 0
@@ -173,9 +186,11 @@ export async function loadTopicIndex(
             targetId: { in: synthesisIds },
           },
           select: { sourceId: true, targetId: true },
-          take: 2000,
+          take: WIKI_INDEX_LIMITS.links + 1,
         })
       : [];
+  truncated.topicLinks = explicitLinks.length > WIKI_INDEX_LIMITS.links;
+  const limitedLinks = explicitLinks.slice(0, WIKI_INDEX_LIMITS.links);
 
   const docs = docRows.map(toInput);
   const syntheses = synthesisRows.map((row) => ({
@@ -207,7 +222,7 @@ export async function loadTopicIndex(
       frozenReason: state === "ok" ? null : state,
     };
   });
-  const topicLinks = explicitLinks
+  const topicLinks = limitedLinks
     .filter((link): link is { sourceId: string; targetId: string } => link.targetId !== null)
     .map((link) => ({ sourceId: link.sourceId, targetId: link.targetId }));
 
@@ -237,6 +252,7 @@ export async function loadTopicIndex(
     indexes,
     indexPages,
     topicLinks,
+    truncated,
     ...(opts.withInFlight ? { inFlightCompileTags: [...inFlightTags].sort() } : {}),
   };
 }
@@ -326,19 +342,19 @@ export async function loadTopicCard(
     prisma.document.findMany({
       where: { ownerId, docKind: "synthesis" },
       orderBy: { updatedAt: "desc" },
-      take: 500,
+      take: WIKI_INDEX_LIMITS.syntheses,
       select: SYNTHESIS_META_SELECT,
     }),
     prisma.document.findMany({
       where: { ownerId, ...formalDocWhere() },
       orderBy: { updatedAt: "desc" },
-      take: 1000,
+      take: WIKI_INDEX_LIMITS.docs,
       select: DOC_SELECT,
     }),
     prisma.document.findMany({
       where: { ownerId, inbox: false, docKind: "index" },
       orderBy: { updatedAt: "desc" },
-      take: 200,
+      take: WIKI_INDEX_LIMITS.indexes,
       select: DOC_SELECT,
     }),
     prisma.folder.findMany({
@@ -348,7 +364,7 @@ export async function loadTopicCard(
     }),
   ]);
 
-  // 目标可能不在最近 500 篇里：显式补进来，保证卡片一定能被找到。
+  // 目标可能不在最近一批主题页里：显式补进来，保证卡片一定能被找到。
   const allSynthesisRows = synthesisRows.some((row) => row.id === target.id)
     ? synthesisRows
     : [target, ...synthesisRows];
@@ -368,7 +384,7 @@ export async function loadTopicCard(
             targetId: { in: synthesisIds },
           },
           select: { sourceId: true, targetId: true },
-          take: 2000,
+          take: WIKI_INDEX_LIMITS.links,
         })
       : [];
 
@@ -469,7 +485,6 @@ export async function loadTopicPendingMerge(
     prisma.document.findMany({
       where: { ownerId, docKind: "synthesis", inbox: false },
       orderBy: { updatedAt: "desc" },
-      take: 500,
       select: {
         id: true,
         tags: true,
@@ -494,7 +509,6 @@ export async function loadTopicPendingMerge(
         ],
       },
       orderBy: { updatedAt: "desc" },
-      take: 500,
       select: { id: true, title: true, summary: true, tags: true, aiTags: true, updatedAt: true },
     }),
   ]);

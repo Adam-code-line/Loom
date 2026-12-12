@@ -24,7 +24,7 @@ import {
   type MergePayload,
   type NewDocPayload,
 } from "@/lib/agent/proposals";
-import { summarizeSourceStats } from "@/lib/agent/metrics";
+import { acceptanceRate, expiredRate, summarizeSourceStats } from "@/lib/agent/metrics";
 import { loadTaskBoard, loadWorkOverview, summarizeInboxDoc } from "@/lib/agent/work-overview";
 import {
   isActiveTaskStatus,
@@ -256,9 +256,8 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
   const progressTasks = taskViews.filter((task) => isInFlightTaskStatus(task.status));
   const hasRunning = taskViews.some((task) => isInFlightTaskStatus(task.status));
 
-  const reviewedTotal = reviewedWeek.reduce((sum, row) => sum + row._count._all, 0);
-  const acceptedTotal = reviewedWeek.find((row) => row.status === "accepted")?._count._all ?? 0;
-  const weekRate = reviewedTotal > 0 ? Math.round((acceptedTotal / reviewedTotal) * 100) : null;
+  const weekCounts = reviewedWeek.map((row) => ({ status: row.status, count: row._count._all }));
+  const weekRate = acceptanceRate(weekCounts);
   const runningCount = taskViews.filter((task) => isInFlightTaskStatus(task.status)).length;
 
   // 首屏只保留"值得看一眼"的数：0 与「暂无」不是信息，不占位置。
@@ -286,11 +285,13 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
   const inboxItems = overview.inboxDocs.map(summarizeInboxDoc);
 
   // ── 质量指标（B2）：近 30 天接受率 / 失效率 / 接受时被编辑比例 ──
-  const monthTotal = reviewedMonth.reduce((sum, row) => sum + row._count._all, 0);
-  const monthAccepted = reviewedMonth.find((row) => row.status === "accepted")?._count._all ?? 0;
-  const monthStale = reviewedMonth.find((row) => row.status === "stale")?._count._all ?? 0;
-  const monthRate = monthTotal > 0 ? Math.round((monthAccepted / monthTotal) * 100) : null;
-  const staleRate = monthTotal > 0 ? Math.round((monthStale / monthTotal) * 100) : null;
+  const monthCounts = reviewedMonth.map((row) => ({ status: row.status, count: row._count._all }));
+  const monthAccepted = monthCounts.find((row) => row.status === "accepted")?.count ?? 0;
+  const monthRejected = monthCounts.find((row) => row.status === "rejected")?.count ?? 0;
+  const monthDecided = monthAccepted + monthRejected;
+  const monthStale = monthCounts.find((row) => row.status === "stale")?.count ?? 0;
+  const monthRate = acceptanceRate(monthCounts);
+  const staleRate = expiredRate(monthCounts);
   const editedRate =
     monthAccepted > 0 ? Math.round((editedAccepted / monthAccepted) * 100) : null;
   const finishedTasks = taskViews.filter(
@@ -444,7 +445,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
             <StatCard
               label="30 天接受率"
               value={monthRate === null ? "—" : `${monthRate}%`}
-              hint={monthTotal > 0 ? `处理 ${monthTotal} 条` : "近 30 天没有签收记录"}
+              hint={monthDecided > 0 ? `已决 ${monthDecided} 条` : "近 30 天没有签收记录"}
             />
             <StatCard
               label="失效率"

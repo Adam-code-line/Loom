@@ -169,6 +169,7 @@ export default async function WikiPage({
         indexPages={bundle.indexPages}
         badges={badges}
         inFlightCompileTags={bundle.inFlightCompileTags ?? []}
+        truncated={bundle.truncated}
       />
     </AppShell>
   );

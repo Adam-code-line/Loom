@@ -147,7 +147,6 @@ async function loadTopicRefs(ownerId: string): Promise<MembershipTopicRef[]> {
   const rows = await prisma.document.findMany({
     where: { ownerId, docKind: "synthesis", inbox: false },
     orderBy: { updatedAt: "desc" },
-    take: 200,
     select: {
       id: true,
       title: true,
@@ -193,7 +192,6 @@ async function countClusterSizes(
         },
       ],
     },
-    take: 500,
     select: { tags: true, aiTags: true },
   });
 

@@ -30,6 +30,7 @@ import {
   type WikiQuery,
 } from "@/lib/wiki/navigation";
 import type { KnowledgeBadges } from "@/lib/wiki/load";
+import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "@/lib/wiki/limits";
 import type { TopicCard, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
 
 /**
@@ -48,6 +49,7 @@ export function WikiHome({
   indexPages,
   badges,
   inFlightCompileTags = [],
+  truncated,
 }: {
   index: TopicIndex;
   brief: WikiBriefView;
@@ -57,6 +59,8 @@ export function WikiHome({
   badges: KnowledgeBadges;
   /** 在途 wiki_compile 的 tag：右栏按钮显示「处理中…」。 */
   inFlightCompileTags?: string[];
+  /** 列表上限截断标记：为 true 时首页明确提示「仅统计最近 N 篇」。 */
+  truncated?: WikiIndexTruncated;
 }) {
   const { stats } = index;
   const spaceOptions = buildSpaceOptions(index.categories);
@@ -125,6 +129,17 @@ export function WikiHome({
         }
       >
         <div className="space-y-5">
+          {truncated &&
+          (truncated.docs || truncated.syntheses || truncated.indexes || truncated.topicLinks) ? (
+            <p className="rounded-lg border border-foreground/10 bg-muted/30 px-3 py-2 text-3xs leading-relaxed text-muted-foreground">
+              索引统计基于最近 {WIKI_INDEX_LIMITS.docs} 篇文档 / {WIKI_INDEX_LIMITS.syntheses} 个主题页
+              {truncated.topicLinks ? ` / ${WIKI_INDEX_LIMITS.links} 条主题双链` : ""}，
+              <Link href="/docs/all" className="text-brand underline-offset-2 hover:underline">
+                查看全部文档
+              </Link>
+              。
+            </p>
+          ) : null}
           {brief.state !== "empty" ? <WikiHero brief={brief} pending={[]} /> : null}
 
           {duplicateBriefCount > 0 ? <DedupBriefButton count={duplicateBriefCount} /> : null}

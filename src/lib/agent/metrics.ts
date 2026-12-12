@@ -37,6 +37,42 @@ export interface SourceStat {
   acceptedRate: number | null;
 }
 
+export interface ProposalStatusCount {
+  status: string;
+  count: number;
+}
+
+function countOf(rows: readonly ProposalStatusCount[], status: string): number {
+  return rows.find((row) => row.status === status)?.count ?? 0;
+}
+
+/**
+ * 签收率 = accepted / (accepted + rejected)。
+ *
+ * 不含 pending（还没人看），也不含 stale / superseded（系统自动失效），
+ * 否则自动过期会拉低「质量」。任务台与来源度量必须共用这一条公式。
+ */
+export function acceptanceRate(rows: readonly ProposalStatusCount[]): number | null {
+  const accepted = countOf(rows, "accepted");
+  const rejected = countOf(rows, "rejected");
+  const decided = accepted + rejected;
+  return decided > 0 ? Math.round((accepted / decided) * 100) : null;
+}
+
+/**
+ * 失效率 = stale / (accepted + rejected + stale)。
+ *
+ * 单独表达「因目标变更没来得及签收」，不混进签收率分母；
+ * superseded 是被新提案取代，不算失效。
+ */
+export function expiredRate(rows: readonly ProposalStatusCount[]): number | null {
+  const accepted = countOf(rows, "accepted");
+  const rejected = countOf(rows, "rejected");
+  const stale = countOf(rows, "stale");
+  const base = accepted + rejected + stale;
+  return base > 0 ? Math.round((stale / base) * 100) : null;
+}
+
 export function summarizeSourceStats(
   tasks: readonly SourceStatTask[],
   proposals: readonly SourceStatProposal[],
@@ -71,11 +107,13 @@ export function summarizeSourceStats(
 
   return [...buckets.values()]
     .map((bucket) => {
-      const decided = bucket.accepted + bucket.rejected;
       return {
         ...bucket,
         label: TASK_SOURCE_LABELS[bucket.source],
-        acceptedRate: decided > 0 ? Math.round((bucket.accepted / decided) * 100) : null,
+        acceptedRate: acceptanceRate([
+          { status: "accepted", count: bucket.accepted },
+          { status: "rejected", count: bucket.rejected },
+        ]),
       };
     })
     .sort((a, b) => b.tasks - a.tasks || a.label.localeCompare(b.label, "zh"));

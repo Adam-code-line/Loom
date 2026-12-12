@@ -217,7 +217,6 @@ export async function wikiUpsert(
     const rows = await tx.document.findMany({
       where: { ownerId: ctx.ownerId, docKind: "synthesis" },
       orderBy: { updatedAt: "desc" },
-      take: 200,
       select: { id: true, title: true, inbox: true, sourceDocIds: true },
     });
 

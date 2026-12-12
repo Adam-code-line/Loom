@@ -1,11 +1,41 @@
 /**
  * 来源度量纯函数契约（docs/05-对话与Agent/对话与Agent边界收敛方案.md B4）。
  */
-import { summarizeSourceStats } from "../src/lib/agent/metrics";
+import { acceptanceRate, expiredRate, summarizeSourceStats } from "../src/lib/agent/metrics";
 
 import { check } from "./_harness";
 
-check("没有任务时返回空列表", summarizeSourceStats([], []).length === 0);
+check(
+  "签收率只算 accepted/(accepted+rejected)，不受 pending 与 stale 稀释",
+  acceptanceRate([
+    { status: "accepted", count: 3 },
+    { status: "rejected", count: 1 },
+    { status: "pending", count: 50 },
+    { status: "stale", count: 20 },
+    { status: "superseded", count: 5 },
+  ]) === 75,
+);
+
+check(
+  "没有已决样本时签收率返回 null，而不是 0",
+  acceptanceRate([{ status: "pending", count: 3 }]) === null,
+);
+
+check(
+  "失效率 = stale/(accepted+rejected+stale)，superseded 不计入",
+  expiredRate([
+    { status: "accepted", count: 6 },
+    { status: "rejected", count: 2 },
+    { status: "stale", count: 2 },
+    { status: "superseded", count: 10 },
+  ]) === 20,
+);
+
+check(
+  "没有任何已决/失效样本时失效率返回 null",
+  expiredRate([{ status: "pending", count: 4 }]) === null,
+);
+
 
 check(
   "按来源归组：派发数 / 提案数 / 待签收 / 签收率",

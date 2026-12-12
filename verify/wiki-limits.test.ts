@@ -39,4 +39,15 @@ describe("Wiki 取数上限单一来源", () => {
     expect(source).toContain("docs: docRowsRaw.length");
     expect(source).toContain("truncated,");
   });
+
+  it("待整理 / 最近更改页消费 truncated，限量列表不冒充全量", () => {
+    const unfiled = readFileSync("src/app/docs/wiki/unfiled/page.tsx", "utf8");
+    const updates = readFileSync("src/app/docs/wiki/updates/page.tsx", "utf8");
+    expect(unfiled).toContain("bundle.truncated.docs");
+    expect(unfiled).toContain("WIKI_INDEX_LIMITS.docs");
+    expect(updates).toContain("bundle.truncated.syntheses");
+    expect(updates).toContain("WIKI_INDEX_LIMITS.syntheses");
+    // 展示上限要写成"最近 N 条"，不能让人读成总数。
+    expect(updates).toContain("最近 ${UPDATE_LIMIT} 条");
+  });
 });

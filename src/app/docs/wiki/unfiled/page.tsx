@@ -27,6 +27,7 @@ import {
   unfiledHref,
 } from "@/lib/wiki/navigation";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
+import { WIKI_INDEX_LIMITS } from "@/lib/wiki/limits";
 
 /**
  * 待整理 /docs/wiki/unfiled（docs/04-知识区与Wiki/知识库左栏与搜索优化方案.md §四 P1）。
@@ -160,6 +161,13 @@ export default async function WikiUnfiledPage({
               未归档 = 还没有被任何主题页覆盖的正文文档。它们不会出现在主题墙与分类门户里，
               可以在这里盘点，再决定归档、打标签或生成主题。
             </p>
+            {/* 索引按上限截断时，这里的数量和分页都只是样本内口径，必须说清楚。 */}
+            {bundle.truncated.docs ? (
+              <p className="mt-1 text-3xs leading-relaxed text-amber-700 dark:text-amber-300">
+                文档已超过 {WIKI_INDEX_LIMITS.docs} 篇，本页只统计最近加载的{" "}
+                {WIKI_INDEX_LIMITS.docs} 篇，实际数量与页数可能更多。
+              </p>
+            ) : null}
           </section>
 
           {index.unfiled.length === 0 ? (

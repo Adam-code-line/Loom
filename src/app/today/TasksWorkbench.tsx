@@ -7,7 +7,7 @@ import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
 import { TaskComposer } from "@/components/tasks/TaskComposer";
 import { TaskRerunButton } from "@/components/tasks/TaskRerunButton";
 import { prisma } from "@/lib/db";
-import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { loadVisibility, loadVisibleDocSnippets } from "@/lib/documents/access";
 import { folderPath } from "@/lib/documents/folders";
 import { formatRelativeTime } from "@/lib/format";
 import {
@@ -179,14 +179,8 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
       return payload?.sourceDocIds ?? [];
     });
   const docLookupIds = [...new Set([...targetIds, ...mergeSourceIds])];
-  const targetDocs = docLookupIds.length
-    ? await prisma.document.findMany({
-        where: { AND: [{ id: { in: docLookupIds } }, docVisibleWhere(vis)] },
-        select: { id: true, title: true, content: true },
-      })
-    : [];
-  const docById = new Map(targetDocs.map((doc) => [doc.id, doc]));
-  const docTitleById = new Map(targetDocs.map((doc) => [doc.id, doc.title]));
+  const docById = await loadVisibleDocSnippets(vis, docLookupIds);
+  const docTitleById = new Map([...docById].map(([id, doc]) => [id, doc.title]));
 
   // 提案行的任务语境（任务可能已不在最近 30 条里，单独查一次）。
   const proposalTaskIds = [...new Set(pendingRows.map((row) => row.taskId))];

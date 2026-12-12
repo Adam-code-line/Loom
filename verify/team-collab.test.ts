@@ -144,6 +144,21 @@ check(
     docListSrc.includes("sharedWithMeWhere"),
 );
 check(
+  "提案目标文档标题统一走 access.ts 的可见标题查询（撤权语义只有一份）",
+  [
+    "src/app/today/page.tsx",
+    "src/app/today/TasksWorkbench.tsx",
+    "src/app/tasks/[id]/page.tsx",
+  ].every((path) => {
+    const source = readFileSync(path, "utf8");
+    return (
+      !source.includes("docVisibleWhere") &&
+      /loadVisibleDoc(Titles|Snippets)/.test(source) &&
+      readFileSync("src/lib/documents/access.ts", "utf8").includes("loadVisibleDocTitles")
+    );
+  }),
+);
+check(
   "个人列表不出现「与我共享」反查（它是 /docs 与 /api/shares 的专属）",
   !listSrc.includes("sharedWithMeWhere"),
 );

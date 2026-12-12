@@ -6,8 +6,7 @@ import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { SuggestionBar, type TaskSuggestion } from "@/components/tasks/SuggestionBar";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
-import { prisma } from "@/lib/db";
-import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { loadVisibility, loadVisibleDocTitles } from "@/lib/documents/access";
 import { sessionUser } from "@/lib/session";
 import { reconcileStuckTasks } from "@/lib/agent/cleanup";
 import { deriveSignals, lintAgeDays } from "@/lib/agent/signals";
@@ -78,13 +77,7 @@ export default async function TodayPage({
     ...new Set(otherRows.map((row) => row.targetDocId).filter((id): id is string => Boolean(id))),
   ];
   const vis = await loadVisibility(user.id);
-  const targetDocs = targetIds.length
-    ? await prisma.document.findMany({
-        where: { AND: [{ id: { in: targetIds } }, docVisibleWhere(vis)] },
-        select: { id: true, title: true },
-      })
-    : [];
-  const titleById = new Map(targetDocs.map((doc) => [doc.id, doc.title]));
+  const titleById = await loadVisibleDocTitles(vis, targetIds);
 
   const pendingItems: PendingItem[] = otherRows.map((row) =>
     summarizeProposal(row, (id) => titleById.get(id)),

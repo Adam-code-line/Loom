@@ -27,6 +27,7 @@ import {
   topicsForSpace,
 } from "@/lib/wiki/navigation";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
+import { WIKI_INDEX_LIMITS } from "@/lib/wiki/limits";
 import { cn } from "@/lib/utils";
 
 /**
@@ -78,7 +79,10 @@ export default async function WikiUpdatesPage({
           { label: "最近更改" },
         ]}
         meta={
-          <span className="shrink-0 text-xs text-muted-foreground">{updates.length} 条</span>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {/* 列表上限只表达展示条数，不能写成"一共只有这么多"。 */}
+            {updates.length >= UPDATE_LIMIT ? `最近 ${UPDATE_LIMIT} 条` : `${updates.length} 条`}
+          </span>
         }
         actions={
           <>
@@ -138,6 +142,13 @@ export default async function WikiUpdatesPage({
               />
             ))}
           </div>
+
+          {bundle.truncated.syntheses ? (
+            <p className="text-3xs leading-relaxed text-amber-700 dark:text-amber-300">
+              主题已超过 {WIKI_INDEX_LIMITS.syntheses} 个，最近更改只基于最近加载的主题，
+              更早的更新可能不在列表中。
+            </p>
+          ) : null}
 
           {updates.length === 0 ? (
             <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center text-xs text-muted-foreground">

@@ -162,3 +162,32 @@ export function sharedWithMeWhere(v: Visibility): Prisma.DocumentWhereInput {
     },
   };
 }
+
+/** 一批文档 id 里**当前可见**的标题：提案目标文档用（§七：撤权后标题也不露）。 */
+export async function loadVisibleDocTitles(
+  v: Visibility,
+  ids: string[],
+): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.document.findMany({
+    where: { AND: [{ id: { in: ids } }, docVisibleWhere(v)] },
+    select: { id: true, title: true },
+  });
+  return new Map(rows.map((row) => [row.id, row.title]));
+}
+
+/**
+ * 同上的带正文版本：提案行要展示目标文档片段。
+ * 今天页 / 任务台 / 任务详情共用这两份实现，不要各自拼 `AND + docVisibleWhere`。
+ */
+export async function loadVisibleDocSnippets(
+  v: Visibility,
+  ids: string[],
+): Promise<Map<string, { id: string; title: string; content: string }>> {
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.document.findMany({
+    where: { AND: [{ id: { in: ids } }, docVisibleWhere(v)] },
+    select: { id: true, title: true, content: true },
+  });
+  return new Map(rows.map((row) => [row.id, row]));
+}

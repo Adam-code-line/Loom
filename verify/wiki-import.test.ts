@@ -9,6 +9,7 @@
  *   3. 选择双闸（非 md 拒、超大拒、同名去重、上限截断，原因如实体给）
  *   4. 上传切片（进度条刻度）
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -18,7 +19,7 @@ import {
   parseFrontMatter,
   selectImportable,
   titleFromFilename,
-} from "../src/lib/wiki/import-md";
+} from "../src/lib/wiki/import-md-pure";
 
 describe("文件名与标题", () => {
   it("只认 .md / .markdown（大小写不敏感），其它扩展名拒", () => {
@@ -102,5 +103,32 @@ describe("上传切片（真实进度刻度）", () => {
     expect(chunkForUpload([], 3)).toEqual([]);
     const items = Array.from({ length: 25 }, (_, i) => i);
     expect(chunkForUpload(items)).toHaveLength(3); // 默认批 10
+  });
+});
+
+describe("分层守卫：客户端不得拖入服务端 IO", () => {
+  const pureSrc = readFileSync("src/lib/wiki/import-md-pure.ts", "utf8");
+  const clientSrc = readFileSync("src/components/wiki/WikiImport.tsx", "utf8");
+
+  it("import-md-pure 只依赖 @/lib/limits，不 import 任何服务端 IO", () => {
+    const forbidden = [
+      '@/lib/db"',
+      "@/lib/context",
+      "@/lib/agent",
+      "@/lib/documents/revisions",
+      "@/lib/documents/derived-write",
+      "@/lib/wiki/links-sync",
+    ];
+    for (const frag of forbidden) {
+      expect(pureSrc, `纯模块不应 import ${frag}`).not.toContain(frag);
+    }
+    expect(pureSrc).toContain('from "@/lib/limits"');
+  });
+
+  it("WikiImport（use client）只从纯模块取符号，不直接 import 落库 IO 模块", () => {
+    // 若回退到 import-md（IO 模块），会把 prisma → pg → node 内置 dns 拖进
+    // 浏览器 bundle，next build 报 "Module not found: Can't resolve 'dns'"。
+    expect(clientSrc).toContain('from "@/lib/wiki/import-md-pure"');
+    expect(clientSrc).not.toContain('from "@/lib/wiki/import-md"');
   });
 });

@@ -16,7 +16,7 @@ import {
   isMarkdownFilename,
   selectImportable,
   type ImportReject,
-} from "@/lib/wiki/import-md";
+} from "@/lib/wiki/import-md-pure";
 
 /**
  * 「导入」入口 + 弹窗（智库可感知方案 阶段四 G）。

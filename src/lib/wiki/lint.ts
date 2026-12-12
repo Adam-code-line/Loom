@@ -2,7 +2,7 @@ import { contentHash } from "./content-hash";
 import { detectConflict } from "./conflict";
 import { splitParagraphs } from "./text-similarity";
 import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
-import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { isIndexDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
 export { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD };
 
@@ -103,7 +103,7 @@ export const ORPHAN_MIN_REASONS = 2;
  */
 export function orphanReasons(input: LintDocInput): string[] {
   // 索引页是自动维护的派生目录：没有标签/溯源是设计使然，不是孤儿。
-  if (input.docKind === "index") return [];
+  if (isIndexDoc(input)) return [];
   const reasons: string[] = [];
   if (input.tags.length === 0) reasons.push("无标签");
   if (!input.docKind) reasons.push("未分类");
@@ -122,7 +122,7 @@ export function orphanReasons(input: LintDocInput): string[] {
 export function semanticReasons(input: LintDocInput): string[] {
   if (input.inbox) return [];
   // 索引页是纯派生内容，不排 AI 语义生成；"语义尚未生成"对它永远是误报。
-  if (input.docKind === "index") return [];
+  if (isIndexDoc(input)) return [];
   const reasons: string[] = [];
   if (input.semanticsStatus === "failed") reasons.push("语义生成失败");
   if (!input.semanticsHash) {
@@ -144,7 +144,7 @@ export function danglingSourceIds(input: LintDocInput, existingIds: ReadonlySet<
  * 这不是"错误"，是自动维护停下来的信号，值得出现在体检报告里。
  */
 export function indexManualReasons(input: LintDocInput): string[] {
-  if (input.docKind !== "index") return [];
+  if (!isIndexDoc(input)) return [];
   if (!input.derivedHash) {
     return input.content.trim()
       ? ["索引页不是自动生成的（旧页或人工创建），自动维护不会覆盖"]
@@ -288,7 +288,7 @@ export interface MissingLink {
  */
 export function findMissingLinks(inputs: readonly LintDocInput[]): MissingLink[] {
   const docs = inputs
-    .filter((doc) => !doc.inbox && doc.docKind !== "index")
+    .filter((doc) => !doc.inbox && !isIndexDoc(doc))
     .slice(0, MAX_RELATION_DOCS);
   const out: MissingLink[] = [];
   for (let i = 0; i < docs.length; i += 1) {
@@ -326,7 +326,7 @@ export interface ConflictSuspect {
  */
 export function findConflictSuspects(inputs: readonly LintDocInput[]): ConflictSuspect[] {
   const docs = inputs
-    .filter((doc) => !doc.inbox && doc.docKind !== "index" && doc.content.trim().length > 0)
+    .filter((doc) => !doc.inbox && !isIndexDoc(doc) && doc.content.trim().length > 0)
     .slice(0, MAX_RELATION_DOCS);
   const out: ConflictSuspect[] = [];
   for (let i = 0; i < docs.length; i += 1) {

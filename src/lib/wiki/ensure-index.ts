@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { docWriteData } from "@/lib/db-mappers";
 import { createDoc } from "@/lib/documents/types";
-import { formalDocWhere } from "@/lib/documents/taxonomy";
+import { formalDocWhere, INDEX_DOC_KIND } from "@/lib/documents/taxonomy";
 import { logEvent } from "@/lib/observability";
 
 import { contentHash } from "./content-hash";
@@ -66,7 +66,7 @@ export async function ensureIndexPage(
 
     const page = buildIndexPage({ navigation, totalDocs });
     const existing = await prisma.document.findFirst({
-      where: { ownerId, docKind: "index", title: INDEX_PAGE_TITLE },
+      where: { ownerId, docKind: INDEX_DOC_KIND, title: INDEX_PAGE_TITLE },
       orderBy: { updatedAt: "desc" },
       select: { id: true, content: true, derivedHash: true },
     });
@@ -83,7 +83,7 @@ export async function ensureIndexPage(
     if (decision === "created" || !existing) {
       const doc = createDoc({ title: page.title, content: page.content, inbox: false });
       const created = await prisma.document.create({
-        data: { ...docWriteData(doc), ownerId, docKind: "index", derivedHash: page.hash },
+        data: { ...docWriteData(doc), ownerId, docKind: INDEX_DOC_KIND, derivedHash: page.hash },
         select: { id: true },
       });
       await syncDocumentLinks(created.id, ownerId, doc.content);

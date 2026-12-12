@@ -12,7 +12,7 @@
  */
 
 import { cosineSimilarity } from "@/lib/context/embedding";
-import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { isIndexDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
 export interface GraphNode {
   id: string;
@@ -95,7 +95,7 @@ export const GRAPH_EMBED_CAP = 200;
 function nodeKind(doc: GraphDocInput): GraphNode["kind"] {
   if (doc.inbox) return "draft";
   if (doc.docKind === TOPIC_DOC_KIND) return "synthesis";
-  if (doc.docKind === "index") return "index";
+  if (isIndexDoc(doc)) return "index";
   return "doc";
 }
 

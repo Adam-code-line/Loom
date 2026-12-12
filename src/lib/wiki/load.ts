@@ -4,7 +4,7 @@ import { parseStringArray } from "@/lib/db-mappers";
 import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
-import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { formalDocWhere, INDEX_DOC_KIND, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "./limits";
 import { loadExternalSourceDocs } from "./sources";
 import {
@@ -153,7 +153,7 @@ export async function loadTopicIndex(
       select: DOC_SELECT,
     }),
     prisma.document.findMany({
-      where: { ownerId, inbox: false, docKind: "index" },
+      where: { ownerId, inbox: false, docKind: INDEX_DOC_KIND },
       orderBy: { updatedAt: "desc" },
       take: opts.full ? undefined : WIKI_INDEX_LIMITS.indexes + 1,
       select: INDEX_SELECT,
@@ -372,7 +372,7 @@ export async function loadTopicCard(
       select: DOC_SELECT,
     }),
     prisma.document.findMany({
-      where: { ownerId, inbox: false, docKind: "index" },
+      where: { ownerId, inbox: false, docKind: INDEX_DOC_KIND },
       orderBy: { updatedAt: "desc" },
       take: WIKI_INDEX_LIMITS.indexes,
       select: DOC_SELECT,

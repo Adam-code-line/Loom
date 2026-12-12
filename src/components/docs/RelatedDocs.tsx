@@ -5,11 +5,10 @@ import Link from "next/link";
 import { GitBranch } from "lucide-react";
 
 import type { DocSummary } from "@/lib/documents/types";
+import { isCompiledDocKind, isIndexDoc } from "@/lib/documents/taxonomy";
 
 /** 相关条目：DocSummary 之外带 docKind（编译知识置顶/徽标用）与相似度。 */
 type RelatedDoc = DocSummary & { docKind?: string; score?: number };
-
-const isWikiKind = (kind?: string) => kind === "index" || kind === "synthesis";
 
 /**
  * 相关文档侧栏（docs/03-文档系统与协作/上下文系统设计.md §4.5）。
@@ -58,9 +57,9 @@ export function RelatedDocs({ id }: { id: string }) {
               className="group flex h-full min-h-24 flex-col rounded-lg border border-foreground/[0.08] px-2.5 py-2 transition hover:border-brand/30 hover:bg-secondary/40"
             >
               <div className="flex flex-wrap items-center gap-1">
-                {isWikiKind(doc.docKind) ? (
+                {isCompiledDocKind(doc.docKind) ? (
                   <span className="shrink-0 rounded border border-brand/40 bg-brand/10 px-1 py-px text-3xs text-brand">
-                    {doc.docKind === "index" ? "索引页" : "主题页"}
+                    {isIndexDoc({ docKind: doc.docKind }) ? "索引页" : "主题页"}
                   </span>
                 ) : null}
                 <span className="line-clamp-2 min-w-0 text-xs font-medium leading-snug text-foreground transition group-hover:text-brand">

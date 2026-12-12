@@ -45,7 +45,9 @@ export async function rerunTaskFromProposal(
 }
 
 /** 可重跑的任务终态：失败 / 被取消 / 已过期（成功后不允许重复跑）。 */
-const RERUNNABLE_STATUSES = new Set(["failed", "canceled", "expired"]);
+import { RERUNNABLE_TASK_STATUSES } from "./task-status";
+
+const RERUNNABLE_STATUSES = new Set<string>(RERUNNABLE_TASK_STATUSES);
 
 /**
  * 直接重跑一条任务（不依赖残留提案）。

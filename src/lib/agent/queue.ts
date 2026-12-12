@@ -2,7 +2,9 @@ import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 
 import { checkAgentModel, resolveAgentModel } from "./model";
-import { wakeAgentWorker } from "./wakeup";import {
+import { wakeAgentWorker } from "./wakeup";
+import { COMPILE_INFLIGHT_TASK_STATUSES, IN_FLIGHT_TASK_STATUSES } from "./task-status";
+import {
   DEFAULT_BUDGETS,
   MAX_ATTEMPTS,
   isLeaseExpired,
@@ -60,7 +62,7 @@ export interface CreateAgentTaskInput {
 export const DEDUPE_KINDS: readonly TaskKind[] = ["daily_brief", "lint_audit"];
 
 /** wiki_compile 在途状态：已下发但还没签收/落定（提案待签收也算在途）。 */
-export const WIKI_COMPILE_INFLIGHT_STATUSES = ["queued", "running", "awaiting_review"] as const;
+export const WIKI_COMPILE_INFLIGHT_STATUSES = COMPILE_INFLIGHT_TASK_STATUSES;
 
 function wikiCompileScopeTag(scopeJson: string): string | null {
   try {
@@ -115,7 +117,7 @@ export type CreatedAgentTask = Awaited<ReturnType<typeof prisma.agentTask.create
 /** 找一条同 owner + kind 的在飞任务（queued / running）。 */
 async function findActiveTask(ownerId: string, kind: TaskKind) {
   return prisma.agentTask.findFirst({
-    where: { ownerId, kind, status: { in: ["queued", "running"] } },
+    where: { ownerId, kind, status: { in: [...IN_FLIGHT_TASK_STATUSES] } },
     orderBy: { createdAt: "desc" },
   });
 }

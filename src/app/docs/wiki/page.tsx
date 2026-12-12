@@ -31,7 +31,9 @@ import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 export const dynamic = "force-dynamic";
 
 const BRIEF_PENDING_LIMIT = 50;
-const DEDUPE_ACTIVE_STATUSES = ["queued", "running"] as const;
+import { IN_FLIGHT_TASK_STATUSES } from "@/lib/agent/task-status";
+
+const DEDUPE_ACTIVE_STATUSES = IN_FLIGHT_TASK_STATUSES;
 
 export default async function WikiPage({
   searchParams,

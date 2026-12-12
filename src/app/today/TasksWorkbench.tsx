@@ -25,7 +25,12 @@ import {
   type NewDocPayload,
 } from "@/lib/agent/proposals";
 import { summarizeSourceStats } from "@/lib/agent/metrics";
-import { loadWorkOverview, summarizeInboxDoc } from "@/lib/agent/work-overview";
+import { loadTaskBoard, loadWorkOverview, summarizeInboxDoc } from "@/lib/agent/work-overview";
+import {
+  isActiveTaskStatus,
+  isInFlightTaskStatus,
+  taskStatusMeta,
+} from "@/lib/agent/task-status";
 import { describeTaskResult } from "@/lib/agent/results";
 import { toPendingProposalView } from "@/lib/agent/views";
 
@@ -43,19 +48,6 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 /** 完整 diff 的行数上限：超过才标 truncated（正常提案远小于此）。 */
 const MAX_DIFF_LINES = 2000;
-
-const STATUS_LABELS: Record<string, string> = {
-  queued: "排队中",
-  running: "运行中",
-  awaiting_review: "待签收",
-  done: "已完成",
-  failed: "失败",
-  canceled: "已取消",
-  expired: "已过期",
-};
-
-/** 失败也留在活跃区：它需要用户看到原因并决定是否重试。 */
-const ACTIVE_STATUSES = new Set(["queued", "running", "awaiting_review", "failed"]);
 
 /** 列表左侧状态点：一眼分辨"要你动手 / 在跑 / 已收尾"，比文字徽标更安静。 */
 const STATUS_DOT: Record<string, string> = {
@@ -88,15 +80,12 @@ interface TaskView {
 }
 
 export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
-  const [overview, tasks, folderRows, reviewedWeek, reviewedMonth, editedAccepted] =
+  const [overview, board, folderRows, reviewedWeek, reviewedMonth, editedAccepted] =
     await Promise.all([
       // 待处理统一读模型（B2）：提案 / 草稿 / 失效 / 任务与信号一次查齐。
       loadWorkOverview(ownerId),
-      prisma.agentTask.findMany({
-        where: { ownerId },
-        orderBy: { createdAt: "desc" },
-        take: 30,
-      }),
+      // 任务台读模型：活跃任务独立查询，不再从「最近 30 条」里推导。
+      loadTaskBoard(ownerId),
       prisma.folder.findMany({
         where: { ownerId },
         select: { id: true, name: true, parentId: true, order: true },
@@ -123,6 +112,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
     ]);
 
   // 任务产出：已签收的 new_doc / edit_doc 指向真正落库的文档，用于"查看报告/主题页"。
+  const tasks = [...board.active, ...board.recent];
   const taskIds = tasks.map((task) => task.id);
   const deliverableRows = taskIds.length
     ? await prisma.agentProposal.findMany({
@@ -256,23 +246,20 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
     };
   });
 
-  const activeTasks = taskViews.filter((task) => ACTIVE_STATUSES.has(task.status));
-  const archivedTasks = taskViews.filter((task) => !ACTIVE_STATUSES.has(task.status));
+  const activeTasks = taskViews.filter((task) => isActiveTaskStatus(task.status));
+  const archivedTasks = taskViews.filter((task) => !isActiveTaskStatus(task.status));
   // 活跃区再分两档：需要你动手的（待签收 / 失败）排最前，纯在跑的其次。
-  const actionTasks = taskViews.filter(
-    (task) => task.status === "awaiting_review" || task.status === "failed",
-  );
-  const progressTasks = taskViews.filter(
-    (task) => task.status === "queued" || task.status === "running",
-  );
-  const hasRunning = taskViews.some((task) => task.status === "running" || task.status === "queued");
+  const actionTasks = taskViews.filter((task) => {
+    const group = taskStatusMeta(task.status).group;
+    return group === "review" || group === "recoverable";
+  });
+  const progressTasks = taskViews.filter((task) => isInFlightTaskStatus(task.status));
+  const hasRunning = taskViews.some((task) => isInFlightTaskStatus(task.status));
 
   const reviewedTotal = reviewedWeek.reduce((sum, row) => sum + row._count._all, 0);
   const acceptedTotal = reviewedWeek.find((row) => row.status === "accepted")?._count._all ?? 0;
   const weekRate = reviewedTotal > 0 ? Math.round((acceptedTotal / reviewedTotal) * 100) : null;
-  const runningCount = taskViews.filter(
-    (task) => task.status === "running" || task.status === "queued",
-  ).length;
+  const runningCount = taskViews.filter((task) => isInFlightTaskStatus(task.status)).length;
 
   // 首屏只保留"值得看一眼"的数：0 与「暂无」不是信息，不占位置。
   const metrics = [
@@ -583,7 +570,7 @@ function TaskRow({ task }: { task: TaskView }) {
         <span className="flex items-baseline gap-2">
           <span className="truncate text-xs font-medium text-foreground">{task.kindLabel}</span>
           <span className="shrink-0 text-3xs text-muted-foreground">
-            {STATUS_LABELS[task.status] ?? task.status}
+            {taskStatusMeta(task.status).label}
           </span>
         </span>
         <span

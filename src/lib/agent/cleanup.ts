@@ -3,6 +3,7 @@ import { logEvent } from "@/lib/observability";
 
 import { isBriefPayload } from "./brief";
 import { parseProposalPayload, type NewDocPayload } from "./proposals";
+import { IN_FLIGHT_TASK_STATUSES } from "./task-status";
 import { classifyStuckTasks, type StuckTaskInput, type TaskKind } from "./types";
 
 /**
@@ -160,7 +161,7 @@ export async function dedupeBriefArtifacts(
       where: {
         ownerId,
         kind: { in: [...DEDUPE_TASK_KINDS] },
-        status: { in: ["queued", "running"] },
+        status: { in: [...IN_FLIGHT_TASK_STATUSES] },
       },
       select: { id: true, kind: true, status: true, createdAt: true },
     }),
@@ -173,7 +174,7 @@ export async function dedupeBriefArtifacts(
   const cancelIds = pickDuplicateActiveTaskIds(activeTasks);
   const canceled = cancelIds.length
     ? await prisma.agentTask.updateMany({
-        where: { id: { in: cancelIds }, status: { in: ["queued", "running"] } },
+        where: { id: { in: cancelIds }, status: { in: [...IN_FLIGHT_TASK_STATUSES] } },
         data: { status: "canceled", finishedAt: new Date(now) },
       })
     : { count: 0 };

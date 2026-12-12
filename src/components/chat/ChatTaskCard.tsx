@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, CheckCircle2, ListTodo, Loader2, XCircle } from "lucide-react";
 
 import type { ChatTaskRef } from "@/lib/chat/types";
+import { isInFlightTaskStatus, taskStatusMeta } from "@/lib/agent/task-status";
 
 /**
  * 对话内任务卡（docs/05-对话与Agent/对话与Agent边界收敛方案.md D1）。
@@ -20,15 +21,6 @@ interface TaskLiveStatus {
   error: string | null;
   proposals: { total: number; pending: number };
 }
-
-const STATUS_LABELS: Record<string, string> = {
-  queued: "排队中",
-  running: "整理中",
-  awaiting_review: "待签收",
-  done: "已完成",
-  failed: "失败",
-  canceled: "已取消",
-};
 
 export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
   const [live, setLive] = useState<TaskLiveStatus | null>(null);
@@ -51,7 +43,7 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
         setLive(data.task);
         setOffline(false);
         // 只有还在跑的才继续轮询；终态停下来，别让历史消息一直打点。
-        if (data.task.status === "queued" || data.task.status === "running") {
+        if (isInFlightTaskStatus(data.task.status)) {
           timer = setTimeout(load, 5000);
         }
       } catch {
@@ -71,17 +63,19 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
   const label = task.label || task.kind || "后台任务";
   const status = live?.status ?? "";
   const pending = live?.proposals.pending ?? 0;
-  const active = !live || status === "queued" || status === "running";
+  const active = !live || isInFlightTaskStatus(status);
   const failed = status === "failed";
+  const expired = status === "expired";
+  const canceled = status === "canceled";
   const finished = status === "done" || status === "awaiting_review";
-  const statusLabel = STATUS_LABELS[status] ?? "已派发";
+  const statusLabel = live ? taskStatusMeta(status).label : "已派发";
 
   return (
     <div className="mb-2 rounded-xl border border-brand/25 bg-brand/[0.04] px-3.5 py-3">
       <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-foreground">
         {active ? (
           <Loader2 className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />
-        ) : failed ? (
+        ) : failed || expired ? (
           <XCircle className="size-3.5 shrink-0 text-destructive" aria-hidden />
         ) : (
           <CheckCircle2 className="size-3.5 shrink-0 text-brand" aria-hidden />
@@ -112,9 +106,13 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
       <p className="mt-1 text-3xs text-muted-foreground/70">
         {failed && live?.error
           ? `失败：${live.error.slice(0, 120)}`
-          : offline
-            ? "状态暂时取不到；任务仍在后台，稍后刷新即可。"
-            : "后台运行；完成后产出待签收提案，不会直接改文档。"}
+          : expired
+            ? "已过期；可到任务页重新生成。"
+            : canceled
+              ? "已取消。"
+              : offline
+                ? "状态暂时取不到；任务仍在后台，稍后刷新即可。"
+                : "后台运行；完成后产出待签收提案，不会直接改文档。"}
       </p>
     </div>
   );

@@ -10,6 +10,7 @@ import {
   type TagsPayload,
 } from "./proposals";
 import { loadAgentSignals, type SignalSnapshot } from "./signals";
+import { ACTIVE_TASK_STATUSES } from "./task-status";
 import { PROPOSAL_KIND_LABELS, type ProposalKind } from "./types";
 
 /**
@@ -93,7 +94,14 @@ export async function loadWorkOverview(
   const staleLimit = options.staleLimit ?? DEFAULT_LIMITS.staleLimit;
   const taskLimit = options.taskLimit ?? DEFAULT_LIMITS.taskLimit;
 
-  const [inboxDocs, pendingProposals, staleProposals, activeTasks, signals] = await Promise.all([
+  const [
+    inboxDocs,
+    pendingProposals,
+    staleProposals,
+    activeTasks,
+    activeTaskCount,
+    signals,
+  ] = await Promise.all([
     prisma.document.findMany({
       where: { ownerId, inbox: true },
       orderBy: { updatedAt: "desc" },
@@ -131,7 +139,7 @@ export async function loadWorkOverview(
       },
     }),
     prisma.agentTask.findMany({
-      where: { ownerId, status: { in: ["queued", "running", "awaiting_review"] } },
+      where: { ownerId, status: { in: [...ACTIVE_TASK_STATUSES] } },
       orderBy: { createdAt: "desc" },
       take: taskLimit,
       select: {
@@ -144,6 +152,10 @@ export async function loadWorkOverview(
         error: true,
         createdAt: true,
       },
+    }),
+    // 活跃任务列表有 take 上限；计数单独查全量，避免把截断结果当总数。
+    prisma.agentTask.count({
+      where: { ownerId, status: { in: [...ACTIVE_TASK_STATUSES] } },
     }),
     loadAgentSignals(ownerId),
   ]);
@@ -159,7 +171,84 @@ export async function loadWorkOverview(
       inbox: signals.inboxCount,
       pendingProposals: signals.pendingProposals,
       staleProposals: staleProposals.length,
-      activeTasks: activeTasks.length,
+      activeTasks: activeTaskCount,
+    },
+  };
+}
+
+/* ------------------------------ 任务台读模型 ------------------------------ */
+
+export interface TaskBoardTask {
+  id: string;
+  kind: string;
+  status: string;
+  goal: string;
+  budget: string | null;
+  output: string | null;
+  error: string | null;
+  createdAt: Date;
+}
+
+export interface TaskBoard {
+  /** 活跃任务：在跑 + 待签收 + 失败待处理，按创建时间倒序，独立于历史限量。 */
+  active: TaskBoardTask[];
+  /** 最近已收尾任务（done / canceled / expired），仅用于回看。 */
+  recent: TaskBoardTask[];
+  /** 是否因为上限被截断；UI 必须诚实标注，不能把数组长度当总数。 */
+  truncated: { active: boolean; recent: boolean };
+}
+
+export interface TaskBoardLimits {
+  active: number;
+  recent: number;
+}
+
+export const DEFAULT_TASK_BOARD_LIMITS: TaskBoardLimits = { active: 200, recent: 30 };
+
+const TASK_BOARD_SELECT = {
+  id: true,
+  kind: true,
+  status: true,
+  goal: true,
+  budget: true,
+  output: true,
+  error: true,
+  createdAt: true,
+} as const;
+
+/**
+ * 任务台读模型：活跃任务与最近历史分两条查询。
+ *
+ * 之前页面只查 `take: 30` 的全部任务，再从中推导活跃数、运行数与自动刷新；
+ * 一旦近期收尾任务超过 30 条，较老的待签收 / 失败任务会被挤出页面，
+ * 甚至停止自动刷新。这里活跃区单独全量查（有独立上限 + truncated），
+ * 历史区才限量。
+ */
+export async function loadTaskBoard(
+  ownerId: string,
+  limits: TaskBoardLimits = DEFAULT_TASK_BOARD_LIMITS,
+): Promise<TaskBoard> {
+  const [activeRows, recentRows] = await Promise.all([
+    prisma.agentTask.findMany({
+      where: { ownerId, status: { in: [...ACTIVE_TASK_STATUSES] } },
+      orderBy: { createdAt: "desc" },
+      take: limits.active + 1,
+      select: TASK_BOARD_SELECT,
+    }),
+    prisma.agentTask.findMany({
+      where: { ownerId, status: { notIn: [...ACTIVE_TASK_STATUSES] } },
+      orderBy: { createdAt: "desc" },
+      take: limits.recent + 1,
+      select: TASK_BOARD_SELECT,
+    }),
+  ]);
+
+  return {
+    active: activeRows.slice(0, limits.active),
+    recent: recentRows.slice(0, limits.recent),
+    truncated: {
+      active: activeRows.length > limits.active,
+      recent: recentRows.length > limits.recent,
     },
   };
 }

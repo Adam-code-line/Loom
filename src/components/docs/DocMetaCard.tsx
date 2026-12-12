@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { CalendarClock, ExternalLink, FileText, Layers } from "lucide-react";
+import { CalendarClock, ExternalLink, FileCheck2, FileText, Layers } from "lucide-react";
 
+import { DocPromoteButton } from "@/components/docs/DocPromoteButton";
 import { TagEditor } from "@/components/docs/TagEditor";
 import { DocTopics } from "@/components/wiki/TopicContext";
 import type { Visibility } from "@/lib/documents/access";
@@ -29,6 +30,8 @@ export function DocMetaCard({
   source,
   sourceDocCount,
   showTopics,
+  inbox,
+  isOwner,
   variant = "band",
 }: {
   docId: string;
@@ -42,6 +45,10 @@ export function DocMetaCard({
   /** 主题页的有效来源篇数；普通文档传 undefined。 */
   sourceDocCount?: number;
   showTopics: boolean;
+  /** 是否仍在草稿区：决定状态行与转正入口。 */
+  inbox: boolean;
+  /** 转正是个人整理动作（与「⋯」菜单同口径），仅 owner 渲染按钮。 */
+  isOwner: boolean;
   /** band = 标题下信息带（<xl）；rail = 右栏紧凑形态（xl）。 */
   variant?: "band" | "rail";
 }) {
@@ -58,9 +65,24 @@ export function DocMetaCard({
         className={
           rail
             ? "grid gap-y-2.5 text-2xs"
-            : "grid gap-x-6 gap-y-2.5 text-2xs sm:grid-cols-2 lg:grid-cols-3"
+            : "grid gap-x-6 gap-y-2.5 text-2xs sm:grid-cols-2 lg:grid-cols-4"
         }
       >
+        <div className="min-w-0">
+          <dt className="flex items-center gap-1 text-3xs text-muted-foreground">
+            <FileCheck2 className="size-3" aria-hidden />
+            状态
+          </dt>
+          <dd className="mt-0.5 truncate text-xs">
+            {inbox ? (
+              <span className="rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-3xs text-warning">
+                草稿
+              </span>
+            ) : (
+              <span className="text-foreground">已转正</span>
+            )}
+          </dd>
+        </div>
         <div className="min-w-0">
           <dt className="flex items-center gap-1 text-3xs text-muted-foreground">
             <FileText className="size-3" aria-hidden />
@@ -118,6 +140,23 @@ export function DocMetaCard({
           </dd>
         </div>
       </dl>
+
+      {/* 草稿说明 + 转正入口：只在草稿出现，解释"草稿意味着什么"，
+          不再把唯一的出口留在「⋯」菜单里。 */}
+      {inbox ? (
+        <div
+          className={
+            rail
+              ? "mt-3 rounded-lg border border-brand/25 bg-brand/[0.05] px-2.5 py-2"
+              : "mt-2.5 rounded-xl border border-brand/25 bg-brand/[0.05] px-3 py-2.5"
+          }
+        >
+          <p className="text-2xs leading-relaxed text-muted-foreground">
+            草稿不进搜索、主题页编译，也不会作为 AI 的知识素材。确认内容后可以转为正式文档。
+          </p>
+          {isOwner ? <DocPromoteButton docId={docId} className="mt-2" /> : null}
+        </div>
+      ) : null}
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-foreground/[0.08] pt-2.5">
         <span className="text-3xs text-muted-foreground">标签</span>

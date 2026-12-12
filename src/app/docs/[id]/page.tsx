@@ -123,18 +123,17 @@ export default async function DocPage({
     select: { id: true, kind: true, rationale: true },
   });
 
-  // 元信息带的内容（标题下方一次给全）：类型、来源、标签与所属主题。
-  const kindLabel = doc.inbox
-    ? "草稿"
-    : isTopicDoc(row)
-      ? "主题页"
-      : row.docKind === "index"
-        ? "索引页"
-        : doc.sourceType === "rss"
-          ? "RSS 订阅"
-          : doc.sourceType === "clip"
-            ? "网页剪藏"
-            : "文档";
+  // 元信息带的内容（标题下方一次给全）：状态、类型、来源、标签与所属主题。
+  // 「草稿」属于**状态**而不是类型，由 DocMetaCard 单独一行展示；这里只描述内容形态。
+  const kindLabel = isTopicDoc(row)
+    ? "主题页"
+    : row.docKind === "index"
+      ? "索引页"
+      : doc.sourceType === "rss"
+        ? "RSS 订阅"
+        : doc.sourceType === "clip"
+          ? "网页剪藏"
+          : "文档";
   const sourceMeta =
     doc.sourceConversationId && isOwner
       ? {
@@ -222,6 +221,8 @@ export default async function DocPage({
       kindLabel={kindLabel}
       source={sourceMeta}
       showTopics={!doc.inbox}
+      inbox={doc.inbox}
+      isOwner={isOwner}
       variant={variant}
     />
   );

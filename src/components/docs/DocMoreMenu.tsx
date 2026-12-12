@@ -22,12 +22,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { usePromoteDoc } from "@/components/docs/DocPromoteButton";
 
 /**
  * 文档页的「⋯」菜单：把低频动作收进一个弹出面板，不再横排堆满页头。
  *
- * 收进来的动作与频率：导出 markdown（下载）/ 置顶（整理）/ 移出草稿（草稿才有）/
+ * 收进来的动作与频率：导出 markdown（下载）/ 置顶（整理）/ 转为正式文档（草稿才有）/
  * 删除（危险）。「回到对话」与「分享」是高频动作，独立成按钮。
+ *
+ * 转正与资料卡里的按钮共用 `usePromoteDoc`，菜单只是第二个入口。
  *
  * P3 起弹出交互换 Radix DropdownMenu（方向键导航 + 焦点归还），
  * 删除走 AlertDialog 确认（替代 window.confirm），失败反馈走 sonner toast。
@@ -49,14 +52,15 @@ export function DocMoreMenu({
   pinned: boolean;
   /**
    * 是否 owner（团队协作 P0 收敛）。菜单里除「导出 markdown」（view 档可读）
-   * 外全是 owner 动作：置顶/移出草稿是**个人整理**（§3.2——接收者不落库、
+   * 外全是 owner 动作：置顶/转正是**个人整理**（§3.2——接收者不落库、
    * 不动别人的整理视图），删除是所有权动作（owner-only，§4.3）。
    */
   isOwner?: boolean;
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<"promote" | "delete" | "pin" | null>(null);
+  const [busy, setBusy] = useState<"delete" | "pin" | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const { busy: promoting, promote } = usePromoteDoc(id);
 
   async function patch(body: Record<string, unknown>): Promise<boolean> {
     const res = await fetch(`/api/documents/${id}`, {
@@ -67,7 +71,7 @@ export function DocMoreMenu({
     return res.ok;
   }
 
-  async function run(kind: "promote" | "pin", action: () => Promise<boolean>) {
+  async function run(kind: "pin", action: () => Promise<boolean>) {
     if (busy) return;
     setBusy(kind);
     try {
@@ -152,16 +156,16 @@ export function DocMoreMenu({
 
           {inbox && isOwner ? (
             <DropdownMenuItem
-              disabled={busy !== null}
-              title="把这份草稿移到文档主列表"
-              onSelect={() => void run("promote", () => patch({ inbox: false }))}
+              disabled={busy !== null || promoting}
+              title="把这份草稿转为正式文档（会生成摘要与语义索引）"
+              onSelect={() => void promote()}
             >
-              {busy === "promote" ? (
+              {promoting ? (
                 <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
               ) : (
                 <FileCheck2 className="size-3 shrink-0 text-muted-foreground" />
               )}
-              移出草稿
+              转为正式文档
             </DropdownMenuItem>
           ) : null}
 

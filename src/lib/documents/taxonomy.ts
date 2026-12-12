@@ -4,8 +4,8 @@ import type { Prisma } from "@prisma/client";
  * 文档分类的**唯一来源**（领域口径单一来源修复方案 P1）。
  *
  * 同一个业务概念在项目里有两种技术形态：
- *   - SQL 取数：`formalDocWhere()` / `briefDocWhere()` / `derivedDocWhere()`；
- *   - 已加载对象判断：`isFormalDoc()` / `isBriefDoc()` / `isDerivedDoc()`。
+ *   - SQL 取数：`formalDocWhere()` / `publishedDocWhere()` / `briefDocWhere()` / `derivedDocWhere()`；
+ *   - 已加载对象判断：`isFormalDoc()` / `isPublishedDoc()` / `isBriefDoc()` / `isDerivedDoc()`。
  *
  * 两种形态必须由同一组常量派生，并有等价性测试（`verify/doc-taxonomy.test.ts`）。
  * 禁止在页面、API、组件里再手写 `docKind: { notIn: [...] }`、「今日上下文」或
@@ -117,6 +117,22 @@ export function formalDocWhere(): Prisma.DocumentWhereInput {
       ],
     },
   };
+}
+
+/**
+ * 「已转正」的 SQL 谓词：非草稿。
+ *
+ * 与 `formalDocWhere()` 的区别：已转正**包含**索引页 / 主题页 / 简报等派生内容，
+ * 它回答的是"这份稿子离开草稿区没有"；正式文档还额外要求非派生内容。
+ * 列表页、角标、目录计数都从这里取，不要在任何调用点手写 `inbox: false`。
+ */
+export function publishedDocWhere(): Prisma.DocumentWhereInput {
+  return { inbox: false };
+}
+
+/** 「已转正」的内存形态（与 `publishedDocWhere()` 同一口径）。 */
+export function isPublishedDoc(doc: { inbox: boolean }): boolean {
+  return !doc.inbox;
 }
 
 /** 查简报的 SQL 谓词：新数据看 docKind，历史数据看标题与标签。 */

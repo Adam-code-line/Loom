@@ -134,11 +134,14 @@ check(
   "个人列表检索仍按 ownerId（可见集谓词不混进个人检索）",
   listSrc.includes("ownerId") && !listSrc.includes("docVisibleWhere") && !listSrc.includes("docVisibleSql"),
 );
+const docListSrc = readFileSync("src/lib/documents/list.ts", "utf8");
 check(
-  "/docs/all 主列表仍按 ownerId；共享只经 sharedWithMeWhere 反查进「与我共享」块",
-  docsPageSrc.includes("ownerId") &&
+  "/docs/all 主列表仍按 ownerId；共享只经读模型的 sharedWithMeWhere 反查进「与我共享」块",
+  docsPageSrc.includes("loadSharedDocs") &&
     !docsPageSrc.includes("docVisibleWhere") &&
-    docsPageSrc.includes("sharedWithMeWhere"),
+    docListSrc.includes("ownerId") &&
+    !docListSrc.includes("docVisibleWhere") &&
+    docListSrc.includes("sharedWithMeWhere"),
 );
 check(
   "个人列表不出现「与我共享」反查（它是 /docs 与 /api/shares 的专属）",

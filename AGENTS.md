@@ -147,7 +147,7 @@ src/
 │   ├── chat/                    blocks-schema / blocks-parser / system-prompt / block-catalog …
 │   ├── agent/                   Agent 任务：types / queue / runner / proposals / review /
 │   │                            task-status（任务状态唯一来源）/ proposal-status（提案状态唯一来源）
-│   ├── documents/               taxonomy（文档分类唯一来源）/ compose / serialize / folders /
+│   ├── documents/               taxonomy（文档分类唯一来源）/ list（列表读模型）/ compose / serialize / folders /
 │   │                            search / revisions / access（可见性闸）
 │   ├── wiki/                    主题页 / 索引页 / limits（取数上限唯一来源）
 │   ├── mcp/                     MCP 只读工具层（复用现有 lib）

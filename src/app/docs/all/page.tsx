@@ -1,7 +1,6 @@
 ﻿import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import type { Prisma } from "@prisma/client";
 import { ChevronLeft, ChevronRight, FileText, MessageSquare, Search, Sparkles, X } from "lucide-react";
 import { DocCardGrid, DocListGroups } from "@/components/docs/DocCardGrid";
 import { DocList } from "@/components/docs/DocList";
@@ -13,15 +12,22 @@ import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { prisma } from "@/lib/db";
-import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
-import { COMPILED_DOC_KINDS, DOC_KINDS } from "@/lib/documents/taxonomy";
+import { loadVisibility } from "@/lib/documents/access";
+import {
+  loadCompiledKindCounts,
+  loadDocListPage,
+  loadDraftList,
+  loadFolderDocCounts,
+  loadRecentTopics,
+  loadSharedDocs,
+  loadSourceTitles,
+  loadTagFacets,
+} from "@/lib/documents/list";
+import { DOC_KINDS } from "@/lib/documents/taxonomy";
 import { sessionUser } from "@/lib/session";
 import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppShell } from "@/components/layout/AppShell";
-import { toDocSummary } from "@/lib/db-mappers";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
-import { searchDocumentIds } from "@/lib/documents/search";
-import type { DocSummary } from "@/lib/documents/types";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { loadKnowledgeBadges } from "@/lib/wiki/load";
@@ -93,18 +99,15 @@ export default async function DocsPage({
     redirect(`/login?next=${encodeURIComponent(`/docs/all${nextQuery ? `?${nextQuery}` : ""}`)}`);
   }
 
-  const [folderRows, grouped, badges] = await Promise.all([
+  const [folderRows, badges, vis] = await Promise.all([
     prisma.folder.findMany({
       where: { ownerId: user.id },
       orderBy: [{ order: "asc" }, { name: "asc" }],
       select: { id: true, name: true, parentId: true, order: true },
     }),
-    prisma.document.groupBy({
-      by: ["folderId"],
-      where: { ownerId: user.id },
-      _count: { _all: true },
-    }),
     loadKnowledgeBadges(user.id),
+    // 「与我共享」（团队协作 §3.2/§七）：谓词反查，接收者侧不落库任何东西。
+    loadVisibility(user.id),
   ]);
 
   const folderItems: FolderItem[] = flattenTree(buildTree(folderRows)).map((node) => ({
@@ -114,19 +117,6 @@ export default async function DocsPage({
     depth: node.depth,
   }));
 
-  const counts: Record<string, number> = {};
-  for (const item of grouped) {
-    if (item.folderId) counts[item.folderId] = item._count._all;
-  }
-  // 含子目录的数量：删除目录时要说清"会影响多少份"，筛选时也要能一眼看出总量。
-  const totals: Record<string, number> = {};
-  for (const item of folderItems) {
-    totals[item.id] = descendantIds(folderRows, item.id).reduce(
-      (sum, id) => sum + (counts[id] ?? 0),
-      0,
-    );
-  }
-
   // 目录参数可能指向一个已经被删掉的目录：当作没选，不要给空白页。
   const activeFolder = folderItems.some((item) => item.id === folder) ? folder : "";
   const folderIds = activeFolder
@@ -135,147 +125,63 @@ export default async function DocsPage({
       : [activeFolder]
     : null;
 
-  // 目录 / 标签 / 类型是 SQL 条件，两种查询路径（检索 / 普通列表）共用。
-  const baseWhere: Prisma.DocumentWhereInput = {
-    ownerId: user.id,
-    ...(folderIds ? { folderId: { in: folderIds } } : {}),
-    // 标签带引号匹配：不带的话 `a` 会命中 `ab`（tags 是 JSON 字符串数组）。
-    ...(tag ? { tags: { contains: `"${tag}"` } } : {}),
-    ...(validKind ? { docKind: validKind } : {}),
-  };
-
   const showDrafts = !activeFolder && !tag && !validKind && page === 1;
   const skip = (page - 1) * PAGE_SIZE;
   const sortRelevance = params.sort === "relevance";
 
-  const [draftRows, tagRows, kindRows] = await Promise.all([
-    showDrafts
-      ? prisma.document.findMany({
-          where: {
-            ...baseWhere,
-            inbox: true,
-            // 草稿只有几条，用 contains 就够：让它也走检索会让"命中 N 份"的口径变复杂。
-            ...(q
-              ? {
-                  OR: [
-                    { title: { contains: q, mode: "insensitive" as const } },
-                    { content: { contains: q, mode: "insensitive" as const } },
-                  ],
-                }
-              : {}),
-          },
-          orderBy: { updatedAt: "desc" },
-          take: DRAFT_LIMIT,
-        })
-      : Promise.resolve([]),
-    // 标签筛选器：永远是"全部标签"，否则筛完一个标签，其它标签就消失了。
-    prisma.document.findMany({
-      where: { ownerId: user.id, inbox: false },
-      select: { tags: true },
-    }),
-    // 编译知识两类的数量（索引页/主题页快捷筛选的角标）。
-    prisma.document.groupBy({
-      by: ["docKind"],
-      where: { ownerId: user.id, inbox: false, docKind: { in: [...COMPILED_DOC_KINDS] } },
-      _count: { _all: true },
-    }),
-  ]);
-  const kindCounts = new Map(kindRows.map((row) => [row.docKind, row._count._all]));
+  // 目录 / 标签 / 类型进共享读模型：页面不再自己拼草稿状态过滤与计数口径。
+  const scope = {
+    ownerId: user.id,
+    folderIds,
+    tag: tag || undefined,
+    docKind: validKind || undefined,
+  };
 
-  /**
-   * 已转正文档（inbox=false）：包含主题页、索引页与简报。
-   * 注意与 taxonomy 的「正式文档」区分：后者还要求非派生内容。
-   */
-  let publishedRows: Awaited<ReturnType<typeof prisma.document.findMany>> = [];
-  let publishedTotal = 0;
-  /** 混合检索（P1 §4.3）的命中片段：docId → 片段，列表行优先展示片段。 */
-  let hitChunks: Record<string, Array<{ text: string }>> | undefined;
-
-  if (q) {
-    // 检索走分词 + ts_rank + 向量路 RRF 融合（lib/documents/search.ts），先拿有序 id 再取行。
-    const found = await searchDocumentIds(
-      q,
-      {
-        ownerId: user.id,
-        inbox: false,
-        folderIds: folderIds ?? undefined,
-        tag: tag || undefined,
-        docKind: validKind || undefined,
-      },
-      { skip, take: PAGE_SIZE, sort: sortRelevance ? "relevance" : "recent" },
-    );
-    publishedTotal = found.total;
-    hitChunks = found.chunks;
-    const rows = found.ids.length
-      ? await prisma.document.findMany({ where: { id: { in: found.ids }, ownerId: user.id } })
-      : [];
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    publishedRows = found.ids
-      .map((id) => byId.get(id))
-      .filter((row): row is (typeof rows)[number] => Boolean(row));
-  } else {
-    [publishedRows, publishedTotal] = await Promise.all([
-      prisma.document.findMany({
-        where: { ...baseWhere, inbox: false },
-        orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
+  const [published, draftList, folderCounts, kindCounts, tags, sharedDocs, recentTopics] =
+    await Promise.all([
+      loadDocListPage(scope, q, {
         skip,
         take: PAGE_SIZE,
+        sort: sortRelevance ? "relevance" : "recent",
       }),
-      prisma.document.count({ where: { ...baseWhere, inbox: false } }),
+      showDrafts
+        ? loadDraftList(scope, q, DRAFT_LIMIT)
+        : Promise.resolve({ docs: [], total: 0, truncated: false }),
+      loadFolderDocCounts(user.id),
+      loadCompiledKindCounts(user.id),
+      loadTagFacets(user.id),
+      loadSharedDocs(vis, 20),
+      loadRecentTopics(user.id, 3),
     ]);
+
+  const docs = published.docs;
+  const publishedTotal = published.total;
+  const hitChunks = published.chunks;
+  const drafts = draftList.docs;
+  /** 草稿总数来自 count，不是列表长度：`take` 截断不影响它（AGENTS §7.2-17）。 */
+  const draftCount = draftList.total;
+
+  // 含子目录的数量：删除目录时要说清"会影响多少份"，筛选时也要能一眼看出总量。
+  // 口径与主列表一致（只数已转正），否则左栏合计和"命中 N 份"对不上。
+  const totals: Record<string, number> = {};
+  for (const item of folderItems) {
+    totals[item.id] = descendantIds(folderRows, item.id).reduce(
+      (sum, id) => sum + (folderCounts[id] ?? 0),
+      0,
+    );
   }
 
-  const drafts = draftRows.map(toDocSummary);
-  const docs = publishedRows.map(toDocSummary);
   // 非检索态按更新时间重排后再按天分组（pin 只作为徽标，不把旧文档顶到最前）；
   // 检索态保留服务端排序（相关度时尤其不能重排）。
   const orderedDocs = q ? docs : [...docs].sort((a, b) => b.updatedAt - a.updatedAt);
   const groupedByDay = !q || !sortRelevance;
-
-  // 「与我共享」（团队协作 §3.2/§七）：谓词反查，接收者侧不落库任何东西。
-  // 它是独立于个人整理视图的一块——主列表的 ownerId 过滤刻意不动（回归有锁）。
-  const vis = await loadVisibility(user.id);
-  const sharedRows = await prisma.document.findMany({
-    where: { ...sharedWithMeWhere(vis), inbox: false },
-    orderBy: { updatedAt: "desc" },
-    take: 20,
-  });
-  const sharedDocs = sharedRows.map(toDocSummary);
-
-  // 右栏「最近主题」：只取 3 条轻量行，不为此加载整套 TopicIndex。
-  const recentTopicRows = await prisma.document.findMany({
-    where: { ownerId: user.id, inbox: false, docKind: "synthesis" },
-    orderBy: { updatedAt: "desc" },
-    take: 3,
-    select: { id: true, title: true, updatedAt: true },
-  });
-
-  const tagCounts = new Map<string, number>();
-  for (const row of tagRows) {
-    try {
-      const parsed = JSON.parse(row.tags) as unknown;
-      if (!Array.isArray(parsed)) continue;
-      for (const item of parsed) {
-        if (typeof item === "string") tagCounts.set(item, (tagCounts.get(item) ?? 0) + 1);
-      }
-    } catch {
-      // 坏掉的 tags 不影响列表（与 db-mappers 的降级一致）。
-    }
-  }
-  const tags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 16);
 
   // 来源会话标题：sourceConversationId 不是外键（定稿即断开），单独查一次。
   const allDocs = [...drafts, ...docs];
   const sourceIds = [
     ...new Set(allDocs.map((doc) => doc.sourceConversationId).filter(Boolean)),
   ] as string[];
-  const sources = sourceIds.length
-    ? await prisma.conversation.findMany({
-        where: { id: { in: sourceIds } },
-        select: { id: true, title: true },
-      })
-    : [];
-  const sourceTitles = new Map(sources.map((row) => [row.id, row.title]));
+  const sourceTitles = await loadSourceTitles(sourceIds);
 
   const breadcrumb = activeFolder ? folderPath(folderRows, activeFolder) : [];
   const totalPages = Math.max(1, Math.ceil(publishedTotal / PAGE_SIZE));
@@ -337,7 +243,7 @@ export default async function DocsPage({
             context={
               <FolderTree
                 folders={folderItems}
-                counts={counts}
+                counts={folderCounts}
                 totals={totals}
                 total={publishedTotal}
                 activeId={activeFolder || undefined}
@@ -349,9 +255,9 @@ export default async function DocsPage({
         rail={
           <DocsRail
             totalDocs={publishedTotal}
-            draftCount={drafts.length}
+            draftCount={draftCount}
             topicCount={kindCounts.get("synthesis") ?? 0}
-            recentTopics={recentTopicRows.map((row) => ({
+            recentTopics={recentTopics.map((row) => ({
               id: row.id,
               title: row.title,
               updatedAt: row.updatedAt.getTime(),
@@ -400,7 +306,7 @@ export default async function DocsPage({
                   </span>
                 ) : null}
                 <span>
-                  命中 {publishedTotal} 份{drafts.length > 0 ? `，另有 ${drafts.length} 份草稿` : ""}
+                  命中 {publishedTotal} 份{draftCount > 0 ? `，另有 ${draftCount} 份草稿` : ""}
                 </span>
                 {q ? (
                   <>
@@ -427,10 +333,10 @@ export default async function DocsPage({
               <span className="text-foreground">{publishedTotal} 篇</span>
               <span aria-hidden>·</span>
               <span>{kindCounts.get("synthesis") ?? 0} 个主题</span>
-              {drafts.length > 0 ? (
+              {draftCount > 0 ? (
                 <>
                   <span aria-hidden>·</span>
-                  <span>{drafts.length} 份草稿</span>
+                  <span>{draftCount} 份草稿</span>
                 </>
               ) : null}
             </div>
@@ -550,7 +456,15 @@ export default async function DocsPage({
             ) : null}
 
             {drafts.length > 0 ? (
-              <DocSection title="草稿" hint="每个会话一份，继续存会追加到同一份" className="mb-10">
+              <DocSection
+                title="草稿"
+                hint={
+                  draftList.truncated
+                    ? `每个会话一份；共 ${draftCount} 份，这里只列出最近 ${DRAFT_LIMIT} 份`
+                    : "每个会话一份，继续存会追加到同一份"
+                }
+                className="mb-10"
+              >
                 <DocList
                   docs={drafts}
                   sourceTitles={sourceTitles}

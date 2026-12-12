@@ -27,6 +27,8 @@ import {
   formalDocWhere,
   isBriefDoc,
   isFormalDoc,
+  isPublishedDoc,
+  publishedDocWhere,
 } from "../src/lib/documents/taxonomy";
 
 type Row = {
@@ -80,6 +82,7 @@ function matchesWhere(row: Row, where: Record<string, unknown>): boolean {
 
 const FORMAL_WHERE = formalDocWhere() as unknown as Record<string, unknown>;
 const BRIEF_WHERE = briefDocWhere() as unknown as Record<string, unknown>;
+const PUBLISHED_WHERE = publishedDocWhere() as unknown as Record<string, unknown>;
 
 const ROWS: Row[] = [
   { id: "plain-note", inbox: false, docKind: "note", title: "前端规范", tags: ["前端"] },
@@ -127,6 +130,31 @@ describe("formalDocWhere / isFormalDoc 等价", () => {
       );
       expect(matchesWhere(row, BRIEF_WHERE)).toBe(true);
       expect(isBriefDoc({ docKind: row.docKind, title: row.title, tags: row.tags })).toBe(true);
+    }
+  });
+});
+
+describe("publishedDocWhere / isPublishedDoc 等价", () => {
+  it("SQL 形态与内存谓词对同一批样本给出相同结果", () => {
+    const bySql = ROWS.filter((row) => matchesWhere(row, PUBLISHED_WHERE)).map((row) => row.id);
+    const byPredicate = ROWS.filter((row) => isPublishedDoc({ inbox: row.inbox })).map(
+      (row) => row.id,
+    );
+    expect(bySql).toEqual(byPredicate);
+  });
+
+  it("已转正只排除草稿：主题页 / 索引页 / 简报都算已转正", () => {
+    const ids = ROWS.filter((row) => matchesWhere(row, PUBLISHED_WHERE)).map((row) => row.id);
+    expect(ids).toContain("topic");
+    expect(ids).toContain("index");
+    expect(ids).toContain("brief-new");
+    expect(ids).not.toContain("draft");
+  });
+
+  it("已转正是正式文档的超集（正式文档都满足已转正）", () => {
+    for (const id of formalIdsBySql()) {
+      const row = ROWS.find((item) => item.id === id)!;
+      expect(matchesWhere(row, PUBLISHED_WHERE)).toBe(true);
     }
   });
 });

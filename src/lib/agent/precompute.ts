@@ -3,7 +3,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { lintWiki } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
 import { documentTopicTags } from "@/lib/wiki/topics";
-import { formalDocWhere } from "@/lib/documents/taxonomy";
+import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
 import { clusterByTags, type ClusterDoc } from "./clusters";
 import { scopeFilters } from "./scope";
@@ -289,7 +289,7 @@ export async function precompute(
     // 已有主题页要带齐"覆盖判定"需要的字段：标签（是否命中本簇）与来源声明
     // （哪些文档已经并入了）。原来只给 id/标题/来源数，模型只能猜或重复新建。
     const syntheses = await prisma.document.findMany({
-      where: { AND: [visible, { docKind: "synthesis", inbox: false }] },
+      where: { AND: [visible, { docKind: TOPIC_DOC_KIND, inbox: false }] },
       orderBy: { updatedAt: "desc" },
       take: 200,
       select: {

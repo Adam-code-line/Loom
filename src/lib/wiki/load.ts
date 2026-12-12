@@ -4,7 +4,7 @@ import { parseStringArray } from "@/lib/db-mappers";
 import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
-import { formalDocWhere } from "@/lib/documents/taxonomy";
+import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "./limits";
 import { loadExternalSourceDocs } from "./sources";
 import {
@@ -134,7 +134,7 @@ export async function loadTopicIndex(
   const [synthesisRowsRaw, docRowsRaw, indexRowsRaw, folderRows, lastCompile, prefs, inFlightTags] =
     await Promise.all([
       prisma.document.findMany({
-        where: { ownerId, docKind: "synthesis" },
+        where: { ownerId, docKind: TOPIC_DOC_KIND },
         orderBy: { updatedAt: "desc" },
         take: WIKI_INDEX_LIMITS.syntheses + 1,
         select: SYNTHESIS_SELECT,
@@ -300,7 +300,7 @@ export interface TopicCardBundle {
 
 /** 入口只认正式主题页：草稿主题不可作为 get_topic 的入口（方案 §3.2.2）。 */
 async function findTopicTarget(ownerId: string, lookup: TopicLookup) {
-  const base = { ownerId, docKind: "synthesis", inbox: false };
+  const base = { ownerId, docKind: TOPIC_DOC_KIND, inbox: false };
   if (lookup.docId) {
     return prisma.document.findFirst({
       where: { ...base, id: lookup.docId },
@@ -343,7 +343,7 @@ export async function loadTopicCard(
 
   const [synthesisRows, docRows, indexRows, folderRows] = await Promise.all([
     prisma.document.findMany({
-      where: { ownerId, docKind: "synthesis" },
+      where: { ownerId, docKind: TOPIC_DOC_KIND },
       orderBy: { updatedAt: "desc" },
       take: WIKI_INDEX_LIMITS.syntheses,
       select: SYNTHESIS_META_SELECT,
@@ -476,7 +476,7 @@ export async function loadTopicPendingMerge(
   if (prefs.autoCompile === "off") return [];
 
   const target = await prisma.document.findFirst({
-    where: { ownerId, id: topicId, docKind: "synthesis", inbox: false },
+    where: { ownerId, id: topicId, docKind: TOPIC_DOC_KIND, inbox: false },
     select: { id: true, tags: true, aiTags: true },
   });
   if (!target) return [];
@@ -486,7 +486,7 @@ export async function loadTopicPendingMerge(
   const [topicRows, docRows] = await Promise.all([
     // 全部正式主题页：主主题分配的全局排序需要它们（与首页同口径）。
     prisma.document.findMany({
-      where: { ownerId, docKind: "synthesis", inbox: false },
+      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,

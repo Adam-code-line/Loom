@@ -141,17 +141,17 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
   const signals = overview.signals;
 
   // 来源度量（B4）：近 30 天各入口派了多少、签收率如何。
+  // 不加 `take`：这些行数直接进指标，截断会让签收率静默偏小（AGENTS §7.2-17）。
+  // 30 天窗口天然限流；行数再涨就改成 groupBy 聚合（保留同一口径）。
   const sourceSince = new Date(Date.now() - MONTH_MS);
   const [sourceTasks, sourceProposalRows] = await Promise.all([
     prisma.agentTask.findMany({
       where: { ownerId, createdAt: { gte: sourceSince } },
       select: { source: true },
-      take: 1000,
     }),
     prisma.agentProposal.findMany({
       where: { ownerId, createdAt: { gte: sourceSince } },
       select: { status: true, task: { select: { source: true } } },
-      take: 2000,
     }),
   ]);
   const sourceStats = summarizeSourceStats(

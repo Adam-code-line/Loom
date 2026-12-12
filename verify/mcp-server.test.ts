@@ -157,7 +157,9 @@ check(
 check(
   "编译知识名单收敛到 documents/taxonomy.ts（tools 与 context-pack 同源）",
   JSON.stringify(COMPILED_DOC_KINDS) === JSON.stringify(["index", "synthesis"]) &&
-    readFileSync("src/lib/documents/taxonomy.ts", "utf8").includes('["index", "synthesis"]') &&
+    readFileSync("src/lib/documents/taxonomy.ts", "utf8").includes(
+      'COMPILED_DOC_KINDS = ["index", TOPIC_DOC_KIND]',
+    ) &&
     readFileSync("src/lib/mcp/tools.ts", "utf8").includes('from "@/lib/documents/taxonomy"') &&
     readFileSync("src/lib/chat/context-pack.ts", "utf8").includes(
       'from "@/lib/documents/taxonomy"',
@@ -235,7 +237,7 @@ const loadSrc = readFileSync("src/lib/wiki/load.ts", "utf8");
 check(
   "get_topic 派生与 Wiki 首页同源，且入口/来源都排除草稿",
   loadSrc.includes("buildTopicIndex") &&
-    loadSrc.includes('docKind: "synthesis", inbox: false') &&
+    loadSrc.includes('docKind: TOPIC_DOC_KIND, inbox: false') &&
     loadSrc.includes("if (row.inbox) continue;"),
 );
 

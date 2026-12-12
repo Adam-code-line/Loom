@@ -12,6 +12,15 @@ import type { Prisma } from "@prisma/client";
  * 「简报」标签判断——那正是之前《今日上下文》被反复算成待并入文档的根因。
  */
 
+/**
+ * 主题页的类型值（唯一来源）。
+ *
+ * 「主题页」是跨 wiki / agent / 页面 / MCP 的业务概念，取值只能在 taxonomy 定义：
+ * 调用点一律用 `docKind: TOPIC_DOC_KIND` 或 `isTopicDoc(doc)`，禁止再写字面量
+ * （否则将来主题拆成两类或改名时，`tsc` 不会报错，只会静默漏判）。
+ */
+export const TOPIC_DOC_KIND = "synthesis";
+
 /** docKind 合法取值（"" = 未分类，DB 默认值）。 */
 export const DOC_KINDS = [
   "note",
@@ -20,7 +29,7 @@ export const DOC_KINDS = [
   "reference",
   "session",
   "index",
-  "synthesis",
+  TOPIC_DOC_KIND,
   "brief",
 ] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
@@ -29,13 +38,13 @@ export type DocKind = (typeof DOC_KINDS)[number];
 export const AUTO_DOC_KINDS = ["note", "plan", "analysis", "reference", "session"] as const;
 
 /** 编译知识：索引页与主题页。站内注入与 MCP 出口共用这一份。 */
-export const COMPILED_DOC_KINDS = ["index", "synthesis"] as const;
+export const COMPILED_DOC_KINDS = ["index", TOPIC_DOC_KIND] as const;
 
 /**
  * 派生内容：索引页 / 主题页 / 每日简报本身都是生成物。
  * 不能作为主题页来源，也不该进编译素材。
  */
-export const DERIVED_DOC_KINDS = ["index", "synthesis", "brief"] as const;
+export const DERIVED_DOC_KINDS = ["index", TOPIC_DOC_KIND, "brief"] as const;
 
 /** 简报的约定标签：历史简报的 docKind 可能被改写，但标签仍在。 */
 export const BRIEF_TAG = "简报";
@@ -64,6 +73,11 @@ export function docTagList(tags: DocTags): string[] {
 
 export function isCompiledDocKind(kind: string | null | undefined): boolean {
   return (COMPILED_DOC_KINDS as readonly string[]).includes(kind ?? "");
+}
+
+/** 是不是主题页（与 `docKind: TOPIC_DOC_KIND` 同一口径的内存形态）。 */
+export function isTopicDoc(doc: { docKind: string | null | undefined }): boolean {
+  return doc.docKind === TOPIC_DOC_KIND;
 }
 
 export function isDerivedDocKind(kind: string | null | undefined): boolean {

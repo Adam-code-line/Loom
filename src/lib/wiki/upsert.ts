@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { docWriteData, parseStringArray } from "@/lib/db-mappers";
+import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { appendSection } from "@/lib/documents/compose";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
@@ -215,7 +216,7 @@ export async function wikiUpsert(
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
 
     const rows = await tx.document.findMany({
-      where: { ownerId: ctx.ownerId, docKind: "synthesis" },
+      where: { ownerId: ctx.ownerId, docKind: TOPIC_DOC_KIND },
       orderBy: { updatedAt: "desc" },
       select: { id: true, title: true, inbox: true, sourceDocIds: true },
     });
@@ -330,7 +331,7 @@ export async function wikiUpsert(
       sourceDocIds,
     });
     const created = await tx.document.create({
-      data: { ...docWriteData(doc), ownerId: ctx.ownerId, docKind: "synthesis" },
+      data: { ...docWriteData(doc), ownerId: ctx.ownerId, docKind: TOPIC_DOC_KIND },
       select: { id: true },
     });
     const conflicts = filterDuplicateParagraphs("", doc.content).conflicts.length;

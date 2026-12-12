@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
-import { COMPILED_DOC_KINDS } from "@/lib/documents/taxonomy";
+import { COMPILED_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { searchDocumentIds } from "@/lib/documents/search";
 
 import { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
@@ -76,7 +76,7 @@ export async function buildContextPack(
   const navThreshold = wikiNavThreshold();
   if (navThreshold > 0) {
     const topicCount = await prisma.document.count({
-      where: { inbox: false, docKind: "synthesis", ...docVisibleWhere(vis) },
+      where: { inbox: false, docKind: TOPIC_DOC_KIND, ...docVisibleWhere(vis) },
     });
     if (topicCount > navThreshold) {
       const indexSearch = await searchDocumentIds(

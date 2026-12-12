@@ -24,6 +24,7 @@ import { getInFlightWikiCompileTags } from "@/lib/agent/queue";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
 import { loadBacklinks } from "@/lib/documents/backlinks";
+import { isTopicDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import {
   loadFolderReaderNav,
   loadReaderTree,
@@ -129,7 +130,7 @@ export default async function DocPage({
   // 主题页「待并入文档」：仅 owner 可并入（编译任务按发起人取自己的文档簇，
   // 非 owner 派发拿不到簇）。自动化档位「关闭」时 loadTopicPendingMerge 返回空，
   // 区块自动收起——与首页 showPendingMerge 同口径。
-  const showPendingMerge = row.docKind === "synthesis" && !row.inbox && isOwner;
+  const showPendingMerge = isTopicDoc(row) && !row.inbox && isOwner;
   const [pendingMergeDocs, inFlightCompileTags] = showPendingMerge
     ? await Promise.all([
         loadTopicPendingMerge(row.ownerId, id),
@@ -143,7 +144,7 @@ export default async function DocPage({
   // 元信息带的内容（标题下方一次给全）：类型、来源、标签与所属主题。
   const kindLabel = doc.inbox
     ? "草稿"
-    : row.docKind === "synthesis"
+    : isTopicDoc(row)
       ? "主题页"
       : row.docKind === "index"
         ? "索引页"
@@ -280,7 +281,7 @@ export default async function DocPage({
       ) : null}
 
       {/* 主题页来源区（P2）：浓缩结论下钻到依据。 */}
-      {!doc.inbox && row.docKind === "synthesis" ? (
+      {!doc.inbox && isTopicDoc(row) ? (
         <TopicSources docId={doc.id} sourceDocIds={row.sourceDocIds} viewer={vis} />
       ) : null}
 

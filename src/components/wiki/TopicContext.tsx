@@ -3,6 +3,7 @@ import { FileText, Layers } from "lucide-react";
 
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, type Visibility } from "@/lib/documents/access";
+import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { formatRelativeTime } from "@/lib/format";
 import { parseStringList } from "@/lib/wiki/topics";
 
@@ -92,7 +93,7 @@ export async function DocTopics({
       AND: [
         docVisibleWhere(viewer),
         {
-          docKind: "synthesis",
+          docKind: TOPIC_DOC_KIND,
           inbox: false,
           // sourceDocIds 是 JSON 字符串数组，带引号匹配避免 id 前缀误命中。
           sourceDocIds: { contains: `"${docId}"` },

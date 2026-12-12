@@ -2,6 +2,7 @@ import { contentHash } from "./content-hash";
 import { detectConflict } from "./conflict";
 import { splitParagraphs } from "./text-similarity";
 import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
+import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
 export { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD };
 
@@ -163,7 +164,7 @@ export const TOPIC_PAGE_SECTIONS = ["## 结论", "## 依据", "## 待确认", "#
  * 不改正文、不阻断保存。缺失项直接进体检报告，修复走 propose_edit。
  */
 export function topicPageSchemaReasons(input: LintDocInput): string[] {
-  if (input.docKind !== "synthesis") return [];
+  if (input.docKind !== TOPIC_DOC_KIND) return [];
   const missing = TOPIC_PAGE_SECTIONS.filter((heading) => !input.content.includes(heading));
   if (missing.length === 0) return [];
   return [`主题页缺少必备小节：${missing.join(" / ")}（约定见主题页写作规范）`];
@@ -181,7 +182,7 @@ export const EMPTY_TOPIC_MAX_SOURCES = 1;
 
 /** 空壳主题页：只查 synthesis（主题页/整理页），普通笔记不报。 */
 export function emptyTopicReasons(input: LintDocInput): string[] {
-  if (input.docKind !== "synthesis") return [];
+  if (input.docKind !== TOPIC_DOC_KIND) return [];
   if (input.sourceDocIds.length > EMPTY_TOPIC_MAX_SOURCES) return [];
   return [`主题页只有 ${input.sourceDocIds.length} 个来源文档（至少 2 篇才算有支撑）`];
 }
@@ -221,7 +222,7 @@ export interface TopicDuplicate {
  * 余弦只在标题命中后才算——200 篇主题页也在毫秒级。
  */
 export function findDuplicateTopics(inputs: readonly LintDocInput[]): TopicDuplicate[] {
-  const topics = inputs.filter((input) => input.docKind === "synthesis");
+  const topics = inputs.filter((input) => input.docKind === TOPIC_DOC_KIND);
   const out: TopicDuplicate[] = [];
   for (let i = 0; i < topics.length; i += 1) {
     for (let j = i + 1; j < topics.length; j += 1) {

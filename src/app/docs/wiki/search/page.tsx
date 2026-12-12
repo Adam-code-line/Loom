@@ -17,6 +17,7 @@ import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
 import { prisma } from "@/lib/db";
 import { searchDocumentIds } from "@/lib/documents/search";
+import { isTopicDoc } from "@/lib/documents/taxonomy";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { buildSearchSnippet } from "@/lib/search/snippet";
 import { sessionUser } from "@/lib/session";
@@ -108,7 +109,7 @@ export default async function WikiSearchPage({
   const docResults = found
     ? found.ids.flatMap((id) => {
         const row = rowById.get(id);
-        if (!row || row.docKind === "synthesis") return [];
+        if (!row || isTopicDoc(row)) return [];
         if (
           query.space !== "all" &&
           !spaceKeys.has(documentCategoryKey(row, bundle.folders))

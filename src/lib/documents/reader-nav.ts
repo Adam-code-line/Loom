@@ -10,7 +10,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { formalDocWhere, isFormalDoc } from "@/lib/documents/taxonomy";
+import { formalDocWhere, isFormalDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { loadExternalSourceDocs } from "@/lib/wiki/sources";
 import {
   buildTopicIndex,
@@ -139,7 +139,7 @@ export async function loadReaderTree(
 ): Promise<ReaderTree | null> {
   const [synthesisRows, folderRows, current] = await Promise.all([
     prisma.document.findMany({
-      where: { ownerId, docKind: "synthesis", inbox: false },
+      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
       orderBy: { updatedAt: "desc" },
       select: READER_TREE_SELECT,
     }),

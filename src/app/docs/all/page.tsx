@@ -23,7 +23,7 @@ import {
   loadSourceTitles,
   loadTagFacets,
 } from "@/lib/documents/list";
-import { DOC_KINDS } from "@/lib/documents/taxonomy";
+import { DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { sessionUser } from "@/lib/session";
 import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppShell } from "@/components/layout/AppShell";
@@ -55,7 +55,7 @@ const DRAFT_LIMIT = 20;
 /** 编译知识两类（智库实施方案 任务 0.1）：快捷筛选 chips 的取值与文案。 */
 const KIND_CHIPS: Array<[string, string]> = [
   ["index", "索引页"],
-  ["synthesis", "主题页"],
+  [TOPIC_DOC_KIND, "主题页"],
 ];
 
 export default async function DocsPage({
@@ -256,7 +256,7 @@ export default async function DocsPage({
           <DocsRail
             totalDocs={publishedTotal}
             draftCount={draftCount}
-            topicCount={kindCounts.get("synthesis") ?? 0}
+            topicCount={kindCounts.get(TOPIC_DOC_KIND) ?? 0}
             recentTopics={recentTopics.map((row) => ({
               id: row.id,
               title: row.title,
@@ -332,7 +332,7 @@ export default async function DocsPage({
             <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground xl:hidden print:hidden">
               <span className="text-foreground">{publishedTotal} 篇</span>
               <span aria-hidden>·</span>
-              <span>{kindCounts.get("synthesis") ?? 0} 个主题</span>
+              <span>{kindCounts.get(TOPIC_DOC_KIND) ?? 0} 个主题</span>
               {draftCount > 0 ? (
                 <>
                   <span aria-hidden>·</span>

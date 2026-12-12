@@ -12,6 +12,7 @@
  */
 
 import { cosineSimilarity } from "@/lib/context/embedding";
+import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
 export interface GraphNode {
   id: string;
@@ -87,7 +88,7 @@ export const GRAPH_EMBED_CAP = 200;
 /** 节点形态：编译知识两类按 docKind，草稿按 inbox，其余是普通文档。 */
 function nodeKind(doc: GraphDocInput): GraphNode["kind"] {
   if (doc.inbox) return "draft";
-  if (doc.docKind === "synthesis") return "synthesis";
+  if (doc.docKind === TOPIC_DOC_KIND) return "synthesis";
   if (doc.docKind === "index") return "index";
   return "doc";
 }

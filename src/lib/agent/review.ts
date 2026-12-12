@@ -3,6 +3,7 @@ import { scheduleSemantics } from "@/lib/context/semantics";
 import { prisma } from "@/lib/db";
 import { deriveDocumentBlocks, docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { notifyActivity } from "@/lib/documents/activity";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
@@ -154,9 +155,9 @@ export async function acceptProposal(
     scheduleSemantics(created.id, 0);
     await syncDocumentLinks(created.id, ownerId, doc.content);
     // 索引页跟着主题页走（P1-1）：签收一篇 synthesis 后重建目录。
-    if ((p.docKind ?? "") === "synthesis") await ensureIndexPage(ownerId);
+    if ((p.docKind ?? "") === TOPIC_DOC_KIND) await ensureIndexPage(ownerId);
     // L0 归属（B5）：只判定 + 记日志，不写来源；主题页本身不参与。
-    if ((p.docKind ?? "") !== "synthesis") notifyMembership(ownerId, created.id, "proposal");
+    if ((p.docKind ?? "") !== TOPIC_DOC_KIND) notifyMembership(ownerId, created.id, "proposal");
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed({ status: "accepted", docId: created.id });
   }
@@ -525,7 +526,7 @@ async function applyContentProposal(input: {
   scheduleSemantics(input.doc.id, 0);
   await syncDocumentLinks(input.doc.id, input.doc.ownerId, input.newContent);
   // 索引页跟着主题页走（P1-1）：主题页正文被签收改动后重建目录。
-  if (input.doc.docKind === "synthesis") await ensureIndexPage(input.doc.ownerId);
+  if (input.doc.docKind === TOPIC_DOC_KIND) await ensureIndexPage(input.doc.ownerId);
   // 活动流合流（方案 §M6.3）：改的是别人的共享文档 → 通知 owner（与 PATCH 同款）。
   if (input.doc.ownerId !== input.reviewerId) {
     await notifyActivity({
@@ -556,7 +557,7 @@ async function resolveNextSourceDocIds(input: {
   declared: readonly string[];
 }): Promise<string[] | null> {
   const existing = parseStringArray(input.doc.sourceDocIds);
-  const referenced = input.doc.docKind === "synthesis" ? extractDocIdRefs(input.newContent) : [];
+  const referenced = input.doc.docKind === TOPIC_DOC_KIND ? extractDocIdRefs(input.newContent) : [];
   const known = new Set(existing);
   const candidates = [...new Set([...input.declared, ...referenced])].filter(
     (id) => id !== input.doc.id && !known.has(id),

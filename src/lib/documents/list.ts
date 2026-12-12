@@ -5,7 +5,12 @@ import { toDocSummary } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { sharedWithMeWhere, type Visibility } from "@/lib/documents/access";
 import { searchDocumentIds } from "@/lib/documents/search";
-import { COMPILED_DOC_KINDS, docTagList, publishedDocWhere } from "@/lib/documents/taxonomy";
+import {
+  COMPILED_DOC_KINDS,
+  docTagList,
+  publishedDocWhere,
+  TOPIC_DOC_KIND,
+} from "@/lib/documents/taxonomy";
 import type { DocSummary } from "@/lib/documents/types";
 
 /**
@@ -232,7 +237,7 @@ export interface RecentTopicRow {
 /** 右栏「最近主题」：只取轻量行，不为此加载整套 TopicIndex。 */
 export async function loadRecentTopics(ownerId: string, take = 3): Promise<RecentTopicRow[]> {
   return prisma.document.findMany({
-    where: { ownerId, ...publishedDocWhere(), docKind: "synthesis" },
+    where: { ownerId, ...publishedDocWhere(), docKind: TOPIC_DOC_KIND },
     orderBy: { updatedAt: "desc" },
     take,
     select: { id: true, title: true, updatedAt: true },

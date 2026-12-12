@@ -5,7 +5,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
 import { buildSearchText } from "@/lib/search/tokenize";
-import { DOC_KINDS } from "@/lib/documents/taxonomy";
+import { DOC_KINDS, isTopicDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { SEMANTICS_DEBOUNCE_MS, scheduleSemantics } from "@/lib/context/semantics";
 import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
@@ -149,14 +149,14 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
   const nextTitle = typeof data.title === "string" ? data.title : current.title;
   const nextKind = typeof data.docKind === "string" ? data.docKind : current.docKind;
   if (
-    nextKind === "synthesis" &&
+    nextKind === TOPIC_DOC_KIND &&
     ((typeof body?.title === "string" && nextTitle !== current.title) ||
       (typeof body?.docKind === "string" && nextKind !== current.docKind))
   ) {
     const clash = await prisma.document.findFirst({
       where: {
         ownerId: current.ownerId,
-        docKind: "synthesis",
+        docKind: TOPIC_DOC_KIND,
         title: nextTitle,
         id: { not: id },
       },
@@ -201,7 +201,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
       typeof body?.content === "string" ||
       typeof body?.inbox === "boolean" ||
       typeof body?.docKind === "string";
-    if (touchesWiki && (row.docKind === "synthesis" || current.docKind === "synthesis")) {
+    if (touchesWiki && (isTopicDoc(row) || isTopicDoc(current))) {
       await ensureIndexPage(row.ownerId);
     }
     // L0 归属（B5）：转正 / 标签真的变了 → 判定一次（只记日志，不写来源）。
@@ -244,6 +244,6 @@ export const DELETE = route(async (req: Request, ctx: Ctx): Promise<Response> =>
   const result = await prisma.document.deleteMany({ where: { id, ownerId: user.id } });
   if (result.count === 0) return jsonError(`文档不存在：${id}`, 404);
   // 删掉主题页 → 索引目录同步移除该条（P1-1）。
-  if (current?.docKind === "synthesis") await ensureIndexPage(user.id);
+  if (current && isTopicDoc(current)) await ensureIndexPage(user.id);
   return Response.json({ ok: true });
 });

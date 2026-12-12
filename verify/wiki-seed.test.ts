@@ -10,11 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
-import {
-  WIKI_SEED_PROMPTS,
-  formatWikiStatus,
-} from "../src/lib/wiki/seed-prompts";
-import type { WikiStats } from "../src/lib/wiki/seed-prompts";
+import { WIKI_SEED_PROMPTS } from "../src/lib/wiki/seed-prompts";
 import { SEED_PAGES, findSeedPage } from "../src/lib/wiki/seed-pages";
 
 describe("预设指令模板（一键建库入口）", () => {
@@ -30,42 +26,6 @@ describe("预设指令模板（一键建库入口）", () => {
       expect(seed.title.trim()).not.toBe("");
       expect(seed.description.trim()).not.toBe("");
     }
-  });
-});
-
-describe("状态行文案", () => {
-  const stats = (partial: Partial<WikiStats>): WikiStats => ({
-    synthesisCount: 0,
-    indexCount: 0,
-    docCount: 0,
-    lastIngestAt: null,
-    ...partial,
-  });
-
-  it("空库返回 null（让位给模板卡，不显示尴尬的 0）", () => {
-    expect(formatWikiStatus(stats({}))).toBeNull();
-  });
-
-  it("有编译知识时优先展示主题页计数", () => {
-    const text = formatWikiStatus(
-      stats({ synthesisCount: 3, indexCount: 1, docCount: 10 }),
-    )!;
-    expect(text).toContain("4 篇主题页");
-    expect(text).toContain("6 篇文档");
-    expect(text).not.toContain("最近整理");
-  });
-
-  it("只有普通文档时不冒充主题页", () => {
-    const text = formatWikiStatus(stats({ docCount: 5 }))!;
-    expect(text).toContain("5 篇文档");
-    expect(text).not.toContain("主题页");
-  });
-
-  it("最近整理时间转相对天数", () => {
-    const yesterday = new Date(Date.now() - 86_400_000).toISOString();
-    expect(formatWikiStatus(stats({ docCount: 1, synthesisCount: 1, lastIngestAt: yesterday }))!).toContain(
-      "最近整理：昨天",
-    );
   });
 });
 

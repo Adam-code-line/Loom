@@ -28,7 +28,9 @@ import {
   isBriefDoc,
   isFormalDoc,
   isPublishedDoc,
+  isTopicDoc,
   publishedDocWhere,
+  TOPIC_DOC_KIND,
 } from "../src/lib/documents/taxonomy";
 
 type Row = {
@@ -176,6 +178,20 @@ describe("枚举关系", () => {
     expect(BRIEF_TAG).toBe("简报");
     expect(BRIEF_TITLE_PREFIX).toBe("今日上下文");
   });
+
+  it("主题页类型值是唯一来源，且被编译知识 / 派生内容包含", () => {
+    expect(TOPIC_DOC_KIND).toBe("synthesis");
+    expect(DOC_KINDS).toContain(TOPIC_DOC_KIND);
+    expect(COMPILED_DOC_KINDS).toContain(TOPIC_DOC_KIND);
+    expect(DERIVED_DOC_KINDS).toContain(TOPIC_DOC_KIND);
+  });
+
+  it("isTopicDoc 与 TOPIC_DOC_KIND 同口径：只认主题页，草稿主题也算主题页", () => {
+    expect(isTopicDoc({ docKind: TOPIC_DOC_KIND })).toBe(true);
+    expect(isTopicDoc({ docKind: "synthesis" })).toBe(true);
+    expect(isTopicDoc({ docKind: "note" })).toBe(false);
+    expect(isTopicDoc({ docKind: null })).toBe(false);
+  });
 });
 
 describe("架构守卫：分类口径只能有一份", () => {
@@ -188,6 +204,10 @@ describe("架构守卫：分类口径只能有一份", () => {
       pattern: /docKind:\s*\{\s*in:\s*\[[^\]]*"(?:index|synthesis|brief)"[^\]]*\]/,
     },
     { name: "手写 docKind === \"brief\"", pattern: /docKind\s*===?\s*"brief"/ },
+    {
+      name: "手写主题页类型字面量（改用 TOPIC_DOC_KIND / isTopicDoc）",
+      pattern: /docKind\s*[!=]==?\s*"synthesis"|docKind:\s*"synthesis"/,
+    },
     { name: "手写「今日上下文」标题前缀", pattern: /["'`]今日上下文["'`]/ },
   ];
 

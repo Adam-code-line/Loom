@@ -1,5 +1,5 @@
 /**
- * 智库可感知方案 阶段一的纯逻辑：预设指令模板 + 库状态文案。
+ * 智库可感知方案 阶段一的纯逻辑：预设指令模板。
  *
  * 模板卡的使命是把"产生"的门槛从"会和 AI 深聊"降到"点一下"：
  * 点击 = 把 prompt 发进对话（EmptyState 的 onPick 通路 / /c/new?q= 链接），
@@ -38,46 +38,3 @@ export const WIKI_SEED_PROMPTS: SeedPrompt[] = [
   },
 ];
 
-/** 库状态（/api/wiki/stats 的返回体形状，客户端组件与服务端共用）。 */
-export interface WikiStats {
-  /** 主题页（docKind=synthesis）数量。 */
-  synthesisCount: number;
-  /** 索引页（docKind=index）数量。 */
-  indexCount: number;
-  /** 全部文档数（含草稿）。 */
-  docCount: number;
-  /** 最近一次编译知识整理的时间（ISO；库空为 null）。 */
-  lastIngestAt: string | null;
-}
-
-/**
- * 状态行文案。库完全为空时返回 null——空库显示"0 篇"是尴尬而不是存在感，
- * 这个状态该让位给模板卡（调用方据此切换两态）。
- */
-export function formatWikiStatus(stats: WikiStats): string | null {
-  if (stats.docCount === 0) return null;
-  const wikiCount = stats.synthesisCount + stats.indexCount;
-  const parts: string[] = [];
-  if (wikiCount > 0) {
-    parts.push(`${wikiCount} 篇主题页`);
-  }
-  const plain = stats.docCount - wikiCount;
-  if (plain > 0) {
-    parts.push(`${plain} 篇文档`);
-  }
-  let text = `你的智库：${parts.join(" · ") || "刚起步"}`;
-  if (stats.lastIngestAt) {
-    text += ` · 最近整理：${relativeDay(stats.lastIngestAt)}`;
-  }
-  return text;
-}
-
-/** 相对天数的极简版：今天 / 昨天 / N 天前（只用于状态行，精确时间没必要）。 */
-function relativeDay(iso: string): string {
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "刚刚";
-  const days = Math.floor((Date.now() - then) / 86_400_000);
-  if (days <= 0) return "今天";
-  if (days === 1) return "昨天";
-  return `${days} 天前`;
-}

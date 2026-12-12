@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { parseStringArray } from "@/lib/db-mappers";
 
 /**
@@ -183,7 +184,7 @@ export async function loadAgentSignals(ownerId: string): Promise<SignalSnapshot>
       }),
       // 主题页过期：sourceDocIds 是 JSON 字符串列，SQL 里数不了元素，取候选集在 JS 里比。
       prisma.document.findMany({
-        where: { ownerId, docKind: "synthesis", inbox: false },
+        where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
         select: { sourceDocIds: true, updatedAt: true },
         take: 500,
       }),
@@ -268,7 +269,7 @@ async function loadHotTopicCount(
       select: { id: true, tags: true, aiTags: true },
     }),
     prisma.document.findMany({
-      where: { ownerId, docKind: "synthesis", inbox: false },
+      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
       select: { tags: true, aiTags: true },
       take: 500,
     }),

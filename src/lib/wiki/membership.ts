@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
-import { formalDocWhere, isDerivedDoc } from "@/lib/documents/taxonomy";
+import { formalDocWhere, isDerivedDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { documentTopicTags, normalizeTag } from "@/lib/wiki/topics";
 
 /**
@@ -145,7 +145,7 @@ export function tagsDiffer(storedJson: string, nextTags: readonly string[]): boo
 
 async function loadTopicRefs(ownerId: string): Promise<MembershipTopicRef[]> {
   const rows = await prisma.document.findMany({
-    where: { ownerId, docKind: "synthesis", inbox: false },
+    where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
     orderBy: { updatedAt: "desc" },
     select: {
       id: true,

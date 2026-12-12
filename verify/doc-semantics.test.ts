@@ -238,10 +238,8 @@ check(
 /* --------------------- 语义生成状态（statusForOutcome） --------------------- */
 
 check(
-  "结局 → 状态：成功 / 哈希未变 / 全人工接管都算完成（语义字段已在或 AI 不再参与）",
-  statusForOutcome("ok") === "ok" &&
-    statusForOutcome("hash_unchanged") === "ok" &&
-    statusForOutcome("all_manual") === "ok",
+  "结局 → 状态：成功 / 哈希未变都算完成（语义字段已在）",
+  statusForOutcome("ok") === "ok" && statusForOutcome("hash_unchanged") === "ok",
 );
 check(
   "结局 → 状态：无模型 / 输出解析失败 / 调用异常都是 failed（失败要可见，面板给重试入口）",
@@ -277,4 +275,19 @@ check(
       !src.includes("prisma.document.update") && src.includes("updateDocumentDerived"),
     );
   }
+}
+
+/* ---------------- 守卫：标签采用不再受 aiTagsManual 管辖 ---------------- */
+
+// P2 之后 AI 建议直接并入有效 tags（只增不删 + 拒绝名单），aiTags 只是快照。
+// 生成流程再读 aiTagsManual 就会把"人删过标签"与"人接管 AI 建议"两件事混回去。
+{
+  const { readFileSync } = require("node:fs");
+  const { join } = require("node:path");
+  const src = readFileSync(join(import.meta.dirname, "../src/lib/context/semantics.ts"), "utf8");
+  check(
+    "语义生成不受 aiTagsManual 管辖（标签走自动采用 + 拒绝名单）",
+    !src.includes("aiTagsManual") && src.includes("mergeAdoptedTags"),
+    "旧的 aiTagsManual 只保留历史语义，不能再当标签采用的门闸",
+  );
 }

@@ -1,25 +1,28 @@
 /**
  * 文档语义字段的生成（docs/03-文档系统与协作/上下文系统设计.md §3.2，P0）。
  *
- * 职责：给 Document 生成 `summary` / `aiTags` / `docKind` 三个 AI 建议字段。
+ * 职责：给 Document 生成 `summary` / `tags`（自动采用）/ `docKind`。
  * 设计要点（全部有回归守着，见 verify/doc-semantics.test.ts）：
  *
  *   - **哈希判据**：记下生成时的 content 哈希（`semanticsHash`），没变不重生成——
  *     一次长编辑会触发几十次 PATCH，不能每次都烧一次 LLM 调用；
- *   - **人工优先**：任何字段被人工改过（`*Manual` = true）就永久停止自动覆盖；
+ *   - **人工优先**：摘要 / 类型被人工改过（`*Manual` = true）就永久停止自动覆盖；
+ *     标签不同——AI 标签直接并入有效 `tags`，人删过的进拒绝名单
+ *     （docs/03-文档系统与协作/文档标签自动采用与主题编译联动方案.md §3）；
  *   - **过期丢弃**：生成完成时重读哈希与 manual 标记，内容已变 / 字段已被手改
  *     的部分直接丢弃——永远只让最新版本落库（§3.3 的并发覆盖问题）；
  *   - **静默**：失败打 `context.summary` 事件、不抛错——摘要空着不比报错更糟；
- *   - **searchText 一起算**：summary 是派生数据，落库时重算检索列（写入点规矩）。
+ *   - **searchText 一起算**：标签与摘要都是派生数据，落库时重算检索列（写入点规矩）。
  *
  * 模型选择：`CONTEXT_SEMANTICS_MODEL`（"providerId/modelId"）显式指定；
  * 没配就取第一个可用的 provider 的第一个模型。都没有 → 静默跳过。
  */
 import { z } from "zod";
 
-import { parseStringArray } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { updateDocumentDerived } from "@/lib/documents/derived-write";
+import { mergeAdoptedTags, parseTags } from "@/lib/documents/tags";
+import { applyAdoptedTags } from "@/lib/documents/tags-write";
 import { getProvider, listProviders } from "@/lib/extensions";
 import { ensureExtensions } from "@/lib/extensions/loader";
 import { logEvent } from "@/lib/observability";
@@ -27,6 +30,7 @@ import { buildSearchText } from "@/lib/search/tokenize";
 import type { SemanticsStatus } from "@/lib/documents/types";
 import type { ChatMessage, ChatOptions } from "@/lib/extensions/types";
 import { stripInlineImages } from "@/lib/documents/images";
+import { notifyMembership } from "@/lib/agent/compile-signal";
 import { ingestDocument } from "./ingest";
 import { contentHash } from "@/lib/wiki/content-hash";
 
@@ -74,7 +78,6 @@ export type SemanticsResult = z.infer<typeof SemanticsSchema>;
 export type SemanticsOutcome =
   | "ok"
   | "hash_unchanged"
-  | "all_manual"
   | "inbox"
   | "no_model"
   | "invalid_output"
@@ -86,7 +89,6 @@ export function statusForOutcome(outcome: SemanticsOutcome): SemanticsStatus {
   switch (outcome) {
     case "ok":
     case "hash_unchanged": // 语义字段已在（哈希判据），视为完成而不是失败
-    case "all_manual": // 字段已全部人工接管，AI 不再参与，也视为完成
       return "ok";
     case "inbox": // 草稿不适用：清掉排程时乐观写的 queued
       return "";
@@ -244,11 +246,6 @@ async function runSemanticsOutcome(docId: string): Promise<SemanticsOutcome> {
     logEvent("context.summary", { outcome: "skipped", reason: "hash_unchanged" });
     return "hash_unchanged";
   }
-  // 全部字段都被人工接管了：没有可写的，直接跳过。
-  if (row.summaryManual && row.aiTagsManual && row.docKindManual) {
-    logEvent("context.summary", { outcome: "skipped", reason: "all_manual" });
-    return "all_manual";
-  }
 
   const model = await resolveSemanticsModel();
   if (!model) {
@@ -288,64 +285,87 @@ async function runSemanticsOutcome(docId: string): Promise<SemanticsOutcome> {
     return "stale";
   }
 
-  const data: Record<string, unknown> = { semanticsHash: hash, semanticsStatus: "ok" };
-  if (!fresh.summaryManual) data.summary = parsed.summary;
-  if (!fresh.aiTagsManual) data.aiTags = JSON.stringify(parsed.tags);
+  const data: Record<string, string> = { semanticsHash: hash, semanticsStatus: "ok" };
+  const nextSummary = fresh.summaryManual ? fresh.summary : parsed.summary;
+  if (!fresh.summaryManual) data.summary = nextSummary;
+  // 标签自动采用（P2）：只增不删 + 跳过拒绝名单。写通道是 raw UPDATE
+  // （`applyAdoptedTags`），不动 `updatedAt`——否则编辑器乐观锁 409；
+  // 检索列在同一条 UPDATE 里按合并后的标签重算，这里不再重复写。
+  const addedTags = await adoptSuggestedTags(docId, parsed.tags, nextSummary, fresh);
   if (shouldAdoptAiDocKind(fresh.docKind, fresh.docKindManual)) {
     data.docKind = parsed.docKind;
   }
 
-  await prismaUpdate(docId, data, {
-    title: fresh.title,
-    content: fresh.content,
-    summary: typeof data.summary === "string" ? (data.summary as string) : fresh.summary,
-    tags: parseTags(fresh.tags),
-  });
+  await updateDocumentDerived(docId, data);
+
+  // 标签真的变了 → 重跑一次归属判定（唯一命中自动补来源 / 并列进编译队列）。
+  if (addedTags.length > 0) notifyMembership(fresh.ownerId, docId, "tags");
   logEvent("context.summary", { outcome: "ok", provider: model.providerId, model: model.model });
   return "ok";
 }
 
 /* ------- prisma / searchText 的薄封装：让上面的纯逻辑可被 verify 复用 ------- */
 
-function parseTags(raw: string): string[] {
-  return parseStringArray(raw);
-}
-
 function prismaRow(docId: string) {
   return prisma.document.findUnique({
     where: { id: docId },
     select: {
       id: true,
+      ownerId: true,
       title: true,
       content: true,
       inbox: true,
       tags: true,
-      summary: true,
       aiTags: true,
+      tagRejected: true,
+      summary: true,
       docKind: true,
       semanticsHash: true,
       summaryManual: true,
-      aiTagsManual: true,
       docKindManual: true,
     },
   });
 }
 
-/** 落库 + 重算 searchText（summary 进检索列——派生数据写入点一起算的规矩）。 */
-async function prismaUpdate(
+type SemanticsRow = NonNullable<Awaited<ReturnType<typeof prismaRow>>>;
+
+/**
+ * 把 AI 建议并进有效标签并落库（含 `aiTags` 快照与检索列）。
+ *
+ * 返回本次**真正新增**的标签；CAS 连续落空（用户同时改了标签）时返回空数组，
+ * 下次内容变更会重新并——不覆盖用户刚做的改动比"一定采用"更重要。
+ */
+async function adoptSuggestedTags(
   docId: string,
-  data: Record<string, unknown>,
-  parts: { title: string; content: string; summary: string; tags: string[] },
-): Promise<void> {
-  await updateDocumentDerived(docId, {
-    ...data,
-    searchText: buildSearchText({
-      title: parts.title,
-      content: parts.content,
-      summary: parts.summary,
-      tags: parts.tags,
-    }),
-  } as Record<string, string>);
+  suggested: readonly string[],
+  summary: string,
+  firstRow: SemanticsRow,
+): Promise<string[]> {
+  let row = firstRow;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { tags, added } = mergeAdoptedTags(
+      parseTags(row.tags),
+      suggested,
+      parseTags(row.tagRejected),
+    );
+    const ok = await applyAdoptedTags({
+      docId,
+      tags,
+      aiTags: suggested,
+      searchText: buildSearchText({
+        title: row.title,
+        content: row.content,
+        summary,
+        tags,
+      }),
+      expectedTags: row.tags,
+    });
+    if (ok) return added;
+    const next = await prismaRow(docId);
+    if (!next) return [];
+    row = next;
+  }
+  return [];
 }
 
 /* --------------------------- 防抖调度 --------------------------- */

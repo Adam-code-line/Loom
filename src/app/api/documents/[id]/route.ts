@@ -3,7 +3,7 @@ import { notifyActivity } from "@/lib/documents/activity";
 import { jsonError, readJson, route } from "@/lib/api";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
-import { deriveDocumentBlocks, parseStringArray, toDoc } from "@/lib/db-mappers";
+import { deriveDocumentBlocks, toDoc } from "@/lib/db-mappers";
 import { buildSearchText } from "@/lib/search/tokenize";
 import { DOC_KINDS, isTopicDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { SEMANTICS_DEBOUNCE_MS, scheduleSemantics } from "@/lib/context/semantics";
@@ -11,7 +11,7 @@ import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
 import { notifyMembership } from "@/lib/agent/compile-signal";
-import { tagsDiffer } from "@/lib/wiki/membership";
+import { parseTags, reconcileManualTagEdit, sameTagSet } from "@/lib/documents/tags";
 
 /**
  * /api/documents/[id]
@@ -59,7 +59,6 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     folderId: string | null;
     /** 人工接管语义字段（docs/03-文档系统与协作/上下文系统设计.md §3.2）：改了就停止自动覆盖。 */
     summary: string;
-    aiTags: string[];
     docKind: string;
     baseUpdatedAt: number;
   }> | null;
@@ -84,17 +83,12 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
   const requestedTags = Array.isArray(body?.tags)
     ? body.tags.filter((tag): tag is string => typeof tag === "string")
     : null;
-  if (requestedTags) data.tags = JSON.stringify(requestedTags);
   if (body && "folderId" in body) data.folderId = body.folderId ?? null;
 
   // 人工语义字段：值入库 + 永久停止自动覆盖（manual 标记）。
   if (typeof body?.summary === "string") {
     data.summary = body.summary.trim().slice(0, 500);
     data.summaryManual = true;
-  }
-  if (Array.isArray(body?.aiTags)) {
-    data.aiTags = JSON.stringify(body.aiTags.filter((tag) => typeof tag === "string"));
-    data.aiTagsManual = true;
   }
   if (typeof body?.docKind === "string") {
     // ""（未分类）合法；其余必须是枚举值，防客户端塞任意字符串。
@@ -106,7 +100,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
 
   if (Object.keys(data).length === 0) {
     return jsonError(
-      "没有可更新的字段（title / content / pinned / inbox / tags / folderId / summary / aiTags / docKind）",
+      "没有可更新的字段（title / content / pinned / inbox / tags / folderId / summary / docKind）",
     );
   }
 
@@ -139,6 +133,25 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
         { status: 409 },
       );
     }
+  }
+
+  /**
+   * 标签（P2）：客户端交的是**整份** tags，服务端负责归一 / 去重 / 封顶，
+   * 并维护拒绝名单——人删掉的 AI 标签记进 `tagRejected`，下一轮语义生成
+   * 就不会把它再加回来。必须放在读过 current 之后：判断"删掉的是不是 AI 建议"
+   * 要看 `aiTags` 快照。
+   */
+  let nextTags: string[] | null = null;
+  if (requestedTags) {
+    const { tags, rejected } = reconcileManualTagEdit({
+      current: parseTags(current.tags),
+      next: requestedTags,
+      aiTags: parseTags(current.aiTags),
+      rejected: parseTags(current.tagRejected),
+    });
+    nextTags = tags;
+    data.tags = JSON.stringify(tags);
+    data.tagRejected = JSON.stringify(rejected);
   }
 
   /**
@@ -178,9 +191,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
       title: typeof data.title === "string" ? data.title : current.title,
       content: typeof data.content === "string" ? data.content : current.content,
       summary: typeof data.summary === "string" ? data.summary : current.summary,
-      tags: Array.isArray(body?.tags)
-        ? body.tags.filter((tag): tag is string => typeof tag === "string")
-        : parseStringArray(current.tags),
+      tags: nextTags ?? parseTags(current.tags),
     });
   }
 
@@ -206,7 +217,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     }
     // L0 归属（B5）：转正 / 标签真的变了 → 判定一次（只记日志，不写来源）。
     const becamePublished = row.inbox === false && current.inbox === true;
-    const tagsChanged = requestedTags !== null && tagsDiffer(current.tags, requestedTags);
+    const tagsChanged = nextTags !== null && !sameTagSet(parseTags(current.tags), nextTags);
     if (row.inbox === false && (becamePublished || tagsChanged)) {
       notifyMembership(row.ownerId, row.id, becamePublished ? "published" : "tags");
     }

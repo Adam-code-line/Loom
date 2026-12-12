@@ -6,6 +6,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { notifyActivity } from "@/lib/documents/activity";
 import { createDoc } from "@/lib/documents/types";
+import { parseTags, reconcileManualTagEdit } from "@/lib/documents/tags";
 import { logEvent } from "@/lib/observability";
 import { autoMergeOwner } from "@/lib/wiki/auto-merge";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
@@ -174,7 +175,14 @@ export async function acceptProposal(
       await markStale(proposal.id, proposal.kind);
       return reviewed({ status: "stale" });
     }
-    const merged = mergeTags(parseStringArray(doc.tags), p.add, p.remove);
+    // 签收提案 = 人对标签的一次编辑：归一 + 维护拒绝名单（删掉的 AI 标签不再自动加回）。
+    const currentTags = parseTags(doc.tags);
+    const { tags, rejected } = reconcileManualTagEdit({
+      current: currentTags,
+      next: mergeTags(currentTags, p.add, p.remove),
+      aiTags: parseTags(doc.aiTags),
+      rejected: parseTags(doc.tagRejected),
+    });
     await prisma.$transaction(async (tx) => {
       const claimed = await tx.agentProposal.updateMany({
         where: { id: proposal.id, status: "pending" },
@@ -184,13 +192,15 @@ export async function acceptProposal(
       await tx.document.update({
         where: { id: doc.id },
         data: {
-          tags: JSON.stringify(merged),
+          tags: JSON.stringify(tags),
+          // 拒绝名单与 tags 一起落库：删掉的 AI 标签不再被下一轮生成加回来。
+          tagRejected: JSON.stringify(rejected),
           // 标签进检索列：只改 tags 不重算 searchText 会出现"加了标签却搜不到"。
           searchText: buildSearchText({
             title: doc.title,
             content: doc.content,
             summary: doc.summary,
-            tags: merged,
+            tags,
           }),
         },
       });
@@ -445,6 +455,9 @@ async function loadEditableDoc(ownerId: string, docId: string | null) {
       content: true,
       summary: true,
       tags: true,
+      // 标签签收要判断"删掉的标签是不是 AI 建议过"（拒绝名单），并写回 tagRejected。
+      aiTags: true,
+      tagRejected: true,
       docKind: true,
       // 来源声明：edit_doc 签收时与新增来源求并集（主题页编译一致性 P0-1）。
       sourceDocIds: true,

@@ -16,8 +16,12 @@ import type { DocSemantics } from "@/lib/documents/types";
 /**
  * 文档语义面板（docs/03-文档系统与协作/上下文系统设计.md §3.2，P0）。
  *
- * 展示 AI 生成的 summary / aiTags / docKind，三者都可人工改（改了就停止自动覆盖），
+ * 展示 AI 生成的 summary / docKind，两者可人工改（改了就停止自动覆盖），
  * 还有"重新生成"按钮（清 semanticsHash → 后台立即重跑）。
+ *
+ * 标签**不在这里确认**：AI 标签由语义生成直接并入有效 `tags`
+ * （docs/03-文档系统与协作/文档标签自动采用与主题编译联动方案.md），
+ * 人只在标题下方的 TagEditor 里加 / 删；删掉的 AI 标签进拒绝名单。
  *
  * 生成状态来自落库的 semantics.status（queued / running / ok / failed）：
  * 正式化、编辑、重生成都会经服务端排程，面板对"生成中"自动轮询——
@@ -44,16 +48,14 @@ const KIND_OPTIONS = ["", "note", "plan", "analysis", "reference", "session", "i
 export function DocSemanticsPanel({
   id,
   semantics,
-  tags,
   inbox,
   canEdit = true,
 }: {
   id: string;
   semantics: DocSemantics;
-  tags: string[];
   inbox: boolean;
   /**
-   * 可编辑（团队协作 P0 收敛）：改类型/摘要/采纳标签/重生成全是 PATCH 写动作
+   * 可编辑（团队协作 P0 收敛）：改类型 / 摘要 / 重生成全是 PATCH 写动作
    * （edit 档才放行）。view/comment 接收者面板退化为纯展示。
    */
   canEdit?: boolean;
@@ -132,13 +134,6 @@ export function DocSemanticsPanel({
     if (ok) router.refresh();
   }
 
-  /** 单个 / 全部采纳：合并进人工 tags（小写 + 去重，与 TagEditor 同一规则）。 */
-  async function acceptTags(accept: string[]) {
-    const merged = [...new Set([...tags.map((t) => t.toLowerCase()), ...accept.map((t) => t.toLowerCase())])];
-    const ok = await patch({ tags: merged });
-    if (ok) router.refresh();
-  }
-
   /** 手动重生成（触发点④）：清哈希 → 后台立即跑。UI 交给上面的状态轮询。 */
   async function regenerate() {
     if (regenerating) return;
@@ -151,10 +146,6 @@ export function DocSemanticsPanel({
       setRegenerating(false);
     }
   }
-
-  const pendingTags = semantics.aiTags.filter(
-    (tag) => !tags.map((t) => t.toLowerCase()).includes(tag.toLowerCase()),
-  );
 
   return (
     <section
@@ -188,7 +179,7 @@ export function DocSemanticsPanel({
           ) : (
             <span>{KIND_LABELS[semantics.docKind] ?? (semantics.docKind || "未分类")}</span>
           )}
-          {semantics.summaryManual || semantics.aiTagsManual || semantics.docKindManual ? (
+          {semantics.summaryManual || semantics.docKindManual ? (
             <span className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs">
               含人工修改（不再自动覆盖）
             </span>
@@ -308,51 +299,6 @@ export function DocSemanticsPanel({
         )}
       </div>
 
-      {/* AI 建议标签 */}
-      {semantics.aiTags.length > 0 ? (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          <span className="text-2xs text-muted-foreground">建议标签：</span>
-          {semantics.aiTags.map((tag) => {
-            const accepted = !pendingTags.includes(tag);
-            // 只读视角：徽章退化为静态展示（采纳是 PATCH 写动作）。
-            if (!canEdit) {
-              return (
-                <span
-                  key={tag}
-                  className="rounded-full border border-foreground/12 bg-muted/60 px-2 py-0.5 text-2xs text-muted-foreground"
-                >
-                  {tag}
-                </span>
-              );
-            }
-            return (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => void acceptTags([tag])}
-                disabled={accepted}
-                title={accepted ? "已在人工标签里" : "点一下采纳为正式标签"}
-                className={`rounded-full border px-2 py-0.5 text-2xs transition ${
-                  accepted
-                    ? "border-foreground/12 bg-muted/60 text-muted-foreground"
-                    : "border-brand/40 bg-brand/10 text-foreground hover:border-brand/70"
-                } disabled:cursor-default`}
-              >
-                {tag}
-              </button>
-            );
-          })}
-          {canEdit && pendingTags.length > 1 ? (
-            <button
-              type="button"
-              onClick={() => void acceptTags(pendingTags)}
-              className="rounded-full border border-foreground/12 bg-card px-2 py-0.5 text-2xs text-foreground shadow-panel transition hover:border-foreground/25"
-            >
-              全部采纳
-            </button>
-          ) : null}
-        </div>
-      ) : null}
     </section>
   );
 }

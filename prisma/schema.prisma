@@ -65,6 +65,8 @@ model User {
   documentReadStates DocumentReadState[]
   /// MCP 个人访问令牌（docs/外部使用与集成优化方案.md §3.3.2）。
   mcpTokens McpToken[]
+  /// Wiki 主导航树（docs/04-知识区与Wiki/Wiki统一索引树方案.md §6.1）。
+  wikiIndexNodes WikiIndexNode[]
 }
 
 model Session {
@@ -375,6 +377,8 @@ model Document {
   linksIn     DocumentLink[] @relation("linkTarget")
   /// 正文里引用的上传附件（D3）：删除文档时只断开关联，文件本体由清理脚本处理。
   attachments DocumentAttachment[]
+  /// Wiki 主导航位置（索引 / 主题最多一条；普通文档不建节点）。
+  wikiIndexNode WikiIndexNode?
   ownerId     String
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -385,6 +389,38 @@ model Document {
   // (ownerId, docKind) 索引见 prisma/sql/doc-kind-index.sql（手写 SQL，幂等）。
   // synthesis 标题唯一（partial unique，仅 docKind='synthesis'）见
   // prisma/sql/wiki-synthesis-unique.sql——Prisma 不支持 partial unique，需手写。
+}
+
+/// Wiki 主导航树（docs/04-知识区与Wiki/Wiki统一索引树方案.md §6.1）。
+///
+/// 只存「索引 / 主题放在哪、顺序多少」，**不存来源文档成员关系**——
+/// `Document.sourceDocIds` 仍是「主题 → 来源文档」的唯一事实源。
+/// `documentId` 直接作主键：一个文档最多一个主导航位置（单父）。
+/// 父节点与子节点必须属于同一 owner（应用侧写路径校验）。
+/// `originKey` 只在首次回填时做幂等（folder:<id> / tag:<name>），
+/// 运行时不参与归属判断，避免 Folder / 标签变化自动移动 Wiki 导航。
+model WikiIndexNode {
+  documentId String   @id
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  ownerId    String
+  owner      User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  /// null = 根索引；主题的 null 在读模型中归入「未归入索引」。
+  parentId   String?
+  parent     WikiIndexNode?  @relation("WikiIndexTree", fields: [parentId], references: [documentId], onDelete: SetNull)
+  children   WikiIndexNode[] @relation("WikiIndexTree")
+
+  /// 同级显式顺序，只允许导航移动 / 排序写入，不触碰 Document.updatedAt。
+  position   Int     @default(0)
+  /// 仅首次回填幂等用；成功后日常读模型不得据此决定归属。
+  originKey  String?
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([ownerId, originKey])
+  @@index([ownerId, parentId, position])
 }
 
 /// 文档的公开分享快照：发布瞬间把 content 冻结一份。

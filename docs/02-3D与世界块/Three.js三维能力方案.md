@@ -148,7 +148,7 @@ Loom 已有的富渲染全是 2D（手写 SVG 图表、画布 ops、markdown）�
 
 ### 3.3 插入菜单：scene3d 进 `listBlocks()`
 
-文档写视图的插入菜单**只认围栏 kind**（AGENTS §5.4b 硬规矩 6：hero / features 那类页面积木混进来只会变裸 JSON）。scene3d 作为新围栏 kind 需要加进插入菜单：
+文档写视图的插入菜单**只认围栏 kind**（AGENTS §5.4：hero / features 那类页面积木混进来只会变裸 JSON）。scene3d 作为新围栏 kind 需要加进插入菜单：
 
 - 新块骨架取 BlockSpec 的 `example`（已有回归守着 example 必过 schema，插入即合法）；
 - `docs/03-文档系统与协作/文档写路径实施说明.md` 里"插入骨架必须解析成真块"的回归项要覆盖 scene3d。
@@ -167,7 +167,7 @@ per-object 嵌套编辑（改某个球体的位置/颜色）**不在 P0**：`zod
 
 ### 3.5 检索：让 3D 内容可搜到
 
-文档检索走 `searchText`（写入点随 content 一起重算，AGENTS §5.4c）。scene3d 的文本字段应参与：
+文档检索走 `searchText`（写入点随 content 一起重算，AGENTS §5.4）。scene3d 的文本字段应参与：
 
 - `caption`（场景说明）是天然检索文本；
 - 对象的 `name` / 标注（若协议含语义命名）让"双螺旋"能搜到那篇带双螺旋场景的文档。

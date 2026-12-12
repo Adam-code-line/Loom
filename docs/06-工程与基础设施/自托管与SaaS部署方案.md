@@ -39,7 +39,7 @@
 
 | 环节 | 现状 |
 | --- | --- |
-| 数据库 | 本机 PostgreSQL 18（Windows 服务 `postgresql-x64-18`，开机自启），Prisma 15 张表；连接串在 `.env` 的 `DATABASE_URL`（Prisma CLI 只读 `.env`，不放 `.env.local`，见 AGENTS §8.5） |
+| 数据库 | 本机 PostgreSQL 18（Windows 服务 `postgresql-x64-18`，开机自启），Prisma 15 张表；连接串在 `.env` 的 `DATABASE_URL`（Prisma CLI 只读 `.env`，不放 `.env.local`，见 `docs/06-工程与基础设施/技术难点与踩坑记录.md` §11.5） |
 | 表结构 | `pnpm db:migrate`（交互）/ `prisma migrate deploy`（非交互，CI/部署用这条路） |
 | 应用 | Node ≥ 20；`pnpm install`（postinstall 自动 `prisma generate`）→ `pnpm build` → `pnpm start` |
 | 登录 | better-auth + 邮箱魔法链接。**开发环境**链接直接打在服务端日志（点开即登录）；`RESEND_API_KEY` 未配时生产环境启动即拦（`env.ts` assertEnv） |

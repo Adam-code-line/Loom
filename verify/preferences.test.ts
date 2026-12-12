@@ -77,6 +77,10 @@ check(
   "设置页返回走历史回退（无唯一父级，从任意页经用户菜单进入；外链直落回落兜底路由），阅读页面包屑固定回知识库",
   settingsSrc.includes("history: true") &&
     readFileSync("src/components/layout/BackButton.tsx", "utf8").includes("router.back()") &&
-    docPageSrc.includes('{ label: "知识库", href: "/docs/wiki" }') &&
+    // 面包屑拼接已抽到 documents/breadcrumb.ts（顺序置换修复），根固定为「知识库」。
+    readFileSync("src/lib/documents/breadcrumb.ts", "utf8").includes(
+      '{ label: "知识库", href: "/docs/wiki" }',
+    ) &&
+    docPageSrc.includes("buildDocBreadcrumb") &&
     !headerSrc.includes("router.back()"),
 );

@@ -8,19 +8,21 @@ import type { ReaderNav } from "@/lib/documents/reader-nav";
 import type {
   ReaderTopicRef,
   ReaderTree,
+  ReaderTreeIndexNode,
   ReaderTreeNeighbor,
-  ReaderTreeSpaceNode,
   ReaderTreeTopicNode,
 } from "@/lib/documents/reader-tree";
 import { cn } from "@/lib/utils";
 
 import { ReaderFlatNav } from "./ReaderFlatNav";
 
+const UNPLACED_KEY = "__unplaced_topics__";
+
 /**
- * 阅读左栏「知识树」：空间 → 主题 → 归属文档。
+ * 阅读左栏「知识树」：索引 → 子索引 / 主题 → 主题来源文档。
  *
- * 主题页、普通文档、索引页共用同一棵树，当前路径自动展开；
- * 取不到树（共享文档 / 库里还没有主题）时回退到同目录列表或空状态，
+ * 索引可以嵌套，主题只能是叶子；当前路径自动展开。
+ * 取不到树（共享文档 / 库里还没有索引与主题）时回退到同目录列表或空状态，
  * 不出现空白页。
  */
 export function ReaderKnowledgeTree({
@@ -34,7 +36,9 @@ export function ReaderKnowledgeTree({
   docId: string;
   onNavigate?: () => void;
 }) {
-  if (!tree || tree.spaces.length === 0) {
+  const hasTree =
+    tree && (tree.roots.length > 0 || tree.unplacedTopics.length > 0);
+  if (!hasTree) {
     if (nav.items.length > 0) {
       return <ReaderFlatNav nav={nav} docId={docId} onNavigate={onNavigate} />;
     }
@@ -54,12 +58,22 @@ function KnowledgeTreeBody({
   docId: string;
   onNavigate?: () => void;
 }) {
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(tree.currentPath));
+  const hasUnplacedCurrent = tree.unplacedTopics.some(
+    (topic) => topic.id === tree.currentTopicId,
+  );
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set([...tree.currentPath, ...(hasUnplacedCurrent ? [UNPLACED_KEY] : [])]),
+  );
   const rootRef = useRef<HTMLDivElement>(null);
 
   // 切换文档 / 树数据刷新：展开当前路径，并把当前节点滚进左栏可视区。
   useEffect(() => {
-    setExpanded(new Set(tree.currentPath));
+    const unplacedCurrent = tree.unplacedTopics.some(
+      (topic) => topic.id === tree.currentTopicId,
+    );
+    setExpanded(
+      new Set([...tree.currentPath, ...(unplacedCurrent ? [UNPLACED_KEY] : [])]),
+    );
     const frame = requestAnimationFrame(() => {
       rootRef.current
         ?.querySelector<HTMLElement>('[aria-current="page"]')
@@ -95,20 +109,54 @@ function KnowledgeTreeBody({
       {tree.alsoIn.length > 0 ? <AlsoIn topics={tree.alsoIn} onNavigate={onNavigate} /> : null}
 
       <nav aria-label="知识树" className="space-y-0.5">
-        {tree.spaces.map((space) => (
-          <SpaceRow
-            key={space.key}
-            space={space}
-            open={expanded.has(space.key)}
-            onToggle={() => toggle(space.key)}
+        {tree.roots.map((index) => (
+          <IndexRow
+            key={index.id}
+            node={index}
+            open={expanded.has(index.id)}
+            onToggle={() => toggle(index.id)}
+            onToggleNode={toggle}
             expanded={expanded}
-            onToggleTopic={toggle}
-            currentSpaceKey={tree.currentSpaceKey}
-            currentTopicId={tree.currentTopicId}
+            currentPath={tree.currentPath}
             docId={docId}
             onNavigate={onNavigate}
           />
         ))}
+
+        {tree.unplacedTopics.length > 0 ? (
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-0.5">
+              <ToggleButton
+                open={expanded.has(UNPLACED_KEY)}
+                label="未归入索引"
+                onClick={() => toggle(UNPLACED_KEY)}
+              />
+              <span className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-xs font-medium text-muted-foreground">
+                <FolderTree className="size-3.5 shrink-0 opacity-60" aria-hidden />
+                <span className="truncate">未归入索引</span>
+                <span className="ml-auto shrink-0 text-3xs tabular-nums opacity-60">
+                  {tree.unplacedTopics.length}
+                </span>
+              </span>
+            </div>
+            {expanded.has(UNPLACED_KEY) ? (
+              <div className="ml-[9px] space-y-0.5 border-l border-foreground/[0.08] pl-2">
+                {tree.unplacedTopics.map((topic) => (
+                  <TopicRow
+                    key={topic.id}
+                    topic={topic}
+                    open={expanded.has(topic.id)}
+                    onToggle={() => toggle(topic.id)}
+                    inPath={tree.currentPath.includes(topic.id)}
+                    isCurrent={topic.id === docId}
+                    docId={docId}
+                    onNavigate={onNavigate}
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </nav>
 
       {tree.unfiled && nav.items.length > 0 ? (
@@ -129,67 +177,89 @@ function KnowledgeTreeBody({
   );
 }
 
-function SpaceRow({
-  space,
+function IndexRow({
+  node,
   open,
   onToggle,
+  onToggleNode,
   expanded,
-  onToggleTopic,
-  currentSpaceKey,
-  currentTopicId,
+  currentPath,
   docId,
   onNavigate,
 }: {
-  space: ReaderTreeSpaceNode;
+  node: ReaderTreeIndexNode;
   open: boolean;
   onToggle: () => void;
+  onToggleNode: (key: string) => void;
   expanded: Set<string>;
-  onToggleTopic: (key: string) => void;
-  currentSpaceKey?: string;
-  currentTopicId?: string;
+  currentPath: string[];
   docId: string;
   onNavigate?: () => void;
 }) {
-  const inPath = space.key === currentSpaceKey;
+  const inPath = currentPath.includes(node.id);
+  const isCurrent = node.id === docId;
+  const hasChildren = node.children.length > 0;
+
   return (
     <div className="space-y-0.5">
       <div className="flex items-center gap-0.5">
-        <ToggleButton open={open} label={space.title} onClick={onToggle} />
+        {hasChildren ? (
+          <ToggleButton open={open} label={node.title} onClick={onToggle} />
+        ) : (
+          <span className="size-5 shrink-0" aria-hidden />
+        )}
         <Link
-          href={space.href}
+          href={`/docs/${node.id}`}
           onClick={onNavigate}
+          aria-current={isCurrent ? "page" : undefined}
           className={cn(
             "flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-xs font-medium transition",
-            inPath
-              ? "text-foreground"
-              : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
+            isCurrent
+              ? "bg-brand/10 text-foreground"
+              : inPath
+                ? "text-foreground"
+                : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
           )}
         >
           <FolderTree
             className={cn("size-3.5 shrink-0", inPath ? "text-brand" : "opacity-60")}
             aria-hidden
           />
-          <span className="truncate">{space.title}</span>
+          <span className="truncate">{node.title}</span>
           <span className="ml-auto shrink-0 text-3xs tabular-nums opacity-60">
-            {space.topicCount}
+            {node.topicCount}
           </span>
         </Link>
       </div>
 
-      {open ? (
+      {open && hasChildren ? (
         <div className="ml-[9px] space-y-0.5 border-l border-foreground/[0.08] pl-2">
-          {space.children.map((topic) => (
-            <TopicRow
-              key={topic.id}
-              topic={topic}
-              open={expanded.has(topic.id)}
-              onToggle={() => onToggleTopic(topic.id)}
-              inPath={topic.id === currentTopicId}
-              isCurrent={topic.id === docId}
-              docId={docId}
-              onNavigate={onNavigate}
-            />
-          ))}
+          {node.children.map((child) =>
+            child.kind === "index" ? (
+              <IndexRow
+                key={child.id}
+                node={child}
+                open={expanded.has(child.id)}
+                onToggle={() => onToggleNode(child.id)}
+                onToggleNode={onToggleNode}
+                expanded={expanded}
+                currentPath={currentPath}
+                docId={docId}
+                onNavigate={onNavigate}
+              />
+            ) : (
+              <TopicRow
+                key={child.id}
+                topic={child}
+                open={expanded.has(child.id)}
+                onToggle={() => onToggleNode(child.id)}
+                inPath={currentPath.includes(child.id)}
+                isCurrent={child.id === docId}
+                docId={docId}
+                onNavigate={onNavigate}
+              />
+            ),
+          )}
         </div>
       ) : null}
     </div>
@@ -393,7 +463,7 @@ function EmptyTree() {
     <div className="space-y-2 px-2 py-3 text-3xs leading-relaxed text-muted-foreground">
       <p>还没有可浏览的知识树。</p>
       <p className="text-muted-foreground/70">
-        共享文档不展示他人的知识树；自己的文档会在这里按「空间 → 主题 → 文档」展示。
+        共享文档不展示他人的知识树；自己的文档会在这里按「索引 → 主题 → 文档」展示。
       </p>
       <div className="flex flex-wrap gap-2 pt-1">
         <Link

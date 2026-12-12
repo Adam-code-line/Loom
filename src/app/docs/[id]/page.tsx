@@ -150,10 +150,10 @@ export default async function DocPage({
           }
         : null;
 
-  // 阅读镜头：所有文档（主题页 / 索引页 / 普通文档 / 草稿）共用一套知识树。
-  // - 主题页定位到「空间 → 主题」；
-  // - 普通文档反查引用它的主题，定位到「空间 → 主题 → 文档」；
-  // - 索引页展示整棵树；
+  // 阅读镜头：所有文档（主题页 / 索引页 / 普通文档 / 草稿）共用统一索引树。
+  // - 主题页定位到「索引 → … → 主题」；
+  // - 普通文档按树的来源展开位置定位到「索引 → … → 主题 → 文档」；
+  // - 索引页展示整棵树并高亮当前索引；
   // - 都不命中（或共享文档）回退到同目录列表，保证左栏永远有内容。
   const readerTree = isOwner ? await loadReaderTree(user.id, doc.id) : null;
 
@@ -173,15 +173,12 @@ export default async function DocPage({
     readerNav.backlinks = backlinks.map(({ id, title, updatedAt }) => ({ id, title, updatedAt }));
   }
 
-  // 面包屑跟着知识树走：普通文档也能看到「空间 → 主题 → 文档」，
+  // 面包屑跟着统一索引树走：索引可嵌套，逐级显示「索引 → 主题 → 文档」，
   // 不再只有主题页才显示空间。没有树时保持原来的「全部文档 / 草稿」。
-  const breadcrumbSpace =
-    readerTree?.currentSpaceKey && readerTree.currentSpaceName
-      ? {
-          label: readerTree.currentSpaceName,
-          href: `/docs/wiki/c/${encodeURIComponent(readerTree.currentSpaceKey)}`,
-        }
-      : undefined;
+  const breadcrumbIndexes = (readerTree?.currentIndexTrail ?? []).map((index) => ({
+    label: index.title,
+    href: `/docs/${index.id}`,
+  }));
   const breadcrumbTopic =
     readerTree?.currentTopicId &&
     readerTree.currentTopicTitle &&
@@ -190,9 +187,9 @@ export default async function DocPage({
       : undefined;
   const breadcrumbTrail = [
     { label: "知识库", href: "/docs/wiki" },
-    ...(breadcrumbSpace ? [breadcrumbSpace] : []),
+    ...breadcrumbIndexes,
     ...(breadcrumbTopic ? [breadcrumbTopic] : []),
-    ...(!breadcrumbSpace
+    ...(breadcrumbIndexes.length === 0
       ? [
           row.docKind === "index"
             ? { label: "完整索引", href: "/docs/wiki" }

@@ -1,31 +1,22 @@
 /**
- * 阅读左栏「知识树」派生（docs/知识区阅读导航统一方案）。
+ * 阅读左栏「知识树」投影（docs/04-知识区与Wiki/Wiki统一索引树方案.md §八）。
  *
- * 口径：
- *   - 最上层 = 空间/分类（复用 `TopicCard.categoryKey`，与 Wiki 首页同源）；
- *   - 中层 = 已发布主题页；
- *   - 下层 = 主题 `sourceDocIds` 指向的正式文档（只认强归属）。
+ * 唯一事实源是统一索引树 `WikiNavigationTree`：
+ *   - 索引 → 子索引 / 主题 → 主题来源文档；
+ *   - 主题来源仍由 `sourceDocIds` 展开，主展开位置按显式树先序决定；
+ *   - 当前路径、上一篇 / 下一篇与「也属于」全部来自同一棵树，
+ *     不再按标签交集 / 置顶 / 更新时间重新选主归属。
  *
- * 一篇文档被多个主题引用时，只在一个「主归属」主题下展开：
- * 与文档标签交集最多 → 置顶 → 主题更新时间 → id，保证结果稳定；
- * 其余主题放进该文档节点的 `alsoIn`，UI 显示「也属于」。
- *
- * 纯函数、无 IO：页面 RSC 负责取数，测试直接喂普通对象。
+ * 纯函数、无 IO：页面 RSC 取数后调用，测试直接喂树对象。
  */
 
-import {
-  documentTopicTags,
-  type TopicCard,
-  type TopicCategory,
-} from "@/lib/wiki/topics";
-
-export interface ReaderTreeDocInput {
-  id: string;
-  title: string;
-  tags: string | readonly string[];
-  aiTags: string | readonly string[];
-  updatedAt: number;
-}
+import { isIndexDoc, isTopicDoc } from "@/lib/documents/taxonomy";
+import type {
+  WikiDocLeafNode,
+  WikiIndexTreeNode,
+  WikiNavigationTree,
+  WikiTopicTreeNode,
+} from "@/lib/wiki/index-tree";
 
 export interface ReaderTopicRef {
   id: string;
@@ -54,257 +45,185 @@ export interface ReaderTreeTopicNode {
   elsewhereCount: number;
 }
 
-export interface ReaderTreeSpaceNode {
-  kind: "space";
-  key: string;
+export interface ReaderTreeIndexNode {
+  kind: "index";
+  id: string;
   title: string;
-  /** 分类门户 /docs/wiki/c/<key>。 */
-  href: string;
+  updatedAt: number;
+  /** 全部后代主题去重数，用于折叠态显示。 */
   topicCount: number;
-  children: ReaderTreeTopicNode[];
+  children: Array<ReaderTreeIndexNode | ReaderTreeTopicNode>;
 }
 
 export interface ReaderTreeNeighbor {
   id: string;
   title: string;
   updatedAt: number;
-  kind: "topic" | "doc";
+  kind: "index" | "topic" | "doc";
+}
+
+export interface ReaderTreeIndexCrumb {
+  id: string;
+  title: string;
 }
 
 export interface ReaderTree {
-  spaces: ReaderTreeSpaceNode[];
+  /** 根索引；索引可以嵌套，主题只能是叶子。 */
+  roots: ReaderTreeIndexNode[];
+  /** 没有有效父索引的正式主题（虚拟分组，不是文档）。 */
+  unplacedTopics: ReaderTreeTopicNode[];
   topicCount: number;
-  /** 根 → 当前节点的 key 链，供 UI 自动展开。 */
+  /** 根 → 当前节点的 id 链，供 UI 自动展开。 */
   currentPath: string[];
-  currentSpaceKey?: string;
-  currentSpaceName?: string;
+  /** 当前路径上的索引面包屑（不含当前文档自身）。 */
+  currentIndexTrail: ReaderTreeIndexCrumb[];
   currentTopicId?: string;
   currentTopicTitle?: string;
   /** 当前文档（普通文档）所属的其他主题。 */
   alsoIn: ReaderTopicRef[];
   /** 当前普通文档没有归入任何主题；索引页 / 主题页不会标记为未归档。 */
   unfiled: boolean;
-  /** 同一主题内的上一篇 / 下一篇（主题页则在同分类主题之间）。 */
+  /** 同一层级内的上一篇 / 下一篇。 */
   prev?: ReaderTreeNeighbor;
   next?: ReaderTreeNeighbor;
 }
 
-export interface BuildReaderTreeInput {
-  topics: TopicCard[];
-  categories: TopicCategory[];
-  /** 文档池：只应包含正式普通文档（不含主题页 / 索引页 / 草稿）。 */
-  docs: ReaderTreeDocInput[];
-  currentDocId: string;
-  /** 当前文档 docKind；用于区分索引页与普通文档的未归档语义。 */
-  currentDocKind?: string;
+export interface ReaderTreeCurrentDoc {
+  id: string;
+  docKind: string;
+  inbox: boolean;
 }
 
-function topicSort(a: TopicCard, b: TopicCard): number {
-  return (
-    Number(b.pinned) - Number(a.pinned) ||
-    b.updatedAt - a.updatedAt ||
-    a.title.localeCompare(b.title, "zh")
-  );
-}
-
-function docSort(a: ReaderTreeDocNode, b: ReaderTreeDocNode): number {
-  return b.updatedAt - a.updatedAt || a.title.localeCompare(b.title, "zh");
-}
-
-/** 与文档标签交集数：用于多主题时选主归属。 */
-function tagOverlap(topic: TopicCard, doc: ReaderTreeDocInput | undefined): number {
-  if (!doc) return 0;
-  const tags = new Set(documentTopicTags(doc));
-  let hits = 0;
-  for (const tag of topic.tags) if (tags.has(tag)) hits += 1;
-  return hits;
-}
-
-/** 多主题归属时选主主题；规则固定，保证每次渲染一致。 */
-export function pickPrimaryTopic(
-  candidates: TopicCard[],
-  doc?: ReaderTreeDocInput,
-): TopicCard | null {
-  if (candidates.length === 0) return null;
-  return [...candidates].sort(
-    (a, b) =>
-      tagOverlap(b, doc) - tagOverlap(a, doc) ||
-      Number(b.pinned) - Number(a.pinned) ||
-      b.updatedAt - a.updatedAt ||
-      a.id.localeCompare(b.id),
-  )[0];
-}
-
-function neighborOfDoc(node: ReaderTreeDocNode): ReaderTreeNeighbor {
-  return { id: node.id, title: node.title, updatedAt: node.updatedAt, kind: "doc" };
-}
-
-function neighborOfTopic(node: ReaderTreeTopicNode): ReaderTreeNeighbor {
-  return { id: node.id, title: node.title, updatedAt: node.updatedAt, kind: "topic" };
-}
-
-/** 在一组文档节点里取当前文档的上一篇 / 下一篇。 */
-function withDocNeighbors(
-  children: ReaderTreeDocNode[],
-  currentId: string,
-): Pick<ReaderTree, "prev" | "next"> {
-  const index = children.findIndex((item) => item.id === currentId);
-  if (index < 0) return {};
+function projectDoc(node: WikiDocLeafNode): ReaderTreeDocNode {
   return {
-    prev: index > 0 ? neighborOfDoc(children[index - 1]) : undefined,
-    next: index < children.length - 1 ? neighborOfDoc(children[index + 1]) : undefined,
+    kind: "doc",
+    id: node.id,
+    title: node.title,
+    updatedAt: node.updatedAt,
+    alsoIn: node.alsoIn,
+  };
+}
+
+function projectTopic(node: WikiTopicTreeNode): ReaderTreeTopicNode {
+  return {
+    kind: "topic",
+    id: node.id,
+    title: node.title,
+    updatedAt: node.updatedAt,
+    pinned: node.pinned,
+    sourceCount: node.sourceCount,
+    children: node.children.map(projectDoc),
+    elsewhereCount: node.elsewhereCount,
+  };
+}
+
+function projectIndex(node: WikiIndexTreeNode): ReaderTreeIndexNode {
+  return {
+    kind: "index",
+    id: node.id,
+    title: node.title,
+    updatedAt: node.updatedAt,
+    topicCount: node.recursiveTopicCount,
+    children: node.children.map((child) =>
+      child.kind === "index" ? projectIndex(child) : projectTopic(child),
+    ),
+  };
+}
+
+function neighborOf(
+  node: WikiIndexTreeNode | WikiTopicTreeNode | WikiDocLeafNode,
+): ReaderTreeNeighbor {
+  return {
+    id: node.id,
+    title: node.title,
+    updatedAt: node.updatedAt,
+    kind: node.kind,
   };
 }
 
 /**
- * 建树。所有节点都由真实主题与文档派生；没有主题时返回空 `spaces`，
- * 由 UI 回退到目录列表或空状态，不造占位节点。
+ * 把统一索引树投影成阅读左栏结构。
+ *
+ * 不重新排序、不重新选主归属：`currentPath`、兄弟顺序与来源展开位置
+ * 都直接复用 `buildWikiIndexTree` 的结果。
  */
-export function buildReaderTree(input: BuildReaderTreeInput): ReaderTree {
-  const { topics, categories, docs, currentDocId, currentDocKind } = input;
-  const docById = new Map(docs.map((doc) => [doc.id, doc]));
-  const topicById = new Map(topics.map((topic) => [topic.id, topic]));
+export function buildReaderTree(
+  navigation: WikiNavigationTree,
+  current: ReaderTreeCurrentDoc,
+): ReaderTree {
+  const roots = navigation.roots.map(projectIndex);
+  const unplacedTopics = navigation.unplacedTopics.map(projectTopic);
+  const currentPath = navigation.currentPath;
 
-  // ── 归属：docId → 引用它的主题 ──
-  const placements = new Map<string, string[]>();
-  for (const topic of topics) {
-    for (const docId of topic.sourceDocIds) {
-      if (!docById.has(docId)) continue;
-      const list = placements.get(docId) ?? [];
-      if (!list.includes(topic.id)) list.push(topic.id);
-      placements.set(docId, list);
+  // 同层兄弟表：索引 / 主题 / 文档都按树的显式顺序取上一篇 / 下一篇。
+  const siblingsById = new Map<
+    string,
+    Array<WikiIndexTreeNode | WikiTopicTreeNode | WikiDocLeafNode>
+  >();
+  const registerSiblings = (
+    nodes: Array<WikiIndexTreeNode | WikiTopicTreeNode | WikiDocLeafNode>,
+  ): void => {
+    for (const node of nodes) siblingsById.set(node.id, nodes);
+    for (const node of nodes) {
+      if (node.kind === "index" || node.kind === "topic") {
+        registerSiblings(node.children);
+      }
     }
+  };
+  registerSiblings(navigation.roots);
+  registerSiblings(navigation.unplacedTopics);
+
+  const currentNode = navigation.nodeById.get(current.id);
+  const parentId =
+    currentPath.length >= 2 ? currentPath[currentPath.length - 2] : undefined;
+  const parentNode = parentId ? navigation.nodeById.get(parentId) : undefined;
+
+  const currentTopic =
+    currentNode?.kind === "topic"
+      ? currentNode
+      : parentNode?.kind === "topic"
+        ? parentNode
+        : undefined;
+
+  let alsoIn: ReaderTopicRef[] = [];
+  if (parentNode?.kind === "topic") {
+    const leaf = parentNode.children.find((node) => node.id === current.id);
+    if (leaf) alsoIn = leaf.alsoIn;
   }
 
-  const primaryByDoc = new Map<string, string>();
-  for (const [docId, topicIds] of placements) {
-    const primary = pickPrimaryTopic(
-      topicIds.map((id) => topicById.get(id)).filter((topic): topic is TopicCard => Boolean(topic)),
-      docById.get(docId),
-    );
-    if (primary) primaryByDoc.set(docId, primary.id);
-  }
+  const currentIndexTrail = currentPath.flatMap((id) => {
+    if (id === current.id) return [];
+    const node = navigation.nodeById.get(id);
+    return node?.kind === "index" ? [{ id: node.id, title: node.title }] : [];
+  });
 
-  // ── 主题节点：只展开主归属文档 ──
-  const topicNodes = new Map<string, ReaderTreeTopicNode>();
-  for (const topic of topics) {
-    const validSourceIds = [...new Set(topic.sourceDocIds)].filter((id) => docById.has(id));
-    const children: ReaderTreeDocNode[] = [];
-    for (const docId of validSourceIds) {
-      if (primaryByDoc.get(docId) !== topic.id) continue;
-      const doc = docById.get(docId);
-      if (!doc) continue;
-      const alsoIn = (placements.get(docId) ?? [])
-        .filter((id) => id !== topic.id)
-        .flatMap((id) => {
-          const other = topicById.get(id);
-          return other ? [{ id: other.id, title: other.title }] : [];
-        });
-      children.push({
-        kind: "doc",
-        id: doc.id,
-        title: doc.title,
-        updatedAt: doc.updatedAt,
-        alsoIn,
-      });
-    }
-    children.sort(docSort);
-    topicNodes.set(topic.id, {
-      kind: "topic",
-      id: topic.id,
-      title: topic.title,
-      updatedAt: topic.updatedAt,
-      pinned: topic.pinned,
-      sourceCount: validSourceIds.length,
-      children,
-      elsewhereCount: validSourceIds.length - children.length,
-    });
-  }
+  const siblings = siblingsById.get(current.id) ?? [];
+  const siblingIndex = siblings.findIndex((node) => node.id === current.id);
+  const prev =
+    siblingIndex > 0 ? neighborOf(siblings[siblingIndex - 1]) : undefined;
+  const next =
+    siblingIndex >= 0 && siblingIndex < siblings.length - 1
+      ? neighborOf(siblings[siblingIndex + 1])
+      : undefined;
 
-  // ── 空间节点：分类顺序沿用 Wiki 首页（主题数降序、未分类最后）──
-  const spaceNodes: ReaderTreeSpaceNode[] = [];
-  for (const category of categories) {
-    const children = category.topicIds
-      .map((id) => topicNodes.get(id))
-      .filter((node): node is ReaderTreeTopicNode => Boolean(node))
-      .sort((a, b) => {
-        const topicA = topicById.get(a.id);
-        const topicB = topicById.get(b.id);
-        return topicA && topicB ? topicSort(topicA, topicB) : 0;
-      });
-    if (children.length === 0) continue;
-    spaceNodes.push({
-      kind: "space",
-      key: category.key,
-      title: category.name,
-      href: `/docs/wiki/c/${encodeURIComponent(category.key)}`,
-      topicCount: children.length,
-      children,
-    });
-  }
+  const isDerivedKind = isIndexDoc(current) || isTopicDoc(current);
+  const unfiled =
+    !isDerivedKind &&
+    !current.inbox &&
+    currentPath.length === 0 &&
+    !currentTopic;
 
-  const currentTopic = topicById.get(currentDocId);
-  const currentSpace = currentTopic
-    ? spaceNodes.find((space) => space.key === currentTopic.categoryKey)
-    : undefined;
-
-  // ── 当前文档定位 ──
-  if (currentTopic && currentSpace) {
-    const siblings = currentSpace.children;
-    const index = siblings.findIndex((item) => item.id === currentTopic.id);
-    return {
-      spaces: spaceNodes,
-      topicCount: topics.length,
-      currentPath: [currentSpace.key, currentTopic.id],
-      currentSpaceKey: currentSpace.key,
-      currentSpaceName: currentSpace.title,
-      currentTopicId: currentTopic.id,
-      currentTopicTitle: currentTopic.title,
-      alsoIn: [],
-      unfiled: false,
-      prev: index > 0 ? neighborOfTopic(siblings[index - 1]) : undefined,
-      next:
-        index >= 0 && index < siblings.length - 1
-          ? neighborOfTopic(siblings[index + 1])
-          : undefined,
-    };
-  }
-
-  const primaryId = primaryByDoc.get(currentDocId);
-  const primary = primaryId ? topicById.get(primaryId) : undefined;
-  const primarySpace = primary
-    ? spaceNodes.find((space) => space.key === primary.categoryKey)
-    : undefined;
-  if (primary && primarySpace) {
-    const node = topicNodes.get(primary.id);
-    const siblings = node?.children ?? [];
-    const alsoIn = (placements.get(currentDocId) ?? [])
-      .filter((id) => id !== primary.id)
-      .flatMap((id) => {
-        const other = topicById.get(id);
-        return other ? [{ id: other.id, title: other.title }] : [];
-      });
-    return {
-      spaces: spaceNodes,
-      topicCount: topics.length,
-      currentPath: [primarySpace.key, primary.id, currentDocId],
-      currentSpaceKey: primarySpace.key,
-      currentSpaceName: primarySpace.title,
-      currentTopicId: primary.id,
-      currentTopicTitle: primary.title,
-      alsoIn,
-      unfiled: false,
-      ...withDocNeighbors(siblings, currentDocId),
-    };
-  }
-
-  // 主题页 / 索引页不标未归档；普通文档才提示未归入主题。
-  const unfiled = currentDocKind !== "index" && currentDocKind !== "synthesis";
   return {
-    spaces: spaceNodes,
-    topicCount: topics.length,
-    currentPath: [],
-    alsoIn: [],
+    roots,
+    unplacedTopics,
+    topicCount: navigation.stats.topicCount,
+    currentPath,
+    currentIndexTrail,
+    currentTopicId: currentTopic?.id,
+    currentTopicTitle: currentTopic?.title,
+    alsoIn,
     unfiled,
+    prev,
+    next,
   };
 }

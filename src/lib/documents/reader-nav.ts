@@ -1,7 +1,7 @@
 /**
  * 阅读左栏的导航数据。
  *
- * 主路径是 `loadReaderTree`（空间 → 主题 → 文档，见 ./reader-tree）；
+ * 主路径是 `loadReaderTree`（统一索引树 → 阅读投影，见 ./reader-tree）；
  * 这里保留：
  * - 普通文档的同目录回退（未归入主题 / 库里还没有主题 / 共享文档）；
  * - ReaderNav 扁平结构（列表 + 上一篇/下一篇 + 反链）。
@@ -10,13 +10,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { formalDocWhere, isFormalDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
-import { loadExternalSourceDocs } from "@/lib/wiki/sources";
-import {
-  buildTopicIndex,
-  parseStringList,
-  type TopicDocInput,
-} from "@/lib/wiki/topics";
+import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 
 import { buildReaderTree, type ReaderTree } from "./reader-tree";
 
@@ -27,7 +21,7 @@ export interface ReaderNavItem {
 }
 
 export interface ReaderNav {
-  /** 当前文档所在的「同空间」分组（空间分类 / 文档目录）。 */
+  /** 当前文档所在的同目录分组（普通文档回退）。 */
   group?: { key: string; name: string };
   /** 同组文档，按更新时间倒序；包含当前文档。 */
   items: ReaderNavItem[];
@@ -95,119 +89,24 @@ export async function loadFolderReaderNav(
 /* ------------------------------ 阅读知识树 ------------------------------ */
 
 /**
- * 知识树取数：主题页 / 普通文档 / 索引页共用。
+ * 阅读知识树取数：主题页 / 普通文档 / 索引页共用。
  *
- * 只拉树需要的字段，不拉正文；分类仍交给 `buildTopicIndex` 派生，
- * 保证与 Wiki 首页的 `folder:` / `tag:` 分类 key 完全一致。
+ * 树本身由 `loadWikiIndexTree` 组装：索引 / 主题 / 来源文档与 Wiki 首页、
+ * 全局索引快照完全同源；这里只额外查询当前文档（可能是未归入主题的普通文档，
+ * 不在树里），供投影判断「未归档」与当前路径。
+ *
  * 找不到当前文档时返回 null，由页面回退到目录导航。
  */
-const READER_TREE_SELECT = {
-  id: true,
-  title: true,
-  summary: true,
-  docKind: true,
-  inbox: true,
-  folderId: true,
-  pinned: true,
-  tags: true,
-  aiTags: true,
-  sourceDocIds: true,
-  updatedAt: true,
-} as const;
-
-interface ReaderTreeRow {
-  id: string;
-  title: string;
-  summary: string;
-  docKind: string;
-  inbox: boolean;
-  folderId: string | null;
-  pinned: boolean;
-  tags: string;
-  aiTags: string;
-  sourceDocIds: string;
-  updatedAt: Date;
-}
-
-function toTopicDoc(row: ReaderTreeRow): TopicDocInput {
-  return { ...row, updatedAt: row.updatedAt.getTime() };
-}
-
 export async function loadReaderTree(
   ownerId: string,
   docId: string,
 ): Promise<ReaderTree | null> {
-  const [synthesisRows, folderRows, current] = await Promise.all([
-    prisma.document.findMany({
-      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
-      orderBy: { updatedAt: "desc" },
-      select: READER_TREE_SELECT,
-    }),
-    prisma.folder.findMany({
-      where: { ownerId },
-      orderBy: [{ order: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, parentId: true },
-    }),
-    prisma.document.findFirst({
-      where: { id: docId, ownerId },
-      select: READER_TREE_SELECT,
-    }),
-  ]);
-
+  const current = await prisma.document.findFirst({
+    where: { id: docId, ownerId },
+    select: { id: true, docKind: true, inbox: true },
+  });
   if (!current) return null;
 
-  const published = synthesisRows;
-
-  const sourceIds = new Set<string>();
-  for (const row of published) {
-    for (const id of parseStringList(row.sourceDocIds)) sourceIds.add(id);
-  }
-
-  const sourceRows =
-    sourceIds.size > 0
-      ? await prisma.document.findMany({
-          where: {
-            ownerId,
-            ...formalDocWhere(),
-            id: { in: [...sourceIds] },
-          },
-          select: READER_TREE_SELECT,
-        })
-      : [];
-
-  const docs = sourceRows.slice();
-  // 主题来源可能包含共享给我的文档：读取端与写入端用同一份可见性口径，
-  // 否则来源数会少、主题状态会被误判为 broken。
-  const knownIds = new Set([...published.map((row) => row.id), current.id]);
-  const externalRows = await loadExternalSourceDocs(ownerId, [...sourceIds], knownIds);
-  const externalSources = externalRows.map(toTopicDoc);
-  docs.push(...externalRows);
-  const isPlainDoc = isFormalDoc({
-    inbox: current.inbox,
-    docKind: current.docKind,
-    title: current.title,
-    tags: current.tags,
-  });
-  if (isPlainDoc && !docs.some((row) => row.id === current.id)) docs.push(current);
-
-  const topicIndex = buildTopicIndex({
-    docs: docs.map(toTopicDoc),
-    externalSources,
-    syntheses: published.map(toTopicDoc),
-    indexes: [],
-    folders: folderRows,
-    existingDocIds: new Set([
-      ...published.map((row) => row.id),
-      ...docs.map((row) => row.id),
-      current.id,
-    ]),
-  });
-
-  return buildReaderTree({
-    topics: topicIndex.topics,
-    categories: topicIndex.categories,
-    docs: docs.map(toTopicDoc),
-    currentDocId: docId,
-    currentDocKind: current.docKind,
-  });
+  const navigation = await loadWikiIndexTree(ownerId, { currentDocId: docId });
+  return buildReaderTree(navigation, current);
 }

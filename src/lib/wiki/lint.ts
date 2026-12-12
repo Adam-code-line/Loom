@@ -44,10 +44,9 @@ export interface LintDocInput {
   /** 草稿不查语义（本来就不排程，报了全是噪音），其余照查。 */
   inbox: boolean;
   docKind: string;
-  /** 人工标签——AI 建议标签（aiTags）不算：建议不是承诺，不构成"有人认领"。 */
+  /** 有效标签（`tags`：人工 ∪ AI 自动采用，均算"有人认领"）。 */
   tags: string[];
-  /** AI 建议标签（仅"缺失互链"的候选判定用；不参与孤儿判据）。 */
-  aiTags?: string[];
+  /** 有效标签（人工 ∪ AI 自动采用，均算"有人认领"）。 */
   sourceConversationId?: string | null;
   sourceMessageIds: string[];
   /** 已共享：发布（shareId）或存在 DocumentShare 授权行，任一即真。 */
@@ -252,7 +251,7 @@ const MAX_CONFLICT_PARAGRAPHS = 60;
 
 function documentTags(doc: LintDocInput): string[] {
   const set = new Set<string>();
-  for (const raw of [...doc.tags, ...(doc.aiTags ?? [])]) {
+  for (const raw of doc.tags) {
     const tag = raw.trim().toLowerCase();
     if (tag) set.add(tag);
   }

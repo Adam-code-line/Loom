@@ -27,7 +27,6 @@ const doc = (partial: Partial<TopicDocInput> & { id: string }): TopicDocInput =>
   folderId: null,
   pinned: false,
   tags: [],
-  aiTags: [],
   sourceDocIds: [],
   updatedAt: 0,
   ...partial,
@@ -68,15 +67,11 @@ describe("来源计数与状态", () => {
       { id: "root", name: "工程", parentId: null },
       { id: "child", name: "前端", parentId: "root" },
     ];
-    expect(documentCategoryKey({ folderId: "child", tags: "[]", aiTags: "[]" }, folders)).toBe(
-      "folder:root",
+    expect(documentCategoryKey({ folderId: "child", tags: "[]" }, folders)).toBe("folder:root");
+    expect(documentCategoryKey({ folderId: null, tags: '["React","前端"]' }, folders)).toBe(
+      "tag:react",
     );
-    expect(
-      documentCategoryKey({ folderId: null, tags: '["React","前端"]', aiTags: "[]" }, folders),
-    ).toBe("tag:react");
-    expect(documentCategoryKey({ folderId: null, tags: "[]", aiTags: "[]" }, folders)).toBe(
-      UNCATEGORIZED_KEY,
-    );
+    expect(documentCategoryKey({ folderId: null, tags: "[]" }, folders)).toBe(UNCATEGORIZED_KEY);
   });
 
   it("共享来源传入 externalSources 后计入来源数，且不误判 broken", () => {
@@ -169,7 +164,7 @@ describe("分类派生", () => {
     const index = build({
       docs: [
         doc({ id: "a", tags: ["产品"] }),
-        doc({ id: "b", aiTags: ["产品"] }),
+        doc({ id: "b", tags: ["产品"] }),
         doc({ id: "c", tags: ["技术"] }),
       ],
       syntheses: [topic({ id: "s", sourceDocIds: ["a", "b", "c"] })],

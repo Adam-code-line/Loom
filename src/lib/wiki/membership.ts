@@ -151,7 +151,6 @@ async function loadTopicRefs(ownerId: string): Promise<MembershipTopicRef[]> {
       id: true,
       title: true,
       tags: true,
-      aiTags: true,
       sourceDocIds: true,
       pinned: true,
       updatedAt: true,
@@ -160,7 +159,7 @@ async function loadTopicRefs(ownerId: string): Promise<MembershipTopicRef[]> {
   return rows.map((row) => ({
     id: row.id,
     title: row.title,
-    tags: documentTopicTags({ tags: row.tags, aiTags: row.aiTags }),
+    tags: documentTopicTags({ tags: row.tags }),
     sourceIds: parseStringArray(row.sourceDocIds),
     pinned: row.pinned,
     updatedAt: row.updatedAt.getTime(),
@@ -185,14 +184,11 @@ async function countClusterSizes(
         { ownerId },
         formalDocWhere(),
         {
-          OR: tags.flatMap((tag) => [
-            { tags: { contains: `"${tag}"` } },
-            { aiTags: { contains: `"${tag}"` } },
-          ]),
+          OR: tags.map((tag) => ({ tags: { contains: `"${tag}"` } })),
         },
       ],
     },
-    select: { tags: true, aiTags: true },
+    select: { tags: true },
   });
 
   const wanted = new Set(tags);
@@ -215,7 +211,7 @@ export async function evaluateDocMembership(
 ): Promise<MembershipDecision | null> {
   const doc = await prisma.document.findFirst({
     where: { id: docId, ownerId },
-    select: { title: true, tags: true, aiTags: true, inbox: true, docKind: true },
+    select: { title: true, tags: true, inbox: true, docKind: true },
   });
   if (!doc || doc.inbox) return null;
   // 派生内容（索引 / 主题页）与简报不参与主题覆盖；标题与标签兜底也在同一处判定。

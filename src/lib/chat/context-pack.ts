@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { COMPILED_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { parseTags } from "@/lib/documents/tags";
 import { searchDocumentIds } from "@/lib/documents/search";
 
 import { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
@@ -117,7 +118,7 @@ export async function buildContextPack(
   const docIds = [...wikiIds, ...rawIds];
   const docs = await prisma.document.findMany({
     where: { id: { in: docIds }, inbox: false, ...docVisibleWhere(vis) },
-    select: { id: true, title: true, docKind: true, aiTags: true, summary: true, content: true },
+    select: { id: true, title: true, docKind: true, tags: true, summary: true, content: true },
   });
   if (docs.length === 0) {
     return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: 0, mode, citations: [] };
@@ -136,7 +137,7 @@ export async function buildContextPack(
         docId: doc.id,
         title: doc.title || "无标题",
         docKind: doc.docKind,
-        tags: Array.isArray(doc.aiTags) ? doc.aiTags : [],
+        tags: parseTags(doc.tags),
         summary: doc.summary,
         chunks: ((wikiSet.has(id) ? wikiSearch.chunks : search.chunks)?.[id] ?? []).map(
           (c) => c.text,

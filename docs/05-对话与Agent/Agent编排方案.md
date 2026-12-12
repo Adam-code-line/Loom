@@ -230,7 +230,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 ```
 1. 预计算（确定性，不花 token）
    - lint_audit: 先跑 lint.ts，把问题清单作为 JSON 注入任务提示
-   - inbox_triage: 取 inbox 文档的 title/summary/aiTags/docKind
+   - inbox_triage: 取 inbox 文档的 title/summary/tags/docKind
    - daily_brief: 取近 N 天变更 + pending 提案计数 + inbox 计数
    - wiki_compile: 按 scope 做候选聚类（pgvector 近邻 + 标签）
 2. Provider 工具循环（复用 runTool 的执行与自愈哲学）
@@ -269,7 +269,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 | --- | --- | --- |
 | `propose_new_doc` | title, docKind, content, rationale, sourceDocIds≤20 | `createDoc` 建正式文档（`inbox=false`）+ 版本「AI 提案转正」 |
 | `propose_edit` | docId, baseUpdatedAt, newContent, rationale | 复验 `updatedAt` → `docWriteData` + PATCH 同款写路径 + 版本 |
-| `propose_tags` | docId, add[], remove[] | 写 `tags`（人工标签，签收即"承诺"）；aiTags 仍由语义管线维护 |
+| `propose_tags` | docId, add[], remove[] | 写有效 `tags`（人工 ∪ AI 自动采用）；签收即"承诺"，删掉的 AI 标签进 `tagRejected` 拒绝名单 |
 | `propose_links` | docId, links[{targetTitle, reason}] | 追加「## 相关主题」段落（`appendSection`），走 edit_doc 同款写路径 |
 | `propose_move` | docId, folderId | 复用 `canMoveFolder` 校验后改 folderId |
 | `finish_task` | summary, proposalIds | 任务收尾（校验所有 id 属于本任务） |

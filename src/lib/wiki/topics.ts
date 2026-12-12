@@ -12,8 +12,10 @@
  *   - 未归档 = 强/弱归属都不命中的正式文档；
  *   - 待编译 = 既有标签聚类（`lib/agent/clusters.ts`）里还没有主题页覆盖的簇。
  *
- * JSON 列（tags / aiTags / sourceDocIds）可能还是原始字符串，也允许调用方
+ * JSON 列（tags / sourceDocIds）可能还是原始字符串，也允许调用方
  * 直接传数组——与 `lib/wiki/graph.ts` 的读法保持一致。
+ * 标签口径：只读 `tags`（有效标签 = 人工 ∪ AI 自动采用，见
+ * `docs/03-文档系统与协作/文档标签自动采用与主题编译联动方案.md`）。
  */
 
 import {
@@ -47,7 +49,6 @@ export interface TopicDocInput {
   folderId: string | null;
   pinned: boolean;
   tags: string | readonly string[];
-  aiTags: string | readonly string[];
   sourceDocIds: string | readonly string[];
   updatedAt: number;
 }
@@ -178,10 +179,10 @@ export function parseStringList(raw: unknown): string[] {
  */
 export { normalizeTag };
 
-/** 文档的全部主题标签（人工 ∪ AI，归一、去空、去伪标签）。 */
-export function documentTopicTags(doc: Pick<TopicDocInput, "tags" | "aiTags">): string[] {
+/** 文档的全部主题标签（有效标签，归一、去空、去伪标签）。 */
+export function documentTopicTags(doc: Pick<TopicDocInput, "tags">): string[] {
   const set = new Set<string>();
-  for (const raw of [...parseStringList(doc.tags), ...parseStringList(doc.aiTags)]) {
+  for (const raw of parseStringList(doc.tags)) {
     const tag = normalizeTag(raw);
     if (tag && tag !== TOPIC_PSEUDO_TAG) set.add(tag);
   }
@@ -300,7 +301,7 @@ function deriveCategory(
  * 不允许页面再手写一套 folder/tag 判断。
  */
 export function documentCategoryKey(
-  doc: { folderId: string | null; tags: string; aiTags: string },
+  doc: { folderId: string | null; tags: string },
   folders: TopicIndexInput["folders"],
 ): string {
   const root = doc.folderId ? rootFolders(folders).get(doc.folderId) : undefined;
@@ -358,7 +359,6 @@ export interface PendingMergeDocRef {
   id: string;
   title: string;
   tags: string | readonly string[];
-  aiTags: string | readonly string[];
 }
 
 export interface PendingMergeResult {
@@ -559,14 +559,11 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
   const clusterDocs: ClusterDoc[] = docs.map((doc) => ({
     id: doc.id,
     title: doc.title,
-    tags: [...parseStringList(doc.tags), ...parseStringList(doc.aiTags)],
+    tags: [...parseStringList(doc.tags)],
     summary: doc.summary,
     updatedAt: doc.updatedAt,
   }));
-  const synthesisTags = syntheses.flatMap((doc) => [
-    ...parseStringList(doc.tags),
-    ...parseStringList(doc.aiTags),
-  ]);
+  const synthesisTags = syntheses.flatMap((doc) => [...parseStringList(doc.tags)]);
   const pending: PendingTopic[] = uncoveredClusters(clusterDocs, synthesisTags).map(
     (cluster) => ({
       tag: cluster.tag,

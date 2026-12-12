@@ -25,7 +25,6 @@ import { documentTopicTags } from "./topics";
 export interface AutoMergeDocRef {
   id: string;
   tags: string | readonly string[];
-  aiTags: string | readonly string[];
 }
 
 export interface AutoMergeTopicRef {
@@ -115,7 +114,6 @@ export async function autoMergeOwner(ownerId: string): Promise<number> {
     select: {
       id: true,
       tags: true,
-      aiTags: true,
       sourceDocIds: true,
       pinned: true,
       updatedAt: true,
@@ -135,14 +133,11 @@ export async function autoMergeOwner(ownerId: string): Promise<number> {
         { ownerId },
         formalDocWhere(),
         {
-          OR: [...allTags].flatMap((tag) => [
-            { tags: { contains: `"${tag}"` } },
-            { aiTags: { contains: `"${tag}"` } },
-          ]),
+          OR: [...allTags].map((tag) => ({ tags: { contains: `"${tag}"` } })),
         },
       ],
     },
-    select: { id: true, tags: true, aiTags: true },
+    select: { id: true, tags: true },
   });
   if (docRows.length === 0) return 0;
 

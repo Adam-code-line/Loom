@@ -227,3 +227,33 @@ check(
     "整库写操作默认 dry-run 是项目惯例（先看差异清单再确认）",
   );
 }
+
+/* ---------------- 守卫：消费端只读有效 tags（P3 口径） ---------------- */
+
+// `tags ∪ aiTags` 的并集写法在 P3 全部下线；任何一个消费端重新并 aiTags，
+// 都会让"同一份文档在不同页面标签不同"的老问题复活。
+{
+  const { readFileSync } = require("node:fs");
+  const { join } = require("node:path");
+  const consumers = [
+    "src/lib/wiki/topics.ts",
+    "src/lib/wiki/graph.ts",
+    "src/lib/wiki/membership.ts",
+    "src/lib/wiki/auto-merge.ts",
+    "src/lib/wiki/lint.ts",
+    "src/lib/wiki/load.ts",
+    "src/lib/wiki/sources.ts",
+    "src/lib/agent/precompute.ts",
+    "src/lib/agent/signals.ts",
+    "src/lib/agent/scope.ts",
+    "src/lib/chat/context-pack.ts",
+  ];
+  for (const file of consumers) {
+    const src = readFileSync(join(import.meta.dirname, "..", file), "utf8");
+    check(
+      `消费端只读有效 tags，不再并 aiTags：${file.split("/").pop()}`,
+      !src.includes("aiTags"),
+      "并集写法回到任何一个消费方，标签口径就又会分裂",
+    );
+  }
+}

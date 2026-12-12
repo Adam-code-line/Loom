@@ -28,7 +28,7 @@ import {
  *
  * 拖文件夹用 DataTransferItem.webkitGetAsEntry() 递归（浏览器只让 File API
  * 拿到内容，目录结构本身不落库——导入是"一篇文件一篇文档"，不分目录）。
- * AI 建议标签不做勾选：语义管线本来就后台补 aiTags，勾选是重复开关。
+ * AI 建议标签不做勾选：语义管线本来就后台把标签并入有效 tags，勾选是重复开关。
  */
 
 /** 拖拽目录递归收集 .md 文件（webkitGetAsEntry 无标准类型，局部收窄）。 */

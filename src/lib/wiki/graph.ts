@@ -3,7 +3,7 @@
  *
  * 红线：**边是真实派生的，不造假**。三种边各有数据源——
  *   1. cite（引用，实线粗）：`sourceDocIds`（wiki_upsert 落库的整理溯源）；
- *   2. tag（标签共现，虚线细）：tags ∪ aiTags 交集 ≥ 1；
+ *   2. tag（标签共现，虚线细）：tags 交集 ≥ 1；
  *   3. similar（语义相似，细淡）：`docEmbedding` 余弦 ≥ 阈值（P1 已有的列）。
  *
  * 纯函数不碰 prisma：API 层负责取数与裁剪（节点上限），这里只管从
@@ -82,7 +82,6 @@ export interface GraphDocInput {
   inbox: boolean;
   sourceDocIds?: string | string[];
   tags?: string | string[];
-  aiTags?: string | string[];
   docEmbedding?: string | null;
 }
 
@@ -99,7 +98,7 @@ function nodeKind(doc: GraphDocInput): GraphNode["kind"] {
   return "doc";
 }
 
-/** 安全解析 JSON 字符串数组（tags / aiTags / sourceDocIds 同款存储）。 */
+/** 安全解析 JSON 字符串数组（tags / sourceDocIds 同款存储）。 */
 function parseStringArray(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.filter((x): x is string => typeof x === "string");
   if (typeof raw !== "string") return [];
@@ -113,12 +112,10 @@ function parseStringArray(raw: unknown): string[] {
   }
 }
 
-/** 标签集合：人工 ∪ AI 建议，小写归一（"AI" 与 "ai" 是同一个标签）。 */
+/** 标签集合：有效标签（人工 ∪ AI 自动采用），小写归一（"AI" 与 "ai" 是同一个标签）。 */
 function tagSet(doc: GraphDocInput): Set<string> {
   return new Set(
-    [...parseStringArray(doc.tags), ...parseStringArray(doc.aiTags)].map((t) =>
-      t.trim().toLowerCase(),
-    ).filter((t) => t.length > 0),
+    parseStringArray(doc.tags).map((t) => t.trim().toLowerCase()).filter((t) => t.length > 0),
   );
 }
 

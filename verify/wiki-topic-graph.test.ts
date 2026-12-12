@@ -30,7 +30,6 @@ const doc = (partial: Partial<TopicDocInput> & { id: string }): TopicDocInput =>
   folderId: null,
   pinned: false,
   tags: [],
-  aiTags: [],
   sourceDocIds: [],
   updatedAt: 0,
   ...partial,

@@ -19,7 +19,6 @@ const DERIVED_COLUMNS = new Set([
   "semanticsHash",
   "semanticsStatus",
   "summary",
-  "aiTags",
   "docKind",
   "searchText",
   "docEmbedding",

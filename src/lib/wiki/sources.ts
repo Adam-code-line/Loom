@@ -141,7 +141,6 @@ export interface ExternalSourceDoc {
   folderId: string | null;
   pinned: boolean;
   tags: string;
-  aiTags: string;
   sourceDocIds: string;
   updatedAt: Date;
 }
@@ -155,7 +154,6 @@ const EXTERNAL_SOURCE_SELECT = {
   folderId: true,
   pinned: true,
   tags: true,
-  aiTags: true,
   sourceDocIds: true,
   updatedAt: true,
 } as const;

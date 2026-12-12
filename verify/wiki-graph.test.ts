@@ -53,10 +53,10 @@ describe("引用边（cite）", () => {
 });
 
 describe("标签共现边（tag）", () => {
-  it("人工标签与 AI 建议标签合并后判交集，大小写归一", () => {
+  it("标签共现边按有效 tags 判交集，大小写归一", () => {
     const g = buildWikiGraph([
       doc({ id: "a", tags: ["Rust"] }),
-      doc({ id: "b", aiTags: ["rust"] }),
+      doc({ id: "b", tags: ["rust"] }),
       doc({ id: "c", tags: ["python"] }),
     ]);
     expect(linkOf(g.links, "tag", "a", "b")).toBeDefined();

@@ -63,7 +63,6 @@ export async function precompute(
           id: true,
           title: true,
           summary: true,
-          aiTags: true,
           tags: true,
           docKind: true,
           updatedAt: true,
@@ -84,14 +83,13 @@ export async function precompute(
     } else {
       lines.push(
         `【收件箱清单】共 ${inboxDocs.length} 篇（按最近更新，最多处理 ${budget.maxDocs} 篇）`,
-        "docId | 标题 | 更新时间 | 类型 | 人工标签 | AI 标签 | 摘要",
+        "docId | 标题 | 更新时间 | 类型 | 标签 | 摘要",
         ...inboxDocs.map((d) => {
-          const aiTags = parseTags(d.aiTags).join(",") || "—";
           const tags = parseTags(d.tags).join(",") || "—";
           const summary = d.summary ? d.summary.replace(/\s+/g, " ").slice(0, 120) : "（暂无摘要）";
           return `${d.id} | ${d.title} | ${d.updatedAt.toISOString().slice(0, 10)} | ${
             d.docKind || "未分类"
-          } | ${tags} | ${aiTags} | ${summary}`;
+          } | ${tags} | ${summary}`;
         }),
       );
     }
@@ -114,7 +112,6 @@ export async function precompute(
         inbox: true,
         docKind: true,
         tags: true,
-        aiTags: true,
         sourceConversationId: true,
         sourceMessageIds: true,
         sourceDocIds: true,
@@ -174,7 +171,6 @@ export async function precompute(
       inbox: d.inbox,
       docKind: d.docKind,
       tags: parseTags(d.tags),
-      aiTags: parseTags(d.aiTags),
       sourceConversationId: d.sourceConversationId,
       sourceMessageIds: parseTags(d.sourceMessageIds),
       shared: Boolean(d.shareId && d.publishedAt) || sharedIds.has(d.id),
@@ -216,7 +212,6 @@ export async function precompute(
           id: true,
           title: true,
           summary: true,
-          aiTags: true,
           tags: true,
           docKind: true,
           inbox: true,
@@ -281,7 +276,6 @@ export async function precompute(
         id: true,
         title: true,
         tags: true,
-        aiTags: true,
         summary: true,
         updatedAt: true,
       },
@@ -296,7 +290,6 @@ export async function precompute(
         id: true,
         title: true,
         tags: true,
-        aiTags: true,
         sourceDocIds: true,
         updatedAt: true,
       },
@@ -304,8 +297,8 @@ export async function precompute(
     const clusterDocs: ClusterDoc[] = docs.map((d) => ({
       id: d.id,
       title: d.title,
-      // 人工标签优先在前；AI 标签补充召回（同义短词两边都算）。
-      tags: [...parseTags(d.tags), ...parseTags(d.aiTags)],
+      // 有效标签（人工 ∪ AI 自动采用）。
+      tags: parseTags(d.tags),
       summary: d.summary ?? undefined,
       updatedAt: d.updatedAt.getTime(),
     }));
@@ -313,7 +306,7 @@ export async function precompute(
     const synthesisPages: SynthesisCoveragePage[] = syntheses.map((s) => ({
       id: s.id,
       title: s.title,
-      tags: documentTopicTags({ tags: s.tags, aiTags: s.aiTags }),
+      tags: documentTopicTags({ tags: s.tags }),
       sourceIds: parseTags(s.sourceDocIds),
     }));
 
@@ -620,7 +613,7 @@ export function clusterCoverageNote(
   return lines;
 }
 
-/** 草稿行的 JSON 数组列（tags / aiTags / sourceDocIds）安全解析。 */
+/** 草稿行的 JSON 数组列（tags / sourceDocIds）安全解析。 */
 function parseTags(raw: string): string[] {
   try {
     const parsed: unknown = JSON.parse(raw);

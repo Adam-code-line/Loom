@@ -26,14 +26,12 @@ export function scopeFilters(
     filters.push({ id: { in: scope.docIds } });
   }
 
-  // 标签按"带引号匹配置"：tags / aiTags 存的是 JSON 数组字符串，
-  // 加引号避免 `a` 命中 `ab`（与 search.ts 的标签过滤同口径）。
+  // 标签按"带引号匹配置"：tags 存的是 JSON 数组字符串，
+  // 加引号避免 `a` 命中 `ab`（与 search.ts 的标签过滤同口径）。只读有效 tags。
   const tag = scope.tag?.trim().toLowerCase();
   if (tag) {
     const needle = `"${tag}"`;
-    filters.push({
-      OR: [{ tags: { contains: needle } }, { aiTags: { contains: needle } }],
-    });
+    filters.push({ tags: { contains: needle } });
   }
 
   if (scope.sinceDays) {

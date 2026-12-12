@@ -60,7 +60,6 @@ export const GET = route(async (req: Request): Promise<Response> => {
       inbox: true,
       sourceDocIds: true,
       tags: true,
-      aiTags: true,
       docEmbedding: true,
     },
   });
@@ -88,7 +87,6 @@ export const GET = route(async (req: Request): Promise<Response> => {
       inbox: row.inbox,
       sourceDocIds: row.sourceDocIds,
       tags: row.tags,
-      aiTags: row.aiTags,
       docEmbedding: row.docEmbedding,
     })),
     { explicitLinks: links },

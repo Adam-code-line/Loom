@@ -97,7 +97,6 @@ export default async function WikiSearchPage({
             docKind: true,
             folderId: true,
             tags: true,
-            aiTags: true,
             updatedAt: true,
           },
         })

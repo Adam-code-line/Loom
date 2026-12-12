@@ -263,24 +263,19 @@ async function loadHotTopicCount(
   const [docs, topics] = await Promise.all([
     prisma.document.findMany({
       where: { id: { in: docIds }, inbox: false, ...docVisibleWhere(vis) },
-      select: { id: true, tags: true, aiTags: true },
+      select: { id: true, tags: true },
     }),
     prisma.document.findMany({
       where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
-      select: { tags: true, aiTags: true },
+      select: { tags: true },
       take: 500,
     }),
   ]);
 
-  const coveredTags = new Set(
-    topics.flatMap((topic) => [
-      ...parseStringArray(topic.tags),
-      ...parseStringArray(topic.aiTags),
-    ]),
-  );
+  const coveredTags = new Set(topics.flatMap((topic) => parseStringArray(topic.tags)));
   const inputDocs = docs.map((doc) => ({
     id: doc.id,
-    tags: [...parseStringArray(doc.tags), ...parseStringArray(doc.aiTags)],
+    tags: parseStringArray(doc.tags),
   }));
   return hotUncoveredTopics(inputDocs, hits, coveredTags).length;
 }

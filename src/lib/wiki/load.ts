@@ -63,7 +63,6 @@ const SYNTHESIS_SELECT = {
   folderId: true,
   pinned: true,
   tags: true,
-  aiTags: true,
   sourceDocIds: true,
   updatedAt: true,
 } as const;
@@ -77,7 +76,6 @@ const DOC_SELECT = {
   folderId: true,
   pinned: true,
   tags: true,
-  aiTags: true,
   sourceDocIds: true,
   updatedAt: true,
 } as const;
@@ -92,7 +90,6 @@ const SYNTHESIS_META_SELECT = {
   folderId: true,
   pinned: true,
   tags: true,
-  aiTags: true,
   sourceDocIds: true,
   updatedAt: true,
 } as const;
@@ -116,7 +113,6 @@ interface DocRow {
   folderId: string | null;
   pinned: boolean;
   tags: string;
-  aiTags: string;
   sourceDocIds: string;
   updatedAt: Date;
 }

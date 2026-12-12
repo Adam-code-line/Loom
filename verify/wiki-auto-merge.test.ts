@@ -14,10 +14,9 @@ import {
   type AutoMergeTopicRef,
 } from "../src/lib/wiki/auto-merge";
 
-const doc = (id: string, tags: string[], aiTags: string[] = []): AutoMergeDocRef => ({
+const doc = (id: string, tags: string[]): AutoMergeDocRef => ({
   id,
   tags,
-  aiTags,
 });
 
 const topic = (
@@ -77,9 +76,9 @@ describe("确定性自动并入", () => {
     expect(assignments).toEqual([]);
   });
 
-  it("AI 标签与人工标签合并后参与判定，标签归一大小写", () => {
+  it("有效标签参与判定，标签归一大小写", () => {
     const assignments = pickDeterministicMerges({
-      docs: [doc("d1", ["React"], ["前端"])],
+      docs: [doc("d1", ["React", "前端"])],
       topics: [topic("t1", ["react", "前端"], { pinned: true })],
     });
     expect(assignments).toEqual([{ docId: "d1", topicId: "t1" }]);

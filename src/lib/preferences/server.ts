@@ -4,10 +4,11 @@ import { appearanceCss } from "@/lib/theme/tokens";
 /**
  * 用户偏好的服务端读写层（块个性化定制方案 §12.5）。
  *
- * 一张 `UserPref` 表两个用途，scope 区分：
+ * 一张 `UserPref` 表多个用途，scope 区分：
  *   - "appearance"：主题覆写（品牌色板等，期③的落点）；
  *   - "block:<kind>"：块偏好（对应方案 §3 的 BlockPrefs.kinds[kind]）；
- *   - "agent"：Agent 自动化偏好（P3-1：每周自动体检开关，默认关）。
+ *   - "agent"：Agent 自动化偏好（P3-1：每周自动体检开关，默认关）；
+ *   - "notifications"：通知中心已见游标（`tasksSeenAt`，铃铛上次打开的时间点）。
  *
  * 约定：
  *   - **source of truth 在这张表**；客户端 zustand store（`./store.ts`）
@@ -19,9 +20,14 @@ import { appearanceCss } from "@/lib/theme/tokens";
  *     component/scene3d 全部落在这个集合里）。
  */
 
-/** scope 语法：appearance、agent 或 block:<kind>。 */
+/** scope 语法：appearance、agent、notifications 或 block:<kind>。 */
 export function isValidPrefScope(scope: string): boolean {
-  return scope === "appearance" || scope === "agent" || /^block:[a-z0-9_-]+$/.test(scope);
+  return (
+    scope === "appearance" ||
+    scope === "agent" ||
+    scope === "notifications" ||
+    /^block:[a-z0-9_-]+$/.test(scope)
+  );
 }
 
 export interface PrefRow {

@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { FileSearch, Search } from "lucide-react";
 
-import { ActivityBell } from "@/components/docs/ActivityBell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
@@ -163,7 +162,6 @@ export default async function WikiSearchPage({
             </form>
             <WikiImportButton />
             <WikiClipButton />
-            <ActivityBell />
           </>
         }
       />

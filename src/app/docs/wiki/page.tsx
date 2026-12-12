@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { Search } from "lucide-react";
 
-import { ActivityBell } from "@/components/docs/ActivityBell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
@@ -157,7 +156,6 @@ export default async function WikiPage({
             <WikiImportButton />
             <WikiClipButton />
             <IndexRebuildButton />
-            <ActivityBell />
           </>
         }
       />

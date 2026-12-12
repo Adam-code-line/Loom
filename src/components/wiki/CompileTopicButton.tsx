@@ -65,9 +65,9 @@ export function CompileTopicButton({
   if (done) {
     return (
       <span className="inline-flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground">
-        已下发 ·
+        已下发 · 完成后通知你 ·
         <Link href="/today?view=all" className="text-brand hover:underline">
-          去任务台
+          查看进度
         </Link>
       </span>
     );

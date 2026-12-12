@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, Inbox, Search } from "lucide-react";
 
-import { ActivityBell } from "@/components/docs/ActivityBell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
@@ -116,7 +115,6 @@ export default async function WikiUnfiledPage({
             </form>
             <WikiImportButton />
             <WikiClipButton />
-            <ActivityBell />
           </>
         }
       />

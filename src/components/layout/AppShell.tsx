@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CommandPalette } from "./CommandPalette";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { PageTransition } from "./PageTransition";
 import { Rail } from "./Rail";
 import { RailContext } from "./rail-context";
@@ -86,6 +87,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           className="relative flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-clip"
         >
           <PageTransition>{children}</PageTransition>
+          {/* 全局通知中心：fixed 挂在视口右上角，覆盖所有应用页；
+              放在 PageTransition 外，避免切换动画的 transform 破坏固定定位；
+              right-6 避开内容列右缘的纵向滚动条。 */}
+          <div className="pointer-events-none fixed right-6 top-2.5 z-40 print:hidden">
+            <div className="pointer-events-auto">
+              <NotificationBell />
+            </div>
+          </div>
         </div>
       </div>
 

@@ -1,6 +1,5 @@
 import { notFound, redirect } from "next/navigation";
 
-import { ActivityBell } from "@/components/docs/ActivityBell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
@@ -108,7 +107,6 @@ export default async function WikiCategoryPage({
             <WikiImportButton />
             <WikiClipButton />
             <IndexRebuildButton />
-            <ActivityBell />
           </>
         }
       />

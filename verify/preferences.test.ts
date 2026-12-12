@@ -8,6 +8,7 @@ import { check } from "./_harness";
 import { isValidPrefScope } from "@/lib/preferences/server";
 
 check("scope 白名单：appearance 通过", isValidPrefScope("appearance"));
+check("scope 白名单：notifications 通过（通知中心游标）", isValidPrefScope("notifications"));
 check("scope 白名单：block:<kind> 通过（连字符/下标/数字）", isValidPrefScope("block:scene3d") && isValidPrefScope("block:form"));
 check("scope 白名单：自由串 / 冒号注入 / 大写拒绝", !isValidPrefScope("chart") && !isValidPrefScope("block:a/b") && !isValidPrefScope("Block:chart"));
 

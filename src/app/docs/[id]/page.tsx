@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
-import { ActivityBell } from "@/components/docs/ActivityBell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { ReaderFrame } from "@/components/knowledge/ReaderFrame";
 import { AppShell } from "@/components/layout/AppShell";
@@ -341,7 +340,6 @@ export default async function DocPage({
               pinned={doc.pinned}
               isOwner={isOwner}
             />
-            <ActivityBell />
           </>
         }
       />

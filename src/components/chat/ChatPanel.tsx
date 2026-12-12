@@ -619,7 +619,8 @@ function ChatPanelInner({
           品牌 Logo 已在左轨常驻，这里不再重复，把宽度留给会话名。
           底栏是透明的一体化输入框（InputBar）。账号/主题入口在左轨底部。 */}
       <header className="bar-surface sticky top-0 z-30 shrink-0 border-b border-foreground/[0.08]">
-        <div className="flex h-14 w-full items-center gap-2 px-3">
+        {/* pr-16：给右上角固定通知铃铛让出右缘空间，避免模型切换器被铃铛遮挡/拦截点击。 */}
+        <div className="flex h-14 w-full items-center gap-2 px-3 pr-16">
           {/* 移动端左轨入口（<lg 才显示）。 */}
           <RailMenuButton />
           {/* 侧边栏开关：桌面折叠/展开，窄屏弹出抽屉。

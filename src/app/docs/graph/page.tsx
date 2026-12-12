@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { ActivityBell } from "@/components/docs/ActivityBell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiGraph } from "@/components/wiki/WikiGraph";
@@ -41,7 +40,6 @@ export default async function WikiGraphPage({
     <AppShell>
       <KnowledgeChrome
         breadcrumb={[{ label: "知识库", href: "/docs/wiki" }, { label: "图谱" }]}
-        actions={<ActivityBell />}
       />
       <main className="flex min-h-0 flex-1 flex-col px-3 pb-3 pt-3 print:hidden">
         <WikiGraph fromHref={from} focusDocId={params.doc} />

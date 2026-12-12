@@ -173,22 +173,32 @@ check(
 );
 check("POST markAllRead 全量标已读（updateMany）", actsApiSrc.includes("markAllRead") && actsApiSrc.includes("updateMany"));
 
-const bellSrc = readFileSync("src/components/docs/ActivityBell.tsx", "utf8");
+const bellSrc = readFileSync("src/components/notifications/NotificationBell.tsx", "utf8");
 check(
-  "铃铛 60s 轮询 + 关闭时才统一已读（打开期间未读状态可见）+ 项跳文档页",
-  bellSrc.includes("refetchInterval: 60_000") &&
-    bellSrc.includes("markAllRead: true") &&
+  "统一通知中心：空闲 60s / 在途 15s 轮询 + 后台标签页暂停 + 关闭面板才标已见（wasOpen）",
+  bellSrc.includes("POLL_IDLE_MS = 60_000") &&
+    bellSrc.includes("POLL_ACTIVE_MS = 15_000") &&
+    bellSrc.includes("refetchIntervalInBackground: false") &&
     bellSrc.includes("wasOpen") &&
+    bellSrc.includes('body: JSON.stringify({ markSeen: true })'),
+);
+check(
+  "铃铛面板项可跳任务详情与文档页",
+  bellSrc.includes("router.push(`/tasks/${item.taskId}`)") &&
     bellSrc.includes("router.push(`/docs/${item.documentId}`)"),
 );
 check(
-  "未读行红点 + 字重 + 底色高亮（已读弱化）",
-  bellSrc.includes("bg-brand/[0.06]") && bellSrc.includes("font-medium") && bellSrc.includes("bg-transparent"),
+  "铃铛全局挂在 AppShell（不再分散挂各文档页头）",
+  readFileSync("src/components/layout/AppShell.tsx", "utf8").includes("<NotificationBell />") &&
+    !readFileSync("src/app/docs/all/page.tsx", "utf8").includes("ActivityBell") &&
+    !readFileSync("src/app/docs/[id]/page.tsx", "utf8").includes("ActivityBell"),
 );
+const notifApiSrc = readFileSync("src/app/api/notifications/route.ts", "utf8");
 check(
-  "铃铛挂在全部文档与文档详情两处页头",
-  readFileSync("src/app/docs/all/page.tsx", "utf8").includes("<ActivityBell />") &&
-    readFileSync("src/app/docs/[id]/page.tsx", "utf8").includes("<ActivityBell />"),
+  "/api/notifications：GET 合并 feed（loadNotificationFeed）+ POST 接受 markSeen 标已见",
+  notifApiSrc.includes("loadNotificationFeed") &&
+    notifApiSrc.includes("markNotificationsSeen") &&
+    notifApiSrc.includes("markSeen"),
 );
 
 /* ── 3.9 修订署名 + 防抖邮件（批次④） ────────────────────────── */

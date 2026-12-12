@@ -25,7 +25,6 @@ import {
 } from "@/lib/documents/list";
 import { DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { sessionUser } from "@/lib/session";
-import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppShell } from "@/components/layout/AppShell";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
@@ -230,7 +229,6 @@ export default async function DocsPage({
                 最短路径——放在搜索旁，"往库里添东西"的语义位置。 */}
             <WikiImportButton />
             <WikiClipButton />
-            <ActivityBell />
           </>
         }
       />

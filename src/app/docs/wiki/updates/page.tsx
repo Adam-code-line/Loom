@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Clock } from "lucide-react";
 
-import { ActivityBell } from "@/components/docs/ActivityBell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
@@ -88,7 +87,6 @@ export default async function WikiUpdatesPage({
           <>
             <WikiImportButton />
             <WikiClipButton />
-            <ActivityBell />
           </>
         }
       />

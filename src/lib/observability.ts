@@ -86,6 +86,12 @@ export type LoomEvent =
   | "collab.email_digest_failed"
   | "collab.email_digest_skipped"
   /**
+   * 通知中心（通知中心与任务台轻量化方案）：已见游标读写失败——游标是旁路，
+   * 失败不阻塞铃铛但必须留痕，排查"完成通知一直不消 / 一直弹"从这里进。
+   */
+  | "notifications.cursor_read_failed"
+  | "notifications.cursor_write_failed"
+  /**
    * 整理归档（智库实施方案 P1）：wiki_upsert 的落点结果。
    * outcome：created / merged / noop——noop（重复整理被去重挡下）是正常路径，
    * 也是"去重真的在工作"的唯一证据，必须留痕。

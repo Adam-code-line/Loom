@@ -34,7 +34,9 @@ export function KnowledgeChrome({
 }) {
   return (
     <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08] print:hidden">
-      <div className={`mx-auto flex h-14 ${maxWidth} items-center justify-between gap-3 px-4`}>
+      {/* pr-16：给右上角固定通知铃铛（fixed right-6 + size-8 ≈ 占右缘 56px）让出空间，
+          避免右槽镜头切换/动作被铃铛遮挡或拦截点击。 */}
+      <div className={`mx-auto flex h-14 ${maxWidth} items-center justify-between gap-3 px-4 pr-16`}>
         <div className="flex min-w-0 items-center gap-2">
           <RailMenuButton />
           <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1 text-sm">

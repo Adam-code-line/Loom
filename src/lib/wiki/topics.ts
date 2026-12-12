@@ -27,6 +27,9 @@ export const TOPIC_PSEUDO_TAG = "主题页";
 /** 目录与标签都派生不出分类时的兜底分类。 */
 export const UNCATEGORIZED_KEY = "uncategorized";
 export const UNCATEGORIZED_NAME = "未分类";
+/** 分类键前缀（唯一来源；索引树回填按前缀决定「可建索引」与「只复用」）。 */
+export const FOLDER_CATEGORY_PREFIX = "folder:";
+export const TAG_CATEGORY_PREFIX = "tag:";
 /** 重要主题最多取几个（首页只展示前 3 个）。 */
 export const IMPORTANT_TOPIC_LIMIT = 6;
 /** 每张主题卡最多关联几个相关主题。 */
@@ -271,7 +274,7 @@ function deriveCategory(
   folderRoots: Map<string, FolderRoot>,
 ): { key: string; name: string } {
   const root = doc.folderId ? folderRoots.get(doc.folderId) : undefined;
-  if (root) return { key: `folder:${root.id}`, name: root.name };
+  if (root) return { key: `${FOLDER_CATEGORY_PREFIX}${root.id}`, name: root.name };
 
   const frequency = new Map<string, number>();
   for (const source of sources) {
@@ -282,7 +285,7 @@ function deriveCategory(
   const best = [...frequency.entries()].sort(
     (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh"),
   )[0];
-  if (best) return { key: `tag:${best[0]}`, name: best[0] };
+  if (best) return { key: `${TAG_CATEGORY_PREFIX}${best[0]}`, name: best[0] };
 
   return { key: UNCATEGORIZED_KEY, name: UNCATEGORIZED_NAME };
 }
@@ -299,9 +302,9 @@ export function documentCategoryKey(
   folders: TopicIndexInput["folders"],
 ): string {
   const root = doc.folderId ? rootFolders(folders).get(doc.folderId) : undefined;
-  if (root) return `folder:${root.id}`;
+  if (root) return `${FOLDER_CATEGORY_PREFIX}${root.id}`;
   const tags = documentTopicTags(doc);
-  return tags.length > 0 ? `tag:${tags[0]}` : UNCATEGORIZED_KEY;
+  return tags.length > 0 ? `${TAG_CATEGORY_PREFIX}${tags[0]}` : UNCATEGORIZED_KEY;
 }
 
 /* ------------------------------ 相关主题 ------------------------------ */

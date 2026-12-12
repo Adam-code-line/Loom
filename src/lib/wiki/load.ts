@@ -125,28 +125,37 @@ function toInput(row: DocRow): TopicDocInput {
   return { ...row, updatedAt: row.updatedAt.getTime() };
 }
 
+export interface LoadTopicIndexOptions {
+  withInFlight?: boolean;
+  /**
+   * 首次回填 / 影子校验：读业务全集，不使用展示上限。
+   * 页面仍走默认路径（带 take + truncated），不得用全集替代展示口径。
+   */
+  full?: boolean;
+}
+
 export async function loadTopicIndex(
   ownerId: string,
-  opts: { withInFlight?: boolean } = {},
+  opts: LoadTopicIndexOptions = {},
 ): Promise<TopicIndexBundle> {
   const [synthesisRowsRaw, docRowsRaw, indexRowsRaw, folderRows, lastCompile, prefs, inFlightTags] =
     await Promise.all([
       prisma.document.findMany({
         where: { ownerId, docKind: TOPIC_DOC_KIND },
         orderBy: { updatedAt: "desc" },
-        take: WIKI_INDEX_LIMITS.syntheses + 1,
+        take: opts.full ? undefined : WIKI_INDEX_LIMITS.syntheses + 1,
         select: SYNTHESIS_SELECT,
       }),
     prisma.document.findMany({
       where: { ownerId, ...formalDocWhere() },
       orderBy: { updatedAt: "desc" },
-      take: WIKI_INDEX_LIMITS.docs + 1,
+      take: opts.full ? undefined : WIKI_INDEX_LIMITS.docs + 1,
       select: DOC_SELECT,
     }),
     prisma.document.findMany({
       where: { ownerId, inbox: false, docKind: "index" },
       orderBy: { updatedAt: "desc" },
-      take: WIKI_INDEX_LIMITS.indexes + 1,
+      take: opts.full ? undefined : WIKI_INDEX_LIMITS.indexes + 1,
       select: INDEX_SELECT,
     }),
     prisma.folder.findMany({
@@ -166,15 +175,21 @@ export async function loadTopicIndex(
     opts.withInFlight ? getInFlightWikiCompileTags(ownerId) : Promise.resolve(new Set<string>()),
   ]);
 
-  const synthesisRows = synthesisRowsRaw.slice(0, WIKI_INDEX_LIMITS.syntheses);
-  const docRows = docRowsRaw.slice(0, WIKI_INDEX_LIMITS.docs);
-  const indexRows = indexRowsRaw.slice(0, WIKI_INDEX_LIMITS.indexes);
-  const truncated: WikiIndexTruncated = {
-    syntheses: synthesisRowsRaw.length > WIKI_INDEX_LIMITS.syntheses,
-    docs: docRowsRaw.length > WIKI_INDEX_LIMITS.docs,
-    indexes: indexRowsRaw.length > WIKI_INDEX_LIMITS.indexes,
-    topicLinks: false,
-  };
+  const synthesisRows = opts.full
+    ? synthesisRowsRaw
+    : synthesisRowsRaw.slice(0, WIKI_INDEX_LIMITS.syntheses);
+  const docRows = opts.full ? docRowsRaw : docRowsRaw.slice(0, WIKI_INDEX_LIMITS.docs);
+  const indexRows = opts.full
+    ? indexRowsRaw
+    : indexRowsRaw.slice(0, WIKI_INDEX_LIMITS.indexes);
+  const truncated: WikiIndexTruncated = opts.full
+    ? { syntheses: false, docs: false, indexes: false, topicLinks: false }
+    : {
+        syntheses: synthesisRowsRaw.length > WIKI_INDEX_LIMITS.syntheses,
+        docs: docRowsRaw.length > WIKI_INDEX_LIMITS.docs,
+        indexes: indexRowsRaw.length > WIKI_INDEX_LIMITS.indexes,
+        topicLinks: false,
+      };
 
   const synthesisIds = synthesisRows.map((row) => row.id);
   const explicitLinks =
@@ -186,11 +201,15 @@ export async function loadTopicIndex(
             targetId: { in: synthesisIds },
           },
           select: { sourceId: true, targetId: true },
-          take: WIKI_INDEX_LIMITS.links + 1,
+          take: opts.full ? undefined : WIKI_INDEX_LIMITS.links + 1,
         })
       : [];
-  truncated.topicLinks = explicitLinks.length > WIKI_INDEX_LIMITS.links;
-  const limitedLinks = explicitLinks.slice(0, WIKI_INDEX_LIMITS.links);
+  truncated.topicLinks = opts.full
+    ? false
+    : explicitLinks.length > WIKI_INDEX_LIMITS.links;
+  const limitedLinks = opts.full
+    ? explicitLinks
+    : explicitLinks.slice(0, WIKI_INDEX_LIMITS.links);
 
   const docs = docRows.map(toInput);
   const syntheses = synthesisRows.map((row) => ({

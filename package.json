@@ -37,6 +37,7 @@
     "wiki:lint": "tsx scripts/wiki-lint.ts",
     "wiki:links-backfill": "tsx scripts/wiki-links-backfill.ts",
     "wiki:index-rebuild": "tsx scripts/wiki-index-rebuild.ts",
+    "wiki:index-backfill": "tsx scripts/wiki-index-backfill.ts",
     "artifacts:retire": "tsx scripts/retire-artifacts.ts",
     "probe:vector": "tsx scripts/probe-vector-search.ts",
     "probe:sse": "tsx scripts/probe-raw-sse.ts",

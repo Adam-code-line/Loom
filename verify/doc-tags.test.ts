@@ -202,3 +202,28 @@ check(
     "标签归一与合并会被客户端组件复用，不能拖进数据库依赖",
   );
 }
+
+// 后台自动采用标签必须不动 updatedAt（否则编辑器乐观锁 409）：
+// 只能走 tags-write 的 raw UPDATE，不许用 prisma.document.update。
+{
+  const { readFileSync } = require("node:fs");
+  const { join } = require("node:path");
+  const src = readFileSync(join(import.meta.dirname, "../src/lib/documents/tags-write.ts"), "utf8");
+  check(
+    "后台标签写走 raw UPDATE（不推进 updatedAt）",
+    !src.includes("prisma.document.update") && src.includes("$executeRaw"),
+    "自动采用是后台派生写：推进 updatedAt 会让用户下一次保存必然 409",
+  );
+}
+
+// 存量回填是对整库的写操作：默认必须只读，--apply 才落库。
+{
+  const { readFileSync } = require("node:fs");
+  const { join } = require("node:path");
+  const src = readFileSync(join(import.meta.dirname, "../scripts/backfill-doc-tags.ts"), "utf8");
+  check(
+    "标签回填脚本默认 dry-run，只有 --apply 才写",
+    src.includes('process.argv.includes("--apply")') && src.includes("if (!APPLY) continue;"),
+    "整库写操作默认 dry-run 是项目惯例（先看差异清单再确认）",
+  );
+}

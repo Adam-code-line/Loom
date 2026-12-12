@@ -30,6 +30,7 @@
     "db:race-check": "tsx scripts/conversation-save-race.ts",
     "db:backfill-search": "tsx scripts/backfill-doc-search.ts",
     "db:backfill-semantics": "tsx scripts/backfill-doc-semantics.ts",
+    "db:backfill-tags": "tsx scripts/backfill-doc-tags.ts",
     "db:backfill-chunks": "tsx scripts/backfill-doc-chunks.ts",
     "db:backfill-topic-sources": "tsx scripts/backfill-topic-sources.ts",
     "ctx:check": "tsx scripts/context-status.ts",

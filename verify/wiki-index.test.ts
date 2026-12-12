@@ -19,7 +19,11 @@ import {
   type BuildWikiIndexTreeInput,
   type WikiNodeDocument,
 } from "../src/lib/wiki/index-tree";
-import { buildIndexPage, INDEX_PAGE_TITLE } from "../src/lib/wiki/index-page";
+import {
+  buildIndexPage,
+  INDEX_PAGE_TITLE,
+  isIndexSnapshotDoc,
+} from "../src/lib/wiki/index-page";
 
 function indexDoc(
   id: string,
@@ -131,6 +135,14 @@ describe("buildIndexPage", () => {
     const page = buildIndexPage({ navigation: tree });
     expect(page.content).toContain("[[A｜B＃C［D］]]");
     expect(page.content).toContain("[来源［1］](/docs/doc_1)");
+  });
+});
+
+describe("快照身份（页面装配用）", () => {
+  it("只有固定标题的索引页是全局快照，普通索引页仍展示目录", () => {
+    expect(isIndexSnapshotDoc({ docKind: INDEX_DOC_KIND, title: INDEX_PAGE_TITLE })).toBe(true);
+    expect(isIndexSnapshotDoc({ docKind: INDEX_DOC_KIND, title: "技术" })).toBe(false);
+    expect(isIndexSnapshotDoc({ docKind: TOPIC_DOC_KIND, title: INDEX_PAGE_TITLE })).toBe(false);
   });
 });
 

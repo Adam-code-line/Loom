@@ -1,3 +1,5 @@
+import { isIndexDoc } from "@/lib/documents/taxonomy";
+
 import { contentHash } from "./content-hash";
 import type {
   WikiDocLeafNode,
@@ -19,6 +21,20 @@ import type {
 
 /** 索引页的固定标题（单页形态，P1 决策）。 */
 export const INDEX_PAGE_TITLE = "知识库索引";
+
+/**
+ * 是不是全局《知识库索引》快照。
+ *
+ * 快照正文本身就是完整目录（索引 → 主题 → 来源），页面不应再渲染
+ * 「本索引包含」之类的直接子节点目录，否则同一批子索引 / 主题会重复出现。
+ * 普通索引页的正文是用户原文，目录仍由统一树单独提供。
+ */
+export function isIndexSnapshotDoc(doc: {
+  docKind: string | null;
+  title: string;
+}): boolean {
+  return isIndexDoc(doc) && doc.title === INDEX_PAGE_TITLE;
+}
 
 /** 只依赖统一树的输入，便于 verify 直接构造。 */
 export interface IndexPageInput {

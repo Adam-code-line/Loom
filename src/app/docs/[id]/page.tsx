@@ -30,6 +30,7 @@ import {
 } from "@/lib/documents/reader-nav";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
+import { isIndexSnapshotDoc } from "@/lib/wiki/index-page";
 
 /**
  * 文档页 /docs/[id]（P1：可写）
@@ -253,8 +254,9 @@ export default async function DocPage({
         {canEdit ? <DocAgentActions docId={doc.id} /> : null}
 
         {/* 索引页正文外目录（§八）：直接子索引 / 直属主题来自统一树，
-            不解析正文、不覆盖正文；非索引页不渲染。 */}
-        {!doc.inbox && readerTree?.currentIndex ? (
+            不解析正文、不覆盖正文；非索引页不渲染。
+            全局《知识库索引》的正文本身就是完整目录，这里跳过避免重复。 */}
+        {!doc.inbox && readerTree?.currentIndex && !isIndexSnapshotDoc(row) ? (
           <WikiIndexChildren node={readerTree.currentIndex} />
         ) : null}
       </div>

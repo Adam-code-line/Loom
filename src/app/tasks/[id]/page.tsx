@@ -28,7 +28,9 @@ import {
   type MergePayload,
   type NewDocPayload,
 } from "@/lib/agent/proposals";
+import { proposalStatusMeta } from "@/lib/agent/proposal-status";
 import { describeTaskResult } from "@/lib/agent/results";
+import { taskStatusMeta } from "@/lib/agent/task-status";
 import { toPendingProposalView } from "@/lib/agent/views";
 
 /**
@@ -39,23 +41,6 @@ import { toPendingProposalView } from "@/lib/agent/views";
  * （待签收 / 失效 / 已处理）。审阅仍然只在提案制之内——这里不绕过签收。
  */
 export const dynamic = "force-dynamic";
-
-const STATUS_LABELS: Record<string, string> = {
-  queued: "排队中",
-  running: "运行中",
-  awaiting_review: "待签收",
-  done: "已完成",
-  failed: "失败",
-  canceled: "已取消",
-  expired: "已过期",
-};
-
-const HISTORY_LABELS: Record<string, string> = {
-  accepted: "已接受",
-  rejected: "已拒绝",
-  stale: "已失效",
-  superseded: "已被取代",
-};
 
 export default async function TaskDetailPage({
   params,
@@ -126,7 +111,7 @@ export default async function TaskDetailPage({
   };
 
   const staleItems: StaleProposalItem[] = proposals
-    .filter((row) => row.status === "stale" || row.status === "superseded")
+    .filter((row) => proposalStatusMeta(row.status).group === "expired")
     .map((row) => ({
       id: row.id,
       kindLabel: PROPOSAL_KIND_LABELS[row.kind as ProposalKind] ?? row.kind,
@@ -135,7 +120,7 @@ export default async function TaskDetailPage({
     }));
 
   const history = proposals.filter(
-    (row) => row.status === "accepted" || row.status === "rejected",
+    (row) => proposalStatusMeta(row.status).group === "decided",
   );
 
   const kind = task.kind as TaskKind;
@@ -165,7 +150,7 @@ export default async function TaskDetailPage({
         title={`${KIND_LABELS[kind] ?? kind} · 详情`}
         titleExtra={
           <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs text-muted-foreground">
-            {STATUS_LABELS[task.status] ?? task.status}
+            {taskStatusMeta(task.status).label}
           </span>
         }
       />
@@ -246,7 +231,7 @@ export default async function TaskDetailPage({
                     <span className="truncate text-xs text-foreground">{titleOf(row)}</span>
                   </span>
                   <span className="shrink-0 text-3xs text-muted-foreground">
-                    {HISTORY_LABELS[row.status] ?? row.status} · {formatRelativeTime(row.createdAt.getTime())}
+                    {proposalStatusMeta(row.status).label} · {formatRelativeTime(row.createdAt.getTime())}
                   </span>
                 </li>
               ))}

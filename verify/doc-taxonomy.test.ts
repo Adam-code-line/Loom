@@ -155,6 +155,10 @@ describe("架构守卫：分类口径只能有一份", () => {
   const OWNER = join("src", "lib", "documents", "taxonomy.ts");
   const FORBIDDEN: Array<{ name: string; pattern: RegExp }> = [
     { name: "手写 docKind notIn 过滤", pattern: /docKind:\s*\{\s*notIn:\s*\[/ },
+    {
+      name: "手写编译/派生 docKind 集合（in 字面量数组，改用 [...COMPILED_DOC_KINDS] / [...DERIVED_DOC_KINDS]）",
+      pattern: /docKind:\s*\{\s*in:\s*\[[^\]]*"(?:index|synthesis|brief)"[^\]]*\]/,
+    },
     { name: "手写 docKind === \"brief\"", pattern: /docKind\s*===?\s*"brief"/ },
     { name: "手写「今日上下文」标题前缀", pattern: /["'`]今日上下文["'`]/ },
   ];

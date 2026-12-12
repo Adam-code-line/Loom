@@ -14,7 +14,7 @@ import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { prisma } from "@/lib/db";
 import { loadVisibility, sharedWithMeWhere } from "@/lib/documents/access";
-import { DOC_KINDS } from "@/lib/documents/taxonomy";
+import { COMPILED_DOC_KINDS, DOC_KINDS } from "@/lib/documents/taxonomy";
 import { sessionUser } from "@/lib/session";
 import { ActivityBell } from "@/components/docs/ActivityBell";
 import { AppShell } from "@/components/layout/AppShell";
@@ -176,7 +176,7 @@ export default async function DocsPage({
     // 编译知识两类的数量（索引页/主题页快捷筛选的角标）。
     prisma.document.groupBy({
       by: ["docKind"],
-      where: { ownerId: user.id, inbox: false, docKind: { in: ["index", "synthesis"] } },
+      where: { ownerId: user.id, inbox: false, docKind: { in: [...COMPILED_DOC_KINDS] } },
       _count: { _all: true },
     }),
   ]);

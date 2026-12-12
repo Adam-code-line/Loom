@@ -4,6 +4,7 @@ import { toDocSummary } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { findRelatedDocHits } from "@/lib/documents/related";
+import { isCompiledDocKind } from "@/lib/documents/taxonomy";
 
 /**
  * GET /api/documents/[id]/related —— 相关文档（docs/03-文档系统与协作/上下文系统设计.md §4.5）。
@@ -46,8 +47,8 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
 
   // 编译知识（主题页/索引页）置顶，各自组内保持相似度序。
   related.sort((a, b) => {
-    const aWiki = a.docKind === "index" || a.docKind === "synthesis" ? 1 : 0;
-    const bWiki = b.docKind === "index" || b.docKind === "synthesis" ? 1 : 0;
+    const aWiki = isCompiledDocKind(a.docKind) ? 1 : 0;
+    const bWiki = isCompiledDocKind(b.docKind) ? 1 : 0;
     return bWiki - aWiki;
   });
 

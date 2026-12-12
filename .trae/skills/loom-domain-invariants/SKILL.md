@@ -23,7 +23,8 @@ description: 在 Loom 项目（D:\code\loom）修改文档分类、正式性、�
 | 文档类型 / 正式性 / 简报 / 编译知识 | `src/lib/documents/taxonomy.ts` |
 | 主题来源解析与可见性校准 | `src/lib/wiki/sources.ts` |
 | 任务状态与分组 | `src/lib/agent/task-status.ts` |
-| 提案状态与指标 | `src/lib/agent/metrics.ts` + `src/lib/agent/types.ts` |
+| 提案状态（文案 / 分组 / 已决 / 失效集合） | `src/lib/agent/proposal-status.ts` |
+| 提案指标公式（签收率 / 失效率） | `src/lib/agent/metrics.ts`（枚举在 `src/lib/agent/types.ts`） |
 | 任务读模型 | `src/lib/agent/work-overview.ts` / `loadTaskBoard` |
 | 文档可见性 | `src/lib/documents/access.ts` |
 | Wiki 取数上限 | `src/lib/wiki/limits.ts` |

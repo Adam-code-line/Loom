@@ -9,6 +9,7 @@ import {
   type NewDocPayload,
   type TagsPayload,
 } from "./proposals";
+import { STALE_PROPOSAL_STATUSES } from "./proposal-status";
 import { loadAgentSignals, type SignalSnapshot } from "./signals";
 import { ACTIVE_TASK_STATUSES } from "./task-status";
 import { PROPOSAL_KIND_LABELS, type ProposalKind } from "./types";
@@ -124,7 +125,7 @@ export async function loadWorkOverview(
       },
     }),
     prisma.agentProposal.findMany({
-      where: { ownerId, status: { in: ["stale", "superseded"] } },
+      where: { ownerId, status: { in: [...STALE_PROPOSAL_STATUSES] } },
       orderBy: { createdAt: "desc" },
       take: staleLimit,
       select: {

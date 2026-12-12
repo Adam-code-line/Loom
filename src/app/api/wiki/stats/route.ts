@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { route } from "@/lib/api";
+import { COMPILED_DOC_KINDS } from "@/lib/documents/taxonomy";
 import { requireUser } from "@/lib/session";
 import type { WikiStats } from "@/lib/wiki/seed-prompts";
 
@@ -24,7 +25,7 @@ export const GET = route(async (req: Request): Promise<Response> => {
     prisma.document.count({ where: { ownerId: user.id } }),
     // "最近整理"只看编译知识两类（普通定稿不算"整理"）；count>0 才有意义。
     prisma.document.findFirst({
-      where: { ownerId: user.id, docKind: { in: ["synthesis", "index"] } },
+      where: { ownerId: user.id, docKind: { in: [...COMPILED_DOC_KINDS] } },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },
     }),

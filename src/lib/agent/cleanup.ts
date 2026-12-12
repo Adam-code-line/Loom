@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 
 import { isBriefPayload } from "./brief";
+import { STALE_PROPOSAL_STATUSES } from "./proposal-status";
 import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import { IN_FLIGHT_TASK_STATUSES } from "./task-status";
 import { classifyStuckTasks, type StuckTaskInput, type TaskKind } from "./types";
@@ -54,7 +55,7 @@ export async function cleanupAgentProposals(
   const deleted = await prisma.agentProposal.deleteMany({
     where: {
       ...ownerWhere,
-      status: { in: ["stale", "superseded"] },
+      status: { in: [...STALE_PROPOSAL_STATUSES] },
       ...(options.deleteAllStale ? {} : { reviewedAt: { lt: cutoff } }),
     },
   });

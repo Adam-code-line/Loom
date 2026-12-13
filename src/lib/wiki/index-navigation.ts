@@ -774,6 +774,19 @@ export async function undoWikiBatch(input: {
       if (doc.content.trim() !== "") return { ok: false, reason: "index-not-empty" };
     }
 
+    // 校验时需要「被移动节点」与「目标父节点」两份文档。此前只加载了被移动节点，
+    // 导致恢复到非空父索引时永远命中 parent-missing，move 批次撤销恒为 0 处变更。
+    const neededDocIds = new Set<string>(documentIds);
+    for (const change of changes) {
+      if (change.beforeParentId) neededDocIds.add(change.beforeParentId);
+    }
+    const documents = (
+      await tx.document.findMany({
+        where: { ownerId: input.ownerId, id: { in: [...neededDocIds] } },
+        select: WIKI_NODE_DOC_SELECT,
+      })
+    ).map(toWikiNodeDocument);
+
     const undoBatchId = randomUUID();
     let restored = 0;
     for (const change of [...changes].reverse()) {
@@ -806,12 +819,7 @@ export async function undoWikiBatch(input: {
           where: { ownerId: input.ownerId },
           select: { documentId: true, parentId: true, position: true },
         }),
-        documents: (
-          await tx.document.findMany({
-            where: { ownerId: input.ownerId, id: change.documentId },
-            select: WIKI_NODE_DOC_SELECT,
-          })
-        ).map(toWikiNodeDocument),
+        documents,
         documentId: change.documentId,
         parentId: beforeParentId,
       });

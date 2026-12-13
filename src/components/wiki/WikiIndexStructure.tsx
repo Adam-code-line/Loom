@@ -44,6 +44,7 @@ import {
   isStructureDescendant,
   structureNodeMap,
   structureSiblings,
+  type StructureIndexOption,
   type StructureNode,
   type WikiStructureView,
 } from "@/lib/wiki/index-structure";
@@ -89,6 +90,10 @@ export function WikiIndexStructure({
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [batchTarget, setBatchTarget] = useState("");
+  // 中栏直接子节点的多选，与左栏未归入收件箱的 checked 分开：
+  // 两处批量上下文不同（移出 / 移动 vs 归入），混在一个集合里会让计数与目标错乱。
+  const [childChecked, setChildChecked] = useState<Set<string>>(new Set());
+  const [childBatchTarget, setChildBatchTarget] = useState("");
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -98,6 +103,12 @@ export function WikiIndexStructure({
   useEffect(() => {
     setLastBatchId(audit.latestBatchId);
   }, [audit.latestBatchId]);
+
+  // 切换选中节点时清空中栏的子节点多选：上一个索引的勾选不该带到下一个。
+  useEffect(() => {
+    setChildChecked(new Set());
+    setChildBatchTarget("");
+  }, [selectedId]);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -135,6 +146,22 @@ export function WikiIndexStructure({
   const selected = selectedId ? (nodeMap.get(selectedId) ?? null) : null;
   const activeNode = activeDragId ? (nodeMap.get(activeDragId) ?? null) : null;
   const checkedUnplaced = view.unplaced.filter((node) => checked.has(node.id));
+  const checkedChildren = selected
+    ? selected.children.filter((child) => childChecked.has(child.id))
+    : [];
+  // 批量移动的合法目标：不能是当前父索引（没变化），也不能是任一被选节点本身
+  // 或其后代（会成环）。未放置主题没有后代，过滤逻辑对它同样安全。
+  const childBatchMoveOptions = selected
+    ? view.indexOptions.filter(
+        (option) =>
+          option.id !== selected.id &&
+          !checkedChildren.some(
+            (child) =>
+              option.id === child.id ||
+              isStructureDescendant(option.id, child.id, nodeMap),
+          ),
+      )
+    : [];
   const isEmpty = view.roots.length === 0 && view.unplaced.length === 0;
 
   async function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -381,6 +408,94 @@ export function WikiIndexStructure({
         firstError
           ? `已归入 ${placed} 个主题，${ids.length - placed} 个失败`
           : `已归入 ${placed} 个主题`,
+      );
+      router.refresh();
+    });
+  }
+
+  function toggleChildCheck(id: string): void {
+    setChildChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function clearChildChecked(): void {
+    setChildChecked(new Set());
+    setChildBatchTarget("");
+  }
+
+  async function moveCheckedChildren(): Promise<void> {
+    const parentId = childBatchTarget;
+    if (checkedChildren.length === 0 || !parentId || !selected) return;
+    // 同一 batchId 让多次 move 成为一批，「撤销上一批」可一起回滚。
+    const batchId = newBatchId();
+    await run(async () => {
+      let moved = 0;
+      let firstError: string | null = null;
+      for (const child of checkedChildren) {
+        try {
+          const result = await postJson<{ changed: boolean }>(
+            "/api/wiki/navigation",
+            {
+              action: "move",
+              documentId: child.id,
+              parentId,
+              batchId,
+              // 带 base：被选节点当前都在 selected 下，并发改过时返回 409 让用户刷新。
+              base: { parentId: selected.id, position: child.position },
+            },
+          );
+          if (result.changed) moved += 1;
+        } catch (error) {
+          firstError ??= error instanceof Error ? error.message : "移动失败";
+        }
+      }
+      if (moved === 0) {
+        toast.error(firstError ?? "没有可移动的节点");
+        return;
+      }
+      setLastBatchId(batchId);
+      clearChildChecked();
+      expandTo(parentId);
+      toast.success(
+        firstError
+          ? `已移动 ${moved} 个节点，${checkedChildren.length - moved} 个失败`
+          : `已移动 ${moved} 个节点`,
+      );
+      router.refresh();
+    });
+  }
+
+  async function removeCheckedChildren(): Promise<void> {
+    if (checkedChildren.length === 0) return;
+    const batchId = newBatchId();
+    await run(async () => {
+      let removed = 0;
+      let firstError: string | null = null;
+      for (const child of checkedChildren) {
+        try {
+          const result = await postJson<{ changed: boolean }>(
+            "/api/wiki/navigation",
+            { action: "remove", documentId: child.id, batchId },
+          );
+          if (result.changed) removed += 1;
+        } catch (error) {
+          firstError ??= error instanceof Error ? error.message : "移出失败";
+        }
+      }
+      if (removed === 0) {
+        toast.error(firstError ?? "没有可移出的节点");
+        return;
+      }
+      setLastBatchId(batchId);
+      clearChildChecked();
+      toast.success(
+        firstError
+          ? `已移出 ${removed} 个节点，${checkedChildren.length - removed} 个失败`
+          : `已移出 ${removed} 个节点`,
       );
       router.refresh();
     });
@@ -653,6 +768,15 @@ export function WikiIndexStructure({
               view={view}
               nodeMap={nodeMap}
               onSelect={selectNode}
+              checked={childChecked}
+              onToggleCheck={toggleChildCheck}
+              onClearCheck={clearChildChecked}
+              batchTarget={childBatchTarget}
+              onBatchTargetChange={setChildBatchTarget}
+              onBatchMove={() => void moveCheckedChildren()}
+              onBatchRemove={() => void removeCheckedChildren()}
+              busy={busy}
+              batchMoveOptions={childBatchMoveOptions}
             />
           ) : (
             <div className="px-2 py-10 text-center">
@@ -1042,11 +1166,30 @@ function SelectionDetails({
   view,
   nodeMap,
   onSelect,
+  checked,
+  onToggleCheck,
+  onClearCheck,
+  batchTarget,
+  onBatchTargetChange,
+  onBatchMove,
+  onBatchRemove,
+  busy,
+  batchMoveOptions,
 }: {
   node: StructureNode;
   view: WikiStructureView;
   nodeMap: Map<string, StructureNode>;
   onSelect: (id: string) => void;
+  /** 中栏直接子节点的勾选集合；与左栏未归入收件箱的批量分开。 */
+  checked: Set<string>;
+  onToggleCheck: (id: string) => void;
+  onClearCheck: () => void;
+  batchTarget: string;
+  onBatchTargetChange: (value: string) => void;
+  onBatchMove: () => void;
+  onBatchRemove: () => void;
+  busy: boolean;
+  batchMoveOptions: StructureIndexOption[];
 }) {
   const parent = node.parentId ? nodeMap.get(node.parentId) : null;
   const childIndexes =
@@ -1057,6 +1200,20 @@ function SelectionDetails({
     node.kind === "index"
       ? node.children.filter((child) => child.kind === "topic")
       : [];
+  const checkedCount = checked.size;
+  const checkedHasTopic = node.children.some(
+    (child) => child.kind === "topic" && checked.has(child.id),
+  );
+  const checkedHasIndex = node.children.some(
+    (child) => child.kind === "index" && checked.has(child.id),
+  );
+  // 全是主题 → 移出索引；全是子索引 → 移到根级；混选 → 统称移出。
+  const removeLabel =
+    checkedHasTopic && !checkedHasIndex
+      ? "移出索引"
+      : checkedHasIndex && !checkedHasTopic
+        ? "移到根级"
+        : "移出";
 
   return (
     <div className="min-w-0">
@@ -1113,39 +1270,99 @@ function SelectionDetails({
               {childIndexes.length} 个子索引 · {childTopics.length} 个直属主题
             </span>
           </div>
+
+          {checkedCount > 0 ? (
+            <div className="mt-2 rounded-lg border border-foreground/12 bg-background/70 p-1.5">
+              <div className="flex items-center justify-between gap-2 text-3xs text-muted-foreground">
+                <span>已选 {checkedCount} 个直接子节点</span>
+                <button
+                  type="button"
+                  onClick={onClearCheck}
+                  className="transition hover:text-foreground"
+                >
+                  清除
+                </button>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                <select
+                  value={batchTarget}
+                  onChange={(event) =>
+                    onBatchTargetChange(event.target.value)
+                  }
+                  disabled={busy}
+                  className="min-w-0 flex-1 rounded-md border border-foreground/12 bg-card px-1 py-1 text-3xs text-foreground outline-none focus:border-primary/60"
+                >
+                  <option value="">移动到已有索引…</option>
+                  {batchMoveOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.path}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={onBatchMove}
+                  disabled={busy || !batchTarget}
+                  className="shrink-0 rounded-md bg-foreground px-2 py-1 text-3xs font-medium text-background transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  移动
+                </button>
+                <button
+                  type="button"
+                  onClick={onBatchRemove}
+                  disabled={busy}
+                  title="主题移回未归入；子索引移到根级"
+                  className="shrink-0 rounded-md border border-foreground/12 bg-background/60 px-2 py-1 text-3xs text-foreground transition hover:border-foreground/25 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {removeLabel}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           {node.children.length > 0 ? (
             <ul className="mt-2 grid gap-1 sm:grid-cols-2">
               {node.children.map((child) => (
                 <li key={child.id} className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => onSelect(child.id)}
-                    className="flex w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-2xs transition hover:bg-secondary/50"
-                  >
-                    {child.kind === "index" ? (
-                      <FolderTree
-                        className="size-3 shrink-0 text-brand"
-                        aria-hidden
-                      />
-                    ) : (
-                      <FileText
-                        className="size-3 shrink-0 text-muted-foreground"
-                        aria-hidden
-                      />
-                    )}
-                    <span className="min-w-0 flex-1 truncate text-foreground">
-                      {child.title}
-                    </span>
-                    {child.locked ? (
-                      <Lock
-                        className="size-3 shrink-0 text-muted-foreground"
-                        aria-label="已锁定"
-                      />
-                    ) : null}
-                    <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
-                      {child.count}
-                    </span>
-                  </button>
+                  {/* 复选框与导航按钮平级：点击复选框只切换选中，不触发导航。 */}
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={checked.has(child.id)}
+                      onChange={() => onToggleCheck(child.id)}
+                      aria-label={`选择「${child.title}」`}
+                      className="size-3 shrink-0 accent-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onSelect(child.id)}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-2xs transition hover:bg-secondary/50"
+                    >
+                      {child.kind === "index" ? (
+                        <FolderTree
+                          className="size-3 shrink-0 text-brand"
+                          aria-hidden
+                        />
+                      ) : (
+                        <FileText
+                          className="size-3 shrink-0 text-muted-foreground"
+                          aria-hidden
+                        />
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-foreground">
+                        {child.title}
+                      </span>
+                      {child.locked ? (
+                        <Lock
+                          className="size-3 shrink-0 text-muted-foreground"
+                          aria-label="已锁定"
+                        />
+                      ) : null}
+                      <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
+                        {child.count}
+                      </span>
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>

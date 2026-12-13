@@ -112,11 +112,14 @@ export const POST = route(async (req: Request): Promise<Response> => {
 
   if (action === "remove") {
     if (!documentId) return jsonError("缺少 documentId");
+    // 透传客户端 batchId：中栏批量移出与未归入批量归入一样，
+    // 多次 remove 共用一批，「撤销上一批」才能整体回滚。
     const result = await removeWikiNode({
       ownerId: user.id,
       documentId,
       source,
       actorId: user.id,
+      batchId,
     });
     if (!result.ok) return navigationError(result.reason);
     return Response.json(result);

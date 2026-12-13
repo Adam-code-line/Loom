@@ -178,3 +178,195 @@ describe("目录结构工作台批量归入", () => {
     expect(toast.success).toHaveBeenCalledWith("已归入 2 个主题");
   });
 });
+
+/**
+ * 中栏直接子节点的多选批量操作（方案 §5.2：「直接子节点列表，支持多选与批量操作」）。
+ *
+ * 锁三件事：
+ *   1. 勾选子节点后出现批量操作条；
+ *   2. 批量移动逐条发 move，共用同一 batchId，且带 base 做并发校验；
+ *   3. 批量移出逐条发 remove，共用同一 batchId——这要求路由把客户端 batchId
+ *      透传给 removeWikiNode，否则「撤销上一批」无法整批回滚。
+ */
+function makeNestedView() {
+  return buildWikiStructureView(
+    buildWikiIndexTree({
+      rows: [
+        row("index-a", null, 0),
+        row("index-b", "index-a", 0),
+        row("topic-p", "index-a", 1),
+        row("topic-q", "index-a", 2),
+      ],
+      documents: [
+        doc("index-a", "索引 A", INDEX_DOC_KIND),
+        doc("index-b", "索引 B", INDEX_DOC_KIND),
+        doc("topic-p", "主题 P", TOPIC_DOC_KIND),
+        doc("topic-q", "主题 Q", TOPIC_DOC_KIND),
+      ],
+      sourceDocs: [],
+    }),
+  );
+}
+
+function checkboxFor(container: HTMLElement, label: string): HTMLInputElement {
+  const el = container.querySelector<HTMLInputElement>(
+    `input[aria-label="${label}"]`,
+  );
+  if (!el) throw new Error(`找不到复选框：${label}`);
+  return el;
+}
+
+describe("中栏直接子节点批量操作", () => {
+  test("勾选两个主题后批量移动，共用同一 batchId 且带 base", async () => {
+    await act(async () => {
+      root.render(
+        <WikiIndexStructure
+          view={makeNestedView()}
+          audit={{ recent: [], latestBatchId: null }}
+          initialSelectedId="index-a"
+        />,
+      );
+    });
+
+    const checkP = checkboxFor(container, "选择「主题 P」");
+    const checkQ = checkboxFor(container, "选择「主题 Q」");
+    await act(async () => {
+      checkP.click();
+      checkQ.click();
+    });
+
+    // 没有未归入主题，页面上唯一的 select 就是中栏的批量移动目标。
+    const select = container.querySelector<HTMLSelectElement>("select");
+    expect(select).not.toBeNull();
+    await act(async () => {
+      select!.value = "index-b";
+      select!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    const moveBtn = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "移动",
+    );
+    expect(moveBtn).toBeDefined();
+    expect(moveBtn!.disabled).toBe(false);
+
+    await act(async () => {
+      moveBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const bodies = fetchMock.mock.calls.map(
+      (call) =>
+        JSON.parse((call[1] as { body: string }).body) as {
+          action: string;
+          documentId: string;
+          parentId: string;
+          batchId: string;
+          base: { parentId: string; position: number };
+        },
+    );
+    expect(bodies.map((body) => body.documentId).sort()).toEqual([
+      "topic-p",
+      "topic-q",
+    ]);
+    expect(new Set(bodies.map((body) => body.batchId)).size).toBe(1);
+    expect(
+      bodies.every(
+        (body) =>
+          body.action === "move" &&
+          body.parentId === "index-b" &&
+          body.batchId.length > 0 &&
+          body.base.parentId === "index-a",
+      ),
+    ).toBe(true);
+    expect(toast.success).toHaveBeenCalledWith("已移动 2 个节点");
+  });
+
+  test("混选主题与子索引后批量移出，remove 请求共用同一 batchId", async () => {
+    await act(async () => {
+      root.render(
+        <WikiIndexStructure
+          view={makeNestedView()}
+          audit={{ recent: [], latestBatchId: null }}
+          initialSelectedId="index-a"
+        />,
+      );
+    });
+
+    const checkP = checkboxFor(container, "选择「主题 P」");
+    const checkB = checkboxFor(container, "选择「索引 B」");
+    await act(async () => {
+      checkP.click();
+      checkB.click();
+    });
+
+    // 混选主题 + 子索引时，移出按钮文案为「移出」。
+    const removeBtn = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "移出",
+    );
+    expect(removeBtn).toBeDefined();
+    expect(removeBtn!.disabled).toBe(false);
+
+    await act(async () => {
+      removeBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const bodies = fetchMock.mock.calls.map(
+      (call) =>
+        JSON.parse((call[1] as { body: string }).body) as {
+          action: string;
+          documentId: string;
+          batchId: string;
+        },
+    );
+    expect(bodies.map((body) => body.documentId).sort()).toEqual([
+      "index-b",
+      "topic-p",
+    ]);
+    // 关键：remove 也带上了客户端 batchId，路由必须透传，否则断言失败。
+    expect(new Set(bodies.map((body) => body.batchId)).size).toBe(1);
+    expect(
+      bodies.every(
+        (body) => body.action === "remove" && body.batchId.length > 0,
+      ),
+    ).toBe(true);
+    expect(toast.success).toHaveBeenCalledWith("已移出 2 个节点");
+  });
+
+  test("切换选中节点后清空上一个索引的子节点勾选", async () => {
+    await act(async () => {
+      root.render(
+        <WikiIndexStructure
+          view={makeNestedView()}
+          audit={{ recent: [], latestBatchId: null }}
+          initialSelectedId="index-a"
+        />,
+      );
+    });
+
+    await act(async () => {
+      checkboxFor(container, "选择「主题 P」").click();
+    });
+    expect(
+      container.textContent,
+    ).toContain("已选 1 个直接子节点");
+
+    // 点击子节点「索引 B」的导航按钮，选中切换到 index-b。
+    const navBtn = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("索引 B"),
+    );
+    expect(navBtn).toBeDefined();
+    await act(async () => {
+      navBtn!.click();
+    });
+
+    // index-b 没有子节点，批量条应消失；勾选不应残留到 index-b。
+    expect(container.textContent).not.toContain("已选 1 个直接子节点");
+  });
+});

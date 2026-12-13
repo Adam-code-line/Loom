@@ -240,9 +240,10 @@ export default async function DocPage({
 
         {/* 索引页正文外目录（§八）：直接子索引 / 直属主题来自统一树，
             不解析正文、不覆盖正文；非索引页不渲染。
-            全局《知识库索引》的正文本身就是完整目录，这里跳过避免重复。 */}
+            全局《知识库索引》的正文本身就是完整目录，这里跳过避免重复。
+            空索引由组件渲染空状态与维护入口（P3 空状态与引导）。 */}
         {!doc.inbox && readerTree?.currentIndex && !isIndexSnapshotDoc(row) ? (
-          <WikiIndexChildren node={readerTree.currentIndex} />
+          <WikiIndexChildren node={readerTree.currentIndex} isOwner={isOwner} />
         ) : null}
       </div>
 

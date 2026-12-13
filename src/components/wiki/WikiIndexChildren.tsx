@@ -13,15 +13,27 @@ import { WIKI_INDEX_LIMITS } from "@/lib/wiki/limits";
  * 只渲染统一树里当前索引的直接子节点：子索引与直属主题。
  * 不解析正文列表 / 双链，也不覆盖用户正文——正文怎么改，这块目录都不会变。
  * 直属主题超过展示上限时明确写「还有 N 个」，不把截断当总数。
+ *
+ * 空索引（尚无子节点）给一块空状态：说明索引是结构节点、正文可留空，
+ * 并给 owner 一个真实入口去工作台接上主题——否则新建索引页只剩空白编辑器。
  */
-export function WikiIndexChildren({ node }: { node: ReaderTreeIndexNode }) {
+export function WikiIndexChildren({
+  node,
+  isOwner = false,
+}: {
+  node: ReaderTreeIndexNode;
+  /** 维护入口只对库主可见：工作台按 owner 自己的树取数，接收者点进去是另一个库。 */
+  isOwner?: boolean;
+}) {
   const childIndexes = node.children.filter(
     (child): child is ReaderTreeIndexNode => child.kind === "index",
   );
   const topics = node.children.filter(
     (child): child is ReaderTreeTopicNode => child.kind === "topic",
   );
-  if (childIndexes.length === 0 && topics.length === 0) return null;
+  if (childIndexes.length === 0 && topics.length === 0) {
+    return <WikiIndexEmptyState node={node} isOwner={isOwner} />;
+  }
 
   const visibleTopics = topics.slice(0, WIKI_INDEX_LIMITS.navTopicsPerIndex);
   const headingId = `index-children-${node.id}`;
@@ -39,12 +51,14 @@ export function WikiIndexChildren({ node }: { node: ReaderTreeIndexNode }) {
           <span className="text-3xs text-muted-foreground">
             {childIndexes.length} 个子索引 · {topics.length} 个直属主题
           </span>
-          <Link
-            href={`/docs/wiki/structure?focus=${node.id}`}
-            className="text-3xs text-muted-foreground transition hover:text-foreground"
-          >
-            维护目录 →
-          </Link>
+          {isOwner ? (
+            <Link
+              href={`/docs/wiki/structure?focus=${node.id}`}
+              className="text-3xs text-muted-foreground transition hover:text-foreground"
+            >
+              维护目录 →
+            </Link>
+          ) : null}
         </div>
       </div>
 
@@ -90,6 +104,45 @@ export function WikiIndexChildren({ node }: { node: ReaderTreeIndexNode }) {
           </ul>
         ) : null}
       </nav>
+    </section>
+  );
+}
+
+/**
+ * 空索引引导（P3 空状态与引导）。
+ *
+ * 不写假内容、不塞模板正文：索引页的目录由统一树渲染，正文本来就允许留空。
+ * 这里只解释这件事，并给 owner 一个能真正完成操作的入口。
+ */
+function WikiIndexEmptyState({
+  node,
+  isOwner,
+}: {
+  node: ReaderTreeIndexNode;
+  isOwner: boolean;
+}) {
+  return (
+    <section className="mt-6 rounded-xl border border-dashed border-foreground/15 bg-card/40 px-3.5 py-4">
+      <h2 className="text-xs font-semibold tracking-tight text-foreground">
+        这个索引还没有子节点
+      </h2>
+      <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+        索引是结构节点：子索引与直属主题会自动列在这里，正文可以留空，只写你自己的补充说明。
+      </p>
+      {isOwner ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <Link
+            href={`/docs/wiki/structure?focus=${node.id}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/10 bg-card px-2 py-1.5 text-2xs text-foreground transition hover:border-brand/40 hover:text-brand"
+          >
+            <FolderTree className="size-3.5" aria-hidden />
+            去目录工作台整理
+          </Link>
+          <span className="text-3xs text-muted-foreground">
+            未归入的主题在左栏「未归入」里
+          </span>
+        </div>
+      ) : null}
     </section>
   );
 }

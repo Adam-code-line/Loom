@@ -215,6 +215,70 @@ describe("工作台「让 AI 整理」入口", () => {
 });
 
 /**
+ * 结构体检（方案 §七 L2 只读）：空索引给清理建议，且只读不改结构。
+ */
+describe("结构体检面板", () => {
+  test("空索引出现在体检里，点击可选中定位", async () => {
+    await act(async () => {
+      root.render(
+        <WikiIndexStructure
+          view={makeView()}
+          audit={{ recent: [], latestBatchId: null }}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain("结构体检");
+    const item = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "空索引「索引 A」",
+    );
+    expect(item).toBeDefined();
+
+    await act(async () => {
+      item!.click();
+    });
+    // 选中后右栏出现该索引的详情标题，说明体检条目只是"定位"而不是"删除"。
+    expect(container.textContent).toContain("索引 A");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 长树渲染（方案 §十）：默认只展开根，深层节点按需展开——
+ * 500+ 节点不会一次性进 DOM。
+ */
+function makeWideView() {
+  const rows: WikiNavigationRow[] = [{ documentId: "root", parentId: null, position: 0 }];
+  const documents: WikiNodeDocument[] = [doc("root", "根索引", INDEX_DOC_KIND)];
+  for (let i = 0; i < 120; i += 1) {
+    rows.push({ documentId: `child-${i}`, parentId: "root", position: i });
+    documents.push(doc(`child-${i}`, `子索引 ${i}`, INDEX_DOC_KIND));
+    rows.push({ documentId: `topic-${i}`, parentId: `child-${i}`, position: 0 });
+    documents.push(doc(`topic-${i}`, `深层主题 ${i}`, TOPIC_DOC_KIND));
+  }
+  return buildWikiStructureView(
+    buildWikiIndexTree({ rows, documents, sourceDocs: [] }),
+  );
+}
+
+describe("长树默认折叠", () => {
+  test("120 个子索引的大树只渲染根的一层，深层主题不进 DOM", async () => {
+    const view = makeWideView();
+    expect(view.stats.indexCount).toBe(121);
+
+    await act(async () => {
+      root.render(
+        <WikiIndexStructure view={view} audit={{ recent: [], latestBatchId: null }} />,
+      );
+    });
+
+    // 根展开：第一层子索引可见；子索引未展开：深层主题不渲染。
+    expect(container.textContent).toContain("子索引 0");
+    expect(container.textContent).not.toContain("深层主题 0");
+  });
+});
+
+/**
  * 中栏直接子节点的多选批量操作（方案 §5.2：「直接子节点列表，支持多选与批量操作」）。
  *
  * 锁三件事：

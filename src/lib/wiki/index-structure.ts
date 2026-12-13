@@ -15,6 +15,7 @@ import type {
   WikiNavigationTree,
   WikiTopicTreeNode,
 } from "./index-tree";
+import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "./limits";
 
 export interface StructureNode {
   id: string;
@@ -182,4 +183,102 @@ export function isStructureDescendant(
     current = map.get(current)?.parentId ?? null;
   }
   return false;
+}
+
+/* ------------------------------ 结构体检 ------------------------------ */
+
+/**
+ * 结构体检口径（方案 §七 L2：周期体检只读）。
+ *
+ * 这里只回答「看起来值得动手的地方」，不自动改任何结构：
+ * 空索引给清理建议、同名索引给合并提示、未归入堆积给整理入口、
+ * 根索引过多提示收拢（索引退化成文件树的风险，§十）。
+ */
+export const STRUCTURE_HEALTH = {
+  /** 根索引超过这个数就提示收拢。 */
+  maxRootIndexes: 8,
+  /** 与提案口径一致：未归入达到这个数才提示整理。 */
+  unplacedBacklogMin: WIKI_STRUCTURE_PROPOSAL_LIMITS.candidateMinTopics,
+  /** 空索引最多逐条列几个（其余聚合成一条）。 */
+  maxEmptyListed: 4,
+  /** 同名索引最多逐条列几组。 */
+  maxDuplicateListed: 3,
+} as const;
+
+export interface StructureHealthIssue {
+  kind: "empty_index" | "duplicate_title" | "unplaced_backlog" | "root_spread";
+  title: string;
+  detail: string;
+  /** 可定位的节点 id（点一下在树里选中）；聚合类问题没有。 */
+  nodeId?: string;
+}
+
+/**
+ * 纯函数：基于工作台视图产出体检建议（零 IO，页面每次加载即可重算）。
+ * 返回空数组 = 结构健康。
+ */
+export function buildStructureHealth(view: WikiStructureView): StructureHealthIssue[] {
+  const issues: StructureHealthIssue[] = [];
+  const indexes = [...structureNodeMap(view).values()].filter(
+    (node) => node.kind === "index",
+  );
+
+  const empties = indexes.filter((node) => node.totalCount === 0);
+  for (const node of empties.slice(0, STRUCTURE_HEALTH.maxEmptyListed)) {
+    issues.push({
+      kind: "empty_index",
+      title: `空索引「${node.title}」`,
+      detail: "没有主题归属——可以移出结构，或把它的标题并进相近的索引。",
+      nodeId: node.id,
+    });
+  }
+  if (empties.length > STRUCTURE_HEALTH.maxEmptyListed) {
+    issues.push({
+      kind: "empty_index",
+      title: `另有 ${empties.length - STRUCTURE_HEALTH.maxEmptyListed} 个空索引`,
+      detail: "在树里筛选空索引后逐个处理即可。",
+    });
+  }
+
+  const byTitle = new Map<string, StructureNode[]>();
+  for (const node of indexes) {
+    const key = node.title.replace(/\s+/g, " ").trim().toLowerCase();
+    const list = byTitle.get(key) ?? [];
+    list.push(node);
+    byTitle.set(key, list);
+  }
+  const duplicateGroups = [...byTitle.values()].filter((group) => group.length > 1);
+  for (const group of duplicateGroups.slice(0, STRUCTURE_HEALTH.maxDuplicateListed)) {
+    issues.push({
+      kind: "duplicate_title",
+      title: `同名索引「${group[0].title}」×${group.length}`,
+      detail: "同名索引会让人分不清层级——建议合并，或改成能区分的标题。",
+      nodeId: group[0].id,
+    });
+  }
+  if (duplicateGroups.length > STRUCTURE_HEALTH.maxDuplicateListed) {
+    issues.push({
+      kind: "duplicate_title",
+      title: `另有 ${duplicateGroups.length - STRUCTURE_HEALTH.maxDuplicateListed} 组同名索引`,
+      detail: "同名索引越少，自动归位与移动菜单越不容易选错。",
+    });
+  }
+
+  if (view.stats.unplacedTopicCount >= STRUCTURE_HEALTH.unplacedBacklogMin) {
+    issues.push({
+      kind: "unplaced_backlog",
+      title: `${view.stats.unplacedTopicCount} 个主题未归入`,
+      detail: "可以用上方「整理未归入」，或让 AI 整理产出一条结构调整提案。",
+    });
+  }
+
+  if (view.roots.length > STRUCTURE_HEALTH.maxRootIndexes) {
+    issues.push({
+      kind: "root_spread",
+      title: `根索引 ${view.roots.length} 个`,
+      detail: `超过 ${STRUCTURE_HEALTH.maxRootIndexes} 个容易退化成文件树——考虑收拢成更少的稳定栏目。`,
+    });
+  }
+
+  return issues;
 }

@@ -33,6 +33,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Stethoscope,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -45,6 +46,7 @@ import {
   isStructureDescendant,
   structureNodeMap,
   structureSiblings,
+  buildStructureHealth,
   type StructureIndexOption,
   type StructureNode,
   type WikiStructureView,
@@ -74,6 +76,8 @@ export function WikiIndexStructure({
 }) {
   const router = useRouter();
   const nodeMap = useMemo(() => structureNodeMap(view), [view]);
+  // 结构体检是纯函数：每次拿到新 view 就重算，不额外取数（方案 §七 L2 只读口径）。
+  const healthIssues = useMemo(() => buildStructureHealth(view), [view]);
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     resolveInitialSelection(view, initialSelectedId),
   );
@@ -989,6 +993,43 @@ export function WikiIndexStructure({
                 正在保存结构…
               </p>
             ) : null}
+          </section>
+
+          <section className="rounded-xl border border-foreground/10 bg-card/60 p-3 shadow-panel">
+            <h2 className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+              <Stethoscope className="size-3.5 text-muted-foreground" aria-hidden />
+              结构体检
+              <span className="ml-auto text-3xs tabular-nums text-muted-foreground">
+                {healthIssues.length}
+              </span>
+            </h2>
+            {healthIssues.length === 0 ? (
+              <p className="mt-1.5 text-3xs leading-relaxed text-muted-foreground">
+                没有发现空索引、同名索引或未归入堆积。体检只读，不会自动改动结构。
+              </p>
+            ) : (
+              <ul className="mt-2 space-y-1.5">
+                {healthIssues.map((issue, index) => (
+                  <li
+                    key={`${issue.kind}-${index}`}
+                    className="text-3xs leading-relaxed text-muted-foreground"
+                  >
+                    {issue.nodeId ? (
+                      <button
+                        type="button"
+                        onClick={() => selectNode(issue.nodeId!)}
+                        className="text-left font-medium text-foreground hover:text-brand hover:underline"
+                      >
+                        {issue.title}
+                      </button>
+                    ) : (
+                      <span className="font-medium text-foreground">{issue.title}</span>
+                    )}
+                    <p className="mt-0.5">{issue.detail}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <section className="rounded-xl border border-foreground/10 bg-card/60 p-3 shadow-panel">

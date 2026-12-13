@@ -16,6 +16,7 @@ import {
   type WikiNodeDocument,
 } from "../src/lib/wiki/index-tree";
 import {
+  buildStructureHealth,
   buildWikiStructureView,
   isStructureDescendant,
   structureNodeMap,
@@ -146,5 +147,71 @@ describe("结构工作台视图模型", () => {
     expect(isStructureDescendant("web", "tech", map)).toBe(true);
     expect(isStructureDescendant("tech", "web", map)).toBe(false);
     expect(isStructureDescendant("misc", "tech", map)).toBe(false);
+  });
+});
+
+describe("结构体检（§七 L2 只读口径）", () => {
+  it("健康结构返回空数组", () => {
+    const { view } = buildView();
+    expect(buildStructureHealth(view)).toEqual([]);
+  });
+
+  it("空索引给出清理建议并带可定位节点", () => {
+    const view = buildWikiStructureView(
+      buildWikiIndexTree({
+        rows: [row("empty", null)],
+        documents: [indexDoc("empty", "空栏目")],
+        sourceDocs: [],
+      }),
+    );
+    const issues = buildStructureHealth(view);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      kind: "empty_index",
+      nodeId: "empty",
+    });
+  });
+
+  it("同名索引给出合并提示（忽略大小写与空白差异）", () => {
+    const view = buildWikiStructureView(
+      buildWikiIndexTree({
+        rows: [row("a", null, 0), row("b", null, 1), row("topic-a", "a")],
+        documents: [
+          indexDoc("a", "技术"),
+          indexDoc("b", " 技术 "),
+          topicDoc("topic-a", "主题", ["s1"]),
+        ],
+        sourceDocs: [{ id: "s1", title: "来源", updatedAt: 0 }],
+      }),
+    );
+    const issues = buildStructureHealth(view);
+    expect(issues.map((issue) => issue.kind)).toContain("duplicate_title");
+    expect(issues.find((issue) => issue.kind === "duplicate_title")?.nodeId).toBe("a");
+  });
+
+  it("未归入达到阈值才提示整理", () => {
+    const view = buildWikiStructureView(
+      buildWikiIndexTree({
+        rows: [],
+        documents: [topicDoc("t1", "一"), topicDoc("t2", "二"), topicDoc("t3", "三")],
+        sourceDocs: [],
+      }),
+    );
+    const issues = buildStructureHealth(view);
+    expect(issues.map((issue) => issue.kind)).toEqual(["unplaced_backlog"]);
+    expect(issues[0].nodeId).toBeUndefined();
+  });
+
+  it("根索引过多提示收拢", () => {
+    const ids = Array.from({ length: 9 }, (_, i) => `index-${i}`);
+    const view = buildWikiStructureView(
+      buildWikiIndexTree({
+        rows: ids.map((id, i) => row(id, null, i)),
+        documents: ids.map((id) => indexDoc(id, id)),
+        sourceDocs: [],
+      }),
+    );
+    const issues = buildStructureHealth(view);
+    expect(issues.some((issue) => issue.kind === "root_spread")).toBe(true);
   });
 });

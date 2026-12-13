@@ -180,6 +180,41 @@ describe("目录结构工作台批量归入", () => {
 });
 
 /**
+ * 「让 AI 整理」入口（方案 §七 L1）：下发 wiki_organize 任务，
+ * 产出的是待签收提案——按钮本身不调结构写接口。
+ */
+describe("工作台「让 AI 整理」入口", () => {
+  test("点击后只下发 wiki_organize 任务，并提示去任务台签收", async () => {
+    await act(async () => {
+      root.render(
+        <WikiIndexStructure
+          view={makeView()}
+          audit={{ recent: [], latestBatchId: null }}
+        />,
+      );
+    });
+
+    const button = Array.from(container.querySelectorAll("button")).find(
+      (item) => item.textContent?.trim() === "让 AI 整理",
+    );
+    expect(button).toBeDefined();
+
+    await act(async () => {
+      button!.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, { body: string }];
+    expect(url).toBe("/api/agent/tasks");
+    expect(JSON.parse(init.body)).toEqual({ kind: "wiki_organize", source: "wiki" });
+    expect(container.textContent).toContain("已下发");
+  });
+});
+
+/**
  * 中栏直接子节点的多选批量操作（方案 §5.2：「直接子节点列表，支持多选与批量操作」）。
  *
  * 锁三件事：

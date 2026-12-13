@@ -51,6 +51,8 @@ import {
 } from "@/lib/wiki/index-structure";
 import { cn } from "@/lib/utils";
 
+import { WikiOrganizeButton } from "./WikiOrganizeButton";
+
 const UNPLACED_KEY = "__wiki_unplaced__";
 
 /**
@@ -648,6 +650,7 @@ export function WikiIndexStructure({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <WikiOrganizeButton />
           {view.unplaced.length > 0 ? (
             <button
               type="button"

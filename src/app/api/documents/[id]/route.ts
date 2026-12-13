@@ -10,6 +10,7 @@ import { SEMANTICS_DEBOUNCE_MS, scheduleSemantics } from "@/lib/context/semantic
 import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
+import { autoPlaceUnplacedTopics } from "@/lib/wiki/index-navigation";
 import { notifyMembership } from "@/lib/agent/compile-signal";
 import { parseTags, reconcileManualTagEdit, sameTagSet } from "@/lib/documents/tags";
 
@@ -207,16 +208,23 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     // 只带部分字段，标题改名会改变链接解析结果）。
     await syncDocumentLinks(id, current.ownerId, row.content);
     // 索引页跟着主题页走（P1-1）：标题/正文/转正/类型变化都可能改变目录。
+    const becamePublished = row.inbox === false && current.inbox === true;
     const touchesWiki =
       typeof body?.title === "string" ||
       typeof body?.content === "string" ||
       typeof body?.inbox === "boolean" ||
       typeof body?.docKind === "string";
+    if (becamePublished && isTopicDoc(row)) {
+      await autoPlaceUnplacedTopics({
+        ownerId: row.ownerId,
+        documentIds: [row.id],
+        actorId: user.id,
+      });
+    }
     if (touchesWiki && (isTopicDoc(row) || isTopicDoc(current))) {
       await ensureIndexPage(row.ownerId);
     }
     // L0 归属（B5）：转正 / 标签真的变了 → 判定一次（只记日志，不写来源）。
-    const becamePublished = row.inbox === false && current.inbox === true;
     const tagsChanged = nextTags !== null && !sameTagSet(parseTags(current.tags), nextTags);
     if (row.inbox === false && (becamePublished || tagsChanged)) {
       notifyMembership(row.ownerId, row.id, becamePublished ? "published" : "tags");

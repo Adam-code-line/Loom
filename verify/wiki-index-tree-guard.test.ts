@@ -72,7 +72,16 @@ check(
   "sourceDocIds 的写入与校准仍归 sources.ts",
 );
 
-// ── 2. 节点类型判断只来自 taxonomy ───────────────────────────────────
+// ── 2. 自动归位只出计划，不建索引 ────────────────────────────────────
+// 「索引是比主题高一层的分类」：自动路径若建索引，索引会退化成第二套文件树。
+const autoPlace = source("src/lib/wiki/index-auto-place.ts");
+check(
+  "自动归位判定不写库、不建索引",
+  !/from "@\/lib\/db"|prisma\.|createDoc|document\.create/.test(autoPlace),
+  "自动归位只能是纯函数计划，落库走 index-navigation",
+);
+
+// ── 3. 节点类型判断只来自 taxonomy ───────────────────────────────────
 // `isIndexDoc` / `isTopicDoc` / `INDEX_DOC_KIND` 是唯一来源；字面量会让
 // 将来类型改名时 tsc 不报错、只静默漏判。
 const DOC_KIND_LITERAL = /docKind\s*(?:===|!==|:)\s*["'](?:index|synthesis)["']/;
@@ -86,7 +95,7 @@ check(
   `请改用 isIndexDoc / isTopicDoc / INDEX_DOC_KIND：${literalOffenders.join("、")}`,
 );
 
-// ── 3. 页面与组件不得自己建树 ────────────────────────────────────────
+// ── 4. 页面与组件不得自己建树 ────────────────────────────────────────
 const treeBuilders = SRC_FILES.filter(
   (file) =>
     (file.startsWith("src/app/") || file.startsWith("src/components/")) &&
@@ -114,7 +123,7 @@ check(
   "导航完整性与统计不能基于截断结果",
 );
 
-// ── 4. 全局快照只接收统一树 ──────────────────────────────────────────
+// ── 5. 全局快照只接收统一树 ──────────────────────────────────────────
 const snapshot = source("src/lib/wiki/index-page.ts");
 check(
   "索引快照不依赖 TopicCategory / 分类派生",
@@ -127,7 +136,7 @@ check(
   "快照输入是树，不是文档正文",
 );
 
-// ── 5. 各视图消费同一个读模型 ────────────────────────────────────────
+// ── 6. 各视图消费同一个读模型 ────────────────────────────────────────
 // 树之外再写一条派生路径，就是本方案要消灭的「同内容不同层级」。
 const consumers: Array<{ file: string; marker: RegExp; label: string }> = [
   {

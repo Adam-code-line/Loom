@@ -12,14 +12,16 @@
  * 若节点已被手工放置，本次不覆盖。
  */
 
+import { randomUUID } from "node:crypto";
+
 import { prisma } from "@/lib/db";
-import { docWriteData } from "@/lib/db-mappers";
-import { INDEX_DOC_KIND } from "@/lib/documents/taxonomy";
-import { createDoc } from "@/lib/documents/types";
-import type {
-  WikiBackfillPlan,
-  WikiBackfillPlacement,
+import { loadTopicIndex } from "@/lib/wiki/load";
+import {
+  buildWikiBackfillPlan,
+  type WikiBackfillPlan,
+  type WikiBackfillPlacement,
 } from "@/lib/wiki/index-tree-backfill";
+import { createWikiIndexInTx } from "@/lib/wiki/index-navigation";
 
 export interface WikiBackfillApplyResult {
   createdIndexes: number;
@@ -47,6 +49,36 @@ function topicPlacementData(
   };
 }
 
+/**
+ * 为某个 owner 生成回填计划（dry-run 与 apply 共用）。
+ *
+ * 放在 IO 层而不是路由里：`WikiIndexNode` 只允许读模型 / 导航写路径 /
+ * 回填 IO 访问，路由不得自己查关系行。
+ */
+export async function loadOwnerBackfillPlan(
+  ownerId: string,
+): Promise<WikiBackfillPlan> {
+  const [bundle, rows] = await Promise.all([
+    loadTopicIndex(ownerId, { full: true }),
+    prisma.wikiIndexNode.findMany({
+      where: { ownerId },
+      select: {
+        documentId: true,
+        parentId: true,
+        position: true,
+        originKey: true,
+      },
+    }),
+  ]);
+  return buildWikiBackfillPlan({
+    ownerId,
+    topics: bundle.index.topics,
+    categories: bundle.index.categories,
+    indexes: bundle.indexes.map((doc) => ({ id: doc.id, title: doc.title })),
+    rows,
+  });
+}
+
 export async function applyWikiBackfillPlan(
   plan: WikiBackfillPlan,
 ): Promise<WikiBackfillApplyResult> {
@@ -56,35 +88,24 @@ export async function applyWikiBackfillPlan(
     let placedNodes = 0;
     let originKeys = 0;
 
-    // 1. 缺失的 Folder 分类索引页：建文档 + 根节点，正文保持空。
+    // 1. 缺失的 Folder 分类索引页：复用领域服务的建索引（同一套校验与审计），
+    //    正文保持空；位置沿用回填计划，保证人工排好的根顺序不被重排。
+    const batchId = randomUUID();
     for (const container of plan.containers) {
       if (container.documentId) {
         containerDocIds.set(container.key, container.documentId);
         continue;
       }
-      const doc = createDoc({
+      const created = await createWikiIndexInTx(tx, {
+        ownerId: plan.ownerId,
         title: container.title,
-        content: "",
-        inbox: false,
+        position: container.position,
+        originKey: container.originKey,
+        source: "backfill",
+        batchId,
       });
-      const created = await tx.document.create({
-        data: {
-          ...docWriteData(doc),
-          ownerId: plan.ownerId,
-          docKind: INDEX_DOC_KIND,
-        },
-        select: { id: true },
-      });
-      containerDocIds.set(container.key, created.id);
-      await tx.wikiIndexNode.create({
-        data: {
-          documentId: created.id,
-          ownerId: plan.ownerId,
-          parentId: null,
-          position: container.position,
-          originKey: container.originKey,
-        },
-      });
+      if (!created.ok) continue;
+      containerDocIds.set(container.key, created.documentId);
       createdIndexes += 1;
       placedNodes += 1;
     }

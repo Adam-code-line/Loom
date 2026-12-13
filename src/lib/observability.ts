@@ -109,6 +109,17 @@ export type LoomEvent =
    */
   | "wiki.membership"
   /**
+   * 索引树自动归位（索引树可视化维护与自动归位方案 §4.3）：
+   * placed / skipped / error。只记数量与批次，不记文档内容。
+   * 没有匹配索引时 skipped 增加是正常路径，不是故障。
+   */
+  | "wiki.structure.auto"
+  /**
+   * 导航批次撤销（同方案 §3.4）：restored / error(reason)。
+   * batch-missing / has-later-changes / index-not-empty 是"撤销被正确拒绝"的证据。
+   */
+  | "wiki.structure.undo"
+  /**
    * 确定性自动并入（主题页编译一致性 §12.4）：唯一命中主题页时直接追加来源声明。
    * added = 本次真正新增的来源数；outcome=error 只出现在每日兜底单个 owner 失败。
    * 不花 token、不动正文，是「并入不再需要签收」的唯一证据。
@@ -383,6 +394,8 @@ function defaultLevel(
     case "wiki.lint":
     case "wiki.membership":
     case "wiki.compile.request":
+    case "wiki.structure.auto":
+    case "wiki.structure.undo":
       // 智库事件都是低频正常路径：debug 够用（noop 也走这里——它是好消息）。
       return "debug";
     case "wiki.merge.auto":

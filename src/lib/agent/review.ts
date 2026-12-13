@@ -11,6 +11,7 @@ import { logEvent } from "@/lib/observability";
 import { autoMergeOwner } from "@/lib/wiki/auto-merge";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
+import { autoPlaceUnplacedTopics } from "@/lib/wiki/index-navigation";
 import { notifyMembership } from "./compile-signal";
 import {
   extractDocIdRefs,
@@ -160,6 +161,13 @@ export async function acceptProposal(
     // 再重建索引页——顺序反了索引里的来源数会少算这一批。
     if ((p.docKind ?? "") === TOPIC_DOC_KIND) {
       await autoMergeOwner(ownerId).catch(() => 0);
+      // 自动归位：只进**已有**同名 / originKey 索引，无匹配留未归入（不建索引）。
+      // 先归位再重建快照，目录顺序才和树一致。
+      await autoPlaceUnplacedTopics({
+        ownerId,
+        documentIds: [created.id],
+        actorId: ownerId,
+      });
       await ensureIndexPage(ownerId);
     }
     // L0 归属（B5）：只判定 + 记日志，不写来源；主题页本身不参与。

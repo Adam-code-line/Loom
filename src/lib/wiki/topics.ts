@@ -249,7 +249,7 @@ export function topicStatus(
 
 /* ------------------------------ 分类 ------------------------------ */
 
-interface FolderRoot {
+export interface FolderRoot {
   id: string;
   name: string;
 }
@@ -268,6 +268,18 @@ function rootFolders(folders: TopicIndexInput["folders"]): Map<string, FolderRoo
     cache.set(folder.id, { id: current.id, name: current.name });
   }
   return cache;
+}
+
+/**
+ * 目录 id → 根目录（唯一实现）。
+ *
+ * 自动归位要判断「主题所属根目录是否已有同名索引」，与分类派生共用这一份
+ * 向上找根的规则；不允许在写路径里另写一套。
+ */
+export function resolveRootFolders(
+  folders: TopicIndexInput["folders"],
+): Map<string, FolderRoot> {
+  return rootFolders(folders);
 }
 
 /** 分类派生：目录优先 → 来源文档高频标签 → 未分类。 */

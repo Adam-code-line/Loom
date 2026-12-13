@@ -102,6 +102,7 @@ pnpm db:push / db:migrate      # 本地同步 schema（生产禁 push，先备�
 # 验证与探测
 pnpm demo                      # 临时公网演示（cloudflared 隧道，见 scripts/demo.ps1）
 pnpm agent:smoke / agent:a1..a4  # Agent 各阶段冒烟
+pnpm agent:worker --once / agent:worker:watch  # 单轮跑一条 / 迭代 agent 代码时 watch 自动重载（见 §3.3）
 pnpm mcp:server / mcp:smoke    # MCP 出口与端到端验证
 pnpm wiki:lint                 # Wiki 体检；wiki:links-backfill / wiki:index-rebuild 为一次性修复脚本
 pnpm ctx:check / probe:semantics / probe:vector / probe:sse  # 上下文与链路自检
@@ -112,7 +113,7 @@ pnpm log:emit-stats <日志>     # 组件块成功率汇总（§5.9）
 
 - `DATABASE_URL` 放 `.env`；放错的表现是 `db:migrate` 报"环境变量找不到"而 `pnpm dev` 正常。
 - 本机安全删除守卫会拦 `pnpm add` 的 `node_modules` 替换 → 失败先跑 `pnpm db:generate` 恢复 Prisma 客户端（§8）。
-- 后台任务默认不启动 worker，改 Agent 本地联调用 `pnpm agent:worker`（`--once` 单轮）。
+- 后台任务：`pnpm dev` 默认内嵌启动 worker；改 Agent 本地联调单轮用 `pnpm agent:worker --once`。**迭代 `src/lib/agent/**` 时内嵌 worker 不参与 HMR**，请用 `LOOM_AGENT_INLINE=0 pnpm dev` + `pnpm agent:worker:watch`（tsx watch 改码自动重载），否则会出现「新加的 kind 报 `kind_not_implemented`」（见 §8）。
 
 ---
 
@@ -362,6 +363,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | `prefetchQuery` / `fetchQuery` 画删除线 | 5.105.0 已弃用，换 `queryClient.query(options)`；tsc 只警告不报错 |
 | 只在切换/导航时 loading、刷新反而正常 | 被 `key` 重挂的组件在自己 fetch——改走 `useQuery`（§5.6） |
 | `PrismaClient<…, never, …>` 上不存在属性 | 生成物丢了：`pnpm db:generate`，不要改业务代码；dev/build 已有 `ensure-prisma` 自检 |
+| 新增 agent kind 后任务报 `kind_not_implemented` | 内嵌 worker（instrumentation 启动）不参与 HMR：改 `src/lib/agent/**` 后重启 dev，或 `LOOM_AGENT_INLINE=0 pnpm dev` + `pnpm agent:worker:watch`；详录踩坑文档 §12 |
 
 ---
 

@@ -80,6 +80,7 @@ import {
 } from "../src/lib/observability";
 
 import { check } from "./_harness";
+import { readFileSync } from "node:fs";
 
 /* ── 1. 枚举与守卫 ─────────────────────────────────────────── */
 
@@ -89,6 +90,13 @@ check(
     isTaskKind("inbox_triage") &&
     !isTaskKind("dispatch") &&
     !isTaskKind(3),
+);
+
+check(
+  "agent worker 开发态脚本已登记（迭代 agent 代码时 tsx watch 自动重载）",
+  readFileSync("package.json", "utf8").includes(
+    '"agent:worker:watch": "tsx watch scripts/agent-worker.ts"',
+  ),
 );
 
 check(

@@ -16,6 +16,7 @@
     "postinstall": "prisma generate",
     "log:emit-stats": "tsx scripts/emit-stats.ts",
     "agent:worker": "tsx scripts/agent-worker.ts",
+    "agent:worker:watch": "tsx watch scripts/agent-worker.ts",
     "mcp:server": "tsx scripts/mcp-server.ts",
     "mcp:smoke": "tsx scripts/mcp-smoke.ts",
     "ext:build": "node extension/build.mjs && tsc -p extension",

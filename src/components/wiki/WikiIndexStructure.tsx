@@ -87,6 +87,8 @@ export function WikiIndexStructure({
     audit.latestBatchId,
   );
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [batchTarget, setBatchTarget] = useState("");
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -132,6 +134,7 @@ export function WikiIndexStructure({
     : view.unplaced;
   const selected = selectedId ? (nodeMap.get(selectedId) ?? null) : null;
   const activeNode = activeDragId ? (nodeMap.get(activeDragId) ?? null) : null;
+  const checkedUnplaced = view.unplaced.filter((node) => checked.has(node.id));
   const isEmpty = view.roots.length === 0 && view.unplaced.length === 0;
 
   async function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -336,6 +339,53 @@ export function WikiIndexStructure({
     });
   }
 
+  function toggleCheck(id: string): void {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function placeChecked(): Promise<void> {
+    const ids = checkedUnplaced.map((node) => node.id);
+    const parentId = batchTarget;
+    if (ids.length === 0 || !parentId) return;
+    // 同一 batchId 让多次 place 成为一批，「撤销上一批」可一起回滚。
+    const batchId = newBatchId();
+    await run(async () => {
+      let placed = 0;
+      let firstError: string | null = null;
+      for (const documentId of ids) {
+        try {
+          const result = await postJson<{ changed: boolean }>(
+            "/api/wiki/navigation",
+            { action: "move", documentId, parentId, batchId },
+          );
+          if (result.changed) placed += 1;
+        } catch (error) {
+          firstError ??=
+            error instanceof Error ? error.message : "归入失败";
+        }
+      }
+      if (placed === 0) {
+        toast.error(firstError ?? "没有可归入的主题");
+        return;
+      }
+      setLastBatchId(batchId);
+      setChecked(new Set());
+      setBatchTarget("");
+      expandTo(parentId);
+      toast.success(
+        firstError
+          ? `已归入 ${placed} 个主题，${ids.length - placed} 个失败`
+          : `已归入 ${placed} 个主题`,
+      );
+      router.refresh();
+    });
+  }
+
   async function undoLastBatch(): Promise<void> {
     if (!lastBatchId) return;
     await run(async () => {
@@ -368,6 +418,7 @@ export function WikiIndexStructure({
   const renderNodes = (
     nodes: readonly StructureNode[],
     depth: number,
+    selectable = false,
   ): ReactNode =>
     nodes.map((node) => {
       const open = normalizedQuery ? true : expanded.has(node.id);
@@ -388,6 +439,9 @@ export function WikiIndexStructure({
           hasChildren={hasChildren}
           dropDisabled={dropDisabled}
           disabled={busy}
+          selectable={selectable}
+          checked={checked.has(node.id)}
+          onCheck={() => toggleCheck(node.id)}
           onSelect={() => selectNode(node.id)}
           onToggle={() => toggle(node.id)}
         >
@@ -533,8 +587,49 @@ export function WikiIndexStructure({
                       </span>
                     </button>
                     {expanded.has(UNPLACED_KEY) ? (
-                      <div className="space-y-0.5 pb-1">
-                        {renderNodes(visibleUnplaced, 0)}
+                      <div className="pb-1">
+                        {checkedUnplaced.length > 0 ? (
+                          <div className="mx-1 mb-1 rounded-lg border border-foreground/12 bg-background/70 p-1.5">
+                            <div className="flex items-center justify-between gap-2 text-3xs text-muted-foreground">
+                              <span>已选 {checkedUnplaced.length} 个主题</span>
+                              <button
+                                type="button"
+                                onClick={() => setChecked(new Set())}
+                                className="transition hover:text-foreground"
+                              >
+                                清除
+                              </button>
+                            </div>
+                            <div className="mt-1 flex items-center gap-1">
+                              <select
+                                value={batchTarget}
+                                onChange={(event) =>
+                                  setBatchTarget(event.target.value)
+                                }
+                                disabled={busy}
+                                className="min-w-0 flex-1 rounded-md border border-foreground/12 bg-card px-1 py-1 text-3xs text-foreground outline-none focus:border-primary/60"
+                              >
+                                <option value="">归入已有索引…</option>
+                                {view.indexOptions.map((option) => (
+                                  <option key={option.id} value={option.id}>
+                                    {option.path}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => void placeChecked()}
+                                disabled={busy || !batchTarget}
+                                className="shrink-0 rounded-md bg-foreground px-2 py-1 text-3xs font-medium text-background transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                归入
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+                        <div className="space-y-0.5">
+                          {renderNodes(visibleUnplaced, 0, true)}
+                        </div>
                       </div>
                     ) : (
                       <p className="px-2 pb-1.5 text-3xs leading-relaxed text-muted-foreground">
@@ -818,6 +913,9 @@ function StructureRow({
   hasChildren,
   dropDisabled,
   disabled,
+  selectable = false,
+  checked = false,
+  onCheck,
   onSelect,
   onToggle,
   children,
@@ -829,6 +927,9 @@ function StructureRow({
   hasChildren: boolean;
   dropDisabled: boolean;
   disabled: boolean;
+  selectable?: boolean;
+  checked?: boolean;
+  onCheck?: () => void;
   onSelect: () => void;
   onToggle: () => void;
   children: ReactNode;
@@ -856,6 +957,15 @@ function StructureRow({
         )}
         style={{ paddingLeft: 2 + depth * 12 }}
       >
+        {selectable ? (
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={onCheck}
+            aria-label={`选择「${node.title}」`}
+            className="size-3 shrink-0 accent-primary"
+          />
+        ) : null}
         <button
           ref={setNodeRef}
           {...attributes}
@@ -1204,6 +1314,14 @@ function filterNodes(
     result.push(children.length === node.children.length ? node : { ...node, children });
   }
   return result;
+}
+
+/** 批量操作共用的批次 id；非安全上下文（局域网 http）也能生成。 */
+function newBatchId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return `batch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function actionLabel(action: string): string {

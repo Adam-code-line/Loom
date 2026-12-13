@@ -31,6 +31,8 @@ type Body = {
   orderedIds?: unknown;
   base?: unknown;
   locked?: unknown;
+  /** 客户端批量操作共用；用于把多次 place 合成一批，撤销时一起回滚。 */
+  batchId?: unknown;
 };
 
 export const POST = route(async (req: Request): Promise<Response> => {
@@ -41,6 +43,10 @@ export const POST = route(async (req: Request): Promise<Response> => {
     typeof body?.documentId === "string" && body.documentId ? body.documentId : "";
   const parentId =
     typeof body?.parentId === "string" && body.parentId ? body.parentId : null;
+  const batchId =
+    typeof body?.batchId === "string" && body.batchId.length > 0 && body.batchId.length <= 64
+      ? body.batchId
+      : undefined;
   const source: WikiNavigationSource = "manual";
 
   if (action === "reorder") {
@@ -96,6 +102,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
       parentId,
       position: typeof body?.position === "number" ? body.position : undefined,
       base,
+      batchId,
       source,
       actorId: user.id,
     });

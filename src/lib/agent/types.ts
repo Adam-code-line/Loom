@@ -22,6 +22,7 @@ export const TASK_KINDS = [
   "lint_audit",
   "daily_brief",
   "wiki_compile",
+  "wiki_organize",
   "custom",
 ] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
@@ -32,9 +33,9 @@ export function isTaskKind(value: unknown): value is TaskKind {
 
 /**
  * 已实现的 kind（分期验收，方案 §13）。
- * A4 起五个 kind 全部实现；保留这个门是给未来的新 kind 用的——
- * 未实现的 kind 允许建任务但 runner 会诚实失败（kind_not_implemented），
- * 不做"假装跑一下"的假完成。
+ * A4 起五个 kind 全部实现；P3 增加 wiki_organize（索引结构整理）。
+ * 保留这个门是给未来的新 kind 用的——未实现的 kind 允许建任务但 runner 会
+ * 诚实失败（kind_not_implemented），不做"假装跑一下"的假完成。
  */
 export const IMPLEMENTED_KINDS: readonly TaskKind[] = [
   "custom",
@@ -42,6 +43,7 @@ export const IMPLEMENTED_KINDS: readonly TaskKind[] = [
   "lint_audit",
   "daily_brief",
   "wiki_compile",
+  "wiki_organize",
 ];
 
 export function isImplementedKind(kind: TaskKind): boolean {
@@ -98,6 +100,7 @@ export const PROPOSAL_KINDS = [
   "tag_suggestions",
   "link_suggestions",
   "move",
+  "wiki_structure",
 ] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
@@ -308,6 +311,7 @@ export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
   tag_suggestions: "标签建议",
   link_suggestions: "相关主题",
   move: "移动目录",
+  wiki_structure: "调整索引结构",
 };
 
 /** 低风险提案（支持批量接受，方案 §7.2：new_doc / edit_doc 必须逐条预览）。 */

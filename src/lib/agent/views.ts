@@ -10,6 +10,7 @@ import {
   type MovePayload,
   type NewDocPayload,
   type TagsPayload,
+  type WikiStructurePayload,
 } from "./proposals";
 import { KIND_LABELS, LOW_RISK_PROPOSAL_KINDS, type TaskKind } from "./types";
 
@@ -119,6 +120,29 @@ export function toPendingProposalView(input: {
   if (row.kind === "link_suggestions") {
     const p = payload as LinkSuggestionsPayload;
     return { ...base, links: p.links };
+  }
+  if (row.kind === "wiki_structure") {
+    const p = payload as WikiStructurePayload;
+    // 标题来自调用方一次性批量查的可见文档；查不到就如实显示"已不可见"，
+    // 不在客户端猜标题（提案可能引用了之后被删 / 撤权的节点）。
+    const titleOf = (id: string): string =>
+      docTitleOf?.(id) ?? `（节点已不可见：${id.slice(0, 8)}）`;
+    const parentLabel = (id: string | null): string => (id === null ? "根目录" : titleOf(id));
+    return {
+      ...base,
+      structure: {
+        summary: p.summary,
+        moves: p.moves.map((move) => ({
+          documentId: move.documentId,
+          title: titleOf(move.documentId),
+          parentLabel: parentLabel(move.parentId),
+        })),
+        creates: p.creates.map((create) => ({
+          title: create.title,
+          parentLabel: parentLabel(create.parentId),
+        })),
+      },
+    };
   }
   return { ...base, broken: true };
 }

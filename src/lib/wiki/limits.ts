@@ -14,6 +14,21 @@ export const WIKI_INDEX_LIMITS = {
   navTopicsPerIndex: 6,
 } as const;
 
+/**
+ * 「让 AI 整理索引结构」提案的动作上限（方案 §5.4 / P3）。
+ *
+ * 单条提案是一次可整批签收的结构调整：移动与新建都封顶，
+ * 避免模型一次把整棵树推倒重来（人也没法逐条核对）。
+ */
+export const WIKI_STRUCTURE_PROPOSAL_LIMITS = {
+  /** 一次提案最多移动 / 归位多少个节点。 */
+  maxMoves: 20,
+  /** 一次提案最多新建多少个索引。 */
+  maxCreates: 8,
+  /** 未归入主题达到这个数才建议新建索引（少于 3 篇不值得单开）。 */
+  candidateMinTopics: 3,
+} as const;
+
 export interface WikiIndexTruncated {
   syntheses: boolean;
   docs: boolean;

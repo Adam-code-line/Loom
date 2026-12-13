@@ -8,6 +8,7 @@ import {
   type MovePayload,
   type NewDocPayload,
   type TagsPayload,
+  type WikiStructurePayload,
 } from "./proposals";
 import { STALE_PROPOSAL_STATUSES } from "./proposal-status";
 import { loadAgentSignals, type SignalSnapshot } from "./signals";
@@ -296,6 +297,9 @@ export function summarizeProposal(
   } else if (payload && row.kind === "link_suggestions") {
     const p = payload as LinkSuggestionsPayload;
     detail = `补 ${p.links.length} 个双链 · ${row.rationale}`;
+  } else if (payload && row.kind === "wiki_structure") {
+    const p = payload as WikiStructurePayload;
+    detail = `移动 ${p.moves.length} 个节点 · 新建 ${p.creates.length} 个索引 · ${row.rationale}`;
   }
   return {
     id: row.id,

@@ -22,6 +22,7 @@ import {
 import {
   parseProposalPayload,
   type MergePayload,
+  type WikiStructurePayload,
   type NewDocPayload,
 } from "@/lib/agent/proposals";
 import { acceptanceRate, expiredRate, summarizeSourceStats } from "@/lib/agent/metrics";
@@ -178,7 +179,21 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
       const payload = parseProposalPayload(row.kind, row.payload) as MergePayload | null;
       return payload?.sourceDocIds ?? [];
     });
-  const docLookupIds = [...new Set([...targetIds, ...mergeSourceIds])];
+  // 索引结构调整提案引用的是索引 / 主题文档 id：审阅时要能看懂"谁移到哪"。
+  const structureDocIds = pendingRows
+    .filter((row) => row.kind === "wiki_structure")
+    .flatMap((row) => {
+      const payload = parseProposalPayload(row.kind, row.payload) as WikiStructurePayload | null;
+      if (!payload) return [];
+      return [
+        ...payload.moves.flatMap((move) => [
+          move.documentId,
+          ...(move.parentId ? [move.parentId] : []),
+        ]),
+        ...payload.creates.flatMap((create) => (create.parentId ? [create.parentId] : [])),
+      ];
+    });
+  const docLookupIds = [...new Set([...targetIds, ...mergeSourceIds, ...structureDocIds])];
   const docById = await loadVisibleDocSnippets(vis, docLookupIds);
   const docTitleById = new Map([...docById].map(([id, doc]) => [id, doc.title]));
 
@@ -266,6 +281,9 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
     const payload = parseProposalPayload(row.kind, row.payload);
     let title = row.targetDocId ? (docTitleById.get(row.targetDocId) ?? "") : "";
     if (payload && row.kind === "new_doc") title = (payload as NewDocPayload).title;
+    if (payload && row.kind === "wiki_structure") {
+      title = (payload as WikiStructurePayload).summary;
+    }
     return {
       id: row.id,
       kindLabel: PROPOSAL_KIND_LABELS[row.kind as ProposalKind] ?? row.kind,

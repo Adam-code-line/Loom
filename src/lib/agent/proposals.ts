@@ -5,6 +5,7 @@ import { notifyActivity } from "@/lib/documents/activity";
 import { appendSection } from "@/lib/documents/compose";
 import { DOC_TAGS_MAX, normalizeTag } from "@/lib/documents/tags";
 import { logEvent } from "@/lib/observability";
+import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
 
 import type { ProposalKind } from "./types";
 
@@ -100,13 +101,50 @@ export const linkSuggestionsPayloadSchema = z.object({
 });
 export type LinkSuggestionsPayload = z.infer<typeof linkSuggestionsPayloadSchema>;
 
+/**
+ * wiki_structure：一次可整批签收的索引结构调整（P3）。
+ *
+ * 没有 targetDocId——它改的是导航关系（`WikiIndexNode`）而不是某一篇文档的正文。
+ * moves 复用与手动拖拽同一套校验（类型 / 草稿 / 环 / locked），creates 只是建索引节点；
+ * 上限与「未归入至少 3 篇才建议新建」的口径统一放 `wiki/limits.ts`。
+ */
+export const wikiStructureMoveSchema = z.object({
+  documentId: z.string().min(1).max(64),
+  parentId: z.string().min(1).max(64).nullable(),
+  position: z.number().int().min(0).max(9999).optional(),
+});
+
+export const wikiStructureCreateSchema = z.object({
+  title: z.string().trim().min(1).max(60),
+  parentId: z.string().min(1).max(64).nullable(),
+});
+
+export const wikiStructurePayloadSchema = z
+  .object({
+    summary: z.string().trim().min(1).max(300),
+    moves: z
+      .array(wikiStructureMoveSchema)
+      .max(WIKI_STRUCTURE_PROPOSAL_LIMITS.maxMoves)
+      .default([]),
+    creates: z
+      .array(wikiStructureCreateSchema)
+      .max(WIKI_STRUCTURE_PROPOSAL_LIMITS.maxCreates)
+      .default([]),
+  })
+  .refine((value) => value.moves.length + value.creates.length > 0, {
+    message: "结构调整提案至少要有一条移动或新建",
+    path: ["moves"],
+  });
+export type WikiStructurePayload = z.infer<typeof wikiStructurePayloadSchema>;
+
 export type ProposalPayload =
   | NewDocPayload
   | MergePayload
   | TagsPayload
   | MovePayload
   | EditPayload
-  | LinkSuggestionsPayload;
+  | LinkSuggestionsPayload
+  | WikiStructurePayload;
 
 /**
  * 按 kind 解析 payload；任何损坏一律 null（调用方决定报错还是标 stale）。
@@ -144,6 +182,10 @@ export function parseProposalPayload(
     }
     case "link_suggestions": {
       const parsed = linkSuggestionsPayloadSchema.safeParse(json);
+      return parsed.success ? parsed.data : null;
+    }
+    case "wiki_structure": {
+      const parsed = wikiStructurePayloadSchema.safeParse(json);
       return parsed.success ? parsed.data : null;
     }
     default:
@@ -255,8 +297,14 @@ export interface CreateProposalInput {
 export async function createAgentProposal(
   input: CreateProposalInput,
 ): Promise<{ id: string }> {
-  // new_doc / merge 是"新建"提案，没有目标文档；其余 kind 必须指向一篇文档。
-  if (input.kind !== "new_doc" && input.kind !== "merge" && !input.targetDocId) {
+  // new_doc / merge 是"新建"提案，wiki_structure 改的是导航关系，
+  // 三者都没有目标文档；其余 kind 必须指向一篇文档。
+  if (
+    input.kind !== "new_doc" &&
+    input.kind !== "merge" &&
+    input.kind !== "wiki_structure" &&
+    !input.targetDocId
+  ) {
     throw new Error(`${input.kind} 提案必须带 targetDocId`);
   }
 

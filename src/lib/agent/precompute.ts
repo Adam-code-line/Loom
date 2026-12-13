@@ -2,6 +2,9 @@ import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { lintWiki } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
+import { buildWikiStructureView, structureNodeMap } from "@/lib/wiki/index-structure";
+import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
+import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { documentTopicTags } from "@/lib/wiki/topics";
 import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
@@ -356,6 +359,60 @@ export async function precompute(
         "编译不完整个簇时，先把已读部分写成标注覆盖范围的主题页，summary 里标「部分完成：待续主题 X」。",
     );
     return { docs: docs.length, text: lines.join("\n") };
+  }
+
+  if (kind === "wiki_organize") {
+    // 索引结构整理（P3）：树是确定性的，一次读模型全量给出，模型只做"放哪里"的判断。
+    // 素材必须带 locked：锁定的节点提案会被跳过，提前标出来能省掉无效动作。
+    const tree = await loadWikiIndexTree(ownerId);
+    const view = buildWikiStructureView(tree);
+    const map = structureNodeMap(view);
+    const indexNodes = [...map.values()].filter((node) => node.kind === "index");
+    const pathOf = (id: string): string => (view.pathById[id] ?? []).join(" / ");
+    const lines: string[] = [
+      `【索引结构素材】索引 ${view.stats.indexCount} 个 / 主题 ${view.stats.topicCount} 个` +
+        `（未归入 ${view.stats.unplacedTopicCount} 个）`,
+    ];
+    if (indexNodes.length === 0) {
+      lines.push(
+        "【索引清单】还没有任何索引。整理的第一步就是建索引：如果未归入主题里有成簇的主题，" +
+          `用 creates 建少量索引（每簇 ≥ ${WIKI_STRUCTURE_PROPOSAL_LIMITS.candidateMinTopics} 篇才值得单开）。`,
+      );
+    } else {
+      lines.push(
+        "【索引清单】id | 路径 | 直属主题数 | 后代主题数 | 锁定",
+        ...indexNodes.map(
+          (node) =>
+            `${node.id} | ${pathOf(node.id) || node.title} | ${node.count} | ${node.totalCount} | ${
+              node.locked ? "已锁定" : "—"
+            }`,
+        ),
+      );
+    }
+
+    lines.push("");
+    if (view.unplaced.length === 0) {
+      lines.push("【未归入主题】没有未归入的主题——只需要检查是否有明显放错层级的节点。");
+    } else {
+      lines.push(
+        `【未归入主题】共 ${view.unplaced.length} 个（按现有顺序，最多处理 ${budget.maxDocs} 个）：`,
+        "id | 标题 | 来源数",
+        ...view.unplaced
+          .slice(0, budget.maxDocs)
+          .map((node) => `${node.id} | ${node.title} | ${node.count}`),
+      );
+      lines.push(
+        `建议：未归入主题达到 ${WIKI_STRUCTURE_PROPOSAL_LIMITS.candidateMinTopics} 篇且语义成簇时，` +
+          "才考虑用 creates 建一个新索引；否则只做 moves（放进已有索引）。",
+      );
+    }
+
+    lines.push(
+      "",
+      `上限：moves ≤ ${WIKI_STRUCTURE_PROPOSAL_LIMITS.maxMoves}、creates ≤ ${WIKI_STRUCTURE_PROPOSAL_LIMITS.maxCreates}；` +
+        "locked 节点不要动；没有值得改的就如实说明并 finish_task。",
+    );
+    return { docs: view.stats.topicCount, text: lines.join("\n") };
   }
 
   // custom（未命中上面任何分支）：给出可见规模 + 作用域提示。

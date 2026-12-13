@@ -6,6 +6,7 @@ import {
   CalendarClock,
   Inbox,
   Library,
+  ListTree,
   Loader2,
   Sparkles,
   Stethoscope,
@@ -30,6 +31,7 @@ const ICONS: Record<TaskKind, LucideIcon> = {
   lint_audit: Stethoscope,
   daily_brief: CalendarClock,
   wiki_compile: Library,
+  wiki_organize: ListTree,
   custom: Sparkles,
 };
 

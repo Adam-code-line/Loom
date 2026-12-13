@@ -26,6 +26,7 @@ import {
 import {
   parseProposalPayload,
   type MergePayload,
+  type WikiStructurePayload,
   type NewDocPayload,
 } from "@/lib/agent/proposals";
 import { proposalStatusMeta } from "@/lib/agent/proposal-status";
@@ -75,7 +76,21 @@ export default async function TaskDetailPage({
       const payload = parseProposalPayload(row.kind, row.payload) as MergePayload | null;
       return payload?.sourceDocIds ?? [];
     });
-  const docLookupIds = [...new Set([...targetIds, ...mergeSourceIds])];
+  // 索引结构调整提案引用的是索引 / 主题文档 id：审阅时要能看懂"谁移到哪"。
+  const structureDocIds = proposals
+    .filter((row) => row.kind === "wiki_structure")
+    .flatMap((row) => {
+      const payload = parseProposalPayload(row.kind, row.payload) as WikiStructurePayload | null;
+      if (!payload) return [];
+      return [
+        ...payload.moves.flatMap((move) => [
+          move.documentId,
+          ...(move.parentId ? [move.parentId] : []),
+        ]),
+        ...payload.creates.flatMap((create) => (create.parentId ? [create.parentId] : [])),
+      ];
+    });
+  const docLookupIds = [...new Set([...targetIds, ...mergeSourceIds, ...structureDocIds])];
   const docById = await loadVisibleDocSnippets(vis, docLookupIds);
   const folderPathOf = (fid: string | null): string =>
     fid
@@ -99,6 +114,9 @@ export default async function TaskDetailPage({
     const payload = parseProposalPayload(row.kind, row.payload);
     if (payload && (row.kind === "new_doc" || row.kind === "merge")) {
       return (payload as NewDocPayload | MergePayload).title;
+    }
+    if (payload && row.kind === "wiki_structure") {
+      return (payload as WikiStructurePayload).summary;
     }
     if (row.targetDocId) return docById.get(row.targetDocId)?.title ?? "（目标文档已不可见）";
     return "（无标题）";

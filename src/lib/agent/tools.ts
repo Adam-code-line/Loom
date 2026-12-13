@@ -5,6 +5,10 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { findRelatedDocHits } from "@/lib/documents/related";
 import { searchDocumentIds } from "@/lib/documents/search";
 import type { AnyToolSpec, ToolSpec } from "@/lib/extensions/types";
+import { INDEX_PAGE_TITLE } from "@/lib/wiki/index-tree";
+import { structureNodeMap } from "@/lib/wiki/index-structure";
+import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
+import { loadWikiStructure } from "@/lib/wiki/load-index-structure";
 import { filterVisibleSourceIds } from "@/lib/wiki/sources";
 
 import {
@@ -62,6 +66,7 @@ export function buildAgentTools(task: TaskRef, state: AgentRunState): Map<string
     proposeMoveTool(task),
     proposeEditTool(task),
     proposeLinksTool(task),
+    proposeWikiStructureTool(task),
     finishTool(task, state),
   ];
   return new Map(all.filter((t) => allowed.includes(t.name)).map((t) => [t.name, t]));
@@ -707,6 +712,151 @@ function proposeLinksTool(task: TaskRef): ToolSpec<{
           `已创建提案 ${proposal.id}（给《${doc.title}》补 ${fresh.length} 个相关主题链接）。` +
           "finish_task 的 proposalIds 里要包含这个 id。",
         meta: { proposalId: proposal.id, kind: "link_suggestions" },
+      };
+    },
+  };
+}
+
+/* ------------------------------ propose_wiki_structure（P3） ------------------------------ */
+
+/**
+ * propose_wiki_structure：一次可整批签收的索引结构调整。
+ *
+ * 工具侧只校验「id 真实存在 + 父级是索引 + 动作确实有变化」；
+ * 类型 / 草稿 / 环 / locked 的判定统一交给签收侧的 `applyNavigationPlan`
+ * （与手动拖拽同一套校验），这里不复制第二套规则。
+ */
+function proposeWikiStructureTool(task: TaskRef): ToolSpec<{
+  moves: Array<{ documentId: string; parentId: string | null; position?: number }>;
+  creates: Array<{ title: string; parentId: string | null }>;
+  rationale: string;
+}> {
+  return {
+    name: "propose_wiki_structure",
+    description:
+      "提议一次索引结构调整（移动主题 / 索引到别的索引下、新建少量索引）。" +
+      "整条提案由用户一次性签收后才落库。documentId 与 parentId 只能用【索引结构素材】里" +
+      "真实出现过的 id；父级必须是索引（放进根传 null）。locked 节点会被跳过。",
+    parameters: z.object({
+      moves: z
+        .array(
+          z.object({
+            documentId: z.string().min(1).max(64).describe("要移动的节点 id（索引或主题）"),
+            parentId: z.string().max(64).nullable().describe("目标索引 id；放到根传 null"),
+            position: z
+              .number()
+              .int()
+              .min(0)
+              .max(9999)
+              .optional()
+              .describe("可选：目标位置（省略则追加到同级末尾）"),
+          }),
+        )
+        .max(WIKI_STRUCTURE_PROPOSAL_LIMITS.maxMoves)
+        .default([]),
+      creates: z
+        .array(
+          z.object({
+            title: z.string().trim().min(1).max(60).describe("新索引标题"),
+            parentId: z.string().max(64).nullable().describe("挂在哪个索引下；根传 null"),
+          }),
+        )
+        .max(WIKI_STRUCTURE_PROPOSAL_LIMITS.maxCreates)
+        .default([]),
+      rationale: z.string().trim().min(1).max(300).describe("一句话说明这次调整的思路"),
+    }),
+    execute: async (args) => {
+      if (args.moves.length === 0 && args.creates.length === 0) {
+        return {
+          text: "moves 与 creates 都是空的——没有可调整的就不该调用 propose_wiki_structure。",
+        };
+      }
+      const { view } = await loadWikiStructure(task.ownerId);
+      const nodeMap = structureNodeMap(view);
+      const indexIds = new Set(view.indexOptions.map((option) => option.id));
+      const unknown: string[] = [];
+      const notes: string[] = [];
+
+      const moves: Array<{ documentId: string; parentId: string | null; position?: number }> = [];
+      const seenDocs = new Set<string>();
+      for (const move of args.moves) {
+        const node = nodeMap.get(move.documentId);
+        if (!node) {
+          unknown.push(move.documentId);
+          continue;
+        }
+        if (move.parentId !== null && !indexIds.has(move.parentId)) {
+          unknown.push(move.parentId);
+          continue;
+        }
+        if (move.documentId === move.parentId) {
+          notes.push(`《${node.title}》不能移动到自身下`);
+          continue;
+        }
+        if (node.locked) {
+          notes.push(`《${node.title}》已锁定`);
+          continue;
+        }
+        if (seenDocs.has(move.documentId)) continue;
+        const unchanged =
+          node.placed &&
+          node.parentId === move.parentId &&
+          (move.position === undefined || move.position === node.position);
+        if (unchanged) continue;
+        seenDocs.add(move.documentId);
+        moves.push({
+          documentId: move.documentId,
+          parentId: move.parentId,
+          ...(move.position !== undefined ? { position: move.position } : {}),
+        });
+      }
+
+      const creates: Array<{ title: string; parentId: string | null }> = [];
+      const seenTitles = new Set<string>();
+      for (const create of args.creates) {
+        const title = create.title.trim();
+        if (!title || title === INDEX_PAGE_TITLE) {
+          notes.push(`标题「${create.title}」不可用`);
+          continue;
+        }
+        if (create.parentId !== null && !indexIds.has(create.parentId)) {
+          unknown.push(create.parentId);
+          continue;
+        }
+        const key = title.toLowerCase();
+        if (seenTitles.has(key)) continue;
+        seenTitles.add(key);
+        creates.push({ title, parentId: create.parentId });
+      }
+
+      if (unknown.length > 0) {
+        return {
+          text:
+            `这些 id 不在当前索引树里：${[...new Set(unknown)].join("、")}。` +
+            "只能用【索引结构素材】里真实出现过的 id；不要重复尝试同一个 id。",
+        };
+      }
+      if (moves.length === 0 && creates.length === 0) {
+        return {
+          text:
+            `没有可应用的结构调整${notes.length > 0 ? `（${notes.join("；")}）` : ""}。` +
+            "不要硬凑提案——把观察写进 finish_task 的 summary。",
+        };
+      }
+
+      const proposal = await createAgentProposal({
+        taskId: task.id,
+        ownerId: task.ownerId,
+        kind: "wiki_structure",
+        payload: { summary: args.rationale, moves, creates },
+        rationale: args.rationale,
+      });
+      const skippedNote = notes.length > 0 ? `；已跳过：${notes.join("；")}` : "";
+      return {
+        text:
+          `已创建结构调整提案 ${proposal.id}（移动 ${moves.length} 个、新建 ${creates.length} 个索引${skippedNote}）。` +
+          "用户签收后才落库；finish_task 的 proposalIds 里要包含这个 id。",
+        meta: { proposalId: proposal.id, kind: "wiki_structure" },
       };
     },
   };

@@ -201,6 +201,35 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     ].join("\n"),
   },
 
+  wiki_organize: {
+    kind: "wiki_organize",
+    label: "整理索引结构",
+    defaultGoal:
+      "整理我的知识区索引结构：把未归入的主题放进合适的索引、纠正明显放错的层级，必要时提议新建少量索引；全部以一条结构调整提案等我签收。",
+    tools: ["list_docs", "read_doc", "search_docs", "get_related", "propose_wiki_structure", FINISH],
+    budget: { maxDocs: 200, maxSteps: 12, maxTokens: 60_000, timeoutMs: 5 * 60_000 },
+    card: {
+      title: "让 AI 整理索引",
+      description:
+        "把未归入的主题放进合适的索引、纠正明显错放的层级，未归入较多时建议新建少量索引；全部以一条结构调整提案等你签收。",
+    },
+    guide: [
+      "任务：整理知识区的索引结构。服务端已经加载完整索引树，把**索引清单**与**未归入主题**",
+      "放在【索引结构素材】里——只基于这份素材判断，不要臆造 id 或标题。",
+      "你的产出是**一条**待签收的结构调整提案（propose_wiki_structure），用户整批签收后才落库；",
+      "你不会直接移动或新建任何文档。",
+      "工作要求：",
+      "1. moves 只处理「放错位置 / 未归入」的主题：documentId 必须是素材里真实出现的主题 id，",
+      "   parentId 必须是素材【索引清单】里的索引 id（放进根传 null）；不要在索引之间来回倒腾。",
+      "2. creates 只在某个语义簇的未归入主题达到 3 篇及以上时才考虑；标题用能概括该簇的短名词（≤ 20 字）；",
+      "   新建的索引 parentId 也只能是素材里的索引 id 或 null，不允许挂到本次新建的索引下。",
+      "3. 标了 locked 的节点**不要动**（提案会跳过它，别浪费名额）。",
+      "4. 规模上限：moves ≤ 20、creates ≤ 8；宁少勿滥，没有值得改的就如实说明并 finish_task。",
+      "5. 索引正文保持为空是设计：不要在提案里写索引正文，索引页的目录由统一树渲染。",
+      "6. 最后必须 finish_task，proposalIds 填本次创建的提案 id（没有提案就传空数组并说明原因）。",
+    ].join("\n"),
+  },
+
   custom: {
     kind: "custom",
     label: "自定义任务",

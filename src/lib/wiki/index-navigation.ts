@@ -519,92 +519,110 @@ export async function applyNavigationPlan(input: {
   actorId?: string | null;
   batchId?: string;
 }): Promise<ApplyNavigationPlanResult> {
+  return prisma.$transaction((tx) => applyNavigationPlanInTx(tx, input));
+}
+
+/**
+ * 同一事务内的批量放置。
+ *
+ * 签收「索引结构调整」提案要在**一个事务**里完成认领提案、建索引与应用移动，
+ * 因此把循环体抽成可复用实现；外部入口 `applyNavigationPlan` 只是包一层事务，
+ * 行为与审计口径完全不变。
+ */
+export async function applyNavigationPlanInTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    ownerId: string;
+    placements: readonly WikiNavigationPlacement[];
+    source: WikiNavigationSource;
+    actorId?: string | null;
+    batchId?: string;
+  },
+): Promise<ApplyNavigationPlanResult> {
   const batchId = input.batchId ?? randomUUID();
-  return prisma.$transaction(async (tx) => {
-    const { rows, documents } = await loadContext(
-      tx,
-      input.ownerId,
-      input.placements.flatMap((item) => [
-        item.documentId,
-        ...(item.parentId ? [item.parentId] : []),
-      ]),
+  const { rows, documents } = await loadContext(
+    tx,
+    input.ownerId,
+    input.placements.flatMap((item) => [
+      item.documentId,
+      ...(item.parentId ? [item.parentId] : []),
+    ]),
+  );
+  const rowByDoc = new Map(rows.map((row) => [row.documentId, row]));
+  const maxPosition = new Map<string | null, number>();
+  for (const row of rows) {
+    maxPosition.set(
+      row.parentId,
+      Math.max(maxPosition.get(row.parentId) ?? -1, row.position),
     );
-    const rowByDoc = new Map(rows.map((row) => [row.documentId, row]));
-    const maxPosition = new Map<string | null, number>();
-    for (const row of rows) {
-      maxPosition.set(
-        row.parentId,
-        Math.max(maxPosition.get(row.parentId) ?? -1, row.position),
-      );
+  }
+  const cursorFor = (parentId: string | null): number => {
+    const next = (maxPosition.get(parentId) ?? -1) + 1;
+    maxPosition.set(parentId, next);
+    return next;
+  };
+
+  const placed: string[] = [];
+  const skipped: ApplyNavigationPlanResult["skipped"] = [];
+
+  for (const placement of input.placements) {
+    const validation = validateWikiNodeMove({
+      rows,
+      documents,
+      documentId: placement.documentId,
+      parentId: placement.parentId,
+    });
+    if (!validation.ok) {
+      skipped.push({ documentId: placement.documentId, reason: validation.reason });
+      continue;
     }
-    const cursorFor = (parentId: string | null): number => {
-      const next = (maxPosition.get(parentId) ?? -1) + 1;
-      maxPosition.set(parentId, next);
-      return next;
-    };
+    const existing = rowByDoc.get(placement.documentId);
+    if (
+      existing?.locked &&
+      (input.source === "auto" || input.source === "agent_proposal")
+    ) {
+      skipped.push({ documentId: placement.documentId, reason: "locked" });
+      continue;
+    }
+    const position = placement.position ?? cursorFor(placement.parentId);
+    const changed =
+      !existing ||
+      existing.parentId !== placement.parentId ||
+      existing.position !== position ||
+      existing.managedBy !== MANAGED_BY[input.source];
+    if (!changed) continue;
 
-    const placed: string[] = [];
-    const skipped: ApplyNavigationPlanResult["skipped"] = [];
-
-    for (const placement of input.placements) {
-      const validation = validateWikiNodeMove({
-        rows,
-        documents,
+    await tx.wikiIndexNode.upsert({
+      where: { documentId: placement.documentId },
+      create: {
         documentId: placement.documentId,
-        parentId: placement.parentId,
-      });
-      if (!validation.ok) {
-        skipped.push({ documentId: placement.documentId, reason: validation.reason });
-        continue;
-      }
-      const existing = rowByDoc.get(placement.documentId);
-      if (
-        existing?.locked &&
-        (input.source === "auto" || input.source === "agent_proposal")
-      ) {
-        skipped.push({ documentId: placement.documentId, reason: "locked" });
-        continue;
-      }
-      const position = placement.position ?? cursorFor(placement.parentId);
-      const changed =
-        !existing ||
-        existing.parentId !== placement.parentId ||
-        existing.position !== position ||
-        existing.managedBy !== MANAGED_BY[input.source];
-      if (!changed) continue;
-
-      await tx.wikiIndexNode.upsert({
-        where: { documentId: placement.documentId },
-        create: {
-          documentId: placement.documentId,
-          ownerId: input.ownerId,
-          parentId: placement.parentId,
-          position,
-          managedBy: MANAGED_BY[input.source],
-        },
-        update: {
-          parentId: placement.parentId,
-          position,
-          managedBy: MANAGED_BY[input.source],
-        },
-      });
-      await audit(tx, {
         ownerId: input.ownerId,
-        batchId,
-        documentId: placement.documentId,
-        action: existing ? "move" : "place",
-        before: existing
-          ? { parentId: existing.parentId, position: existing.position }
-          : null,
-        after: { parentId: placement.parentId, position },
-        source: input.source,
-        actorId: input.actorId,
-      });
-      placed.push(placement.documentId);
-    }
+        parentId: placement.parentId,
+        position,
+        managedBy: MANAGED_BY[input.source],
+      },
+      update: {
+        parentId: placement.parentId,
+        position,
+        managedBy: MANAGED_BY[input.source],
+      },
+    });
+    await audit(tx, {
+      ownerId: input.ownerId,
+      batchId,
+      documentId: placement.documentId,
+      action: existing ? "move" : "place",
+      before: existing
+        ? { parentId: existing.parentId, position: existing.position }
+        : null,
+      after: { parentId: placement.parentId, position },
+      source: input.source,
+      actorId: input.actorId,
+    });
+    placed.push(placement.documentId);
+  }
 
-    return { batchId, placed, skipped };
-  });
+  return { batchId, placed, skipped };
 }
 
 /* ------------------------------ 自动归位 ------------------------------ */

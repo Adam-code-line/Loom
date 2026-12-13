@@ -24,6 +24,11 @@ const COPY: Record<TaskKind, { done: string; pending: string; docCta: string }> 
     pending: "主题页待你签收",
     docCta: "查看主题页",
   },
+  wiki_organize: {
+    done: "索引结构整理完成",
+    pending: "结构调整待你签收",
+    docCta: "查看索引",
+  },
   inbox_triage: {
     done: "收件箱整理完成",
     pending: "整理建议待你签收",

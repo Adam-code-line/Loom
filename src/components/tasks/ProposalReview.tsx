@@ -9,6 +9,7 @@ import {
   FolderInput,
   Layers,
   Link2,
+  ListTree,
   Loader2,
   PencilLine,
   Tags,
@@ -55,6 +56,12 @@ export type PendingProposalView = {
   };
   /** link_suggestions：要补的 [[双链]]。 */
   links?: Array<{ targetTitle: string; reason: string }>;
+  /** wiki_structure：一次可整批签收的索引结构调整（移动 / 新建索引）。 */
+  structure?: {
+    summary: string;
+    moves: Array<{ documentId: string; title: string; parentLabel: string }>;
+    creates: Array<{ title: string; parentLabel: string }>;
+  };
 };
 
 /**
@@ -76,6 +83,7 @@ const KIND_META: Record<string, { label: string; icon: typeof Tags }> = {
   tag_suggestions: { label: "标签建议", icon: Tags },
   link_suggestions: { label: "相关主题", icon: Link2 },
   move: { label: "移动目录", icon: FolderInput },
+  wiki_structure: { label: "调整索引结构", icon: ListTree },
 };
 
 interface ProposalGroup {
@@ -493,6 +501,35 @@ function ProposalCard({
             <span className="mx-1.5 text-muted-foreground">→</span>
             {proposal.move.folderPath || "根目录"}
           </p>
+        ) : proposal.structure ? (
+          <div className="mt-1 space-y-1">
+            <p className="text-xs leading-relaxed text-foreground">{proposal.structure.summary}</p>
+            {proposal.structure.creates.length > 0 ? (
+              <ul className="space-y-0.5 text-2xs text-muted-foreground">
+                {proposal.structure.creates.map((create) => (
+                  <li key={`create-${create.title}`} className="truncate">
+                    <span className="text-emerald-600">+ 新建</span> 《{create.title}》
+                    <span className="mx-1 text-muted-foreground/60">→</span>
+                    {create.parentLabel}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {proposal.structure.moves.length > 0 ? (
+              <ul className="space-y-0.5 text-2xs text-muted-foreground">
+                {proposal.structure.moves.map((move) => (
+                  <li key={`move-${move.documentId}`} className="truncate">
+                    {move.title}
+                    <span className="mx-1 text-muted-foreground/60">→</span>
+                    {move.parentLabel}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <p className="text-3xs text-muted-foreground/70">
+              整条提案一次签收后生效；锁定的节点会被自动跳过。
+            </p>
+          </div>
         ) : null}
 
         {proposal.rationale ? (

@@ -11,7 +11,11 @@ import { logEvent } from "@/lib/observability";
 import { autoMergeOwner } from "@/lib/wiki/auto-merge";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
-import { autoPlaceUnplacedTopics } from "@/lib/wiki/index-navigation";
+import {
+  applyNavigationPlanInTx,
+  autoPlaceUnplacedTopics,
+  createWikiIndexInTx,
+} from "@/lib/wiki/index-navigation";
 import { notifyMembership } from "./compile-signal";
 import {
   extractDocIdRefs,
@@ -31,6 +35,7 @@ import {
   type MovePayload,
   type NewDocPayload,
   type TagsPayload,
+  type WikiStructurePayload,
 } from "./proposals";
 import {
   LOW_RISK_PROPOSAL_KINDS,
@@ -326,6 +331,67 @@ export async function acceptProposal(
     });
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed(outcome);
+  }
+
+  if (proposal.kind === "wiki_structure") {
+    const p = payload as WikiStructurePayload;
+    // 结构调整是「一条提案 = 一批动作」：认领、建索引、移动全在一个事务里，
+    // 任何一条动作失败都不能让提案处于"已接受但没落库"的状态。
+    const skipped: Array<{ label: string; reason: string }> = [];
+    let applied = 0;
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.agentProposal.updateMany({
+        where: { id: proposal.id, status: "pending" },
+        data: { status: "accepted", reviewedAt: new Date() },
+      });
+      if (claimed.count === 0) throw new ReviewError(409, "提案已被处理过");
+
+      for (const create of p.creates) {
+        const created = await createWikiIndexInTx(tx, {
+          ownerId,
+          title: create.title,
+          parentId: create.parentId,
+          source: "agent_proposal",
+          actorId: ownerId,
+        });
+        if (created.ok) {
+          applied += 1;
+        } else {
+          skipped.push({ label: `新建《${create.title}》`, reason: created.reason });
+        }
+      }
+
+      if (p.moves.length > 0) {
+        const result = await applyNavigationPlanInTx(tx, {
+          ownerId,
+          placements: p.moves,
+          source: "agent_proposal",
+          actorId: ownerId,
+        });
+        applied += result.placed.length;
+        for (const item of result.skipped) {
+          skipped.push({ label: item.documentId, reason: item.reason });
+        }
+      }
+
+      // 全军覆没（例如全部锁定 / 父级已删）：不假装成功，回滚认领让人重新生成。
+      if (applied === 0) {
+        throw new ReviewError(
+          422,
+          `提案里的调整都无法应用：${skipped.map((item) => `${item.label}（${item.reason}）`).join("；")}`,
+        );
+      }
+    });
+    // 结构调整后目录顺序可能整体变化：重建《知识库索引》快照（与手动调整同一出口）。
+    await ensureIndexPage(ownerId);
+    logEvent("agent.proposal.accepted", {
+      kind: proposal.kind,
+      ageMs,
+      moves: p.moves.length,
+      creates: p.creates.length,
+      skipped: skipped.length,
+    });
+    return reviewed({ status: "accepted" });
   }
 
   throw new ReviewError(422, `该提案类型（${proposal.kind}）暂不支持签收`);

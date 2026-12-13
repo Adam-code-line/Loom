@@ -92,13 +92,14 @@ check(
 );
 
 check(
-  "A4 起五个 kind 全部实现（wiki_compile 也放行）",
-  IMPLEMENTED_KINDS.length === 5 &&
+  "P3 起六个 kind 全部实现（wiki_compile / wiki_organize 也放行）",
+  IMPLEMENTED_KINDS.length === 6 &&
     IMPLEMENTED_KINDS.includes("custom") &&
     IMPLEMENTED_KINDS.includes("inbox_triage") &&
     IMPLEMENTED_KINDS.includes("lint_audit") &&
     IMPLEMENTED_KINDS.includes("daily_brief") &&
-    IMPLEMENTED_KINDS.includes("wiki_compile"),
+    IMPLEMENTED_KINDS.includes("wiki_compile") &&
+    IMPLEMENTED_KINDS.includes("wiki_organize"),
   JSON.stringify(IMPLEMENTED_KINDS),
 );
 
@@ -203,6 +204,25 @@ check(
 );
 
 check(
+  "wiki_organize 的工具子集：只读 + 一条结构提案，不碰正文 / 标签 / 目录",
+  (() => {
+    const subset = TOOLS_BY_KIND.wiki_organize ?? [];
+    return (
+      subset.includes("list_docs") &&
+      subset.includes("read_doc") &&
+      subset.includes("propose_wiki_structure") &&
+      subset.includes(FINISH_TOOL) &&
+      !subset.includes("propose_new_doc") &&
+      !subset.includes("propose_edit") &&
+      !subset.includes("propose_tags") &&
+      !subset.includes("propose_move") &&
+      !subset.includes("propose_links")
+    );
+  })(),
+  JSON.stringify(TOOLS_BY_KIND.wiki_organize),
+);
+
+check(
   "批量签收只放开低风险两类（new_doc 必须逐条预览，拍板②）",
   LOW_RISK_PROPOSAL_KINDS.length === 2 &&
     LOW_RISK_PROPOSAL_KINDS.includes("tag_suggestions") &&
@@ -212,7 +232,7 @@ check(
 );
 
 check(
-  "五种提案 kind 都有人话标签（审阅界面与文档页提案条直接用）",
+  "全部提案 kind 都有人话标签（审阅界面与文档页提案条直接用）",
   PROPOSAL_KINDS.every((k) => (PROPOSAL_KIND_LABELS[k] ?? "").length > 0),
   JSON.stringify(PROPOSAL_KIND_LABELS),
 );
@@ -425,6 +445,7 @@ check(
     lint_audit: [200, 12, 60_000, 5 * 60_000],
     daily_brief: [30, 12, 80_000, 8 * 60_000],
     wiki_compile: [20, 24, 150_000, 15 * 60_000],
+    wiki_organize: [200, 12, 60_000, 5 * 60_000],
     custom: [20, 10, 60_000, 5 * 60_000],
   };
   const mismatched = TASK_KINDS.filter((k) => {

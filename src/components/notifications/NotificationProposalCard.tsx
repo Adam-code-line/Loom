@@ -10,6 +10,7 @@ import {
   FolderInput,
   Layers,
   Link2,
+  ListTree,
   Loader2,
   Tags,
   Lightbulb,
@@ -33,6 +34,7 @@ const KIND_ICON: Record<string, typeof Lightbulb> = {
   tag_suggestions: Tags,
   link_suggestions: Link2,
   move: FolderInput,
+  wiki_structure: ListTree,
 };
 
 type ProposalItem = Extract<NotificationItem, { type: "proposal" }>;

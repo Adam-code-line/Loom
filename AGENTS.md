@@ -394,6 +394,7 @@ Agent 编排（任务/提案/签收）、智库能力层与感知层、网页剪
 | `docs/04-知识区与Wiki/智库实施方案.md` | 动 `src/lib/wiki/*`、docKind、source 块前 |
 | `docs/04-知识区与Wiki/Wiki主界面重构方案.md` | 动文档区路由 / wiki 组件 / 导航前 |
 | `docs/04-知识区与Wiki/Wiki统一索引树方案.md` | 动 Wiki 索引树 / 主题导航归属 / 阅读知识树 / 全局索引快照前 |
+| `docs/04-知识区与Wiki/索引树可视化维护与自动归位方案.md` | 动索引自动归位 / 结构工作台 / 拖拽排序 / 导航审计与撤销前 |
 | `docs/05-对话与Agent/Agent编排方案.md` | 动 `src/lib/agent/*` 前；**Agent 永不直接改定稿文档** |
 | `docs/05-对话与Agent/对话缓存方案.md` | 动对话 / 消息缓存前 |
 | `docs/05-对话与Agent/MCP服务端方案.md`（+ 外部使用与集成） | 动 `src/lib/mcp/*` / `/api/mcp` 前 |

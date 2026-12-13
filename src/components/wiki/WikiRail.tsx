@@ -8,7 +8,6 @@ import {
   FolderTree,
   Layers,
   Loader2,
-  Network,
   Sparkles,
   Wrench,
 } from "lucide-react";
@@ -259,11 +258,7 @@ export function WikiRail({
             <p className="text-2xs text-muted-foreground">还没有自动生成的完整索引。</p>
           )}
           <div className="mt-2 grid grid-cols-2 gap-1.5">
-            <Link href="/docs/graph" className={TOOL_CLASS}>
-              <Network className="size-3.5" aria-hidden />
-              图谱
-            </Link>
-            <IndexRebuildButton className="w-full justify-center px-2 py-2 text-2xs" />
+            <IndexRebuildButton className="col-span-2 w-full justify-center px-2 py-2 text-2xs" />
             <Link
               href="/docs/wiki/structure"
               className={`${TOOL_CLASS} col-span-2`}

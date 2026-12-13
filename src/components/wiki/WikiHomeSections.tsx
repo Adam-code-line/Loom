@@ -114,7 +114,10 @@ export function WikiCategoryPortals({
 
   return (
     <section>
-      <SectionHeading title="分类门户" hint="按分类浏览主题入口" />
+      <SectionHeading title="分类门户" hint="按文件夹 / 标签自动归类，仅用于筛选" />
+      <p className="mt-1 text-3xs text-muted-foreground">
+        分类随文档归档自动变化；知识目录里的索引层级与它相互独立。
+      </p>
       <div className="mt-2.5 grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
         {portals.map((portal) => {
           const href = categoryHref(portal.category.key);

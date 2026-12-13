@@ -6,7 +6,8 @@ import { logEvent } from "@/lib/observability";
 
 import { contentHash } from "./content-hash";
 import { indexPageFreezeState } from "./index-status";
-import { buildIndexPage, INDEX_PAGE_TITLE } from "./index-page";
+import { buildIndexPage } from "./index-page";
+import { INDEX_PAGE_TITLE } from "./index-tree";
 import { loadWikiIndexTree } from "./load-index-tree";
 import { syncDocumentLinks } from "./links-sync";
 

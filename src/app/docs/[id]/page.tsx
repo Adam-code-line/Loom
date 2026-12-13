@@ -31,7 +31,7 @@ import {
 import { buildDocBreadcrumb } from "@/lib/documents/breadcrumb";
 import { sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
-import { isIndexSnapshotDoc } from "@/lib/wiki/index-page";
+import { isIndexSnapshotDoc } from "@/lib/wiki/index-tree";
 
 /**
  * 文档页 /docs/[id]（P1：可写）

@@ -7,7 +7,7 @@ import {
   Clock,
   Layers,
   Loader2,
-  RefreshCw,
+  Network,
   Sparkles,
   Wrench,
 } from "lucide-react";
@@ -234,7 +234,7 @@ export function WikiRail({
                     className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground"
                     title={
                       page.frozen
-                        ? "人工编辑过索引页，自动维护已暂停（用下方「索引」显式重建可恢复）"
+                        ? "人工编辑过索引页，自动维护已暂停（用下方「重建索引快照」可恢复）"
                         : "由主题页写入自动维护"
                     }
                   >
@@ -259,7 +259,7 @@ export function WikiRail({
           )}
           <div className="mt-2 grid grid-cols-2 gap-1.5">
             <Link href="/docs/graph" className={TOOL_CLASS}>
-              <RefreshCw className="size-3.5" aria-hidden />
+              <Network className="size-3.5" aria-hidden />
               图谱
             </Link>
             <IndexRebuildButton className="w-full justify-center px-2 py-2 text-2xs" />

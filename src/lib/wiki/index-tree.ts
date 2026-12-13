@@ -22,6 +22,24 @@ export function isWikiNodeDocument(doc: {
   return !doc.inbox && (isIndexDoc(doc) || isTopicDoc(doc));
 }
 
+/**
+ * 全局《知识库索引》快照的固定标题。
+ *
+ * 快照是统一树的**输出**：它的 `docKind` 也是 index，但没有导航关系行。
+ * 若参与建树就会变成一个「0 个主题」的假根索引，所以建树时按标题排除。
+ * 常量放这里而不是 `index-page`，是因为读模型与建树纯函数都要用它，
+ * 反向依赖会让纯树模块引入页面渲染层。
+ */
+export const INDEX_PAGE_TITLE = "知识库索引";
+
+/** 是否是全局《知识库索引》快照文档（不参与导航树）。 */
+export function isIndexSnapshotDoc(doc: {
+  docKind: string | null | undefined;
+  title: string;
+}): boolean {
+  return isIndexDoc(doc) && doc.title === INDEX_PAGE_TITLE;
+}
+
 /** 导航关系行：与 `WikiIndexNode` 的取数字段一一对应。 */
 export interface WikiNavigationRow {
   documentId: string;
@@ -194,8 +212,10 @@ export function buildWikiIndexTree(input: BuildWikiIndexTreeInput): WikiNavigati
       markExcluded(row.documentId, "duplicate-node", row.parentId);
       continue;
     }
-    rowByDoc.set(row.documentId, row);
     const doc = docById.get(row.documentId);
+    // 快照是树的输出而非节点：残留关系行直接忽略，也不记成坏数据。
+    if (doc && isIndexSnapshotDoc(doc)) continue;
+    rowByDoc.set(row.documentId, row);
     if (!doc) markExcluded(row.documentId, "missing-document", row.parentId);
     else if (doc.inbox) markExcluded(row.documentId, "draft", row.parentId);
     else if (!isIndexDoc(doc) && !isTopicDoc(doc)) {
@@ -245,7 +265,8 @@ export function buildWikiIndexTree(input: BuildWikiIndexTreeInput): WikiNavigati
         parentDoc &&
         !parentDoc.inbox &&
         !excluded.has(parentId) &&
-        isIndexDoc(parentDoc)
+        isIndexDoc(parentDoc) &&
+        !isIndexSnapshotDoc(parentDoc)
       ) {
         resolved = parentId;
         break;
@@ -270,7 +291,7 @@ export function buildWikiIndexTree(input: BuildWikiIndexTreeInput): WikiNavigati
   const indexNodeById = new Map<string, WikiIndexTreeNode>();
   const topicNodeById = new Map<string, WikiTopicTreeNode>();
   for (const doc of docById.values()) {
-    if (doc.inbox || excluded.has(doc.id)) continue;
+    if (doc.inbox || excluded.has(doc.id) || isIndexSnapshotDoc(doc)) continue;
     const position = rowByDoc.get(doc.id)?.position ?? 0;
     if (isIndexDoc(doc)) {
       indexNodeById.set(doc.id, {
@@ -488,16 +509,20 @@ export function validateWikiNodeMove(
   const doc = docById.get(input.documentId);
   if (!doc) return { ok: false, reason: "document-missing" };
   if (doc.inbox) return { ok: false, reason: "draft" };
+  // 快照是自动生成的目录，不能成为可移动节点，也不能作为父索引。
   if (!isIndexDoc(doc) && !isTopicDoc(doc)) {
     return { ok: false, reason: "not-node-kind" };
   }
+  if (isIndexSnapshotDoc(doc)) return { ok: false, reason: "not-node-kind" };
   if (input.parentId === null) return { ok: true };
   if (input.parentId === input.documentId) return { ok: false, reason: "self-parent" };
 
   const parent = docById.get(input.parentId);
   if (!parent) return { ok: false, reason: "parent-missing" };
   if (parent.inbox) return { ok: false, reason: "parent-draft" };
-  if (!isIndexDoc(parent)) return { ok: false, reason: "parent-not-index" };
+  if (!isIndexDoc(parent) || isIndexSnapshotDoc(parent)) {
+    return { ok: false, reason: "parent-not-index" };
+  }
   if (doc.ownerId && parent.ownerId && doc.ownerId !== parent.ownerId) {
     return { ok: false, reason: "cross-owner" };
   }

@@ -72,6 +72,9 @@ export function WikiCategoryPortal({
                 </>
               ) : null}
             </p>
+            <p className="mt-1 text-3xs text-muted-foreground">
+              分类由文件夹 / 标签自动派生，仅用于筛选；与知识目录的索引层级相互独立。
+            </p>
           </div>
         </div>
 

@@ -47,10 +47,10 @@ export function IndexRebuildButton({ className }: { className?: string }) {
         return;
       }
       if (data.outcome === "unchanged") {
-        toast.info("索引页已是最新");
+        toast.info("索引快照已是最新");
         return;
       }
-      toast.success("索引页已重建");
+      toast.success("索引快照已重建");
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "重建失败");
@@ -64,14 +64,14 @@ export function IndexRebuildButton({ className }: { className?: string }) {
       type="button"
       onClick={() => void rebuild(false)}
       disabled={busy}
-      title="重建知识库索引页（人工编辑过则需确认覆盖）"
+      title="重建《知识库索引》快照（人工编辑过则需确认覆盖）"
       className={cn(
         "inline-flex items-center gap-1 rounded-lg border border-foreground/12 bg-background/60 px-2 py-1.5 text-xs text-foreground transition hover:border-foreground/25 disabled:opacity-50",
         className,
       )}
     >
       <RefreshCw className={cn("size-3.5", busy && "animate-spin")} aria-hidden />
-      索引
+      重建索引快照
     </button>
   );
 }

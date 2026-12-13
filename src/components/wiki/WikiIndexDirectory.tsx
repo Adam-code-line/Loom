@@ -20,7 +20,7 @@ export function WikiIndexDirectory({ nav }: { nav: WikiIndexNav }) {
         <h2 className="flex items-baseline gap-2 text-sm font-semibold tracking-tight text-foreground">
           知识目录
           <span className="text-3xs font-normal text-muted-foreground">
-            索引 → 主题，按维护顺序
+            索引 → 主题 · 结构手动维护
           </span>
         </h2>
         <Link

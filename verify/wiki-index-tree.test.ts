@@ -16,6 +16,7 @@ import {
 } from "../src/lib/documents/taxonomy";
 import {
   buildWikiIndexTree,
+  INDEX_PAGE_TITLE,
   validateWikiNodeMove,
   type BuildWikiIndexTreeInput,
   type WikiIndexTreeNode,
@@ -354,6 +355,58 @@ describe("坏数据降级", () => {
     expect(tree.invalidNodes).toEqual([
       { documentId: "child-index", reason: "topic-parent", parentId: "topic" },
     ]);
+  });
+});
+
+describe("全局快照不参与导航树", () => {
+  it("快照文档没有关系行时不会被当成 0 主题的根索引", () => {
+    const tree = build({
+      documents: [
+        indexDoc("snap", { title: INDEX_PAGE_TITLE }),
+        indexDoc("tech", { title: "技术" }),
+        topicDoc("topic", ["a"]),
+      ],
+      sourceDocs: [sourceDoc("a")],
+    });
+    expect(tree.roots.map((node) => node.id)).toEqual(["tech"]);
+    expect(tree.unplacedTopics.map((node) => node.id)).toEqual(["topic"]);
+    expect(tree.stats.indexCount).toBe(1);
+  });
+
+  it("残留关系行被忽略，且不进入坏数据清单", () => {
+    const tree = build({
+      rows: [row("snap", null, 0), row("tech", null, 1)],
+      documents: [
+        indexDoc("snap", { title: INDEX_PAGE_TITLE }),
+        indexDoc("tech"),
+      ],
+    });
+    expect(tree.roots.map((node) => node.id)).toEqual(["tech"]);
+    expect(tree.invalidNodes).toEqual([]);
+  });
+
+  it("快照不能作为可移动节点或父索引", () => {
+    const documents = [
+      indexDoc("snap", { title: INDEX_PAGE_TITLE }),
+      indexDoc("tech"),
+      topicDoc("frontend"),
+    ];
+    expect(
+      validateWikiNodeMove({
+        rows: [],
+        documents,
+        documentId: "snap",
+        parentId: null,
+      }),
+    ).toEqual({ ok: false, reason: "not-node-kind" });
+    expect(
+      validateWikiNodeMove({
+        rows: [],
+        documents,
+        documentId: "frontend",
+        parentId: "snap",
+      }),
+    ).toEqual({ ok: false, reason: "parent-not-index" });
   });
 });
 

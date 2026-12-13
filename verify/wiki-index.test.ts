@@ -16,14 +16,12 @@ import { contentHash } from "../src/lib/wiki/content-hash";
 import { decideIndexWrite } from "../src/lib/wiki/ensure-index";
 import {
   buildWikiIndexTree,
+  INDEX_PAGE_TITLE,
+  isIndexSnapshotDoc,
   type BuildWikiIndexTreeInput,
   type WikiNodeDocument,
 } from "../src/lib/wiki/index-tree";
-import {
-  buildIndexPage,
-  INDEX_PAGE_TITLE,
-  isIndexSnapshotDoc,
-} from "../src/lib/wiki/index-page";
+import { buildIndexPage } from "../src/lib/wiki/index-page";
 
 function indexDoc(
   id: string,

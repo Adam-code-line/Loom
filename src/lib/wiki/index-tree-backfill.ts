@@ -11,11 +11,11 @@
  * 必须落在预期索引路径里。切换 UI 前用它逐项比对，而不是让各页面各自试错。
  */
 
-import { INDEX_PAGE_TITLE } from "./index-page";
-import type {
-  WikiNavigationRow,
-  WikiNavigationTree,
-  WikiTopicTreeNode,
+import {
+  INDEX_PAGE_TITLE,
+  type WikiNavigationRow,
+  type WikiNavigationTree,
+  type WikiTopicTreeNode,
 } from "./index-tree";
 import {
   FOLDER_CATEGORY_PREFIX,

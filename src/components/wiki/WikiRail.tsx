@@ -5,6 +5,7 @@ import {
   BookOpen,
   Boxes,
   Clock,
+  FolderTree,
   Layers,
   Loader2,
   Network,
@@ -263,6 +264,14 @@ export function WikiRail({
               图谱
             </Link>
             <IndexRebuildButton className="w-full justify-center px-2 py-2 text-2xs" />
+            <Link
+              href="/docs/wiki/structure"
+              className={`${TOOL_CLASS} col-span-2`}
+              title="可视化维护索引 → 主题的归属与顺序"
+            >
+              <FolderTree className="size-3.5" aria-hidden />
+              目录结构
+            </Link>
           </div>
         </KnowledgeRailSection>
     </KnowledgeRail>

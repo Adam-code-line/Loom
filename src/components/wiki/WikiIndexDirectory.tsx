@@ -23,12 +23,20 @@ export function WikiIndexDirectory({ nav }: { nav: WikiIndexNav }) {
             索引 → 主题 · 结构手动维护
           </span>
         </h2>
-        <Link
-          href="/docs/graph"
-          className="shrink-0 text-2xs text-muted-foreground transition hover:text-foreground"
-        >
-          图谱视角 →
-        </Link>
+        <div className="flex shrink-0 items-center gap-3">
+          <Link
+            href="/docs/wiki/structure"
+            className="text-2xs text-muted-foreground transition hover:text-foreground"
+          >
+            维护目录 →
+          </Link>
+          <Link
+            href="/docs/graph"
+            className="text-2xs text-muted-foreground transition hover:text-foreground"
+          >
+            图谱视角 →
+          </Link>
+        </div>
       </div>
 
       <div className="mt-2.5 grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3">

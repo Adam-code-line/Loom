@@ -31,7 +31,9 @@ export const POST = route(async (req: Request): Promise<Response> => {
         ? "找不到这批变更"
         : result.reason === "has-later-changes"
           ? "这批之后还有新的结构变更，不能撤销"
-          : "新建的索引里已经有内容，撤销会删掉正文，已拒绝";
+          : result.reason === "undo-batch"
+            ? "撤销记录本身不能再撤销"
+            : "新建的索引里已经有内容，撤销会删掉正文，已拒绝";
     return jsonError(message, result.reason === "batch-missing" ? 404 : 409);
   }
   return Response.json(result);

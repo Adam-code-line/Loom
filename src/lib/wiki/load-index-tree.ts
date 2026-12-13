@@ -73,7 +73,14 @@ export async function loadWikiIndexTree(
 ): Promise<WikiNavigationTree> {
   const rows = await prisma.wikiIndexNode.findMany({
     where: { ownerId },
-    select: { documentId: true, parentId: true, position: true },
+    select: {
+      documentId: true,
+      parentId: true,
+      position: true,
+      // 结构工作台要区分「自动归位」和「用户锁定」，读模型一次带出，避免页面另查关系行。
+      managedBy: true,
+      locked: true,
+    },
   });
 
   const nodeIds = rows.map((row) => row.documentId);

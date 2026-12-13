@@ -342,7 +342,7 @@ export async function reorderWikiSiblings(input: {
 }
 
 export type WikiLockResult =
-  | { ok: true; changed: boolean }
+  | { ok: true; changed: boolean; batchId?: string }
   | { ok: false; reason: "node-missing" };
 
 /**
@@ -364,13 +364,15 @@ export async function setWikiNodeLocked(input: {
     });
     if (!row) return { ok: false, reason: "node-missing" };
     if (row.locked === input.locked) return { ok: true, changed: false };
+    // 返回 batchId：工作台的「撤销上一批」必须指向这次锁定，而不是上一条历史。
+    const batchId = randomUUID();
     await tx.wikiIndexNode.updateMany({
       where: { ownerId: input.ownerId, documentId: input.documentId },
       data: { locked: input.locked },
     });
     await audit(tx, {
       ownerId: input.ownerId,
-      batchId: randomUUID(),
+      batchId,
       documentId: input.documentId,
       action: input.locked ? "lock" : "unlock",
       before: { parentId: row.parentId, position: row.position },
@@ -378,7 +380,7 @@ export async function setWikiNodeLocked(input: {
       source: "manual",
       actorId: input.actorId,
     });
-    return { ok: true, changed: true };
+    return { ok: true, changed: true, batchId };
   });
 }
 
@@ -718,7 +720,11 @@ export type WikiUndoResult =
   | { ok: true; restored: number }
   | {
       ok: false;
-      reason: "batch-missing" | "has-later-changes" | "index-not-empty";
+      reason:
+        | "batch-missing"
+        | "has-later-changes"
+        | "index-not-empty"
+        | "undo-batch";
     };
 
 /**
@@ -741,6 +747,10 @@ export async function undoWikiBatch(input: {
       orderBy: { createdAt: "asc" },
     });
     if (changes.length === 0) return { ok: false, reason: "batch-missing" };
+    // 撤销记录本身不能再撤销：它的 beforePosition 为空，反向重放会误删节点。
+    if (changes.some((change) => change.action === "undo")) {
+      return { ok: false, reason: "undo-batch" };
+    }
 
     const documentIds = [...new Set(changes.map((change) => change.documentId))];
     const latest = changes[changes.length - 1].createdAt;

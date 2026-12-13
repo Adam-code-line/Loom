@@ -35,9 +35,17 @@ export function WikiIndexChildren({ node }: { node: ReaderTreeIndexNode }) {
         <h2 id={headingId} className="text-xs font-semibold tracking-tight text-foreground">
           本索引包含
         </h2>
-        <span className="text-3xs text-muted-foreground">
-          {childIndexes.length} 个子索引 · {topics.length} 个直属主题
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-3xs text-muted-foreground">
+            {childIndexes.length} 个子索引 · {topics.length} 个直属主题
+          </span>
+          <Link
+            href={`/docs/wiki/structure?focus=${node.id}`}
+            className="text-3xs text-muted-foreground transition hover:text-foreground"
+          >
+            维护目录 →
+          </Link>
+        </div>
       </div>
 
       <nav aria-label="本索引目录" className="mt-2 space-y-2">

@@ -196,6 +196,12 @@ export function KnowledgeSidebar({
               title="盘点还没有被任何主题页覆盖的正文文档"
             />
             <SidebarLink
+              href="/docs/wiki/structure"
+              icon={<FolderTree className="size-3.5" />}
+              label="目录结构"
+              title="可视化维护索引 → 主题的归属与顺序"
+            />
+            <SidebarLink
               href="/today"
               icon={<ListTodo className="size-3.5" />}
               label="任务台"
@@ -263,6 +269,11 @@ export function KnowledgeSidebar({
               label={unfiledCount > 0 ? `待整理 ${unfiledCount}` : "待整理"}
               active={view === "unfiled"}
               icon={<Inbox className="size-3" />}
+            />
+            <MobileLink
+              href="/docs/wiki/structure"
+              label="目录结构"
+              icon={<FolderTree className="size-3" />}
             />
           </div>
 

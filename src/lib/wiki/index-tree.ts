@@ -45,6 +45,10 @@ export interface WikiNavigationRow {
   documentId: string;
   parentId: string | null;
   position: number;
+  /** 位置最后决定者（manual / auto / backfill）；结构工作台用于区分自动归位。 */
+  managedBy?: string;
+  /** 用户锁定：自动归位与 Agent 提案跳过，手动仍可调整。 */
+  locked?: boolean;
 }
 
 /** 参与建树的索引 / 主题文档（可含草稿与非法类型，由纯函数集中降级）。 */
@@ -92,6 +96,10 @@ export interface WikiTopicTreeNode {
   updatedAt: number;
   pinned: boolean;
   position: number;
+  /** 是否存在导航关系行（未放置主题为 false）。 */
+  placed: boolean;
+  locked: boolean;
+  managedBy: string;
   /** 主题导语（可能为空；快照只做展示，不参与导航）。 */
   summary: string;
   /** 有效来源（已剔除自引、不存在与重复 id），保持声明顺序。 */
@@ -110,6 +118,10 @@ export interface WikiIndexTreeNode {
   title: string;
   updatedAt: number;
   position: number;
+  /** 是否存在导航关系行（未登记的正式索引默认作根，但还不能锁定 / 排序）。 */
+  placed: boolean;
+  locked: boolean;
+  managedBy: string;
   children: Array<WikiIndexTreeNode | WikiTopicTreeNode>;
   /** 直接主题子节点数。 */
   directTopicCount: number;
@@ -292,7 +304,13 @@ export function buildWikiIndexTree(input: BuildWikiIndexTreeInput): WikiNavigati
   const topicNodeById = new Map<string, WikiTopicTreeNode>();
   for (const doc of docById.values()) {
     if (doc.inbox || excluded.has(doc.id) || isIndexSnapshotDoc(doc)) continue;
-    const position = rowByDoc.get(doc.id)?.position ?? 0;
+    const row = rowByDoc.get(doc.id);
+    const position = row?.position ?? 0;
+    const structural = {
+      placed: Boolean(row),
+      locked: Boolean(row?.locked),
+      managedBy: row?.managedBy ?? "backfill",
+    };
     if (isIndexDoc(doc)) {
       indexNodeById.set(doc.id, {
         kind: "index",
@@ -300,6 +318,7 @@ export function buildWikiIndexTree(input: BuildWikiIndexTreeInput): WikiNavigati
         title: doc.title,
         updatedAt: doc.updatedAt,
         position,
+        ...structural,
         children: [],
         directTopicCount: 0,
         recursiveTopicCount: 0,
@@ -313,6 +332,7 @@ export function buildWikiIndexTree(input: BuildWikiIndexTreeInput): WikiNavigati
         updatedAt: doc.updatedAt,
         pinned: Boolean(doc.pinned),
         position,
+        ...structural,
         summary: doc.summary?.trim() ?? "",
         sourceDocIds: [],
         sourceCount: 0,

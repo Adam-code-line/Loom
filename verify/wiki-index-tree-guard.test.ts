@@ -81,6 +81,14 @@ check(
   "自动归位只能是纯函数计划，落库走 index-navigation",
 );
 
+// 结构工作台视图模型只能投影统一树，不得自己建树或查关系行。
+const structureView = source("src/lib/wiki/index-structure.ts");
+check(
+  "结构工作台视图模型保持纯函数，不查库、不建树",
+  !/from "@\/lib\/db"|prisma\.|buildWikiIndexTree/.test(structureView),
+  "视图模型只消费 WikiNavigationTree，取数交给 load-index-structure",
+);
+
 // ── 3. 节点类型判断只来自 taxonomy ───────────────────────────────────
 // `isIndexDoc` / `isTopicDoc` / `INDEX_DOC_KIND` 是唯一来源；字面量会让
 // 将来类型改名时 tsc 不报错、只静默漏判。
@@ -168,6 +176,11 @@ const consumers: Array<{ file: string; marker: RegExp; label: string }> = [
     file: "src/app/docs/[id]/page.tsx",
     marker: /WikiIndexChildren/,
     label: "索引页正文外目录",
+  },
+  {
+    file: "src/app/docs/wiki/structure/page.tsx",
+    marker: /loadWikiStructure/,
+    label: "目录结构工作台",
   },
 ];
 const consumerOffenders = consumers

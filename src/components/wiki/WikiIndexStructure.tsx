@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,6 +13,7 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
 import {
@@ -109,6 +110,9 @@ export function WikiIndexStructure({
     setChildChecked(new Set());
     setChildBatchTarget("");
   }, [selectedId]);
+
+  // 组件卸载时清掉悬停展开定时器，避免对已卸载组件 setState。
+  useEffect(() => () => clearHoverExpand(), []);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -514,11 +518,53 @@ export function WikiIndexStructure({
     });
   }
 
+  // 拖拽时悬停在折叠索引上 600ms 自动展开，方便放进更深的子索引（方案 §5.2）。
+  const hoverExpandTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverExpandTarget = useRef<string | null>(null);
+
+  function clearHoverExpand(): void {
+    if (hoverExpandTimer.current) {
+      clearTimeout(hoverExpandTimer.current);
+      hoverExpandTimer.current = null;
+    }
+    hoverExpandTarget.current = null;
+  }
+
+  function onDragOver(event: DragOverEvent): void {
+    const activeId = activeDragId;
+    if (!activeId) return;
+    const overId = event.over ? String(event.over.id) : null;
+    const targetId =
+      overId && overId.startsWith("drop:") ? overId.slice("drop:".length) : null;
+    // 悬停在同一目标上不重置定时器，让 600ms 能累计触发。
+    if (targetId === hoverExpandTarget.current) return;
+    clearHoverExpand();
+    if (!targetId) return;
+    const target = nodeMap.get(targetId);
+    // 只对折叠的、合法的索引目标展开：非索引、自身、后代、已展开都跳过。
+    if (!target || target.kind !== "index") return;
+    if (targetId === activeId) return;
+    if (isStructureDescendant(targetId, activeId, nodeMap)) return;
+    if (expanded.has(targetId)) return;
+    hoverExpandTarget.current = targetId;
+    hoverExpandTimer.current = setTimeout(() => {
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        next.add(targetId);
+        return next;
+      });
+      hoverExpandTimer.current = null;
+      hoverExpandTarget.current = null;
+    }, 600);
+  }
+
   function onDragStart(event: DragStartEvent): void {
+    clearHoverExpand();
     setActiveDragId(String(event.active.id));
   }
 
   function onDragEnd(event: DragEndEvent): void {
+    clearHoverExpand();
     const activeId = String(event.active.id);
     setActiveDragId(null);
     const overId = event.over ? String(event.over.id) : null;
@@ -675,8 +721,12 @@ export function WikiIndexStructure({
               <DndContext
                 sensors={sensors}
                 onDragStart={onDragStart}
+                onDragOver={onDragOver}
                 onDragEnd={onDragEnd}
-                onDragCancel={() => setActiveDragId(null)}
+                onDragCancel={() => {
+                  clearHoverExpand();
+                  setActiveDragId(null);
+                }}
               >
                 <div className="space-y-0.5">
                   {renderNodes(visibleRoots, 0)}

@@ -435,9 +435,12 @@ export const PREVIEW_TOKEN_DEFAULTS: Record<string, string> = {
  * 不应该被应用界面的明暗模式牵着走（两件事没有必然联系）。
  */
 export function baseCssVars(): Record<string, Record<string, string>> {
+  /* --logo：Logo 固定用色（玄墨）——跟随明暗换档，不随用户色板旋转。
+     色板覆写 CSS 刻意不含它，换色板时原样保留（见 logoBrandHsl）。 */
+  const logo = logoBrandHsl();
   return {
-    ":root": { ...APP_TOKENS.light, ...PREVIEW_TOKEN_DEFAULTS },
-    ".dark": APP_TOKENS.dark,
+    ":root": { ...APP_TOKENS.light, ...PREVIEW_TOKEN_DEFAULTS, "--logo": logo.light },
+    ".dark": { ...APP_TOKENS.dark, "--logo": logo.dark },
   };
 }
 
@@ -463,7 +466,11 @@ export function baseCssVars(): Record<string, Record<string, string>> {
  *
  * 对比度红线（verify/appearance.test.ts 逐色板断言）：
  *   - 白字 on --primary（600 档，承载按钮/文字）≥ 4.5:1；
- *   - 白字 on --brand（不承载正文，只有 Logo 圆点小图标）≥ 3:1。
+ *   - 白字 on --brand（不承载正文，只有品牌图形/圆点徽记）≥ 3:1。
+ *
+ * Logo 例外：`--logo` 固定取玄墨色板的品牌档（见下方 logoBrandHsl），
+ * 不进入任何旋转名单、也不出现在覆写 CSS 里——换色板只换界面语气，
+ * 那枚墨章不变。
  * ─────────────────────────────────────────────────────────────────────── */
 
 /** 一个预设色板 = 对默认表的一次确定性变换。 */
@@ -610,6 +617,22 @@ export function deriveAppearanceTokens(p: BrandPalette): {
   // 跟随品牌的），也跟着换装——否则区块内选中色与应用聚焦环脱钩。
   light["--loom-accent"] = hslTripletToHex(brand[600]);
   return { light, dark };
+}
+
+/**
+ * Logo 固定用色 —— 玄墨（graphite）色板的品牌档，不随用户色板旋转。
+ *
+ * Logo 是项目身份标识，不是"当前色板的强调色"：用户换色板换的是界面语气
+ * （按钮 / 聚焦环 / 织线 / 图表），那枚墨章留在同一个色温上。明暗规律与
+ * `--brand` 一致（浅色 vivid、深色 400）——即"如果选了玄墨，Logo 本来会是
+ * 什么色"；由色板派生而不是手写 hex，色板定义改了它自动跟着改。
+ * 消费方：baseCssVars 注入 `--logo`（Logo.tsx 的 fill）。
+ */
+export function logoBrandHsl(): { light: string; dark: string } {
+  const tokens = deriveAppearanceTokens(
+    APPEARANCE_PALETTES.find((p) => p.id === "graphite")!,
+  );
+  return { light: tokens.light["--brand"], dark: tokens.dark["--brand"] };
 }
 
 /**

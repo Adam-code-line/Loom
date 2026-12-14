@@ -4,13 +4,16 @@
  * 为什么要内联而不是 `<img src="…">`：`<img>` 加载的 SVG 是**隔离文档**，
  * 页面的 CSS 变量进不去——原实现把品牌蓝写死在文件 fill 里，外观色板
  * （期③）与深浅模式的 `--brand` 都对它无效，用户换了色板 Logo 仍是出厂蓝。
- * 内联后 fill 走 `hsl(var(--brand))`：深色模式自动用亮一档的 brand-400，
- * 色板切换实时跟随（AppearanceSync 换变量即换装），与"颜色同源"的初衷一致。
+ * 内联后 fill 走 CSS 变量，颜色与 tokens.ts 同源。
  *
- * 两个静态产物**刻意保留**、不跟随主题：
+ * 颜色：`--logo` —— 固定「玄墨」色板的品牌档（tokens.ts logoBrandHsl），
+ * **不随用户色板旋转**：色板换的是界面语气（按钮 / 聚焦环 / 织线），
+ * Logo 是项目身份，两套模式自动换档（浅色 vivid / 深色 400）。
+ *
+ * 两个静态产物**刻意保留**、不跟随明暗：
  *   - `public/brand/` 下的 SVG 原件：公开分享页 / README 引用的资产；
  *   - `src/app/icon.svg`：favicon——浏览器不执行页面 CSS，跟随没有意义。
- * 换新 logo 时三处同步覆盖（path 相同，只是 fill 不同）。
+ * 调整 Logo 色时三处同步覆盖（path 相同，只是 fill 不同）。
  *
  * fill 用 style 而不是 SVG 属性：presentation attribute 对 var() 的支持
  * 不可靠，内联 style 才稳（与 ChartBlock 同一条教训）。
@@ -110,7 +113,7 @@ export function LogoMark({
       <path
         d={LOGO_PATH}
         fillRule="evenodd"
-        style={{ fill: "hsl(var(--brand))" }}
+        style={{ fill: "hsl(var(--logo))" }}
       />
     </svg>
   );

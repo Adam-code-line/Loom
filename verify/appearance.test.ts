@@ -11,6 +11,7 @@ import {
   APP_TOKENS,
   SURFACE_VARS,
   appearanceCss,
+  baseCssVars,
   deriveAppearanceTokens,
   deriveBrandHsl,
 } from "../src/lib/theme/tokens";
@@ -38,7 +39,8 @@ for (const p of APPEARANCE_PALETTES) {
     `${p.label}: 白字 on 600 档 ≥ 4.5:1（实测 ${contrastVsWhite(scale[600]).toFixed(2)}）`,
     contrastVsWhite(scale[600]) >= 4.5,
   );
-  // 白字 on --brand：只承载 Logo 圆点小图标（非正文），红线 3:1。
+  // 白字 on --brand：只承载品牌图形 / 圆点徽记（非正文），红线 3:1。
+  // Logo 已改用固定 --logo（见下），不再吃 --brand。
   check(
     `${p.label}: 白字 on 品牌 vivid/400 ≥ 3:1（实测 ${contrastVsWhite(tokens.light["--brand"]).toFixed(2)} / ${contrastVsWhite(tokens.dark["--brand"]).toFixed(2)}）`,
     contrastVsWhite(tokens.light["--brand"]) >= 3 && contrastVsWhite(tokens.dark["--brand"]) >= 3,
@@ -113,11 +115,25 @@ check(
   !readFileSync("src/lib/theme/mode.ts", "utf8").includes("documentElement"),
 );
 
-/* ── Logo 跟随色板（色板换装的最后一处"局外人"）──────────────────── */
+/* ── Logo 固定玄墨（不随色板旋转；--brand 仍承载渐变/光晕/织线）──── */
 const logoSrc = readFileSync("src/components/brand/Logo.tsx", "utf8");
 check(
-  "LogoMark 内联 SVG + fill 走 var(--brand)（<img> 隔离文档吃不到 CSS 变量，写死 #3E69EA 的旧实现退役）",
-  logoSrc.includes("hsl(var(--brand))") && !logoSrc.includes("logo-icon.svg") && !/#[0-9a-fA-F]{6}/.test(logoSrc),
+  "LogoMark 内联 SVG + fill 走 var(--logo)（<img> 隔离文档吃不到 CSS 变量，写死 hex 的旧实现退役）",
+  logoSrc.includes("hsl(var(--logo))") && !logoSrc.includes("logo-icon.svg") && !/#[0-9a-fA-F]{6}/.test(logoSrc),
+);
+const baseVars = baseCssVars();
+const graphite = APPEARANCE_PALETTES.find((p) => p.id === "graphite")!;
+const graphiteTokens = deriveAppearanceTokens(graphite);
+check(
+  "--logo ≡ 玄墨色板的 --brand（浅 vivid / 深 400，明暗各换一档）",
+  baseVars[":root"]["--logo"] === graphiteTokens.light["--brand"] &&
+    baseVars[".dark"]["--logo"] === graphiteTokens.dark["--brand"] &&
+    baseVars[":root"]["--logo"] !== baseVars[".dark"]["--logo"],
+);
+check(
+  "色板覆写 CSS 不碰 --logo（换任何色板 Logo 恒为玄墨）",
+  !(appearanceCss("cosmos") ?? "").includes("--logo") &&
+    !(appearanceCss("ember") ?? "").includes("--logo"),
 );
 
 /* ── 表面系：素麻不换布，夜织换夜色但压饱和（织机版 §1.3 语义）──── */

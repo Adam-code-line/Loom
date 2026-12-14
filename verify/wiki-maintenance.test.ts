@@ -89,8 +89,8 @@ describe("hot_topic 信号", () => {
   const quiet = {
     inboxCount: 0,
     pendingProposals: 0,
-    unreadComments: 0,
-    staleTopics: 0,
+    unreadComments: { value: 0, truncated: false },
+    staleTopics: { value: 0, truncated: false },
     lastLintAt: null,
   };
 

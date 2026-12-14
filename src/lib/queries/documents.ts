@@ -8,9 +8,12 @@ import type { Doc, DocSummary } from "@/lib/documents/types";
  * （列表按 ownerId，详情走 docVisibleWhere 可见性谓词）。
  */
 
-/** 文档列表缓存粒度 = 一个搜索词（空串 = 不带检索的默认列表）。 */
-export function documentsKey(q = ""): readonly ["documents", string] {
-  return ["documents", q] as const;
+/** 列表缓存粒度 = 一个搜索词 × 草稿口径（空串 = 不带检索的默认列表）。 */
+export function documentsKey(
+  q = "",
+  inbox: "exclude" | "all" = "exclude",
+): readonly ["documents", string, string] {
+  return ["documents", q, inbox] as const;
 }
 
 /** 文档详情缓存粒度 = 一份文档。 */
@@ -18,16 +21,22 @@ export function documentKey(id: string): readonly ["document", string] {
   return ["document", id] as const;
 }
 
-/** 文档列表（DocSummary，不含正文）。q 非空时走服务端分词检索。 */
+/**
+ * 文档列表（DocSummary，不含正文）。q 非空时走服务端分词检索。
+ * `inbox: "all"` 显式把草稿也纳入（对话侧栏要它，逐行有草稿标记）；
+ * 默认口径与列表页一致：不含草稿（主流程审查 M6）。
+ */
 export async function fetchDocuments(
   q: string,
   signal?: AbortSignal,
+  inbox: "exclude" | "all" = "exclude",
 ): Promise<DocSummary[]> {
+  const params = new URLSearchParams();
   const keyword = q.trim();
-  const res = await fetch(
-    `/api/documents${keyword ? `?q=${encodeURIComponent(keyword)}` : ""}`,
-    { signal },
-  );
+  if (keyword) params.set("q", keyword);
+  if (inbox === "all") params.set("inbox", "all");
+  const suffix = params.toString();
+  const res = await fetch(`/api/documents${suffix ? `?${suffix}` : ""}`, { signal });
   if (!res.ok) {
     throw new Error("文档列表加载失败");
   }

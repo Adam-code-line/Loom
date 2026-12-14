@@ -57,8 +57,10 @@ import { clusterCoverageNote } from "../src/lib/agent/precompute";
 import {
   INBOX_BACKLOG_MIN,
   PENDING_BACKLOG_MIN,
+  cappedCount,
   deriveSignals,
 } from "../src/lib/agent/signals";
+import { briefPayloadWhere, isBriefPayload } from "../src/lib/agent/brief";
 import {
   DEFAULT_BRIEF_AT,
   DEFAULT_LINT_AT,
@@ -1220,15 +1222,15 @@ check(
     const quiet = deriveSignals({
       inboxCount: INBOX_BACKLOG_MIN - 1,
       pendingProposals: PENDING_BACKLOG_MIN - 1,
-      unreadComments: 0,
-      staleTopics: 0,
+      unreadComments: { value: 0, truncated: false },
+      staleTopics: { value: 0, truncated: false },
       lastLintAt: null,
     });
     const loud = deriveSignals({
       inboxCount: INBOX_BACKLOG_MIN,
       pendingProposals: PENDING_BACKLOG_MIN,
-      unreadComments: 3,
-      staleTopics: 2,
+      unreadComments: { value: 3, truncated: false },
+      staleTopics: { value: 2, truncated: false },
       lastLintAt: null,
     });
     const kinds = new Set(loud.map((s) => s.kind));
@@ -1241,6 +1243,80 @@ check(
       kinds.has("unread_comments") &&
       loud.find((s) => s.kind === "inbox_backlog")?.action === "inbox_triage" &&
       loud.find((s) => s.kind === "proposal_backlog")?.href === "/today?view=all#review"
+    );
+  })(),
+);
+
+check(
+  "计数截断：cappedCount 超限标 truncated，信号文案显示「≥N」（M8 / §7.2-17）",
+  (() => {
+    const exact = cappedCount(7, 7);
+    const capped = cappedCount(500, 1200);
+    const signals = deriveSignals({
+      inboxCount: 0,
+      pendingProposals: 0,
+      unreadComments: { value: 5, truncated: true },
+      staleTopics: { value: 500, truncated: true },
+      lastLintAt: null,
+    });
+    const stale = signals.find((s) => s.kind === "stale_topic")?.label ?? "";
+    const unread = signals.find((s) => s.kind === "unread_comments")?.label ?? "";
+    return (
+      exact.value === 7 &&
+      !exact.truncated &&
+      capped.value === 500 &&
+      capped.truncated &&
+      stale.startsWith("≥500") &&
+      unread.startsWith("≥5")
+    );
+  })(),
+);
+
+check(
+  "briefPayloadWhere：SQL 片段匹配是内存简报判定的超集（M8 判定下沉）",
+  (() => {
+    const where = briefPayloadWhere();
+    const needles = (where.OR ?? [])
+      .map((clause) => (clause as { payload?: { contains?: string } }).payload?.contains ?? "")
+      .filter(Boolean);
+    const serialize = (payload: { title: string; docKind?: string; tags?: string[] }) =>
+      JSON.stringify({
+        title: payload.title,
+        content: "正文",
+        tags: payload.tags ?? [],
+        ...(payload.docKind ? { docKind: payload.docKind } : {}),
+      });
+    // isBriefPayload 能认出的形态（docKind / 标题前缀）必须被 SQL 命中。
+    const briefForms = [
+      { title: "今日上下文 2026-12-14", docKind: "brief" },
+      { title: "今日上下文 2026-12-14", docKind: "note" }, // 历史标题兜底
+      { title: "周报", docKind: "brief" },
+    ];
+    // 标签兜底只有文档侧判定有；SQL 侧保守多命中一个，方向安全（少发不多发）。
+    const tagForm = { title: "周报", docKind: "note", tags: ["简报"] };
+    const none = serialize({ title: "产品周报", docKind: "analysis" });
+    return (
+      needles.length === 3 &&
+      briefForms.every(isBriefPayload) &&
+      briefForms.every((sample) => {
+        const text = serialize(sample);
+        return needles.some((needle) => text.includes(needle));
+      }) &&
+      needles.some((needle) => serialize(tagForm).includes(needle)) &&
+      // 普通提案不会被误判（保守方向：只会少发，不会多发）。
+      !needles.some((needle) => none.includes(needle))
+    );
+  })(),
+);
+
+check(
+  "scheduler 的简报判定走 SQL 谓词，不再 take 后遍历 payload（M8）",
+  (() => {
+    const source = readFileSync("src/lib/agent/scheduler.ts", "utf8");
+    return (
+      source.includes("briefPayloadWhere()") &&
+      !source.includes("isBriefPayload") &&
+      !source.includes("take: 20")
     );
   })(),
 );

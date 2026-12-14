@@ -154,6 +154,7 @@ export function WikiHome({
             stats={stats}
             recentUpdates={recentUpdates}
             pending={index.pending}
+            draftCoveredTags={index.draftCoveredTags}
             mergeTopics={mergeTopics}
             draftCount={stats.draftCount}
             staleCount={staleCount}

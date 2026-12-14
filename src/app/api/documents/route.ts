@@ -1,13 +1,13 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
-import { docWriteData, parseAttachments, toDoc, toDocSummary } from "@/lib/db-mappers";
+import { docWriteData, parseAttachments, toDoc } from "@/lib/db-mappers";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { composeDraft, composeConversationDraft, mergeConversationSections, mergeIntoDoc, titleFromAnswer } from "@/lib/documents/compose";
 import { logEvent } from "@/lib/observability";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
-import { searchDocumentIds } from "@/lib/documents/search";
+import { loadDocListPage } from "@/lib/documents/list";
 import { createDoc } from "@/lib/documents/types";
 import type { Doc } from "@/lib/documents/types";
 import { scanBlockSpans } from "@/lib/chat/blocks-parser";
@@ -65,39 +65,27 @@ export const GET = route(async (req: Request): Promise<Response> => {
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
   const skip = (page - 1) * LIST_LIMIT;
 
-  if (keyword) {
-    // 有查询词就走分词检索：先拿有序的 id，再按 id 取行（顺序不能丢，那是相关度）。
-    // ownerId 进检索条件：只搜自己的文档，total 也是自己范围内的。
-    const found = await searchDocumentIds(
-      keyword,
-      { ownerId: user.id },
-      { skip, take: LIST_LIMIT, sort: url.searchParams.get("sort") === "relevance" ? "relevance" : "recent" },
-    );
-    const rows = await prisma.document.findMany({ where: { id: { in: found.ids } } });
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    const ordered = found.ids
-      .map((id) => byId.get(id))
-      .filter((row): row is (typeof rows)[number] => Boolean(row));
-    return Response.json({
-      documents: ordered.map(toDocSummary),
-      total: found.total,
-      page,
-      // 混合检索（P1 §4.3）的命中片段：docId → 片段，前端搜索结果里展示定位。
-      chunks: found.chunks,
-    });
-  }
-
-  const [rows, total] = await Promise.all([
-    prisma.document.findMany({
-      where: { ownerId: user.id },
-      orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
+  // 读路径口径统一走共享读模型（主流程审查 M6）：默认不含草稿；
+  // 侧栏 / 命令面板这类「含草稿」的消费方必须显式传 inbox=all（逐行标草稿）。
+  const inbox = url.searchParams.get("inbox") === "all" ? ("all" as const) : ("exclude" as const);
+  const result = await loadDocListPage(
+    { ownerId: user.id },
+    keyword,
+    {
       skip,
       take: LIST_LIMIT,
-    }),
-    prisma.document.count({ where: { ownerId: user.id } }),
-  ]);
+      sort: url.searchParams.get("sort") === "relevance" ? "relevance" : "recent",
+      inbox,
+    },
+  );
 
-  return Response.json({ documents: rows.map(toDocSummary), total, page });
+  return Response.json({
+    documents: result.docs,
+    total: result.total,
+    page,
+    // 混合检索（P1 §4.3）的命中片段：docId → 片段，前端搜索结果里展示定位。
+    ...(result.chunks ? { chunks: result.chunks } : {}),
+  });
 });
 
 export const POST = route(async (req: Request): Promise<Response> => {

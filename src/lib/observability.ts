@@ -201,6 +201,12 @@ export type LoomEvent =
   | "agent.brief.deduped"
   /** 定时任务真的触发了吗（A3）：自动调度是否在跑的唯一证据。 */
   | "agent.schedule.fired"
+  /**
+   * 信号计数被扫描上限截断（主流程审查 M8 / §7.2-17）：`value` 只是下界，
+   * UI 显示「≥N」。出现即说明过期主题 / 未读评论的量级超出单次扫描，
+   * 该扩上限或换查询口径。
+   */
+  | "agent.signals.truncated"
   /** 预算耗尽但已有提案的软着陆（A4）：wiki_compile 的「部分完成」，值得看见。 */
   | "agent.task.partial"
   /** 提案全部签收、任务收进 done（A4 补）：任务生命周期闭环的一条证据。 */
@@ -447,6 +453,9 @@ function defaultLevel(
       return "warn";
     case "agent.task.partial":
       // 「部分完成」是诚实的截断，但仍是预算不够的信号：warn。
+      return "warn";
+    case "agent.signals.truncated":
+      // 计数被截断后只是下界：低估必须看得见，否则"数字偏低"永远没人发现。
       return "warn";
     case "agent.proposal.stale":
       // 并发冲突频率：说明任务窗口太长或范围太大，值得看见。

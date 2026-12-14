@@ -30,7 +30,8 @@ export const MIN_CLUSTER_DOCS = 3;
 export const MAX_CLUSTERS = 8;
 export const MAX_DOCS_PER_CLUSTER = 10;
 
-function normalize(raw: string): string {
+/** 聚类标签归一（trim + 小写）：聚簇、覆盖判定与草稿覆盖比较共用这一份。 */
+export function normalizeClusterTag(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
@@ -44,7 +45,7 @@ export function uncoveredClusters(
   docs: readonly ClusterDoc[],
   synthesisTags: readonly string[],
 ): TagCluster[] {
-  const covered = new Set(synthesisTags.map(normalize).filter(Boolean));
+  const covered = new Set(synthesisTags.map(normalizeClusterTag).filter(Boolean));
   return clusterByTags(docs).filter((cluster) => !covered.has(cluster.tag));
 }
 
@@ -60,7 +61,7 @@ export function clusterByTags(
   for (const doc of docs) {
     // 同一文档的重复标签只算一次（避免 doc_tags_dup 把自己刷成两票）。
     const docTags = new Set(
-      doc.tags.map(normalize).filter((tag) => tag.length > 0),
+      doc.tags.map(normalizeClusterTag).filter((tag) => tag.length > 0),
     );
     for (const tag of docTags) {
       const bucket = byTag.get(tag) ?? [];

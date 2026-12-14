@@ -72,8 +72,9 @@ export function DocSidebarContent({
   }, [queryInput]);
 
   const listQuery = useQuery({
-    queryKey: documentsKey(keyword),
-    queryFn: ({ signal }) => fetchDocuments(keyword, signal),
+    // 侧栏是「含草稿」的消费方（M6）：显式 inbox=all，逐行用收件箱图标标草稿。
+    queryKey: documentsKey(keyword, "all"),
+    queryFn: ({ signal }) => fetchDocuments(keyword, signal, "all"),
   });
   const docs = listQuery.data ?? [];
 
@@ -235,6 +236,12 @@ function DocList({
             </p>
           )}
         </div>
+      ) : null}
+
+      {docs.some((item) => item.inbox) ? (
+        <p className="px-2 pt-1 text-2xs text-muted-foreground">
+          含草稿：带收件箱图标的是草稿，同样可预览与引用
+        </p>
       ) : null}
 
       <ul className="mt-1 space-y-0.5">

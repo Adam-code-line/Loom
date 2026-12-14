@@ -36,6 +36,7 @@ export function WikiRail({
   stats,
   recentUpdates,
   pending,
+  draftCoveredTags = [],
   mergeTopics,
   draftCount,
   staleCount,
@@ -45,6 +46,8 @@ export function WikiRail({
   stats: TopicIndex["stats"];
   recentUpdates: WikiRecentUpdate[];
   pending: PendingTopic[];
+  /** 只有草稿主题覆盖的标签（D9）：提示待转正，不再出现在待生成里。 */
+  draftCoveredTags?: string[];
   /** 有「待并入」文档的主题（已按数量降序，最多展示前 3 个）。 */
   mergeTopics: TopicCard[];
   draftCount: number;
@@ -217,6 +220,18 @@ export function WikiRail({
                 ))}
               </ul>
             </div>
+          ) : null}
+
+          {/* D9：草稿主题覆盖的标签不算已覆盖——提示待转正，而不是再建议生成一份。 */}
+          {draftCoveredTags.length > 0 ? (
+            <p
+              className="mt-2 text-3xs leading-relaxed text-muted-foreground"
+              title={`已有草稿主题：${draftCoveredTags.join("、")}（转正后自动计入覆盖）`}
+            >
+              已有草稿待转正：{draftCoveredTags.slice(0, 3).join("、")}
+              {draftCoveredTags.length > 3 ? ` 等 ${draftCoveredTags.length} 个标签` : ""}
+              ，转正前不重复提示生成新主题。
+            </p>
           ) : null}
         </KnowledgeRailSection>
 

@@ -241,6 +241,31 @@ describe("待编译、未归档与统计", () => {
     expect(index.pending).toHaveLength(0);
   });
 
+  it("只有草稿主题时不算覆盖：不进待编译，改标「已有草稿待转正」（D9 / M7）", () => {
+    const docs = ["a", "b", "c"].map((id) => doc({ id, tags: ["设计"] }));
+    const index = build({
+      docs,
+      syntheses: [topic({ id: "draft", inbox: true, tags: ["设计"], sourceDocIds: ["a"] })],
+      existingDocIds: new Set([...docs.map((d) => d.id), "draft"]),
+    });
+    expect(index.pending).toHaveLength(0);
+    expect(index.draftCoveredTags).toEqual(["设计"]);
+  });
+
+  it("正式主题覆盖后，同标签不再出现在「已有草稿待转正」", () => {
+    const docs = ["a", "b", "c"].map((id) => doc({ id, tags: ["设计"] }));
+    const index = build({
+      docs,
+      syntheses: [
+        topic({ id: "s", tags: ["设计"], sourceDocIds: ["a", "b", "c"] }),
+        topic({ id: "draft", inbox: true, tags: ["设计", "前端"], sourceDocIds: ["a"] }),
+      ],
+      existingDocIds: new Set([...docs.map((d) => d.id), "s", "draft"]),
+    });
+    expect(index.pending).toHaveLength(0);
+    expect(index.draftCoveredTags).toEqual(["前端"]);
+  });
+
   it("未归档排除强归属、弱归属与主题页本身", () => {
     const docs = [
       doc({ id: "a", tags: ["产品"] }),

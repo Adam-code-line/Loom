@@ -3,6 +3,7 @@ import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { normalizeTag } from "@/lib/documents/tags";
 import { parseStringArray } from "@/lib/db-mappers";
+import { logEvent } from "@/lib/observability";
 
 /**
  * 轻量信号层（docs/05-对话与Agent/Agent编排优化建议.md §5.3，B4）。
@@ -21,6 +22,13 @@ import { parseStringArray } from "@/lib/db-mappers";
 export const INBOX_BACKLOG_MIN = 5;
 /** 待签收提案达到多少条算"积压"（签收不过来时新提案会盖过旧提案）。 */
 export const PENDING_BACKLOG_MIN = 10;
+
+/**
+ * 过期主题 / 未读评论的单次扫描上限（M8）：这是性能上限，不是业务全集——
+ * 超出时计数标 truncated，UI 显示「≥N」，不得当精确数。
+ */
+const STALE_TOPIC_SCAN_LIMIT = 500;
+const UNREAD_COMMENT_SCAN_LIMIT = 500;
 
 export type SignalKind =
   | "inbox_backlog"
@@ -41,14 +49,33 @@ export interface AgentSignal {
   href?: string;
 }
 
+/**
+ * 计数信号：`truncated` = 有上限扫描被截断，`value` 只是下界，UI 必须显示「≥N」
+ * （§7.2-17：`take` 的结果不是业务全集，不得当精确计数展示）。
+ */
+export interface SignalCount {
+  value: number;
+  truncated: boolean;
+}
+
+/** 有上限扫描的计数：total 超出扫描量即截断（M8）。 */
+export function cappedCount(scanned: number, total: number): SignalCount {
+  return { value: scanned, truncated: total > scanned };
+}
+
 export interface SignalSnapshot {
   inboxCount: number;
   pendingProposals: number;
-  unreadComments: number;
-  staleTopics: number;
+  unreadComments: SignalCount;
+  staleTopics: SignalCount;
   /** 近 30 天反复被引用、但还没有主题页覆盖的标签数（P3-2）。 */
   hotTopics?: number;
   lastLintAt: Date | null;
+}
+
+/** 「≥N」表示截断扫描的下界；未截断时就是精确值。 */
+function countLabel(count: SignalCount): string {
+  return `${count.truncated ? "≥" : ""}${count.value}`;
 }
 
 /** 纯函数：把原始计数转成展示信号（verify 直测，不碰库）。 */
@@ -70,10 +97,10 @@ export function deriveSignals(snapshot: SignalSnapshot): AgentSignal[] {
       href: "/today?view=all#review",
     });
   }
-  if (snapshot.staleTopics > 0) {
+  if (snapshot.staleTopics.value > 0) {
     signals.push({
       kind: "stale_topic",
-      label: `${snapshot.staleTopics} 个主题页已过期`,
+      label: `${countLabel(snapshot.staleTopics)} 个主题页已过期`,
       hint: "来源文档有更新——重新编译会把最新结论并入主题页，保留人工内容",
       action: "wiki_compile",
     });
@@ -86,10 +113,10 @@ export function deriveSignals(snapshot: SignalSnapshot): AgentSignal[] {
       action: "wiki_compile",
     });
   }
-  if (snapshot.unreadComments > 0) {
+  if (snapshot.unreadComments.value > 0) {
     signals.push({
       kind: "unread_comments",
-      label: `${snapshot.unreadComments} 条未读评论`,
+      label: `${countLabel(snapshot.unreadComments)} 条未读评论`,
       hint: "共享文档里有新评论，去看看并回复",
       href: "/docs/all",
     });
@@ -166,40 +193,55 @@ export function hotUncoveredTopics(
  */
 export async function loadAgentSignals(ownerId: string): Promise<SignalSnapshot> {
   const vis = await loadVisibility(ownerId);
-  const [inboxCount, pendingProposals, lastLint, topics, comments, readStates] =
-    await Promise.all([
-      prisma.document.count({ where: { ownerId, inbox: true } }),
-      prisma.agentProposal.count({ where: { ownerId, status: "pending" } }),
-      prisma.agentTask.findFirst({
-        where: {
-          ownerId,
-          kind: "lint_audit",
-          status: { in: ["done", "awaiting_review"] },
-        },
-        orderBy: { createdAt: "desc" },
-        select: { createdAt: true },
-      }),
-      // 主题页过期：sourceDocIds 是 JSON 字符串列，SQL 里数不了元素，取候选集在 JS 里比。
-      prisma.document.findMany({
-        where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
-        select: { sourceDocIds: true, updatedAt: true },
-        take: 500,
-      }),
-      // 未读评论：别人发的、我能看到的文档下的评论（自己发的不算）。
-      prisma.documentComment.findMany({
-        where: {
-          authorId: { not: ownerId },
-          document: { is: docVisibleWhere(vis) },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 500,
-        select: { documentId: true, createdAt: true },
-      }),
-      prisma.documentReadState.findMany({
-        where: { userId: ownerId },
-        select: { documentId: true, lastReadAt: true },
-      }),
-    ]);
+  const [
+    inboxCount,
+    pendingProposals,
+    lastLint,
+    topics,
+    topicTotal,
+    comments,
+    commentTotal,
+    readStates,
+  ] = await Promise.all([
+    prisma.document.count({ where: { ownerId, inbox: true } }),
+    prisma.agentProposal.count({ where: { ownerId, status: "pending" } }),
+    prisma.agentTask.findFirst({
+      where: {
+        ownerId,
+        kind: "lint_audit",
+        status: { in: ["done", "awaiting_review"] },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    }),
+    // 主题页过期：sourceDocIds 是 JSON 字符串列，SQL 里数不了元素，取候选集在 JS 里比。
+    prisma.document.findMany({
+      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
+      select: { sourceDocIds: true, updatedAt: true },
+      take: STALE_TOPIC_SCAN_LIMIT,
+    }),
+    prisma.document.count({ where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false } }),
+    // 未读评论：别人发的、我能看到的文档下的评论（自己发的不算）。
+    prisma.documentComment.findMany({
+      where: {
+        authorId: { not: ownerId },
+        document: { is: docVisibleWhere(vis) },
+      },
+      orderBy: { createdAt: "desc" },
+      take: UNREAD_COMMENT_SCAN_LIMIT,
+      select: { documentId: true, createdAt: true },
+    }),
+    prisma.documentComment.count({
+      where: {
+        authorId: { not: ownerId },
+        document: { is: docVisibleWhere(vis) },
+      },
+    }),
+    prisma.documentReadState.findMany({
+      where: { userId: ownerId },
+      select: { documentId: true, lastReadAt: true },
+    }),
+  ]);
 
   const sourceIds = [...new Set(topics.flatMap((doc) => parseStringArray(doc.sourceDocIds)))];
   const sources = sourceIds.length
@@ -209,20 +251,36 @@ export async function loadAgentSignals(ownerId: string): Promise<SignalSnapshot>
       })
     : [];
   const sourceUpdatedAt = new Map(sources.map((doc) => [doc.id, doc.updatedAt.getTime()]));
-  const staleTopics = topics.filter((doc) =>
-    parseStringArray(doc.sourceDocIds).some(
-      (id) => (sourceUpdatedAt.get(id) ?? 0) > doc.updatedAt.getTime(),
-    ),
-  ).length;
+  const staleTopics = cappedCount(
+    topics.filter((doc) =>
+      parseStringArray(doc.sourceDocIds).some(
+        (id) => (sourceUpdatedAt.get(id) ?? 0) > doc.updatedAt.getTime(),
+      ),
+    ).length,
+    topicTotal,
+  );
 
   // 无已读记录 = 全部已读（与 DocumentReadState 的既有语义一致）。
   const lastReadAt = new Map(
     readStates.map((state) => [state.documentId, state.lastReadAt.getTime()]),
   );
-  const unreadComments = comments.filter((comment) => {
-    const seen = lastReadAt.get(comment.documentId);
-    return seen !== undefined && comment.createdAt.getTime() > seen;
-  }).length;
+  const unreadComments = cappedCount(
+    comments.filter((comment) => {
+      const seen = lastReadAt.get(comment.documentId);
+      return seen !== undefined && comment.createdAt.getTime() > seen;
+    }).length,
+    commentTotal,
+  );
+
+  // 截断把「下界/全量」写进事件（M8 / §5.9）：数字被低估这件事必须留痕。
+  const truncated: Record<string, string> = {};
+  if (staleTopics.truncated) truncated.staleTopics = `${staleTopics.value}/${topicTotal}`;
+  if (unreadComments.truncated) {
+    truncated.unreadComments = `${unreadComments.value}/${commentTotal}`;
+  }
+  if (Object.keys(truncated).length > 0) {
+    logEvent("agent.signals.truncated", truncated);
+  }
 
   const hotTopics = await loadHotTopicCount(ownerId, vis);
 

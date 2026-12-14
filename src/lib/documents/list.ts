@@ -57,11 +57,16 @@ export function draftListWhere(scope: DocListScope): Prisma.DocumentWhereInput {
   return { ...scopeWhere(scope), inbox: true };
 }
 
+/** 草稿口径（主流程审查 M6）：默认不含草稿；显式 all 才把草稿也算进来。 */
+export type DocListInboxScope = "exclude" | "all";
+
 export interface DocListPageOptions {
   skip: number;
   take: number;
   /** `relevance` 只在有查询词时生效；无查询词一律按置顶 + 更新时间。 */
   sort?: "recent" | "relevance";
+  /** 「检索范围」的唯一开关（M6）：路由不得再自己拼 `inbox` 条件。 */
+  inbox?: DocListInboxScope;
 }
 
 export interface DocListPage {
@@ -76,19 +81,21 @@ export interface DocListPage {
  * 已转正文档分页。
  *
  * 有查询词走分词 + 向量 RRF 融合（先拿有序 id 再取行，顺序不能丢）；
- * 没有则直接分页。两条路的总数口径一致：都是"当前筛选范围内的已转正文档"。
+ * 没有则直接分页。两条路的总数口径一致：都是"当前筛选范围内、同一草稿口径"的文档。
+ * 草稿口径由 `options.inbox` 显式决定（默认 exclude）。
  */
 export async function loadDocListPage(
   scope: DocListScope,
   q: string,
   options: DocListPageOptions,
 ): Promise<DocListPage> {
+  const inbox = options.inbox ?? "exclude";
   if (q) {
     const found = await searchDocumentIds(
       q,
       {
         ownerId: scope.ownerId,
-        inbox: false,
+        inbox: inbox === "all" ? undefined : false,
         folderIds: scope.folderIds ?? undefined,
         tag: scope.tag || undefined,
         docKind: scope.docKind || undefined,
@@ -105,7 +112,7 @@ export async function loadDocListPage(
     return { docs: ordered.map(toDocSummary), total: found.total, chunks: found.chunks };
   }
 
-  const where = publishedListWhere(scope);
+  const where = inbox === "all" ? scopeWhere(scope) : publishedListWhere(scope);
   const [rows, total] = await Promise.all([
     prisma.document.findMany({
       where,

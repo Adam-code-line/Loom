@@ -78,10 +78,11 @@ export function CommandPalette({
   const [docs, setDocs] = useState<DocHit[] | null>(null);
 
   // 打开时拉一次文档标题；失败就静默降级（导航与动作不受影响）。
+  // inbox=all 是显式选择（M6）：面板要能搜到草稿，逐行有「草稿」徽标。
   useEffect(() => {
     if (!open || docs !== null) return;
     let alive = true;
-    fetch("/api/documents")
+    fetch("/api/documents?inbox=all")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((data: { documents?: DocHit[] }) => {
         if (!alive) return;

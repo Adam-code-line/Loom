@@ -19,6 +19,7 @@
  */
 
 import {
+  normalizeClusterTag,
   uncoveredClusters,
   type ClusterDoc,
 } from "@/lib/agent/clusters";
@@ -109,6 +110,11 @@ export interface UnfiledDoc {
 export interface TopicIndex {
   topics: TopicCard[];
   draftTopics: TopicCard[];
+  /**
+   * 只有草稿主题覆盖、正式主题还没覆盖的标签（D9 / 主流程审查 M7）。
+   * 这些标签不进 `pending`（不重复建议新建），建议条提示「已有草稿待转正」。
+   */
+  draftCoveredTags: string[];
   pending: PendingTopic[];
   unfiled: UnfiledDoc[];
   categories: TopicCategory[];
@@ -567,7 +573,10 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
       updatedAt: doc.updatedAt,
     }));
 
-  // ── 待编译（复用既有聚类口径；标签已被任一主题页覆盖的簇不再提示）──
+  // ── 待编译（复用既有聚类口径；标签已被主题页覆盖的簇不再提示）──
+  // D9（主流程审查 M7）：覆盖只认**正式**主题页——与 membership 的 inbox:false
+  // 同口径；只有草稿主题时不算已覆盖，标签单独进 draftCoveredTags，
+  // 建议条提示「已有草稿待转正」，不重复建议新建。
   const clusterDocs: ClusterDoc[] = docs.map((doc) => ({
     id: doc.id,
     title: doc.title,
@@ -575,14 +584,25 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
     summary: doc.summary,
     updatedAt: doc.updatedAt,
   }));
-  const synthesisTags = syntheses.flatMap((doc) => [...parseStringList(doc.tags)]);
-  const pending: PendingTopic[] = uncoveredClusters(clusterDocs, synthesisTags).map(
+  const publishedTags = published.flatMap((doc) => [...parseStringList(doc.tags)]);
+  const draftTags = drafts.flatMap((doc) => [...parseStringList(doc.tags)]);
+  // 草稿覆盖同样不进待生成（D9：不重复建议新建），只是口径上不算「已覆盖」。
+  const pending: PendingTopic[] = uncoveredClusters(clusterDocs, [
+    ...publishedTags,
+    ...draftTags,
+  ]).map(
     (cluster) => ({
       tag: cluster.tag,
       docIds: cluster.docs.map((doc) => doc.id),
       docCount: cluster.docs.length,
     }),
   );
+  const publishedTagKeys = new Set(publishedTags.map(normalizeClusterTag).filter(Boolean));
+  const draftCoveredTags = [
+    ...new Set(draftTags.map(normalizeClusterTag).filter(Boolean)),
+  ]
+    .filter((tag) => !publishedTagKeys.has(tag))
+    .sort((a, b) => a.localeCompare(b, "zh"));
 
   // ── 重要主题：置顶 → 来源数 → 更新时间 ──
   const importantTopicIds = [...topics]
@@ -599,6 +619,7 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
   return {
     topics,
     draftTopics,
+    draftCoveredTags,
     pending,
     unfiled,
     categories: [...categories.values()].sort((a, b) => {

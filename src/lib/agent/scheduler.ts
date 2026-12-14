@@ -4,9 +4,8 @@ import { logEvent } from "@/lib/observability";
 
 import { briefDocWhere } from "@/lib/documents/taxonomy";
 
-import { isBriefPayload } from "./brief";
+import { briefPayloadWhere } from "./brief";
 import { createAgentTask } from "./queue";
-import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import { DEFAULT_GOALS } from "./types";
 
 /**
@@ -213,15 +212,22 @@ async function lastRunForKind(ownerId: string, kind: ScheduledKind): Promise<Dat
 /**
  * 今天是否已经有《今日上下文》（B5）：待签收的简报提案，或今天更新过的简报文档。
  * 用于兜住"任务已完成但定时在别的时刻又补一条"的重复。
+ *
+ * 简报识别条件下沉到 where（M8）：提案侧 `briefPayloadWhere`、文档侧
+ * `briefDocWhere`——不再 `take` 后遍历，当天 pending 再多也不会误判「没有」。
  */
 async function briefAvailableToday(ownerId: string, now: Date): Promise<boolean> {
   const dayStart = startOfDay(now);
-  const [pendingNewDocs, briefDoc] = await Promise.all([
-    prisma.agentProposal.findMany({
-      where: { ownerId, status: "pending", kind: "new_doc", createdAt: { gte: dayStart } },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: { payload: true },
+  const [pendingBrief, briefDoc] = await Promise.all([
+    prisma.agentProposal.findFirst({
+      where: {
+        ownerId,
+        status: "pending",
+        kind: "new_doc",
+        createdAt: { gte: dayStart },
+        ...briefPayloadWhere(),
+      },
+      select: { id: true },
     }),
     prisma.document.findFirst({
       where: {
@@ -232,10 +238,7 @@ async function briefAvailableToday(ownerId: string, now: Date): Promise<boolean>
       select: { id: true },
     }),
   ]);
-  if (briefDoc) return true;
-  return pendingNewDocs.some((row) =>
-    isBriefPayload(parseProposalPayload("new_doc", row.payload) as NewDocPayload | null),
-  );
+  return Boolean(pendingBrief || briefDoc);
 }
 
 async function activeOwners(now: Date): Promise<string[]> {

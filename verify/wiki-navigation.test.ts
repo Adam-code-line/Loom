@@ -135,6 +135,7 @@ const sections = buildIndexSections(nav, topics);
 const index: TopicIndex = {
   topics,
   draftTopics: [],
+  draftCoveredTags: [],
   pending: [],
   unfiled: [],
   categories,

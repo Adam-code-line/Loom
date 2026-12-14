@@ -44,8 +44,8 @@ check(
 
 const paletteSrc = read("src/components/layout/CommandPalette.tsx");
 check(
-  "命令面板打开时拉一次 /api/documents（本地过滤，全文检索留在 /docs）",
-  paletteSrc.includes('fetch("/api/documents")') && !paletteSrc.includes("q="),
+  "命令面板打开时拉一次 /api/documents（本地过滤，全文检索留在 /docs；含草稿显式传参 M6）",
+  paletteSrc.includes('fetch("/api/documents?inbox=all")') && !paletteSrc.includes("q="),
 );
 check(
   "导航清单覆盖左轨目的地（今天/对话/知识库/全部文档/图谱/扩展/设置）+ 工作台全部任务 + 首页",

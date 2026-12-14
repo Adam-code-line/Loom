@@ -101,3 +101,30 @@ describe("架构守卫：列表页不再自拼口径", () => {
     expect(source).toContain("@/lib/documents/list");
   });
 });
+
+describe("API 读路径草稿口径（主流程审查 M6）", () => {
+  const ROUTE = join("src", "app", "api", "documents", "route.ts");
+
+  it("GET /api/documents 走共享读模型；默认 exclude，inbox=all 才含草稿", () => {
+    const source = readFileSync(ROUTE, "utf8");
+    expect(source).toContain("loadDocListPage(");
+    expect(source).toContain('get("inbox") === "all"');
+    // 草稿口径的唯一开关在读模型里，路由不再自己拼 where。
+    expect(source).not.toContain("searchDocumentIds");
+  });
+
+  it("「含草稿」的消费方显式传参：对话侧栏与命令面板", () => {
+    const sidebar = readFileSync(
+      join("src", "components", "chat", "DocSidebarContent.tsx"),
+      "utf8",
+    );
+    const palette = readFileSync(
+      join("src", "components", "layout", "CommandPalette.tsx"),
+      "utf8",
+    );
+    expect(sidebar).toContain('documentsKey(keyword, "all")');
+    expect(sidebar).toContain('fetchDocuments(keyword, signal, "all")');
+    expect(sidebar).toContain("含草稿");
+    expect(palette).toContain("/api/documents?inbox=all");
+  });
+});

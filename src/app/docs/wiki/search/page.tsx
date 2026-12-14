@@ -188,6 +188,7 @@ export default async function WikiSearchPage({
             stats={index.stats}
             recentUpdates={recentUpdates}
             pending={index.pending}
+            draftCoveredTags={index.draftCoveredTags}
             mergeTopics={pickMergeTopics(index.topics)}
             draftCount={index.stats.draftCount}
             staleCount={sectionTopics.filter((card) => card.status === "stale").length}

@@ -146,6 +146,7 @@ export default async function WikiUnfiledPage({
             stats={index.stats}
             recentUpdates={recentUpdates}
             pending={index.pending}
+            draftCoveredTags={index.draftCoveredTags}
             mergeTopics={pickMergeTopics(index.topics)}
             draftCount={index.stats.draftCount}
             staleCount={sectionTopics.filter((card) => card.status === "stale").length}

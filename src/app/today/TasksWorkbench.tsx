@@ -33,7 +33,7 @@ import {
   isInFlightTaskStatus,
   taskStatusMeta,
 } from "@/lib/agent/task-status";
-import { describeTaskResult } from "@/lib/agent/results";
+import { describeTaskResult, taskHasNoOutput } from "@/lib/agent/results";
 import { toPendingProposalView } from "@/lib/agent/views";
 
 /**
@@ -600,11 +600,19 @@ function TaskRow({ task }: { task: TaskView }) {
     pendingProposals: task.pendingProposals,
     deliverableDocId: task.deliverableDocId,
   });
+  // 完成但无产出（M14）：不按成功展示，给中性状态点与重跑入口。
+  const noOutput = taskHasNoOutput({
+    status: task.status,
+    pendingProposals: task.pendingProposals,
+    deliverableDocId: task.deliverableDocId,
+  });
   const detail = isFailed && task.error ? task.error : (result?.text ?? task.goal);
   return (
     <li className="flex items-center gap-3 px-3 py-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
       <span
-        className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[task.status] ?? "bg-muted-foreground/40"}`}
+        className={`size-1.5 shrink-0 rounded-full ${
+          noOutput ? "bg-muted-foreground/40" : (STATUS_DOT[task.status] ?? "bg-muted-foreground/40")
+        }`}
         aria-hidden
       />
       <Link href={`/tasks/${task.id}`} className="min-w-0 flex-1">
@@ -637,6 +645,7 @@ function TaskRow({ task }: { task: TaskView }) {
             label={task.status === "expired" ? "重新生成" : "重试"}
           />
         ) : null}
+        {noOutput ? <TaskRerunButton taskId={task.id} label="重新运行" /> : null}
       </div>
     </li>
   );

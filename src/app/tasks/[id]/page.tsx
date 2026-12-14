@@ -9,6 +9,7 @@ import {
   type StaleProposalItem,
 } from "@/components/tasks/StaleProposalList";
 import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
+import { TaskRerunButton } from "@/components/tasks/TaskRerunButton";
 import { prisma } from "@/lib/db";
 import { loadVisibility, loadVisibleDocSnippets } from "@/lib/documents/access";
 import { folderPath } from "@/lib/documents/folders";
@@ -30,7 +31,7 @@ import {
   type NewDocPayload,
 } from "@/lib/agent/proposals";
 import { proposalStatusMeta } from "@/lib/agent/proposal-status";
-import { describeTaskResult } from "@/lib/agent/results";
+import { describeTaskResult, taskHasNoOutput } from "@/lib/agent/results";
 import { taskStatusMeta } from "@/lib/agent/task-status";
 import { toPendingProposalView } from "@/lib/agent/views";
 
@@ -154,6 +155,12 @@ export default async function TaskDetailPage({
     pendingProposals: pendingViews.length,
     deliverableDocId,
   });
+  // 完成但无产出（M14）：如实标注并给重跑入口，不按成功展示。
+  const noOutput = taskHasNoOutput({
+    status: task.status,
+    pendingProposals: pendingViews.length,
+    deliverableDocId,
+  });
 
   return (
     <AppShell>
@@ -198,6 +205,7 @@ export default async function TaskDetailPage({
               {stats.tokens ?? 0} tok · {formatMs(stats.ms ?? 0)}
             </span>
             {task.status === "queued" ? <TaskCancelButton taskId={task.id} /> : null}
+            {noOutput ? <TaskRerunButton taskId={task.id} label="重新运行" /> : null}
           </div>
 
           {task.status === "failed" && task.error ? (

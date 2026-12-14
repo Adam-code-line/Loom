@@ -31,6 +31,14 @@ export const TOPIC_PSEUDO_TAG = "主题页";
 /** 目录与标签都派生不出分类时的兜底分类。 */
 export const UNCATEGORIZED_KEY = "uncategorized";
 export const UNCATEGORIZED_NAME = "未分类";
+/**
+ * 一个来源都没有的主题页的独立桶（主流程审查 M13）。
+ *
+ * 与 `UNCATEGORIZED_KEY`（有来源但派生不出分类）分开：前者提示「这篇主题
+ * 还没有来源」，后者提示「分类缺失」——也避免与 docKind 的「未分类」撞名。
+ */
+export const SOURCELESS_KEY = "sourceless";
+export const SOURCELESS_NAME = "无来源";
 /** 分类键前缀（唯一来源；索引树回填按前缀决定「可建索引」与「只复用」）。 */
 export const FOLDER_CATEGORY_PREFIX = "folder:";
 export const TAG_CATEGORY_PREFIX = "tag:";
@@ -238,7 +246,15 @@ export function topicLead(doc: TopicPageInput): string {
   return paragraph ? markdownToPlainText(paragraph, 120) : "待补充导语";
 }
 
-/** 主题状态（单值；优先级 broken > empty > partial > stale > ok）。 */
+/**
+ * 主题状态（单值；优先级 broken > empty > partial > stale > ok）。
+ *
+ * `empty` 的语义是「单薄」，不是「页面空白」：有效来源 ≤ 1 篇即命中，
+ * 只有 1 篇来源的主题页同样返回 `empty`。UI 文案已按此口径叫「来源不足」
+ * （TopicStatusMark）；内部值改名要动状态枚举与 UI 文案，随下一次主题页
+ * 改版再动——这里只锁语义，防止有人按字面把 `<= 1` 改成 `=== 0`
+ * （主流程审查 M12）。
+ */
 export function topicStatus(
   doc: TopicPageInput,
   sources: ReadonlyArray<{ updatedAt: number }>,
@@ -288,14 +304,18 @@ export function resolveRootFolders(
   return rootFolders(folders);
 }
 
-/** 分类派生：目录优先 → 来源文档高频标签 → 未分类。 */
+/** 分类派生：目录优先 → 来源文档高频标签 → 无来源 / 未分类。 */
 function deriveCategory(
   doc: TopicDocInput,
   sources: readonly TopicDocInput[],
   folderRoots: Map<string, FolderRoot>,
+  hasSources: boolean,
 ): { key: string; name: string } {
   const root = doc.folderId ? folderRoots.get(doc.folderId) : undefined;
   if (root) return { key: `${FOLDER_CATEGORY_PREFIX}${root.id}`, name: root.name };
+
+  // 一个来源都没有：独立桶「无来源」（M13），与「未分类」（有来源但派生不出）分开。
+  if (!hasSources) return { key: SOURCELESS_KEY, name: SOURCELESS_NAME };
 
   const frequency = new Map<string, number>();
   for (const source of sources) {
@@ -465,13 +485,10 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
       .map((id) => allById.get(id))
       .filter((source): source is TopicDocInput => Boolean(source))
       .map((source) => ({ updatedAt: source.updatedAt }));
-    const category = deriveCategory(
-      doc,
-      sourceIds
-        .map((id) => docById.get(id))
-        .filter((source): source is TopicDocInput => Boolean(source)),
-      foldersByRoot,
-    );
+    const ownSources = sourceIds
+      .map((id) => docById.get(id))
+      .filter((source): source is TopicDocInput => Boolean(source));
+    const category = deriveCategory(doc, ownSources, foldersByRoot, sourceIds.length > 0);
     return {
       id: doc.id,
       title: doc.title,

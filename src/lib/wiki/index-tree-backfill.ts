@@ -4,7 +4,7 @@
  * 纯函数部分只产出「计划」，不写库：
  *   - Folder 分类：复用唯一同名索引；没有则计划新建（originKey = 分类键）；
  *   - 标签分类：只复用唯一同名索引，绝不为每个标签批量造同名索引；
- *   - 未分类 / 同名冲突 / 已有导航位置：进入 skipped 或 conflicts，不猜、不覆盖人工位置；
+ *   - 无来源 / 未分类 / 同名冲突 / 已有导航位置：进入 skipped 或 conflicts，不猜、不覆盖人工位置；
  *   - 顺序：索引按分类顺序与名称，主题按置顶 → 标题 → id 生成初始 position。
  *
  * 影子校验复用同一棵树：正式主题必须恰好出现一次，来源不能丢，旧分类能定位的主题
@@ -19,6 +19,7 @@ import {
 } from "./index-tree";
 import {
   FOLDER_CATEGORY_PREFIX,
+  SOURCELESS_KEY,
   TAG_CATEGORY_PREFIX,
   UNCATEGORIZED_KEY,
   type TopicCard,
@@ -62,6 +63,7 @@ export type WikiBackfillSkipReason =
   | "already-placed"
   | "unplaced-tag"
   | "uncategorized"
+  | "sourceless"
   | "duplicate-index-name";
 
 export interface WikiBackfillSkip {
@@ -222,12 +224,13 @@ export function buildWikiBackfillPlan(
       .sort(topicPositionSort);
     for (const topic of categoryTopics) seenTopics.add(topic.id);
 
-    if (category.key === UNCATEGORIZED_KEY) {
+    if (category.key === UNCATEGORIZED_KEY || category.key === SOURCELESS_KEY) {
+      // 无来源 / 未分类都不建索引：一个提示去补来源，一个提示分类缺失（M13）。
       for (const topic of categoryTopics) {
         skipped.push({
           documentId: topic.id,
           title: topic.title,
-          reason: "uncategorized",
+          reason: category.key === SOURCELESS_KEY ? "sourceless" : "uncategorized",
         });
       }
       continue;

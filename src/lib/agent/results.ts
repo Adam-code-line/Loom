@@ -51,6 +51,24 @@ export interface TaskResultView {
 }
 
 /**
+ * 「完成但没有产出」判定（主流程审查 M14）：done 且无落库产出、无待签收提案。
+ *
+ * 这类任务不该按成功展示——任务台给「已完成 · 无产出」文案、中性状态点
+ * 与重跑入口，而不是复述一句「XX 已完成」。
+ */
+export function taskHasNoOutput(input: {
+  status: string;
+  pendingProposals: number;
+  deliverableDocId: string | null;
+}): boolean {
+  return (
+    input.status === "done" &&
+    input.pendingProposals === 0 &&
+    input.deliverableDocId === null
+  );
+}
+
+/**
  * 只对「已完成 / 待签收」给出结果视图；排队、运行、失败、取消、过期的语气
  * 由各自的状态与错误信息表达，不在这里硬凑。
  */
@@ -74,6 +92,10 @@ export function describeTaskResult(input: {
   if (input.pendingProposals > 0) {
     return { text, href: `/tasks/${input.taskId}#review`, cta: "去签收" };
   }
-  // 3. 没有可打开的产出 → 到详情看过程与提案记录。
+  // 3. 完成但没有任何产出 → 如实说，不冒充成功（M14）；重跑入口由任务台给。
+  if (taskHasNoOutput(input)) {
+    return { text: "已完成 · 无产出", href: `/tasks/${input.taskId}`, cta: "查看详情" };
+  }
+  // 4. 没有可打开的产出 → 到详情看过程与提案记录。
   return { text, href: `/tasks/${input.taskId}`, cta: "查看详情" };
 }

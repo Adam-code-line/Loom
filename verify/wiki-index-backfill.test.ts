@@ -21,6 +21,7 @@ import {
   type BuildWikiBackfillPlanInput,
 } from "../src/lib/wiki/index-tree-backfill";
 import {
+  SOURCELESS_KEY,
   UNCATEGORIZED_KEY,
   type TopicCard,
   type TopicCategory,
@@ -229,6 +230,17 @@ describe("标签与未分类", () => {
     expect(plan.containers).toEqual([]);
     expect(plan.placements).toEqual([]);
     expect(plan.skipped[0].reason).toBe("uncategorized");
+  });
+
+  it("无来源主题同样不建索引，跳过原因单独标注（M13）", () => {
+    const plan = build({
+      topics: [topicCard("t1", SOURCELESS_KEY, "无来源")],
+      categories: [category(SOURCELESS_KEY, "无来源", ["t1"])],
+    });
+
+    expect(plan.containers).toEqual([]);
+    expect(plan.placements).toEqual([]);
+    expect(plan.skipped[0].reason).toBe("sourceless");
   });
 });
 

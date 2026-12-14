@@ -3,7 +3,7 @@
  */
 import { check } from "./_harness";
 
-import { describeTaskResult } from "../src/lib/agent/results";
+import { describeTaskResult, taskHasNoOutput } from "../src/lib/agent/results";
 
 check(
   "已完成且有落库产出：主行动直接打开文档",
@@ -36,7 +36,7 @@ check(
 );
 
 check(
-  "已完成但无产出、无待签收：退到任务详情",
+  "已完成但无产出、无待签收：如实标注「无产出」并退到任务详情（M14）",
   (() => {
     const r = describeTaskResult({
       kind: "inbox_triage",
@@ -45,9 +45,22 @@ check(
       pendingProposals: 0,
       deliverableDocId: null,
     });
-    return r?.href === "/tasks/t3" && r?.cta === "查看详情";
+    return (
+      r?.href === "/tasks/t3" &&
+      r?.cta === "查看详情" &&
+      r?.text === "已完成 · 无产出"
+    );
   })(),
-  "没有文档产出时也要有可去的地方",
+  "没有文档产出时不能复述「XX 已完成」冒充成功",
+);
+
+check(
+  "无产出判定：只有 done + 零提案 + 无落库产出才算（M14）",
+  taskHasNoOutput({ status: "done", pendingProposals: 0, deliverableDocId: null }) &&
+    !taskHasNoOutput({ status: "awaiting_review", pendingProposals: 0, deliverableDocId: null }) &&
+    !taskHasNoOutput({ status: "done", pendingProposals: 2, deliverableDocId: null }) &&
+    !taskHasNoOutput({ status: "done", pendingProposals: 0, deliverableDocId: "d1" }),
+  "待签收 / 有提案 / 有产出都不算无产出",
 );
 
 check(

@@ -9,6 +9,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  SOURCELESS_KEY,
+  SOURCELESS_NAME,
   UNCATEGORIZED_KEY,
   buildTopicIndex,
   computePendingMerge,
@@ -87,13 +89,18 @@ describe("来源计数与状态", () => {
     expect(card.status).not.toBe("broken");
   });
 
-  it("有效来源 ≤ 1 篇标记「来源不足」", () => {
+  it("有效来源 ≤ 1 篇标记「来源不足」（empty = 单薄，不是空白页面；M12 锁语义）", () => {
     const index = build({
       docs: [doc({ id: "a" })],
       syntheses: [topic({ id: "s", sourceDocIds: ["a"] })],
       existingDocIds: new Set(["a", "s"]),
     });
+    const zeroSource = build({
+      syntheses: [topic({ id: "s0" })],
+      existingDocIds: new Set(["s0"]),
+    });
     expect(index.topics[0].status).toBe("empty");
+    expect(zeroSource.topics[0].status).toBe("empty");
   });
 
   it("标题或摘要写了「部分完成」优先于过期判定", () => {
@@ -173,16 +180,26 @@ describe("分类派生", () => {
     expect(index.topics[0].categoryKey).toBe("tag:产品");
   });
 
-  it("目录与标签都没有时归入未分类", () => {
+  it("一个来源都没有的主题归入「无来源」独立桶（M13）", () => {
     const index = build({
       syntheses: [topic({ id: "s" })],
       existingDocIds: new Set(["s"]),
     });
-    expect(index.topics[0].categoryKey).toBe("uncategorized");
+    expect(index.topics[0].categoryKey).toBe(SOURCELESS_KEY);
+    expect(index.topics[0].categoryName).toBe(SOURCELESS_NAME);
+  });
+
+  it("有来源但派生不出分类时归入未分类", () => {
+    const index = build({
+      docs: [doc({ id: "a" })],
+      syntheses: [topic({ id: "s", sourceDocIds: ["a"] })],
+      existingDocIds: new Set(["a", "s"]),
+    });
+    expect(index.topics[0].categoryKey).toBe(UNCATEGORIZED_KEY);
     expect(index.topics[0].categoryName).toBe("未分类");
   });
 
-  it("分类导航带主题数，未分类排在最后", () => {
+  it("分类导航带主题数，无来源与未分类各成一桶", () => {
     const index = build({
       folders,
       docs: [doc({ id: "a" }), doc({ id: "b" })],
@@ -193,7 +210,10 @@ describe("分类派生", () => {
       ],
       existingDocIds: new Set(["a", "b", "s1", "s2", "s3"]),
     });
-    expect(index.categories.at(-1)?.key).toBe("uncategorized");
+    const keys = index.categories.map((category) => category.key);
+    expect(keys).toContain("folder:root");
+    expect(keys).toContain(UNCATEGORIZED_KEY);
+    expect(keys).toContain(SOURCELESS_KEY);
     expect(index.categories.reduce((sum, category) => sum + category.docCount, 0)).toBe(3);
   });
 });

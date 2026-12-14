@@ -23,12 +23,12 @@ import { prisma } from "@/lib/db";
 import { updateDocumentDerived } from "@/lib/documents/derived-write";
 import { mergeAdoptedTags, parseTags } from "@/lib/documents/tags";
 import { applyAdoptedTags } from "@/lib/documents/tags-write";
-import { getProvider, listProviders } from "@/lib/extensions";
-import { ensureExtensions } from "@/lib/extensions/loader";
+import { completeText, resolveDefaultModel } from "@/lib/llm/oneshot";
+import type { ResolvedTextModel } from "@/lib/llm/oneshot";
 import { logEvent } from "@/lib/observability";
 import { buildSearchText } from "@/lib/search/tokenize";
 import type { SemanticsStatus } from "@/lib/documents/types";
-import type { ChatMessage, ChatOptions } from "@/lib/extensions/types";
+import type { ChatMessage } from "@/lib/extensions/types";
 import { stripInlineImages } from "@/lib/documents/images";
 import { notifyMembership } from "@/lib/agent/compile-signal";
 import { ingestDocument } from "./ingest";
@@ -160,64 +160,19 @@ export function parseSemanticsResponse(text: string): SemanticsResult | null {
 
 /* --------------------------- 模型选择 --------------------------- */
 
-interface ResolvedModel {
-  providerId: string;
-  model: string;
-}
-
 /**
  * `CONTEXT_SEMANTICS_MODEL`（"providerId/modelId"）优先；
- * 否则第一个 isAvailable() 且有模型的 provider 的第一个模型（注册顺序即 §providers/index 的顺序）。
+ * 否则第一个 isConfigured() 且有模型的 provider 的第一个模型。
  * 一个可用模型都没有（如全没配 Key）→ null，调用方静默跳过。
+ * 选择口径与分区导语共用，实现见 `@/lib/llm/oneshot`。
  */
-export async function resolveSemanticsModel(): Promise<ResolvedModel | null> {
-  // Registry 必须在本 bundle 里确定就绪：instrumentation 的模块实例与 Route
-  // Handler 不共享内存（见 loader.ts 顶注），而语义生成被 /api/documents 的
-  // POST/PATCH、/semantics 等多个入口调用——在唯一读 Registry 的函数里确保
-  // 一次（幂等），比在每条路由里各写一遍可靠。缺了这步的现象：模型明明配好
-  // 了（/api/models 显示 configured），语义生成却报 no_model。
-  ensureExtensions();
-  const explicit = process.env.CONTEXT_SEMANTICS_MODEL;
-  if (explicit) {
-    const [providerId, ...rest] = explicit.split("/");
-    const model = rest.join("/");
-    if (providerId && model && getProvider(providerId)) {
-      return { providerId, model };
-    }
-  }
-  for (const provider of listProviders()) {
-    if (!provider.isConfigured?.()) continue;
-    const models = await provider.listModels();
-    if (models.length > 0) return { providerId: provider.id, model: models[0].id };
-  }
-  return null;
+export async function resolveSemanticsModel(): Promise<ResolvedTextModel | null> {
+  return resolveDefaultModel("CONTEXT_SEMANTICS_MODEL");
 }
 
-/** 一次流式补全拼成全文（provider 接口只有 streamChat，见 types.ts ChatOptions）。 */
-async function complete(model: ResolvedModel, messages: ChatMessage[]): Promise<string> {
-  const provider = getProvider(model.providerId);
-  if (!provider) throw new Error(`provider 不存在：${model.providerId}`);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60_000);
-  try {
-    const stream = await provider.streamChat({
-      model: model.model,
-      messages,
-      temperature: 0.2,
-      // 注意：思考型模型（如 DeepSeek V4 系列，默认开思考）的思考 token 也计入
-      // 输出预算——预算太小会出现"全文为空"（思考耗尽预算，答案没生成），
-      // 表现为 invalid_output。JSON 答案本身很小，给思考留足余量即可。
-      maxTokens: 2048,
-      signal: controller.signal,
-    } satisfies ChatOptions);
-    let text = "";
-    for await (const chunk of stream) {
-      if (chunk.delta) text += chunk.delta;
-    }
-    return text;
-  } finally {
-    clearTimeout(timer);
-  }
+/** 一次流式补全拼成全文（实现见 `@/lib/llm/oneshot`，思考 token 预算的坑写在那里）。 */
+function complete(model: ResolvedTextModel, messages: ChatMessage[]): Promise<string> {
+  return completeText(model, messages, { temperature: 0.2, maxTokens: 2048 });
 }
 
 /* --------------------------- 主流程 --------------------------- */

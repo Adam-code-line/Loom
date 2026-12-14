@@ -72,6 +72,8 @@ export class ReviewError extends Error {
 export interface ReviewOutcome {
   status: "accepted" | "stale";
   docId?: string;
+  /** wiki_structure 签收时新建的索引文档 id（路由据此触发导语生成）。 */
+  createdIndexIds?: string[];
 }
 
 /**
@@ -338,6 +340,7 @@ export async function acceptProposal(
     // 结构调整是「一条提案 = 一批动作」：认领、建索引、移动全在一个事务里，
     // 任何一条动作失败都不能让提案处于"已接受但没落库"的状态。
     const skipped: Array<{ label: string; reason: string }> = [];
+    const createdIndexIds: string[] = [];
     let applied = 0;
     await prisma.$transaction(async (tx) => {
       const claimed = await tx.agentProposal.updateMany({
@@ -356,6 +359,7 @@ export async function acceptProposal(
         });
         if (created.ok) {
           applied += 1;
+          createdIndexIds.push(created.documentId);
         } else {
           skipped.push({ label: `新建《${create.title}》`, reason: created.reason });
         }
@@ -391,7 +395,7 @@ export async function acceptProposal(
       creates: p.creates.length,
       skipped: skipped.length,
     });
-    return reviewed({ status: "accepted" });
+    return reviewed({ status: "accepted", createdIndexIds });
   }
 
   throw new ReviewError(422, `该提案类型（${proposal.kind}）暂不支持签收`);

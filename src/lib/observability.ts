@@ -103,6 +103,12 @@ export type LoomEvent =
    */
   | "wiki.index"
   /**
+   * 分区导语自动生成（docs/04-知识区与Wiki/索引导语自动生成.md）：
+   * generated / frozen / empty / not_index / no_model / invalid_output / error。
+   * frozen 是"人改过索引页、自动生成真的停了"的唯一证据。
+   */
+  | "wiki.intro"
+  /**
    * L0 归属判定（主题页编译一致性 §5.3）：转正 / 导入 / 标签变更 / 提案签收后
    * 记一条确定性结论——merge-suggested / ambiguous / pending-cluster / unfiled。
    * 只做判定与留痕，不写来源；后续自动化（B6）据此决定要不要建编译任务。
@@ -409,6 +415,9 @@ function defaultLevel(
     case "wiki.query":
       // 静默丢筛选是降级路径：必须能被看见，靠 surface 定位还在流传的旧链接。
       return "warn";
+    case "wiki.intro":
+      // 正常生成 / 无主题是低频正常路径；冻结、模型缺失、输出无效都要看得见。
+      return outcome === "generated" || outcome === "empty" ? "debug" : "warn";
     case "wiki.clip":
       // 剪藏失败（抓取/提取/私网拒绝）必须看得见；成功与幂等命中是正常路径。
       return outcome === "error" ? "warn" : "debug";

@@ -1,6 +1,9 @@
+import { after } from "next/server";
+
 import { jsonError, readJson, route } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/session";
+import { generateIndexIntro } from "@/lib/wiki/index-intro";
 import { createWikiIndex } from "@/lib/wiki/index-navigation";
 import { resolveRootFolders } from "@/lib/wiki/topics";
 
@@ -39,17 +42,23 @@ export const POST = route(async (req: Request): Promise<Response> => {
   if (!title) return jsonError("缺少索引标题");
   if (title.length > 60) return jsonError("索引标题过长（上限 60 字）", 422);
 
+  const providedContent = typeof body?.content === "string" ? body.content : undefined;
   const result = await createWikiIndex({
     ownerId: user.id,
     title,
     parentId,
-    content: typeof body?.content === "string" ? body.content : undefined,
+    content: providedContent,
     source: "manual",
     actorId: user.id,
   });
   if (!result.ok) {
     const status = result.reason === "parent-missing" ? 404 : 422;
     return jsonError(REASON_MESSAGE[result.reason] ?? "无法创建索引", status);
+  }
+  // 创建后自动生成导语：只在用户没手写正文时触发——人写的正文按冻结口径
+  // 对待（indexPageFreezeState = legacy），本来就轮不到 AI 覆盖。
+  if (!providedContent?.trim()) {
+    after(() => generateIndexIntro(user.id, result.documentId));
   }
   return Response.json(result, { status: 201 });
 });

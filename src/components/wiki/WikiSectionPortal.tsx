@@ -3,6 +3,7 @@ import { ArrowRight, BookOpen } from "lucide-react";
 
 import { SectionMark } from "@/components/wiki/SectionMark";
 import { SectionHeading } from "@/components/wiki/WikiHomeSections";
+import { GenerateIndexIntroButton } from "@/components/wiki/GenerateIndexIntroButton";
 import { formatRelativeTime } from "@/lib/format";
 import {
   wikiHref,
@@ -16,8 +17,19 @@ import {
  * 分区门户（docs/04-知识区与Wiki/索引即分区方案.md §5.2 / P2）：
  * 简介卡（索引页导语，D5）→ 瓦片组（≤12，D6）→ 教程行（D2）。
  * 全部数据由 RSC 传入共享投影，组件不查库、不自拼统计（§7.2-14/15）。
+ *
+ * 导语由 AI 创建索引后自动生成（docs/04-知识区与Wiki/索引导语自动生成.md）；
+ * 卡片底部留手动入口，`frozen`（人改过索引页）时只显示停用说明。
  */
-export function WikiSectionIntro({ section, lead }: { section: WikiSection; lead?: string }) {
+export function WikiSectionIntro({
+  section,
+  lead,
+  frozen = false,
+}: {
+  section: WikiSection;
+  lead?: string;
+  frozen?: boolean;
+}) {
   if (!section.rootIndexId) return null;
 
   return (
@@ -41,14 +53,26 @@ export function WikiSectionIntro({ section, lead }: { section: WikiSection; lead
                 : "mt-1.5 text-xs leading-relaxed text-muted-foreground"
             }
           >
-            {lead || "索引页还没有导语。打开索引页写一段简介，它会成为这个分区的门面。"}
+            {lead || "索引页还没有导语。可以让 AI 先生成一段，或打开索引页自己写。"}
           </p>
-          <Link
-            href={`/docs/${section.rootIndexId}`}
-            className="mt-2 inline-flex items-center gap-1 text-2xs text-brand underline-offset-2 transition hover:underline"
-          >
-            打开索引页 <ArrowRight className="size-3" aria-hidden />
-          </Link>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link
+              href={`/docs/${section.rootIndexId}`}
+              className="inline-flex items-center gap-1 text-2xs text-brand underline-offset-2 transition hover:underline"
+            >
+              打开索引页 <ArrowRight className="size-3" aria-hidden />
+            </Link>
+            {frozen ? (
+              <span className="text-2xs text-muted-foreground">
+                导语已人工编辑，自动生成已停用
+              </span>
+            ) : (
+              <GenerateIndexIntroButton
+                docId={section.rootIndexId}
+                hasIntro={Boolean(lead)}
+              />
+            )}
+          </div>
         </div>
       </div>
     </section>

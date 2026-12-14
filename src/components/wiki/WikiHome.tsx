@@ -182,7 +182,11 @@ export function WikiHome({
           {emptySection ? (
             <>
               {section.rootIndexId ? (
-                <WikiSectionIntro section={section} lead={sectionIndexPage?.lead} />
+                <WikiSectionIntro
+                  section={section}
+                  lead={sectionIndexPage?.lead}
+                  frozen={sectionIndexPage?.frozen ?? false}
+                />
               ) : null}
               <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center text-xs text-muted-foreground">
                 「{section.title}」分区还没有主题。把主题页放进这个索引后，目录、教程与更新流会在这里出现。
@@ -207,7 +211,11 @@ export function WikiHome({
           ) : hasRoots ? (
             <>
               {section.rootIndexId ? (
-                <WikiSectionIntro section={section} lead={sectionIndexPage?.lead} />
+                <WikiSectionIntro
+                  section={section}
+                  lead={sectionIndexPage?.lead}
+                  frozen={sectionIndexPage?.frozen ?? false}
+                />
               ) : section.key === SECTION_UNPLACED_KEY ? (
                 <WikiUnplacedHint count={section.topicCount} />
               ) : null}

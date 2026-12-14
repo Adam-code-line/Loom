@@ -1,6 +1,9 @@
+import { after } from "next/server";
+
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { acceptProposal, ReviewError, type ProposalEdits } from "@/lib/agent/review";
+import { generateIndexIntro } from "@/lib/wiki/index-intro";
 
 /**
  * /api/agent/proposals/[id]/accept
@@ -26,6 +29,16 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   if (typeof body?.content === "string") edits.content = body.content.slice(0, 200_000);
   try {
     const outcome = await acceptProposal(id, user.id, edits);
+    // 结构提案签收会新建索引：创建后自动生成分区导语（与手动建索引用同一入口）。
+    // 响应后执行，签收本身不等 LLM；新索引的简介卡会在刷新后出现导语。
+    if (outcome.createdIndexIds?.length) {
+      const ownerId = user.id;
+      after(async () => {
+        for (const docId of outcome.createdIndexIds ?? []) {
+          await generateIndexIntro(ownerId, docId);
+        }
+      });
+    }
     return Response.json(outcome);
   } catch (e) {
     if (e instanceof ReviewError) return jsonError(e.message, e.status);

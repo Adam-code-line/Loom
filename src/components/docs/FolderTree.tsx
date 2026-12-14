@@ -83,7 +83,7 @@ export function FolderTree({
   }
 
   async function rename(folder: FolderItem) {
-    const next = window.prompt("目录名", folder.name);
+    const next = window.prompt("文件夹名", folder.name);
     if (next === null) return;
     const trimmed = next.trim();
     if (!trimmed || trimmed === folder.name) return;
@@ -116,8 +116,8 @@ export function FolderTree({
     const docs = totals[folder.id] ?? 0;
     const kids = folders.filter((item) => item.parentId === folder.id).length;
     const detail = [
-      kids > 0 ? `${kids} 个子目录会一起删除` : "",
-      docs > 0 ? `${docs} 份文档移回根目录` : "",
+      kids > 0 ? `${kids} 个子文件夹会一起删除` : "",
+      docs > 0 ? `${docs} 份文档移回顶层` : "",
     ]
       .filter(Boolean)
       .join("，");
@@ -128,7 +128,7 @@ export function FolderTree({
     <aside className="text-sm">
       <div className="flex items-center justify-between px-1">
         <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-          目录
+          文件夹
         </span>
         <button
           type="button"
@@ -136,7 +136,7 @@ export function FolderTree({
             setCreatingUnder(null);
             setName("");
           }}
-          title="新建目录"
+          title="新建文件夹"
           className="rounded p-0.5 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
         >
           <FolderPlus className="size-3.5" />
@@ -189,7 +189,7 @@ export function FolderTree({
                 </button>
                 <button
                   type="button"
-                  title="删除目录"
+                  title="删除文件夹"
                   onClick={(event) => {
                     event.preventDefault();
                     setPendingDelete(folder);
@@ -216,7 +216,7 @@ export function FolderTree({
               if (event.key === "Enter") void create();
               if (event.key === "Escape") setCreatingUnder(undefined);
             }}
-            placeholder={creatingUnder ? "子目录名" : "目录名"}
+            placeholder={creatingUnder ? "子文件夹名" : "文件夹名"}
             className="w-full rounded bg-transparent px-1 py-0.5 text-xs text-foreground outline-none placeholder:text-muted-foreground"
           />
           {busy ? <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" /> : null}
@@ -234,7 +234,7 @@ export function FolderTree({
         onOpenChange={(next) => {
           if (!next) setPendingDelete(null);
         }}
-        title={pendingDelete ? `删除目录「${pendingDelete.name}」？` : "删除目录？"}
+        title={pendingDelete ? `删除文件夹「${pendingDelete.name}」？` : "删除文件夹？"}
         description={pendingDelete ? deleteDescription(pendingDelete) : undefined}
         confirmLabel="删除"
         destructive

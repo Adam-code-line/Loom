@@ -43,7 +43,7 @@ const dispatchTaskTool: ToolSpec<{
       .max(2000)
       .optional()
       .describe("自定义目标。kind=custom 时必填；其余可省略（用该类型的默认目标）"),
-    folderId: z.string().max(64).optional().describe("可选：限定目录 id"),
+    folderId: z.string().max(64).optional().describe("可选：限定文件夹 id"),
     tag: z.string().max(24).optional().describe("可选：限定标签"),
     sinceDays: z.number().int().min(1).max(365).optional().describe("可选：只看近 N 天更新的文档"),
     inboxOnly: z.boolean().optional().describe("可选：只看收件箱草稿"),

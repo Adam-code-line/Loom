@@ -27,7 +27,7 @@ export function WikiIndexTreeNav({ nav }: { nav: WikiIndexNav }) {
   if (nav.roots.length === 0 && nav.unplacedTopics.length === 0) {
     return (
       <p className="px-2 py-1 text-3xs leading-relaxed text-muted-foreground">
-        还没有索引页。签收主题后，可以把它放进索引，目录会在这里出现。
+        还没有索引页。签收主题后，可以把它放进索引，知识目录会在这里出现。
       </p>
     );
   }

@@ -427,7 +427,7 @@ export async function precompute(
   ]);
   const lines = [`可见文档总数：${total}`, `其中收件箱草稿：${inbox}`];
   if (scope.tag) lines.push(`作用域标签：${scope.tag}`);
-  if (scope.folderId) lines.push(`作用域目录：${scope.folderId}`);
+  if (scope.folderId) lines.push(`作用域文件夹：${scope.folderId}`);
   return { docs: total, text: lines.join("\n") };
 }
 
@@ -576,7 +576,7 @@ function buildBriefReport(input: {
     lines.push("", "## 建议动作", "");
     const actions: string[] = [];
     if (pendingTotal > 0) actions.push("去工作台签收提案（签收后才写进文档库）");
-    if (inboxCount > 0) actions.push("交给收件箱整理，为草稿建议标签与目录");
+    if (inboxCount > 0) actions.push("交给收件箱整理，为草稿建议标签与文件夹");
     if (changedDocs.length > 0) actions.push("挑一篇变更文档精读，确认最新结论");
     if (actions.length === 0) actions.push("保持现状，今天没有必须处理的项");
     for (const action of actions.slice(0, 3)) lines.push(`- ${action}`);
@@ -609,7 +609,7 @@ function folderLines(
   folderRows: ReadonlyArray<{ id: string; name: string; parentId: string | null }>,
 ): string[] {
   if (folderRows.length === 0) {
-    return ["【可选目录】库里还没有目录；不要提移动提案（除非建议移回根目录 null）。"];
+    return ["【可选文件夹】库里还没有文件夹；不要提移动提案（除非建议移回顶层 null）。"];
   }
   const byId = new Map(folderRows.map((f) => [f.id, f]));
   const pathOf = (id: string): string => {
@@ -624,7 +624,7 @@ function folderLines(
     return parts.join("/");
   };
   return [
-    "【可选目录】（propose_move 的 folderId 只能从此清单选；移回根目录传 null）",
+    "【可选文件夹】（propose_move 的 folderId 只能从此清单选；移回顶层传 null）",
     ...folderRows.map((f) => `${f.id} | ${pathOf(f.id)}`),
   ];
 }

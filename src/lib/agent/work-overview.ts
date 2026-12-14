@@ -290,7 +290,7 @@ export function summarizeProposal(
     detail = `+${p.add.length} / -${p.remove.length} 个标签 · ${row.rationale}`;
   } else if (payload && row.kind === "move") {
     const p = payload as MovePayload;
-    detail = `${p.folderId ? "移动到目录" : "移回根目录"} · ${row.rationale}`;
+    detail = `${p.folderId ? "移动到文件夹" : "移回顶层"} · ${row.rationale}`;
   } else if (payload && row.kind === "edit_doc") {
     const p = payload as EditPayload;
     title = p.title || docTitle || kindLabel;

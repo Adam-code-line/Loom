@@ -107,7 +107,7 @@ const searchDocsShape = {
     .enum(["all", "topic"])
     .default("all")
     .describe("all=全部文档；topic=只看编译知识（主题页/索引页）"),
-  folderId: z.string().max(64).optional().describe("限定目录（自动含子目录）"),
+  folderId: z.string().max(64).optional().describe("限定文件夹（自动含子文件夹）"),
   updatedAfter: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -148,7 +148,7 @@ async function searchDocs(userId: string, raw: unknown): Promise<McpToolOutput> 
       select: { id: true, name: true, parentId: true, order: true },
     });
     if (!folders.some((f) => f.id === args.folderId)) {
-      return empty("目录不存在或不可见。");
+      return empty("文件夹不存在或不可见。");
     }
     folderIds = descendantIds(folders, args.folderId);
   }

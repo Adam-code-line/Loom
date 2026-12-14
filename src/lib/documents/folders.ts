@@ -172,12 +172,12 @@ export function canMoveFolder(
 ): { ok: true } | { ok: false; reason: string } {
   if (parentId === null) return { ok: true };
 
-  if (parentId === id) return { ok: false, reason: "不能把目录挂到自己下面" };
+  if (parentId === id) return { ok: false, reason: "不能把文件夹挂到自己下面" };
   if (!rows.some((row) => row.id === parentId)) {
-    return { ok: false, reason: "目标目录不存在" };
+    return { ok: false, reason: "目标文件夹不存在" };
   }
   if (descendantIds(rows, id).includes(parentId)) {
-    return { ok: false, reason: "不能把目录挂到自己的子目录下面" };
+    return { ok: false, reason: "不能把文件夹挂到自己的子文件夹下面" };
   }
 
   const parentDepth = folderPath(rows, parentId).length; // 父路径长度 = 新层深

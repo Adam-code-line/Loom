@@ -86,8 +86,8 @@ export function DocRowActions({
         {/* 占位项不能和"根目录"共用空值：否则没进目录的文档显示成"移动到…"，
             用户会以为它不在任何目录里。Radix 也不允许 Item 用空串 value。 */}
         <SelectTrigger
-          title="移动到目录"
-          aria-label="移动到目录"
+          title="移动到文件夹"
+          aria-label="移动到文件夹"
           className="h-6 w-auto max-w-24 gap-0.5 border-0 bg-transparent px-1 py-0.5 text-3xs text-muted-foreground hover:border-0 hover:text-foreground"
         >
           <SelectValue />
@@ -96,7 +96,7 @@ export function DocRowActions({
           <SelectItem value="__none" disabled>
             移动到…
           </SelectItem>
-          <SelectItem value="__root">根目录</SelectItem>
+          <SelectItem value="__root">顶层</SelectItem>
           {folders.map((folder) => (
             <SelectItem key={folder.id} value={folder.id}>
               {"　".repeat(folder.depth)}

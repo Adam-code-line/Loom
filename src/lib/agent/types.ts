@@ -310,7 +310,7 @@ export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
   merge: "合并文档",
   tag_suggestions: "标签建议",
   link_suggestions: "相关主题",
-  move: "移动目录",
+  move: "移动文件夹",
   wiki_structure: "调整索引结构",
 };
 

@@ -82,7 +82,7 @@ const KIND_META: Record<string, { label: string; icon: typeof Tags }> = {
   merge: { label: "合并文档", icon: Layers },
   tag_suggestions: { label: "标签建议", icon: Tags },
   link_suggestions: { label: "相关主题", icon: Link2 },
-  move: { label: "移动目录", icon: FolderInput },
+  move: { label: "移动文件夹", icon: FolderInput },
   wiki_structure: { label: "调整索引结构", icon: ListTree },
 };
 
@@ -499,7 +499,7 @@ function ProposalCard({
               {proposal.docTitle ?? "（目标文档已不可见）"}
             </span>
             <span className="mx-1.5 text-muted-foreground">→</span>
-            {proposal.move.folderPath || "根目录"}
+            {proposal.move.folderPath || "顶层"}
           </p>
         ) : proposal.structure ? (
           <div className="mt-1 space-y-1">

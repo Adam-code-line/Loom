@@ -44,7 +44,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     kind: "inbox_triage",
     label: "收件箱整理",
     defaultGoal:
-      "整理我的收件箱草稿：为每篇建议标签与目录，必要时提出归并；跨篇重复只在总结里提示，不要自动合并。",
+      "整理我的收件箱草稿：为每篇建议标签与文件夹，必要时提出归并；跨篇重复只在总结里提示，不要自动合并。",
     tools: [
       "list_docs",
       "read_doc",
@@ -60,19 +60,19 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     card: {
       title: "整理收件箱",
       description:
-        "为草稿建议标签与目录，必要时提出归并；全部以提案形式等你签收。",
+        "为草稿建议标签与文件夹，必要时提出归并；全部以提案形式等你签收。",
     },
     guide: [
       "任务：整理收件箱（inbox 草稿）。你的产出是**待签收提案**，用户逐条签收后才落库——",
       "你不会直接修改任何文档。",
       "可用工具：list_docs（inboxOnly=true 只看草稿）、read_doc（先 outline/summary 省 token，",
       "确有必要再 full）、search_docs（按语义检索可见文档，找同主题/可归并的草稿）、",
-      "get_related（看某篇草稿的相关文档）、propose_tags（补/去人工标签）、propose_move（归目录）、",
+      "get_related（看某篇草稿的相关文档）、propose_tags（补/去人工标签）、propose_move（归文件夹）、",
       "propose_new_doc（把多篇草稿归并成一篇新文档的建议）、propose_merge（内容确实高度重复时提出合并，保留来源）、finish_task。",
       "工作要求：",
       "1. 每篇草稿最多 1–2 条提案，宁少勿滥；没把握的只写进总结，不硬凑提案；",
       "2. 标签用小写短词（2–6 个字），优先内容里能复用的主题词，不要复读 AI 标签；",
-      "3. 目录（propose_move 的 folderId）只能用任务提示【可选目录】里的 id；都不合适就不提移动；",
+      "3. 文件夹（propose_move 的 folderId）只能用任务提示【可选文件夹】里的 id；都不合适就不提移动；",
       "4. 重复/相似草稿只在 finish_task 的 summary 里提示合并，不要自行归并；",
       "5. 最后必须 finish_task，proposalIds 填本次创建的全部提案 id。",
     ].join("\n"),
@@ -82,7 +82,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     kind: "lint_audit",
     label: "文档体检",
     defaultGoal:
-      "体检我的知识库：按服务端给出的问题清单写一份体检报告，并为高置信问题提出修复提案（标签/目录/正文/双链）。",
+      "体检我的知识库：按服务端给出的问题清单写一份体检报告，并为高置信问题提出修复提案（标签/文件夹/正文/双链）。",
     tools: [
       "list_docs",
       "read_doc",
@@ -254,7 +254,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "这是一个通用任务，按用户目标自由完成。可用工具：",
       "- list_docs：浏览可见文档清单（最近更新在前，最多 20 条）；",
       "- read_doc：精读单篇（mode=outline 看标题结构 / summary 看摘要 / full 读正文，长文可带 offset 续读）；",
-      "- search_docs：按语义检索可见文档（比翻目录更准）；",
+      "- search_docs：按语义检索可见文档（比翻文档列表更准）；",
       "- get_related：看某篇文档的相关文档；",
       "- propose_new_doc / propose_edit / propose_tags / propose_move / propose_links：",
       "  需要改库时**只能产提案**，用户签收后才落库；propose_edit 的 newContent 必须是全文。",

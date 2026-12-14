@@ -56,7 +56,7 @@ export function WikiIndexChildren({
               href={`/docs/wiki/structure?focus=${node.id}`}
               className="text-3xs text-muted-foreground transition hover:text-foreground"
             >
-              维护目录 →
+              维护索引 →
             </Link>
           ) : null}
         </div>
@@ -136,7 +136,7 @@ function WikiIndexEmptyState({
             className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/10 bg-card px-2 py-1.5 text-2xs text-foreground transition hover:border-brand/40 hover:text-brand"
           >
             <FolderTree className="size-3.5" aria-hidden />
-            去目录工作台整理
+            去索引工作台整理
           </Link>
           <span className="text-3xs text-muted-foreground">
             未归入的主题在左栏「未归入」里

@@ -89,7 +89,7 @@ describe("索引页空状态与引导", () => {
       'a[href="/docs/wiki/structure?focus=doc_index_1"]',
     );
     expect(link).not.toBeNull();
-    expect(link?.textContent).toContain("去目录工作台整理");
+    expect(link?.textContent).toContain("去索引工作台整理");
   });
 
   test("非库主看空索引：只有说明，没有维护入口", async () => {

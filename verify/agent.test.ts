@@ -798,7 +798,7 @@ check(
   "describeScope：空 scope 说明默认范围，有值时逐项描述",
   describeScope({}).includes("默认") &&
     describeScope({ inboxOnly: true, tag: "x", sinceDays: 3 }).includes("标签「x」") &&
-    describeScope({ folderId: "f", docIds: ["d1"] }).includes("限定目录 f"),
+    describeScope({ folderId: "f", docIds: ["d1"] }).includes("限定文件夹 f"),
 );
 
 check(
@@ -812,7 +812,7 @@ check(
       kindGuide("custom") !== null &&
       triage !== null &&
       triage.includes("proposalIds") &&
-      triage.includes("【可选目录】") &&
+      triage.includes("【可选文件夹】") &&
       lint !== null &&
       lint.includes("体检报告") &&
       lint.includes("propose_edit") &&

@@ -33,7 +33,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
       select: { id: true, name: true, parentId: true },
     });
     const root = resolveRootFolders(folders).get(body.fromFolderId);
-    if (!root) return jsonError("目录不存在", 404);
+    if (!root) return jsonError("文件夹不存在", 404);
     title = root.name;
   }
   if (!title) return jsonError("缺少索引标题");

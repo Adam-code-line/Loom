@@ -265,7 +265,7 @@ export function WikiRail({
               title="可视化维护索引 → 主题的归属与顺序"
             >
               <FolderTree className="size-3.5" aria-hidden />
-              目录结构
+              索引结构
             </Link>
           </div>
         </KnowledgeRailSection>

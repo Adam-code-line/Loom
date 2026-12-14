@@ -36,13 +36,13 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     where: { ownerId: user.id },
     select: { id: true, name: true, parentId: true, order: true },
   });
-  if (!rows.some((row) => row.id === id)) return jsonError("目录不存在", 404);
+  if (!rows.some((row) => row.id === id)) return jsonError("文件夹不存在", 404);
 
   const data: { name?: string; parentId?: string | null } = {};
 
   if (typeof body?.name === "string") {
     const name = normalizeFolderName(body.name);
-    if (!name) return jsonError("目录名不能为空");
+    if (!name) return jsonError("文件夹名不能为空");
     data.name = name;
   }
 
@@ -74,7 +74,7 @@ export const DELETE = route(async (req: Request, ctx: Ctx): Promise<Response> =>
     where: { ownerId: user.id },
     select: { id: true, name: true, parentId: true, order: true },
   });
-  if (!rows.some((row) => row.id === id)) return jsonError("目录不存在", 404);
+  if (!rows.some((row) => row.id === id)) return jsonError("文件夹不存在", 404);
 
   const ids = descendantIds(rows, id);
   const docs = await prisma.document.count({

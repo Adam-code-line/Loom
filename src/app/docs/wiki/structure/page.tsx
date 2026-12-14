@@ -17,7 +17,7 @@ import { sessionUser } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "目录结构 · Loom",
+  title: "索引结构 · Loom",
 };
 
 export default async function WikiStructurePage({
@@ -42,7 +42,7 @@ export default async function WikiStructurePage({
       <KnowledgeChrome
         breadcrumb={[
           { label: "知识库", href: "/docs/wiki" },
-          { label: "目录结构" },
+          { label: "索引结构" },
         ]}
       />
       <main className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-4">

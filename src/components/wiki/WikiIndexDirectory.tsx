@@ -28,7 +28,7 @@ export function WikiIndexDirectory({ nav }: { nav: WikiIndexNav }) {
             href="/docs/wiki/structure"
             className="text-2xs text-muted-foreground transition hover:text-foreground"
           >
-            维护目录 →
+            维护索引 →
           </Link>
           <Link
             href="/docs/graph"

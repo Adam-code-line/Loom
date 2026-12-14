@@ -58,7 +58,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
   const user = await requireUser(req);
   const body = (await readJson(req)) as Partial<{ name: string; parentId: string | null }> | null;
   const name = normalizeFolderName(body?.name ?? "");
-  if (!name) return jsonError("目录名不能为空");
+  if (!name) return jsonError("文件夹名不能为空");
 
   const parentId = body?.parentId ?? null;
   const rows = await prisma.folder.findMany({
@@ -67,9 +67,9 @@ export const POST = route(async (req: Request): Promise<Response> => {
   });
 
   if (parentId) {
-    if (!rows.some((row) => row.id === parentId)) return jsonError("父目录不存在", 404);
+    if (!rows.some((row) => row.id === parentId)) return jsonError("父文件夹不存在", 404);
     if (folderPath(rows, parentId).length >= MAX_FOLDER_DEPTH) {
-      return jsonError(`最多 ${MAX_FOLDER_DEPTH} 层目录`);
+      return jsonError(`文件夹最多 ${MAX_FOLDER_DEPTH} 层`);
     }
   }
 

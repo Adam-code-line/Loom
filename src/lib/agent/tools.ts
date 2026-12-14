@@ -95,7 +95,7 @@ function listDocsTool(task: TaskRef): ToolSpec<{ limit: number; inboxOnly?: bool
     parameters: z.object({
       limit: z.number().int().min(1).max(20).default(10),
       inboxOnly: z.boolean().optional().describe("只看收件箱草稿"),
-      folderId: z.string().max(64).optional().describe("限定目录 id"),
+      folderId: z.string().max(64).optional().describe("限定文件夹 id"),
     }),
     execute: async (args, ctx) => {
       const ownerId = ctx?.ownerId ?? task.ownerId;
@@ -217,7 +217,7 @@ function searchDocsTool(
     name: "search_docs",
     description:
       "按语义检索当前用户可见的文档（关键词 + 向量混合检索），返回最相关的若干篇。" +
-      "用于找同主题内容、确认某主题是否已有文档——比 list_docs 翻目录更准。看全文再用 read_doc。",
+      "用于找同主题内容、确认某主题是否已有文档——比 list_docs 翻文档列表更准。看全文再用 read_doc。",
     parameters: z.object({
       query: z.string().trim().min(1).max(200).describe("检索词或一句话描述"),
       limit: z.number().int().min(1).max(10).default(5),
@@ -525,15 +525,15 @@ function proposeMoveTool(task: TaskRef): ToolSpec<{
   return {
     name: "propose_move",
     description:
-      "建议把一篇文档移动到某个目录（用户签收后落库）。folderId 只能从任务提示的" +
-      "【可选目录】清单里选；移回根目录传 null。",
+      "建议把一篇文档移动到某个文件夹（用户签收后落库）。folderId 只能从任务提示的" +
+      "【可选文件夹】清单里选；移回顶层传 null。",
     parameters: z.object({
       docId: z.string().min(1).max(64).describe("目标文档 id（真实出现过的）"),
       folderId: z
         .string()
         .max(64)
         .nullable()
-        .describe("目标目录 id（清单里的）；移回根目录传 null"),
+        .describe("目标文件夹 id（清单里的）；移回顶层传 null"),
       rationale: z.string().trim().min(1).max(300).describe("为什么提这个建议（一句话）"),
     }),
     execute: async (args) => {
@@ -551,8 +551,8 @@ function proposeMoveTool(task: TaskRef): ToolSpec<{
         if (!folder) {
           return {
             text:
-              `目录不存在：folderId=${args.folderId}。只能从任务提示的【可选目录】里选；` +
-              "没有合适的目录就不提移动，或传 null 表示移回根目录。",
+              `文件夹不存在：folderId=${args.folderId}。只能从任务提示的【可选文件夹】里选；` +
+              "没有合适的文件夹就不提移动，或传 null 表示移回顶层。",
           };
         }
       }

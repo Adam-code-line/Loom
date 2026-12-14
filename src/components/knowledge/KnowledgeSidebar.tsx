@@ -198,7 +198,7 @@ export function KnowledgeSidebar({
             <SidebarLink
               href="/docs/wiki/structure"
               icon={<FolderTree className="size-3.5" />}
-              label="目录结构"
+              label="索引结构"
               title="可视化维护索引 → 主题的归属与顺序"
             />
             <SidebarLink
@@ -272,7 +272,7 @@ export function KnowledgeSidebar({
             />
             <MobileLink
               href="/docs/wiki/structure"
-              label="目录结构"
+              label="索引结构"
               icon={<FolderTree className="size-3" />}
             />
           </div>

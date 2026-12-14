@@ -91,7 +91,7 @@ check(
   "拒绝理由要能直接显示给用户",
   (() => {
     const result = canMoveFolder(rows, "a", "a2");
-    return !result.ok && result.reason.includes("子目录");
+    return !result.ok && result.reason.includes("子文件夹");
   })(),
 );
 check("可以正常换父（兄弟之间）", canMoveFolder(rows, "a1", "b").ok);

@@ -58,7 +58,7 @@ export function deriveSignals(snapshot: SignalSnapshot): AgentSignal[] {
     signals.push({
       kind: "inbox_backlog",
       label: `收件箱积了 ${snapshot.inboxCount} 份草稿`,
-      hint: "让 Agent 为草稿建议标签与目录，产出提案等你签收",
+      hint: "让 Agent 为草稿建议标签与文件夹，产出提案等你签收",
       action: "inbox_triage",
     });
   }

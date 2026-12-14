@@ -645,7 +645,7 @@ export function WikiIndexStructure({
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-base font-semibold tracking-tight text-foreground">
-            目录结构
+            索引结构
           </h1>
           <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
             {view.stats.indexCount} 个索引 · {view.stats.topicCount} 个主题 ·{" "}
@@ -661,7 +661,7 @@ export function WikiIndexStructure({
               onClick={() => void autoPlace()}
               disabled={busy}
               className={SECONDARY_BUTTON}
-              title="按目录名、标签或索引来源键，把未归入主题放进唯一匹配的已有索引"
+              title="按文件夹名、标签或索引来源键，把未归入主题放进唯一匹配的已有索引"
             >
               <Sparkles className="size-3.5" aria-hidden />
               整理未归入 {view.unplaced.length}

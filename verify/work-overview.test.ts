@@ -63,7 +63,7 @@ check(
       payload: JSON.stringify({ folderId: null }),
     });
     const item = summarizeProposal(row, titleOf);
-    return item.title === "（文档不可见）" && item.detail.includes("移回根目录");
+    return item.title === "（文档不可见）" && item.detail.includes("移回顶层");
   })(),
 );
 

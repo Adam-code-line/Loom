@@ -75,7 +75,7 @@ export function TaskComposer({ inboxCount }: { inboxCount: number }) {
         const description =
           definition.kind === "inbox_triage"
             ? inboxCount > 0
-              ? `为 ${inboxCount} 份草稿建议标签与目录，必要时提出归并；全部以提案形式等你签收。`
+              ? `为 ${inboxCount} 份草稿建议标签与文件夹，必要时提出归并；全部以提案形式等你签收。`
               : "收件箱里还没有草稿——先去对话里把一条回答「存为文档」。"
             : definition.card!.description;
         return (

@@ -30,7 +30,7 @@ export function agentPreamble(): string {
 export function describeScope(scope: TaskScope): string {
   const parts: string[] = [];
   if (scope.inboxOnly) parts.push("只看收件箱草稿");
-  if (scope.folderId) parts.push(`限定目录 ${scope.folderId}`);
+  if (scope.folderId) parts.push(`限定文件夹 ${scope.folderId}`);
   if (scope.tag) parts.push(`标签「${scope.tag}」`);
   if (scope.docIds?.length) parts.push(`指定文档：${scope.docIds.join("、")}`);
   if (scope.sinceDays) parts.push(`近 ${scope.sinceDays} 天`);

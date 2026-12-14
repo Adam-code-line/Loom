@@ -265,7 +265,13 @@ export default async function DocPage({
       <div className="xl:pr-72">
         {/* 主题页来源区（P2）：浓缩结论下钻到依据。 */}
         {!doc.inbox && isTopicDoc(row) ? (
-          <TopicSources docId={doc.id} sourceDocIds={row.sourceDocIds} viewer={vis} />
+          <TopicSources
+            docId={doc.id}
+            sourceDocIds={row.sourceDocIds}
+            autoSourceDocIds={row.autoSourceDocIds}
+            viewer={vis}
+            canUndo={isOwner}
+          />
         ) : null}
 
         {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。

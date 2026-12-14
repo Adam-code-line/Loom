@@ -162,10 +162,12 @@ export async function autoMergeOwner(ownerId: string): Promise<number> {
 
   let merged = 0;
   for (const [topicId, docIds] of byTopic) {
-    merged += await appendSourceDocIds(ownerId, topicId, docIds);
-  }
-  if (merged > 0) {
-    logEvent("wiki.merge.auto", { ownerId, merged, topics: byTopic.size });
+    const result = await appendSourceDocIds(ownerId, topicId, docIds);
+    merged += result.added;
+    // 逐篇留痕（主流程审查 M11）：撤销与对账要知道「哪篇进了哪个主题」。
+    for (const docId of result.addedIds) {
+      logEvent("wiki.merge.auto", { reason: "sweep", docId, topicId, added: 1 });
+    }
   }
   return merged;
 }

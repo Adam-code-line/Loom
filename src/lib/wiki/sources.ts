@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { logEvent } from "@/lib/observability";
 
 /**
  * 主题页来源声明（`Document.sourceDocIds`）的归一（主题页编译一致性方案 P0-1）。
@@ -64,37 +65,147 @@ export function unionSourceDocIds(
 }
 
 /**
- * 把 docIds 追加进某个主题页的来源声明（只增不减）。
+ * 自动并入的集合运算（纯函数，verify 直测）：本次**新增**的 id 同时进
+ * `sourceDocIds` 与 `autoSourceDocIds`（主流程审查 M11）。
  *
- * 只写 `sourceDocIds` 元数据：不碰正文、不产提案、不调模型。用于「唯一命中」
- * 的低风险自动并入；多候选仍走 wiki_compile 提案。
+ * auto 名册只收本次新增的 id——人工编译 / 提案签收写入的来源永不进自动名册，
+ * 因此撤销只可能动自动补入的那部分。
+ */
+export function mergeAutoSourceIds(
+  sourceDocIds: readonly string[],
+  autoSourceDocIds: readonly string[],
+  incoming: readonly string[],
+  excludeId?: string,
+): { sourceDocIds: string[]; autoSourceDocIds: string[]; addedIds: string[] } {
+  const before = new Set(sourceDocIds.map((id) => id.trim()).filter(Boolean));
+  const source = unionSourceDocIds(sourceDocIds, incoming, { excludeId });
+  const addedIds = source.filter((id) => !before.has(id));
+  return {
+    sourceDocIds: source,
+    autoSourceDocIds: unionSourceDocIds(autoSourceDocIds, addedIds),
+    addedIds,
+  };
+}
+
+/**
+ * 撤销一条自动并入（纯函数）：只允许移除自动名册里的 id，两列同步删除。
+ * 不在自动名册的 id（人工 / 签收写入）原样保留，`removed=false`。
  *
- * 用 compare-and-set（where sourceDocIds = 读到的旧值）避免与人工编辑 / 并发
- * 并入侵吞：命中 0 行说明期间被改过，重读后重试一次即可。
+ * 注：撤销只是移除声明，不会阻止再次自动并入——标签仍唯一匹配时，
+ * 下一次自动整理（写事件 / 每日兜底）会重新补回；真正不想归入请调整标签。
+ */
+export function removeAutoSourceIds(
+  sourceDocIds: readonly string[],
+  autoSourceDocIds: readonly string[],
+  docId: string,
+): { sourceDocIds: string[]; autoSourceDocIds: string[]; removed: boolean } {
+  const auto = unionSourceDocIds(autoSourceDocIds, []);
+  const normalized = [...new Set(sourceDocIds.map((id) => id.trim()).filter(Boolean))];
+  if (!auto.includes(docId)) {
+    return { sourceDocIds: normalized, autoSourceDocIds: auto, removed: false };
+  }
+  return {
+    sourceDocIds: normalized.filter((id) => id !== docId),
+    autoSourceDocIds: auto.filter((id) => id !== docId),
+    removed: true,
+  };
+}
+
+export interface AutoAppendResult {
+  /** 本次真正新增的来源数（聚合计数用）。 */
+  added: number;
+  /** 本次新增的 id（逐篇留痕用，M11 可追溯）。 */
+  addedIds: string[];
+}
+
+const EMPTY_APPEND: AutoAppendResult = { added: 0, addedIds: [] };
+
+/**
+ * 把 docIds 自动并入某个主题页的来源声明（只增不减）。
+ *
+ * 只写来源元数据：不碰正文、不产提案、不调模型。用于「标签唯一命中」的
+ * 低风险自动并入；多候选仍走 wiki_compile 提案。
+ *
+ * 两列一次写（主流程审查 M11）：新增 id 同时进 `sourceDocIds` 与
+ * `autoSourceDocIds`，主题页据此标「自动并入」并可撤销。compare-and-set
+ * 同时匹配两列旧值，避免与人工编辑 / 并发并入侵吞；命中 0 行重读重试一次。
  */
 export async function appendSourceDocIds(
   ownerId: string,
   topicId: string,
   docIds: readonly string[],
-): Promise<number> {
+): Promise<AutoAppendResult> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const row = await prisma.document.findFirst({
       where: { ownerId, id: topicId, docKind: TOPIC_DOC_KIND, inbox: false },
-      select: { sourceDocIds: true },
+      select: { sourceDocIds: true, autoSourceDocIds: true },
     });
-    if (!row) return 0;
-    const existing = parseStringArray(row.sourceDocIds);
-    const next = unionSourceDocIds(existing, docIds, { excludeId: topicId });
-    const before = new Set(existing);
-    const added = next.filter((id) => !before.has(id)).length;
-    if (added === 0) return 0;
+    if (!row) return EMPTY_APPEND;
+    const merged = mergeAutoSourceIds(
+      parseStringArray(row.sourceDocIds),
+      parseStringArray(row.autoSourceDocIds),
+      docIds,
+      topicId,
+    );
+    if (merged.addedIds.length === 0) return EMPTY_APPEND;
     const updated = await prisma.document.updateMany({
-      where: { id: topicId, ownerId, sourceDocIds: row.sourceDocIds },
-      data: { sourceDocIds: JSON.stringify(next) },
+      where: {
+        id: topicId,
+        ownerId,
+        sourceDocIds: row.sourceDocIds,
+        autoSourceDocIds: row.autoSourceDocIds,
+      },
+      data: {
+        sourceDocIds: JSON.stringify(merged.sourceDocIds),
+        autoSourceDocIds: JSON.stringify(merged.autoSourceDocIds),
+      },
     });
-    if (updated.count > 0) return added;
+    if (updated.count > 0) return { added: merged.addedIds.length, addedIds: merged.addedIds };
   }
-  return 0;
+  return EMPTY_APPEND;
+}
+
+/**
+ * 撤销一条「自动并入」来源（主流程审查 M11）：两列同步移除。
+ *
+ * 只认自动名册里的 id——人工 / 签收写入的来源不可从这里撤销。同样的
+ * compare-and-set 防并发；成功记一条 `wiki.merge.auto_undo` 审计事件。
+ */
+export async function removeAutoSourceDocId(
+  ownerId: string,
+  topicId: string,
+  docId: string,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const row = await prisma.document.findFirst({
+      where: { ownerId, id: topicId, docKind: TOPIC_DOC_KIND, inbox: false },
+      select: { sourceDocIds: true, autoSourceDocIds: true },
+    });
+    if (!row) return false;
+    const next = removeAutoSourceIds(
+      parseStringArray(row.sourceDocIds),
+      parseStringArray(row.autoSourceDocIds),
+      docId,
+    );
+    if (!next.removed) return false;
+    const updated = await prisma.document.updateMany({
+      where: {
+        id: topicId,
+        ownerId,
+        sourceDocIds: row.sourceDocIds,
+        autoSourceDocIds: row.autoSourceDocIds,
+      },
+      data: {
+        sourceDocIds: JSON.stringify(next.sourceDocIds),
+        autoSourceDocIds: JSON.stringify(next.autoSourceDocIds),
+      },
+    });
+    if (updated.count > 0) {
+      logEvent("wiki.merge.auto_undo", { topicId, docId });
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

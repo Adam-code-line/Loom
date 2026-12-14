@@ -102,6 +102,9 @@ check(
       summary: "一段摘要",
       updatedAt: NOW,
       docKind: "synthesis",
+      sourceConversationId: null,
+      sourceType: null,
+      sourceUrl: null,
     };
     const item = summarizeInboxDoc(doc);
     return (
@@ -109,7 +112,8 @@ check(
       item.title === "整理出来的主题页" &&
       item.detail === "一段摘要" &&
       item.href === "/docs/doc_9" &&
-      item.kindLabel.includes("草稿")
+      item.kindLabel === "主题待转正" &&
+      item.sourceKind === "topic"
     );
   })(),
 );
@@ -122,5 +126,30 @@ check(
     summary: null,
     updatedAt: NOW,
     docKind: null,
+    sourceConversationId: null,
+    sourceType: null,
+    sourceUrl: null,
   }).detail.includes("尚未生成摘要"),
+);
+
+check(
+  "收件箱草稿：三类来源各自映射到分组文案（M10）",
+  (() => {
+    const base: WorkInboxDoc = {
+      id: "doc_11",
+      title: "草稿",
+      summary: null,
+      updatedAt: NOW,
+      docKind: null,
+      sourceConversationId: null,
+      sourceType: null,
+      sourceUrl: null,
+    };
+    const labels = [
+      summarizeInboxDoc({ ...base, sourceConversationId: "conv_1" }),
+      summarizeInboxDoc({ ...base, sourceType: "clip", sourceUrl: "https://e.com/a" }),
+      summarizeInboxDoc({ ...base, docKind: "synthesis" }),
+    ].map((item) => item.kindLabel);
+    return labels.join("/") === "对话草稿/剪藏待读/主题待转正";
+  })(),
 );

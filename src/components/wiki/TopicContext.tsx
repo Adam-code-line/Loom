@@ -7,6 +7,8 @@ import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { formatRelativeTime } from "@/lib/format";
 import { parseStringList } from "@/lib/wiki/topics";
 
+import { AutoMergeUndoButton } from "./AutoMergeUndoButton";
+
 /**
  * 主题与文档的双向深链（主题视图与分层知识图谱方案 §六 P2）。
  *
@@ -19,15 +21,20 @@ import { parseStringList } from "@/lib/wiki/topics";
 export async function TopicSources({
   docId,
   sourceDocIds,
+  autoSourceDocIds,
   viewer,
+  canUndo,
 }: {
   docId: string;
   sourceDocIds: string;
+  autoSourceDocIds: string;
   viewer: Visibility;
+  canUndo: boolean;
 }) {
   const declared = parseStringList(sourceDocIds);
   const ids = [...new Set(declared)].filter((id) => id !== docId);
   if (ids.length === 0) return null;
+  const autoIds = new Set(parseStringList(autoSourceDocIds).filter(Boolean));
 
   const rows = await prisma.document.findMany({
     where: { AND: [{ id: { in: ids } }, docVisibleWhere(viewer)] },
@@ -52,11 +59,16 @@ export async function TopicSources({
       </p>
       <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
         {ordered.map((row) => (
-          <li key={row.id} className="min-w-0">
+          <li
+            key={row.id}
+            className="group relative rounded-lg border border-foreground/[0.08] px-2.5 py-2 transition hover:border-brand/30 hover:bg-secondary/40"
+          >
             <Link
               href={`/docs/${row.id}`}
-              className="group flex items-start justify-between gap-3 rounded-lg border border-foreground/[0.08] px-2.5 py-2 transition hover:border-brand/30 hover:bg-secondary/40"
-            >
+              aria-label={`打开 ${row.title}`}
+              className="absolute inset-0 rounded-lg"
+            />
+            <span className="flex items-start justify-between gap-3">
               <span className="flex min-w-0 items-start gap-2">
                 <FileText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0">
@@ -70,10 +82,23 @@ export async function TopicSources({
                   ) : null}
                 </span>
               </span>
-              <span className="shrink-0 text-3xs text-muted-foreground">
-                {formatRelativeTime(row.updatedAt.getTime())}
+              <span className="relative z-10 flex shrink-0 items-center gap-2">
+                {autoIds.has(row.id) ? (
+                  <span
+                    className="rounded border border-brand/30 bg-brand/5 px-1 py-px text-3xs text-brand"
+                    title="标签唯一命中主题后自动补入的来源"
+                  >
+                    自动并入
+                  </span>
+                ) : null}
+                {autoIds.has(row.id) && canUndo ? (
+                  <AutoMergeUndoButton topicId={docId} sourceDocId={row.id} />
+                ) : null}
+                <span className="text-3xs text-muted-foreground">
+                  {formatRelativeTime(row.updatedAt.getTime())}
+                </span>
               </span>
-            </Link>
+            </span>
           </li>
         ))}
       </ul>

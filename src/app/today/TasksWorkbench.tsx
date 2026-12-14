@@ -9,6 +9,7 @@ import { TaskRerunButton } from "@/components/tasks/TaskRerunButton";
 import { prisma } from "@/lib/db";
 import { loadVisibility, loadVisibleDocSnippets } from "@/lib/documents/access";
 import { folderPath } from "@/lib/documents/folders";
+import { INBOX_SOURCE_KINDS, INBOX_SOURCE_LABELS } from "@/lib/documents/taxonomy";
 import { formatRelativeTime } from "@/lib/format";
 import {
   KIND_LABELS,
@@ -292,8 +293,15 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
     };
   });
 
-  // AI 整理草稿（对话 / wiki_upsert 的直接产物）：与提案同屏分组。
+  // 整理草稿按来源分组（M10）：动作语义不同——对话产物去确认、剪藏去读、
+  // 主题草稿去转正。分组计数用全量口径（counts.inboxByKind），不是列表长度。
   const inboxItems = overview.inboxDocs.map(summarizeInboxDoc);
+  const inboxGroups = INBOX_SOURCE_KINDS.map((kind) => ({
+    kind,
+    label: INBOX_SOURCE_LABELS[kind],
+    count: overview.counts.inboxByKind[kind],
+    items: inboxItems.filter((item) => item.sourceKind === kind),
+  })).filter((group) => group.items.length > 0);
 
   // ── 质量指标（B2）：近 30 天接受率 / 失效率 / 接受时被编辑比例 ──
   const monthCounts = reviewedMonth.map((row) => ({ status: row.status, count: row._count._all }));
@@ -372,40 +380,52 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
           {inboxItems.length > 0 ? (
             <div className="mt-8">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-sm font-semibold tracking-tight text-foreground">AI 整理草稿</h3>
-                <span className="text-3xs text-muted-foreground">
+                <h3 className="text-sm font-semibold tracking-tight text-foreground">
+                  整理草稿
+                </h3>
+                <span className="text-3xs tabular-nums text-muted-foreground">
                   {overview.counts.inbox} 份待确认
+                  {overview.counts.inbox > inboxItems.length
+                    ? ` · 列表显示最近 ${inboxItems.length} 份`
+                    : ""}
                 </span>
               </div>
-              <ul className="mt-3 grid gap-2 md:grid-cols-2">
-                {inboxItems.map((item) => (
-                  <li
-                    key={item.id}
-                    className="rounded-xl border border-foreground/10 bg-card px-3 py-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <Link
-                        href={item.href}
-                        className="truncate text-xs font-medium text-foreground hover:underline"
+              {inboxGroups.map((group) => (
+                <div key={group.kind} className="mt-4">
+                  <p className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+                    {group.label}
+                    <span className="ml-1.5 tabular-nums">{group.count}</span>
+                  </p>
+                  <ul className="mt-2 grid gap-2 md:grid-cols-2">
+                    {group.items.map((item) => (
+                      <li
+                        key={item.id}
+                        className="rounded-xl border border-foreground/10 bg-card px-3 py-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200"
                       >
-                        {item.title}
-                      </Link>
-                      <span className="shrink-0 rounded border border-foreground/12 px-1.5 py-0.5 text-3xs text-muted-foreground">
-                        {item.kindLabel}
-                      </span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
-                      {item.detail}
-                    </p>
-                    <div className="mt-1 flex items-center gap-2 text-3xs text-muted-foreground/70">
-                      <span>{item.timeLabel}</span>
-                      <Link href={item.href} className="text-brand hover:underline">
-                        去文档确认
-                      </Link>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                        <div className="flex items-center justify-between gap-2">
+                          <Link
+                            href={item.href}
+                            className="truncate text-xs font-medium text-foreground hover:underline"
+                          >
+                            {item.title}
+                          </Link>
+                          <span className="shrink-0 text-3xs tabular-nums text-muted-foreground/70">
+                            {item.timeLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
+                          {item.detail}
+                        </p>
+                        <div className="mt-1 text-3xs">
+                          <Link href={item.href} className="text-brand hover:underline">
+                            打开草稿
+                          </Link>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </div>
           ) : null}
         </section>

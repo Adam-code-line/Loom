@@ -179,7 +179,7 @@ export default async function TodayPage({
               className="mt-3 flex items-center gap-2 rounded-xl border border-foreground/10 bg-secondary/40 px-3 py-2 text-2xs text-muted-foreground transition hover:border-brand/40 hover:text-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
             >
               <Inbox className="size-3.5 shrink-0 text-brand" aria-hidden />
-              另有 {overview.counts.inbox} 份 AI 整理草稿待确认
+              另有 {overview.counts.inbox} 份草稿待确认
               <ArrowRight className="ml-auto size-3" aria-hidden />
             </Link>
           ) : null}

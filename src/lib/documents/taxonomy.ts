@@ -206,3 +206,72 @@ export function derivedDocWhere(): Prisma.DocumentWhereInput {
     ],
   };
 }
+
+/* ------------------------- 收件箱来源分类（主流程审查 M10） ------------------------- */
+
+/**
+ * 收件箱草稿的来源：对话沉淀 / 网页剪藏 / 主题页草稿 / 其他。
+ *
+ * 收件箱是产品级漏斗入口，但过去所有草稿只以「AI 整理草稿」一档展示——
+ * 剪藏待读和主题待转正的动作语义完全不同（前者是"去读"，后者是"去转正"）。
+ * 判定唯一入口 `inboxSourceKind`，展示文案 `INBOX_SOURCE_LABELS` 穷尽映射，
+ * 页面不得再按字段各写一套分类。
+ */
+export type InboxSourceKind = "conversation" | "clip" | "topic" | "other";
+
+/** 分组展示顺序 = 漏斗顺序：对话产物 → 外部引入 → 待转正 → 兜底。 */
+export const INBOX_SOURCE_KINDS = ["conversation", "clip", "topic", "other"] as const;
+
+/** 穷尽映射：新增来源类型必须同时补文案（Record<Union> 编译把关，§7.2-16）。 */
+export const INBOX_SOURCE_LABELS: Record<InboxSourceKind, string> = {
+  conversation: "对话草稿",
+  clip: "剪藏待读",
+  topic: "主题待转正",
+  other: "其他草稿",
+};
+
+export interface InboxSourceLike {
+  docKind: string | null;
+  sourceConversationId?: string | null;
+  sourceType?: string | null;
+  sourceUrl?: string | null;
+}
+
+/**
+ * 草稿来源判定，优先级从高到低：
+ *   1. 主题页草稿（docKind=synthesis）——动作是「转正」，与从哪来无关；
+ *   2. 会话沉淀（有 sourceConversationId）；
+ *   3. 外部引入（有 provenance：sourceType / sourceUrl）；
+ *   4. 其他（手动新建等）。
+ */
+export function inboxSourceKind(doc: InboxSourceLike): InboxSourceKind {
+  if (doc.docKind === TOPIC_DOC_KIND) return "topic";
+  if (doc.sourceConversationId) return "conversation";
+  if (doc.sourceType || doc.sourceUrl) return "clip";
+  return "other";
+}
+
+/** 空的按来源计数（全量口径；页面不得用 take 后的列表长度代替）。 */
+export function emptyInboxSourceCount(): Record<InboxSourceKind, number> {
+  return { conversation: 0, clip: 0, topic: 0, other: 0 };
+}
+
+/**
+ * 把 groupBy 聚合行按同一判定折成计数（SQL 与内存两种形态同源派生）。
+ *
+ * 行形状刻意收窄成"分类字段 + count"，不依赖 Prisma 类型：
+ * `loadWorkOverview` 直接传 `{ ...row, count: row._count._all }`。
+ */
+export function countInboxByKind(
+  rows: Iterable<{
+    docKind: string | null;
+    sourceConversationId?: string | null;
+    sourceType?: string | null;
+    sourceUrl?: string | null;
+    count: number;
+  }>,
+): Record<InboxSourceKind, number> {
+  const counts = emptyInboxSourceCount();
+  for (const row of rows) counts[inboxSourceKind(row)] += row.count;
+  return counts;
+}

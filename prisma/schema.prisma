@@ -324,6 +324,10 @@ model Document {
   /// P2 体检据此查"引用的源文档已删除"。刻意不是外键：源文档删了引用保留，
   /// 由体检报告指出（与上面两个溯源字段同一思路）。
   sourceDocIds String @default("[]")
+  /// 自动并入的来院子集（JSON 字符串数组，主流程审查 M11）：标签唯一命中时
+  /// 自动补进 sourceDocIds 的 id 同时记在这里，供主题页标「自动并入」并支持
+  /// 撤销；人工 / 签收写入的来源不进。与 sourceDocIds 同一次 CAS 更新。
+  autoSourceDocIds String @default("[]")
   /// === 外部来源 provenance（docs/外部上下文源方案.md §4.1，P0 剪藏）===
   /// 外来内容的出处四件套：类型（clip/rss/import）、原始 URL、源侧稳定 id、抓取时间。
   /// externalId 是幂等去重键（规范化 URL 哈希 / RSS guid），同用户内唯一；

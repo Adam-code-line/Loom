@@ -40,12 +40,12 @@ export async function evaluateMembershipSignal(
     // 唯一命中：直接补来源声明。来源是元数据不是正文，低风险；
     // 不调模型也不产提案，避免「本该直接归位」的文档停在待并入里等签收。
     if (decision.action === "merge-suggested") {
-      const added = await appendSourceDocIds(ownerId, decision.topicId, [docId]);
+      const result = await appendSourceDocIds(ownerId, decision.topicId, [docId]);
       logEvent("wiki.merge.auto", {
         reason,
         docId,
         topicId: decision.topicId,
-        added,
+        added: result.added,
       });
       return;
     }

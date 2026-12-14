@@ -144,6 +144,11 @@ export type LoomEvent =
    */
   | "wiki.merge.auto"
   /**
+   * 自动并入撤销（主流程审查 M11）：主题页来源区手动撤销一条自动补入的来源。
+   * 记 {topicId, docId} 便于对账；并发冲突走 409 返回，不在这里记 warn。
+   */
+  | "wiki.merge.auto_undo"
+  /**
    * 自动编译请求（主题页编译一致性 §5.4 / §6.3）：DB 队列的入队与派发。
    * outcome：queued / merged / skipped / deferred / dispatched / canceled / error。
    * "deferred" 是护栏在工作（owner 忙 / 冷却 / 每日预算），不是故障。
@@ -436,6 +441,9 @@ function defaultLevel(
     case "wiki.merge.auto":
       // 并入失败要看得见（每日兜底里单个 owner 出错不能静默）。
       return outcome === "error" ? "warn" : "debug";
+    case "wiki.merge.auto_undo":
+      // 撤销是低频正常路径（手动动作，天然留痕即可）。
+      return "debug";
     case "wiki.query":
       // 静默丢筛选是降级路径：必须能被看见，靠 surface 定位还在流传的旧链接。
       return "warn";

@@ -1,4 +1,10 @@
 import { prisma } from "@/lib/db";
+import {
+  countInboxByKind,
+  inboxSourceKind,
+  INBOX_SOURCE_LABELS,
+  type InboxSourceKind,
+} from "@/lib/documents/taxonomy";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 
 import {
@@ -20,7 +26,7 @@ import { PROPOSAL_KIND_LABELS, type ProposalKind } from "./types";
  *
  * 之前 `/today` 与 `/tasks` 各自查一遍待签收、失效、信号，口径靠人工对齐。
  * 这里把四类**待处理**一次查齐：
- *   - AI 整理草稿（inbox=true）
+ *   - 整理草稿（inbox=true，按来源分类：对话 / 剪藏 / 主题待转正）
  *   - 待签收提案（pending）
  *   - 失效 / 被取代提案（stale / superseded）
  *   - 进行中的任务（queued / running / awaiting_review）
@@ -35,6 +41,9 @@ export interface WorkInboxDoc {
   summary: string | null;
   updatedAt: Date;
   docKind: string | null;
+  sourceConversationId: string | null;
+  sourceType: string | null;
+  sourceUrl: string | null;
 }
 
 export interface WorkProposal {
@@ -67,6 +76,8 @@ export interface WorkOverview {
   signals: SignalSnapshot;
   counts: {
     inbox: number;
+    /** 收件箱按来源分类的全量计数（不等于上面两个带 take 的列表长度）。 */
+    inboxByKind: Record<InboxSourceKind, number>;
     pendingProposals: number;
     staleProposals: number;
     activeTasks: number;
@@ -98,6 +109,7 @@ export async function loadWorkOverview(
 
   const [
     inboxDocs,
+    inboxKindRows,
     pendingProposals,
     staleProposals,
     activeTasks,
@@ -108,7 +120,22 @@ export async function loadWorkOverview(
       where: { ownerId, inbox: true },
       orderBy: { updatedAt: "desc" },
       take: inboxLimit,
-      select: { id: true, title: true, summary: true, updatedAt: true, docKind: true },
+      select: {
+        id: true,
+        title: true,
+        summary: true,
+        updatedAt: true,
+        docKind: true,
+        sourceConversationId: true,
+        sourceType: true,
+        sourceUrl: true,
+      },
+    }),
+    // 按来源分类的全量计数：groupBy 聚合（不是 take 后遍历）——§7.2-17。
+    prisma.document.groupBy({
+      by: ["docKind", "sourceType", "sourceUrl", "sourceConversationId"],
+      where: { ownerId, inbox: true },
+      _count: { _all: true },
     }),
     prisma.agentProposal.findMany({
       where: { ownerId, status: "pending" },
@@ -171,6 +198,9 @@ export async function loadWorkOverview(
     counts: {
       // 收件箱 / 待签收用信号层的全量计数（上面两个查询有 take 上限，不能当总数）。
       inbox: signals.inboxCount,
+      inboxByKind: countInboxByKind(
+        inboxKindRows.map((row) => ({ ...row, count: row._count._all })),
+      ),
       pendingProposals: signals.pendingProposals,
       staleProposals: staleProposals.length,
       activeTasks: activeTaskCount,
@@ -311,13 +341,17 @@ export function summarizeProposal(
 }
 
 /** 收件箱草稿 → 待处理条目（标题 / 摘要 / 去文档确认）。 */
-export function summarizeInboxDoc(doc: WorkInboxDoc): WorkItemSummary & { href: string } {
+export function summarizeInboxDoc(
+  doc: WorkInboxDoc,
+): WorkItemSummary & { href: string; sourceKind: InboxSourceKind } {
+  const sourceKind = inboxSourceKind(doc);
   return {
     id: `inbox:${doc.id}`,
-    kindLabel: doc.docKind ? `草稿 · ${doc.docKind}` : "AI 整理草稿",
+    kindLabel: INBOX_SOURCE_LABELS[sourceKind],
     title: doc.title,
     detail: doc.summary ? markdownToPlainText(doc.summary, 100) : "（尚未生成摘要）",
     timeLabel: formatRelativeTime(doc.updatedAt.getTime()),
     href: `/docs/${doc.id}`,
+    sourceKind,
   };
 }

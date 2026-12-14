@@ -115,7 +115,8 @@ Agent 编排（阶段六）已实施（A0–A4，2026-12-03）。
 pnpm install                          # 安装（postinstall 会 prisma generate）
 pnpm db:generate                      # 显式生成 Prisma Client（首次克隆建议跑）
 docker compose up -d                  # 启动 PostgreSQL + pgvector（容器 loom-db，端口 5433）
-cp .env.local.example .env.local      # 可选：填任意一家供应商的 Key
+cp .env.local.example .env            # 必填 DATABASE_URL（必须放 .env，Prisma CLI 只读它）
+pnpm db:migrate                       # 首次：按 prisma/migrations 建表
 pnpm dev                              # http://localhost:3000
 ```
 
@@ -124,6 +125,8 @@ pnpm dev                              # http://localhost:3000
 > 数据库是 **Docker 容器**（`restart: unless-stopped`，开机自启，**不随 `pnpm dev` 启停**）。
 > 连不上先跑 `pnpm db:status`；想确认语义检索链路（embedding 端点/模型/维度）跑 `pnpm ctx:check`。
 > 注意 `pnpm dev` 起成功不代表库通了：Prisma 是懒连接，打开 `/docs`（会查库）才算真验证过。
+> 保姆级协作教程（克隆 / 分支 / Docker / 服务清单 / 提交规范 / 排错）见
+> [`docs/00-总览与理念/协作开发入门指南.md`](./docs/00-总览与理念/协作开发入门指南.md)。
 
 ### 环境变量
 
@@ -261,6 +264,7 @@ Provider（`registerProvider`）、主题（`registerTheme`）、工具（`regis
 
 | 文档 | 内容 |
 | --- | --- |
+| [`docs/00-总览与理念/协作开发入门指南.md`](./docs/00-总览与理念/协作开发入门指南.md) | **协作者上手（保姆级）**：环境准备、克隆、分支、Docker、服务清单、开发规范与排错 |
 | [`docs/00-总览与理念/项目计划书.md`](./docs/00-总览与理念/项目计划书.md) | **项目计划书（入门先读）**：项目定位、目标形态、技术要点、红线与优化路线，面向刚接触项目的人 |
 | [`AGENTS.md`](./AGENTS.md) | **给 AI 的项目速查**：简介、技术栈、命令、目录约定、硬规矩、常见坑 |
 | [`PLAN.md`](./PLAN.md) | 实施计划 v2：已落地盘点、阶段六 Agent 编排里程碑、关键契约与风险 |

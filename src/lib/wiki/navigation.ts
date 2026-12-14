@@ -1,29 +1,47 @@
 /**
- * Wiki 主界面的导航派生（docs/04-知识区与Wiki/Wiki主界面重构方案.md §九）。
+ * Wiki 主界面的导航派生（docs/04-知识区与Wiki/索引即分区方案.md §四）。
  *
- * 纯函数、无 IO：空间 Tab、空间内分类、常用页面、最近更新、分类门户、
+ * 纯函数、无 IO：分区投影、分区内分类、常用页面、最近更新、分类门户、
  * URL 参数合法化全部从这里算，页面 RSC 只负责取数与装配。
- * 口径与 `topics.ts` 一致——分类 key 以 `folder:` 开头即一个知识空间，
- * 标签派生分类与未分类统一归入「其他」。
+ *
+ * 「分区」= 统一索引树里一个根索引的子树（`buildIndexSections`）；
+ * 「全部」与「未归入索引」是仅用于导航的虚拟分区，不落库。
+ * 空间（Space）已退役：分类退为分区内的筛选维度，不再承担导航。
  */
 
-import {
-  UNCATEGORIZED_KEY,
-  type TopicCard,
-  type TopicCategory,
-  type TopicIndex,
-  type TopicStatus,
-} from "./topics";
+import type { WikiIndexNav, WikiNavIndex, WikiNavTopic } from "./index-nav";
+import { type TopicCard, type TopicCategory, type TopicIndex, type TopicStatus } from "./topics";
 
-/** 虚拟空间：全部主题。不是真实目录，仅用于 Tab 与筛选。 */
-export const ALL_SPACE_KEY = "all";
-/** 虚拟空间：没有根目录归属的分类（标签派生 / 未分类）。 */
-export const OTHER_SPACE_KEY = "other";
+/** 虚拟分区：全部主题（不筛子树）。 */
+export const SECTION_ALL_KEY = "all";
+/** 虚拟分区：没有归入任何索引的正式主题。 */
+export const SECTION_UNPLACED_KEY = "unplaced";
 
-export interface WikiSpace {
+/** 分区瓦片：子索引或直属主题（P2 门户用；首字圆标由组件渲染）。 */
+export interface WikiSectionTile {
+  kind: "index" | "topic";
+  id: string;
+  title: string;
+  /** 索引 = 子树主题数；主题 = 来源文档数。 */
+  count: number;
+}
+
+export interface WikiSection {
+  /** 根索引文档 id，或 `SECTION_ALL_KEY` / `SECTION_UNPLACED_KEY`。 */
   key: string;
-  name: string;
+  title: string;
+  /** 子树主题总数：来自索引树的真实计数，不受列表上限影响。 */
   topicCount: number;
+  /** 子树主题的来源文档去重数（基于已加载主题页计算）。 */
+  docCount: number;
+  /** 子树主题 id 集合：用于筛选已加载的主题列表。 */
+  topicIds: ReadonlySet<string>;
+  /** 子树索引文档 id 集合（含根）：搜索结果按分区收窄索引页时用。 */
+  indexIds: ReadonlySet<string>;
+  /** 直属子节点：子索引在前，主题其后。 */
+  children: WikiSectionTile[];
+  /** 真实分区的根索引文档 id（P2 简介卡 / 打开索引页用）。 */
+  rootIndexId?: string;
 }
 
 export interface WikiRecentUpdate {
@@ -41,83 +59,142 @@ export interface WikiPortal {
 }
 
 export interface WikiQuery {
-  /** 已合法化的空间 key。 */
-  space: string;
+  /** 已合法化的分区 key：根索引文档 id / `all` / `unplaced`。 */
+  section: string;
   /** 已合法化的分类 key；缺省表示不筛分类。 */
   category?: string;
-  /** portal = 门户首页；all = 当前空间全部主题墙。 */
+  /** portal = 分区门户；all = 当前分区全部主题墙。 */
   view: "portal" | "all";
   q?: string;
+  /** 旧 `?space=` 原值：非空表示旧链接被降级（D7，由装配层打 wiki.query 事件）。 */
+  legacySpace?: string;
 }
 
-/** 分类 key → 空间 key：目录分类即空间，其余归「其他」。 */
-export function spaceKeyForCategory(categoryKey: string): string {
-  return categoryKey.startsWith("folder:") ? categoryKey : OTHER_SPACE_KEY;
+function topicTile(topic: WikiNavTopic): WikiSectionTile {
+  return { kind: "topic", id: topic.id, title: topic.title, count: topic.sourceCount };
 }
 
-/**
- * 空间列表：全部 → 有主题的根目录（按主题数降序）→ 其他（仅当有）。
- * 不新增实体，根目录信息已经编码在分类 key 里。
- */
-export function buildSpaces(categories: TopicCategory[]): WikiSpace[] {
-  let total = 0;
-  let other = 0;
-  const folders: WikiSpace[] = [];
-  for (const category of categories) {
-    total += category.docCount;
-    if (category.key.startsWith("folder:")) {
-      folders.push({ key: category.key, name: category.name, topicCount: category.docCount });
-    } else {
-      other += category.docCount;
-    }
+function collectTopicIds(node: WikiNavIndex, into: Set<string>): void {
+  for (const child of node.children) {
+    if (child.kind === "index") collectTopicIds(child, into);
+    else into.add(child.id);
   }
-  folders.sort((a, b) => b.topicCount - a.topicCount || a.name.localeCompare(b.name, "zh"));
+}
 
-  const spaces: WikiSpace[] = [{ key: ALL_SPACE_KEY, name: "全部", topicCount: total }];
-  spaces.push(...folders);
-  if (other > 0) spaces.push({ key: OTHER_SPACE_KEY, name: "其他", topicCount: other });
-  return spaces;
+function collectIndexIds(node: WikiNavIndex, into: Set<string>): void {
+  into.add(node.id);
+  for (const child of node.children) {
+    if (child.kind === "index") collectIndexIds(child, into);
+  }
+}
+
+function countSourceDocs(topics: Iterable<TopicCard>): number {
+  const docs = new Set<string>();
+  for (const card of topics) for (const id of card.sourceDocIds) docs.add(id);
+  return docs.size;
+}
+
+function countSectionDocs(ids: ReadonlySet<string>, byId: Map<string, TopicCard>): number {
+  return countSourceDocs(
+    [...ids].flatMap((id) => {
+      const card = byId.get(id);
+      return card ? [card] : [];
+    }),
+  );
 }
 
 /**
- * 空间选择器的选项：只含真实根目录空间。
+ * 分区投影：全部 → 各根索引子树（树内顺序）→ 未归入索引（仅当有）。
  *
- * 「全部主题」是导航条目、「未归类」是折叠分组，都不再作为空间出现。
- * `buildSpaces` 仍保留「全部 / 其他」以兼容旧 URL 与既有测试；
- * 侧栏与面包屑改用本函数，避免把虚拟项摆进选择器。
+ * 只读索引树与已加载主题页，不额外查库；没有根索引时只返回「全部」，
+ * 调用方据此隐藏分区控件，退回现有首页形态。
  */
-export function buildSpaceOptions(categories: TopicCategory[]): WikiSpace[] {
-  return categories
-    .filter((category) => category.key.startsWith("folder:"))
-    .map((category) => ({ key: category.key, name: category.name, topicCount: category.docCount }))
-    .sort((a, b) => b.topicCount - a.topicCount || a.name.localeCompare(b.name, "zh"));
-}
+export function buildIndexSections(nav: WikiIndexNav, topics: TopicCard[]): WikiSection[] {
+  const byId = new Map(topics.map((card) => [card.id, card]));
+  const allIndexIds = new Set<string>();
+  for (const root of nav.roots) collectIndexIds(root, allIndexIds);
 
-/** 空间 key → 可读名称；未知空间（含「全部 / 其他」）返回 undefined。 */
-export function spaceLabel(categories: TopicCategory[], spaceKey: string): string | undefined {
-  return buildSpaceOptions(categories).find((space) => space.key === spaceKey)?.name;
-}
+  const sections: WikiSection[] = [
+    {
+      key: SECTION_ALL_KEY,
+      title: "全部",
+      topicCount: nav.topicCount,
+      docCount: countSourceDocs(topics),
+      topicIds: new Set(topics.map((card) => card.id)),
+      indexIds: allIndexIds,
+      children: nav.roots.map((root) => ({
+        kind: "index" as const,
+        id: root.id,
+        title: root.title,
+        count: root.topicCount,
+      })),
+    },
+  ];
 
-/** 空间内的分类（「全部」= 全部分类）。 */
-export function categoriesForSpace(
-  categories: TopicCategory[],
-  spaceKey: string,
-): TopicCategory[] {
-  if (spaceKey === ALL_SPACE_KEY) return categories;
-  if (spaceKey === OTHER_SPACE_KEY) {
-    return categories.filter((category) => !category.key.startsWith("folder:"));
+  for (const root of nav.roots) {
+    const topicIds = new Set<string>();
+    collectTopicIds(root, topicIds);
+    const indexIds = new Set<string>();
+    collectIndexIds(root, indexIds);
+    sections.push({
+      key: root.id,
+      title: root.title,
+      topicCount: root.topicCount,
+      docCount: countSectionDocs(topicIds, byId),
+      topicIds,
+      indexIds,
+      children: root.children.map((child) =>
+        child.kind === "index"
+          ? { kind: "index" as const, id: child.id, title: child.title, count: child.topicCount }
+          : topicTile(child),
+      ),
+      rootIndexId: root.id,
+    });
   }
-  return categories.filter((category) => category.key === spaceKey);
+
+  if (nav.unplacedTopics.length > 0) {
+    const topicIds = new Set(nav.unplacedTopics.map((topic) => topic.id));
+    sections.push({
+      key: SECTION_UNPLACED_KEY,
+      title: "未归入索引",
+      topicCount: nav.unplacedTopics.length,
+      docCount: countSectionDocs(topicIds, byId),
+      topicIds,
+      indexIds: new Set<string>(),
+      children: nav.unplacedTopics.map(topicTile),
+    });
+  }
+
+  return sections;
 }
 
-/** 空间内的主题（依赖分类 key 归属，不重复派生分类）。 */
-export function topicsForSpace(
-  topics: TopicCard[],
+/** 分区 key → 分区；非法 key 回落「全部」（列表首项恒为全部）。 */
+export function findWikiSection(sections: WikiSection[], key: string): WikiSection {
+  return sections.find((section) => section.key === key) ?? sections[0];
+}
+
+/** 分区内已加载的主题（不做分类二次筛选）。 */
+export function topicsInSection(topics: TopicCard[], section: WikiSection): TopicCard[] {
+  return topics.filter((card) => section.topicIds.has(card.id));
+}
+
+/** 当前范围内的分类：只保留命中主题的分类，计数按范围内重算。 */
+export function categoriesInScope(
   categories: TopicCategory[],
-  spaceKey: string,
-): TopicCard[] {
-  const keys = new Set(categoriesForSpace(categories, spaceKey).map((category) => category.key));
-  return topics.filter((card) => keys.has(card.categoryKey));
+  topics: TopicCard[],
+): TopicCategory[] {
+  const idsByKey = new Map<string, string[]>();
+  for (const card of topics) {
+    const list = idsByKey.get(card.categoryKey);
+    if (list) list.push(card.id);
+    else idsByKey.set(card.categoryKey, [card.id]);
+  }
+  return categories
+    .map((category) => {
+      const topicIds = idsByKey.get(category.key) ?? [];
+      return { ...category, topicIds, docCount: topicIds.length };
+    })
+    .filter((category) => category.docCount > 0);
 }
 
 /**
@@ -179,13 +256,13 @@ export function groupCategoryPortals(
     .filter((portal) => portal.category.docCount > 0);
 }
 
-/** 精选主题：重要主题优先，不足时用空间内高引用主题补齐。 */
+/** 精选主题：重要主题优先，不足时用分区内高引用主题补齐。 */
 export function pickFeaturedTopics(
   index: TopicIndex,
-  spaceTopics: TopicCard[],
+  sectionTopics: TopicCard[],
   limit = 3,
 ): TopicCard[] {
-  const byId = new Map(spaceTopics.map((card) => [card.id, card]));
+  const byId = new Map(sectionTopics.map((card) => [card.id, card]));
   const picked: TopicCard[] = [];
   const seen = new Set<string>();
   for (const id of index.importantTopicIds) {
@@ -195,7 +272,7 @@ export function pickFeaturedTopics(
     seen.add(card.id);
     if (picked.length >= limit) return picked;
   }
-  for (const card of pickCommonPages(spaceTopics, spaceTopics.length)) {
+  for (const card of pickCommonPages(sectionTopics, sectionTopics.length)) {
     if (seen.has(card.id)) continue;
     picked.push(card);
     seen.add(card.id);
@@ -229,29 +306,50 @@ export function pickMergeTopics(topics: TopicCard[], limit = 6): TopicCard[] {
 export const WIKI_RAIL_PENDING_ANCHOR = "wiki-rail-pending";
 export const WIKI_RAIL_MAINTENANCE_ANCHOR = "wiki-rail-maintenance";
 
-/** 分类门户页地址：分类 key 原样编码进路径，可分享、可后退。 */
-export function categoryHref(categoryKey: string): string {
-  return `/docs/wiki/c/${encodeURIComponent(categoryKey)}`;
+/**
+ * 分类门户页地址：分类 key 原样编码进路径，可分享、可后退。
+ * `section` 非「全部」时带上 `?idx=`，进分类页仍留在同一分区。
+ */
+export function categoryHref(
+  categoryKey: string,
+  params: { section?: string; status?: string } = {},
+): string {
+  const base = `/docs/wiki/c/${encodeURIComponent(categoryKey)}`;
+  const search = new URLSearchParams();
+  if (params.section && params.section !== SECTION_ALL_KEY) search.set("idx", params.section);
+  if (params.status) search.set("status", params.status);
+  const query = search.toString();
+  return query ? `${base}?${query}` : base;
 }
 
 /** 待整理独立列表地址：只写非默认参数，保证可分享、可后退。 */
-export function unfiledHref(params: { q?: string; page?: number } = {}): string {
+export function unfiledHref(params: { q?: string; page?: number; section?: string } = {}): string {
   const search = new URLSearchParams();
   if (params.q) search.set("q", params.q);
   if (params.page && params.page > 1) search.set("page", String(params.page));
+  if (params.section && params.section !== SECTION_ALL_KEY) search.set("idx", params.section);
   const query = search.toString();
   return query ? `/docs/wiki/unfiled?${query}` : "/docs/wiki/unfiled";
 }
 
+/** 最近更改独立页地址：分区与分类筛选。 */
+export function updatesHref(params: { section?: string; category?: string } = {}): string {
+  const search = new URLSearchParams();
+  if (params.section && params.section !== SECTION_ALL_KEY) search.set("idx", params.section);
+  if (params.category) search.set("cat", params.category);
+  const query = search.toString();
+  return query ? `/docs/wiki/updates?${query}` : "/docs/wiki/updates";
+}
+
 /** 生成 Wiki 站内链接：只写非默认参数，保证可分享、可后退。 */
 export function wikiHref(params: {
-  space?: string;
+  section?: string;
   category?: string;
   view?: "portal" | "all";
   q?: string;
 }): string {
   const search = new URLSearchParams();
-  if (params.space && params.space !== ALL_SPACE_KEY) search.set("space", params.space);
+  if (params.section && params.section !== SECTION_ALL_KEY) search.set("idx", params.section);
   if (params.category) search.set("cat", params.category);
   if (params.view === "all") search.set("view", "all");
   if (params.q) search.set("q", params.q);
@@ -260,34 +358,26 @@ export function wikiHref(params: {
 }
 
 /**
- * URL 参数合法化：非法 space/cat/view 一律回落，不抛错、不 404。
- * 旧链接 `?cat=` 仍然可用，并自动落到该分类所属的空间。
+ * URL 参数合法化：非法 idx/cat/view 一律回落，不抛错、不 404。
+ * 旧 `?space=` 不再参与筛选，只把原值带回 `legacySpace` 供降级留痕（D7）。
  */
 export function parseWikiQuery(
-  raw: { space?: string; cat?: string; q?: string; view?: string },
+  raw: { idx?: string; cat?: string; q?: string; view?: string; space?: string },
+  sections: Array<Pick<WikiSection, "key">>,
   categories: TopicCategory[],
 ): WikiQuery {
-  const spaces = new Set(buildSpaces(categories).map((space) => space.key));
+  const sectionKeys = new Set(sections.map((section) => section.key));
   const categoryKeys = new Set(categories.map((category) => category.key));
 
   const category = raw.cat && categoryKeys.has(raw.cat) ? raw.cat : undefined;
-  const requestedSpace = raw.space ?? "";
-  const space = spaces.has(requestedSpace)
-    ? requestedSpace
-    : category
-      ? spaceKeyForCategory(category)
-      : ALL_SPACE_KEY;
-
+  const requested = raw.idx ?? "";
   const q = (raw.q ?? "").trim();
+  const legacySpace = (raw.space ?? "").trim();
   return {
-    space,
+    section: sectionKeys.has(requested) ? requested : SECTION_ALL_KEY,
     category,
     view: raw.view === "all" ? "all" : "portal",
     ...(q ? { q } : {}),
+    ...(legacySpace ? { legacySpace } : {}),
   };
-}
-
-/** 未分类聚合（供「其他」空间的说明文案使用）。 */
-export function hasUncategorized(categories: TopicCategory[]): boolean {
-  return categories.some((category) => category.key === UNCATEGORIZED_KEY);
 }

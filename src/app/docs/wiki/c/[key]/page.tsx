@@ -3,31 +3,36 @@ import { notFound, redirect } from "next/navigation";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
+import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiCategoryPortal, WikiCategoryRail } from "@/components/wiki/WikiCategoryPortal";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
+import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import { sessionUser } from "@/lib/session";
 import {
+  buildIndexSections,
   buildRecentUpdates,
-  buildSpaceOptions,
-  categoriesForSpace,
-  categoryHref,
+  categoriesInScope,
+  findWikiSection,
+  parseWikiQuery,
   pickCommonPages,
-  spaceKeyForCategory,
-  topicsForSpace,
+  SECTION_ALL_KEY,
+  topicsInSection,
 } from "@/lib/wiki/navigation";
+import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
+import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
+import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
 import { decodeRouteSegment } from "@/lib/wiki/route-param";
 import type { TopicStatus } from "@/lib/wiki/topics";
 
 /**
- * 分类门户 /docs/wiki/c/<categoryKey>（docs/04-知识区与Wiki/Wiki主界面重构方案.md §6.5）。
+ * 分类门户 /docs/wiki/c/<categoryKey>（docs/04-知识区与Wiki/索引即分区方案.md）。
  *
  * 分类 key 直接进路径（`folder:<id>` / `tag:<name>`），可分享、可后退。
- * 空分类、非法状态筛选都给稳定空态，不 404 合法分类。
+ * `?idx=` 把范围收窄到某个分区；空分类、非法状态筛选都给稳定空态，不 404 合法分类。
  */
 export const dynamic = "force-dynamic";
 
@@ -40,7 +45,7 @@ export default async function WikiCategoryPage({
   searchParams,
 }: {
   params: Promise<{ key: string }>;
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; idx?: string; space?: string }>;
 }) {
   const { key: rawKey } = await params;
   // Next 15 会把动态段二次编码后传入（`tag:前端` → `tag%3A%E5%89%8D%E7%AB%AF`），
@@ -51,22 +56,27 @@ export default async function WikiCategoryPage({
     redirect(`/login?next=${encodeURIComponent(`/docs/wiki/c/${encodeURIComponent(key)}`)}`);
   }
 
-  const { status: rawStatus } = await searchParams;
-  const [bundle, badges] = await Promise.all([
+  const search = await searchParams;
+  const [bundle, badges, navigation] = await Promise.all([
     loadTopicIndex(user.id),
     loadKnowledgeBadges(user.id),
+    loadWikiIndexTree(user.id),
   ]);
   const index = bundle.index;
+  const indexNav = buildWikiIndexNav(navigation);
+  const sections = buildIndexSections(indexNav, index.topics);
+  const query = parseWikiQuery(search, sections, index.categories);
+  logWikiQueryFallback("category", query);
+  const section = findWikiSection(sections, query.section);
+
   const category = index.categories.find((item) => item.key === key);
   if (!category) notFound();
 
-  const space = spaceKeyForCategory(category.key);
-  const spaceOptions = buildSpaceOptions(index.categories);
-  const currentSpace = spaceOptions.find((item) => item.key === space)?.name;
-  const spaceCategories = categoriesForSpace(index.categories, space);
-  const spaceTopics = topicsForSpace(index.topics, index.categories, space);
-  const categoryTopics = spaceTopics.filter((card) => card.categoryKey === category.key);
+  const sectionTopics = topicsInSection(index.topics, section);
+  const categories = categoriesInScope(index.categories, sectionTopics);
+  const categoryTopics = sectionTopics.filter((card) => card.categoryKey === category.key);
 
+  const rawStatus = search.status;
   const status =
     rawStatus && VALID_STATUS.has(rawStatus as TopicStatus)
       ? (rawStatus as TopicStatus)
@@ -84,9 +94,9 @@ export default async function WikiCategoryPage({
   const latestUpdatedAt = categoryTopics.length
     ? Math.max(...categoryTopics.map((card) => card.updatedAt))
     : null;
-  const commonPages = pickCommonPages(spaceTopics, 5);
+  const commonPages = pickCommonPages(sectionTopics, 5);
   const recentUpdates = buildRecentUpdates(categoryTopics, 6);
-  const siblings = spaceCategories.filter((item) => item.key !== category.key);
+  const siblings = categories.filter((item) => item.key !== category.key);
   const indexPages = bundle.indexPages;
 
   return (
@@ -94,7 +104,7 @@ export default async function WikiCategoryPage({
       <KnowledgeChrome
         breadcrumb={[
           { label: "知识库", href: "/docs/wiki" },
-          ...(currentSpace ? [{ label: currentSpace }] : []),
+          ...(section.key !== SECTION_ALL_KEY ? [{ label: section.title }] : []),
           { label: category.name },
         ]}
         meta={
@@ -113,16 +123,10 @@ export default async function WikiCategoryPage({
       <KnowledgeShell
         sidebar={
           <KnowledgeSidebar
-            header={
-              <SpaceSwitcher
-                spaces={spaceOptions}
-                activeSpace={space}
-                totalTopics={index.stats.topicCount}
-              />
-            }
-            space={space}
+            header={<SectionSwitcher sections={sections} activeKey={section.key} />}
+            section={section.key}
             view="topics"
-            categories={spaceCategories}
+            categories={categories}
             activeCategory={category.key}
             commonPages={commonPages}
             unfiledCount={index.stats.unfiledCount}
@@ -138,19 +142,23 @@ export default async function WikiCategoryPage({
             sourceCount={sourceCount}
             totalCount={categoryTopics.length}
             latestUpdatedAt={latestUpdatedAt}
+            section={section.key}
           />
         }
       >
-        <WikiCategoryPortal
-          category={category}
-          topics={visibleTopics}
-          totalCount={categoryTopics.length}
-          sourceCount={sourceCount}
-          latestUpdatedAt={latestUpdatedAt}
-          status={status}
-          baseHref={categoryHref(category.key)}
-          statusCounts={statusCounts}
-        />
+        <div className="space-y-4">
+          <WikiSectionTabs sections={sections} activeKey={section.key} />
+          <WikiCategoryPortal
+            category={category}
+            topics={visibleTopics}
+            totalCount={categoryTopics.length}
+            sourceCount={sourceCount}
+            latestUpdatedAt={latestUpdatedAt}
+            status={status}
+            section={section.key}
+            statusCounts={statusCounts}
+          />
+        </div>
       </KnowledgeShell>
     </AppShell>
   );

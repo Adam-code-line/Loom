@@ -148,6 +148,11 @@ export type LoomEvent =
    */
   | "wiki.lint"
   /**
+   * 知识区 URL 降级（docs/04-知识区与Wiki/索引即分区方案.md D7）：旧 `?space=`
+   * 随空间退役被忽略、回落「全部」。出现即说明存量分享链接仍在流转，值得看见。
+   */
+  | "wiki.query"
+  /**
    * Agent 编排（docs/05-对话与Agent/Agent编排方案.md §10，A0）：任务与提案的全生命周期。
    * 只记结构不记正文——goal / 整理内容一概不进事件，靠 taskId 关联库内记录。
    * 签收率 = accepted / (accepted + rejected)，按 kind 分开统计。
@@ -401,6 +406,9 @@ function defaultLevel(
     case "wiki.merge.auto":
       // 并入失败要看得见（每日兜底里单个 owner 出错不能静默）。
       return outcome === "error" ? "warn" : "debug";
+    case "wiki.query":
+      // 静默丢筛选是降级路径：必须能被看见，靠 surface 定位还在流传的旧链接。
+      return "warn";
     case "wiki.clip":
       // 剪藏失败（抓取/提取/私网拒绝）必须看得见；成功与幂等命中是正常路径。
       return outcome === "error" ? "warn" : "debug";

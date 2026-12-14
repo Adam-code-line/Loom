@@ -15,10 +15,10 @@ import type { TopicCard } from "@/lib/wiki/topics";
  */
 export function WikiFeaturedTopics({
   topics,
-  space,
+  section,
 }: {
   topics: TopicCard[];
-  space: string;
+  section: string;
 }) {
   if (topics.length === 0) return null;
   const [lead, ...rest] = topics;
@@ -29,7 +29,7 @@ export function WikiFeaturedTopics({
       <SectionHeading
         title="精选主题"
         hint="置顶与高引用"
-        action={{ href: wikiHref({ space, view: "all" }), label: "全部主题" }}
+        action={{ href: wikiHref({ section, view: "all" }), label: "全部主题" }}
       />
       <div className="mt-2.5 grid gap-2.5 md:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <article className="group relative flex min-h-32 flex-col overflow-hidden rounded-xl border border-foreground/10 bg-card p-4 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-panel-lg focus-within:border-brand/35 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
@@ -105,10 +105,10 @@ export function WikiFeaturedTopics({
 
 export function WikiCategoryPortals({
   portals,
-  space,
+  section,
 }: {
   portals: WikiPortal[];
-  space: string;
+  section: string;
 }) {
   if (portals.length === 0) return null;
 
@@ -120,7 +120,7 @@ export function WikiCategoryPortals({
       </p>
       <div className="mt-2.5 grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
         {portals.map((portal) => {
-          const href = categoryHref(portal.category.key);
+          const href = categoryHref(portal.category.key, { section });
           const accent = categoryAccentVar(portal.category.key);
           return (
             <div

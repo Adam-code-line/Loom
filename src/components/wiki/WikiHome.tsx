@@ -3,7 +3,7 @@ import { ArrowRight, FileText, Sparkles } from "lucide-react";
 
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
+import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { DedupBriefButton } from "@/components/tasks/DedupBriefButton";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TopicWall } from "@/components/wiki/TopicWall";
@@ -11,6 +11,7 @@ import { UnfiledDisclosure } from "@/components/wiki/UnfiledDisclosure";
 import { WikiHero } from "@/components/wiki/WikiHero";
 import { WikiIndexDirectory } from "@/components/wiki/WikiIndexDirectory";
 import { WikiIndexTreeNav } from "@/components/wiki/WikiIndexTreeNav";
+import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import {
   WikiCategoryPortals,
   WikiFeaturedTopics,
@@ -22,31 +23,34 @@ import { formatRelativeTime } from "@/lib/format";
 import type { WikiIndexNav } from "@/lib/wiki/index-nav";
 import {
   buildRecentUpdates,
-  buildSpaceOptions,
-  categoriesForSpace,
+  categoriesInScope,
   countTopicsByStatus,
+  findWikiSection,
   groupCategoryPortals,
   pickCommonPages,
   pickFeaturedTopics,
   pickMergeTopics,
-  topicsForSpace,
+  SECTION_ALL_KEY,
+  topicsInSection,
   type WikiQuery,
+  type WikiSection,
 } from "@/lib/wiki/navigation";
 import type { KnowledgeBadges } from "@/lib/wiki/load";
 import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "@/lib/wiki/limits";
 import type { TopicCard, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
 
 /**
- * Wiki 首页主体（docs/04-知识区与Wiki/Wiki主界面重构方案.md §6）。
+ * Wiki 首页主体（docs/04-知识区与Wiki/索引即分区方案.md §五）。
  *
- * 空间选择器 + 常驻左栏 + 中栏门户（精选主题 / 分类门户 / 最近更新）
- * + 右栏（概况 / 更新流 / 待处理 / 维护）。
- * `?cat=` 旧链接退化为「单分类聚焦」；`?view=all` 展示当前空间全部主题墙。
- * 所有数字来自 RSC 传入的 TopicIndex，组件只做纯派生。
+ * 分区 Tab（宽屏）/ 分区下拉（窄屏）+ 常驻左栏 + 中栏
+ * （精选主题 / 知识目录 / 分类门户 / 最近更新）+ 右栏（概况 / 更新流 / 待处理 / 维护）。
+ * `?idx=` 是分区筛选，`?cat=` 是分区内分类筛选，`?view=all` 展示当前分区全部主题墙。
+ * 所有数字来自 RSC 传入的 TopicIndex 与索引树投影，组件只做纯派生。
  */
 export function WikiHome({
   index,
   indexNav,
+  sections,
   brief,
   duplicateBriefCount,
   query,
@@ -58,6 +62,8 @@ export function WikiHome({
   index: TopicIndex;
   /** 统一索引树投影：左栏知识目录与中栏索引门户的主结构。 */
   indexNav: WikiIndexNav;
+  /** 分区投影（全部 → 根索引子树 → 未归入索引），由页面与面包屑共用。 */
+  sections: WikiSection[];
   brief: WikiBriefView;
   duplicateBriefCount: number;
   query: WikiQuery;
@@ -69,25 +75,24 @@ export function WikiHome({
   truncated?: WikiIndexTruncated;
 }) {
   const { stats } = index;
-  const spaceOptions = buildSpaceOptions(index.categories);
-  const space = query.space;
-  const categories = categoriesForSpace(index.categories, space);
-  const spaceTopics = topicsForSpace(index.topics, index.categories, space);
+  const section = findWikiSection(sections, query.section);
+  const sectionTopics = topicsInSection(index.topics, section);
+  const categories = categoriesInScope(index.categories, sectionTopics);
   const activeCategory = query.category
     ? categories.find((category) => category.key === query.category)
     : undefined;
   const focusTopics = activeCategory
-    ? spaceTopics.filter((card) => card.categoryKey === activeCategory.key)
+    ? sectionTopics.filter((card) => card.categoryKey === activeCategory.key)
     : [];
-  const commonPages = pickCommonPages(spaceTopics, 5);
-  const recentUpdates = buildRecentUpdates(spaceTopics, 8);
-  const staleCount = countTopicsByStatus(spaceTopics, "stale" satisfies TopicStatus);
+  const commonPages = pickCommonPages(sectionTopics, 5);
+  const recentUpdates = buildRecentUpdates(sectionTopics, 8);
+  const staleCount = countTopicsByStatus(sectionTopics, "stale" satisfies TopicStatus);
   const catalogPages = indexPages ?? [];
 
-  const featured = pickFeaturedTopics(index, spaceTopics, 3);
+  const featured = pickFeaturedTopics(index, sectionTopics, 3);
   const portals = groupCategoryPortals(
     activeCategory ? [activeCategory] : categories,
-    activeCategory ? focusTopics : spaceTopics,
+    activeCategory ? focusTopics : sectionTopics,
   );
 
   // 待并入：标签相关但还没进主题页来源的文档，按数量排序（右栏只展示前 3 个）。
@@ -98,6 +103,7 @@ export function WikiHome({
     index.pending.length === 0 &&
     index.draftTopics.length === 0 &&
     stats.unfiledCount === 0;
+  const emptySection = section.key !== SECTION_ALL_KEY && sectionTopics.length === 0;
 
   return (
     <>
@@ -105,14 +111,8 @@ export function WikiHome({
       <KnowledgeShell
         sidebar={
           <KnowledgeSidebar
-            header={
-              <SpaceSwitcher
-                spaces={spaceOptions}
-                activeSpace={space}
-                totalTopics={stats.topicCount}
-              />
-            }
-            space={space}
+            header={<SectionSwitcher sections={sections} activeKey={section.key} />}
+            section={section.key}
             view={activeCategory || query.view === "all" ? "topics" : "home"}
             categories={categories}
             activeCategory={activeCategory?.key}
@@ -136,6 +136,7 @@ export function WikiHome({
         }
       >
         <div className="space-y-5">
+          <WikiSectionTabs sections={sections} activeKey={section.key} />
           {truncated &&
           (truncated.docs || truncated.syntheses || truncated.indexes || truncated.topicLinks) ? (
             <p className="rounded-lg border border-foreground/10 bg-muted/30 px-3 py-2 text-3xs leading-relaxed text-muted-foreground">
@@ -151,7 +152,11 @@ export function WikiHome({
 
           {duplicateBriefCount > 0 ? <DedupBriefButton count={duplicateBriefCount} /> : null}
 
-          {activeCategory ? (
+          {emptySection ? (
+            <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center text-xs text-muted-foreground">
+              「{section.title}」分区还没有主题。把主题页放进这个索引后，精选、分类与更新流会在这里出现。
+            </p>
+          ) : activeCategory ? (
             <TopicWall
               topics={focusTopics}
               title={`${activeCategory.name} · 主题`}
@@ -159,15 +164,19 @@ export function WikiHome({
             />
           ) : query.view === "all" ? (
             <TopicWall
-              topics={spaceTopics}
-              title="全部主题"
-              hint="当前空间按更新时间倒序；分类门户在首页。"
+              topics={sectionTopics}
+              title={section.key === SECTION_ALL_KEY ? "全部主题" : `${section.title} · 全部主题`}
+              hint={
+                section.key === SECTION_ALL_KEY
+                  ? "按更新时间倒序；分类门户在首页。"
+                  : "当前分区按更新时间倒序；分类筛选在左栏。"
+              }
             />
           ) : (
             <>
-              <WikiFeaturedTopics topics={featured} space={space} />
+              <WikiFeaturedTopics topics={featured} section={section.key} />
               <WikiIndexDirectory nav={indexNav} />
-              <WikiCategoryPortals portals={portals} space={space} />
+              <WikiCategoryPortals portals={portals} section={section.key} />
               <WikiRecentUpdates updates={recentUpdates} />
             </>
           )}

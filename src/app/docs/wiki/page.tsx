@@ -15,7 +15,8 @@ import { briefDocWhere } from "@/lib/documents/taxonomy";
 import { isBriefPayload } from "@/lib/agent/brief";
 import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
 import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
-import { parseWikiQuery, spaceLabel } from "@/lib/wiki/navigation";
+import { parseWikiQuery, buildIndexSections, findWikiSection, SECTION_ALL_KEY } from "@/lib/wiki/navigation";
+import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
@@ -39,7 +40,7 @@ const DEDUPE_ACTIVE_STATUSES = IN_FLIGHT_TASK_STATUSES;
 export default async function WikiPage({
   searchParams,
 }: {
-  searchParams: Promise<{ cat?: string; space?: string; view?: string; q?: string }>;
+  searchParams: Promise<{ idx?: string; cat?: string; space?: string; view?: string; q?: string }>;
 }) {
   const user = await sessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki")}`);
@@ -82,6 +83,7 @@ export default async function WikiPage({
     ]);
   const index = bundle.index;
   const indexNav = buildWikiIndexNav(navigation);
+  const sections = buildIndexSections(indexNav, index.topics);
 
   // ── 今日上下文：在飞 → 待签收 → 已定稿 → 空 ──
   const briefProposals = briefProposalRows.flatMap((row) => {
@@ -129,14 +131,15 @@ export default async function WikiPage({
       })),
     ).length;
 
-  const query = parseWikiQuery(params, index.categories);
-  const currentSpace = spaceLabel(index.categories, query.space);
+  const query = parseWikiQuery(params, sections, index.categories);
+  logWikiQueryFallback("home", query);
+  const section = findWikiSection(sections, query.section);
   const currentCategory = query.category
     ? index.categories.find((category) => category.key === query.category)?.name
     : undefined;
   const breadcrumb = [
     { label: "知识库", href: "/docs/wiki" },
-    ...(currentSpace ? [{ label: currentSpace }] : []),
+    ...(section.key !== SECTION_ALL_KEY ? [{ label: section.title }] : []),
     ...(currentCategory ? [{ label: currentCategory }] : []),
   ];
 
@@ -168,6 +171,7 @@ export default async function WikiPage({
       <WikiHome
         index={index}
         indexNav={indexNav}
+        sections={sections}
         brief={brief}
         duplicateBriefCount={duplicateBriefCount}
         query={query}

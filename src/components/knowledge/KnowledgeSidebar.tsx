@@ -34,13 +34,14 @@ export type KnowledgeView =
 /**
  * 知识区统一左栏（知识库 / 全部文档 / 图谱共用）。
  *
- * 分组固定：探索 → 上下文（本空间分类 / 目录树 / 其他）→ 常用页面 → 维护与任务。
+ * 分组固定：探索 → 上下文（分区内分类 / 目录树 / 其他）→ 常用页面 → 维护与任务。
  * 上下文组由调用方注入，保证「去哪」始终在同一个位置。
- * ≥1280px 常驻吸顶；更窄时收进「浏览导航」折叠条。
+ * ≥1280px 常驻吸顶，分区控件由内容区 Tab 条承担；更窄时收进「浏览导航」折叠条，
+ * 分区控件（header）只在这里出现。
  */
 export function KnowledgeSidebar({
   header,
-  space,
+  section,
   view,
   categories,
   activeCategory,
@@ -52,12 +53,12 @@ export function KnowledgeSidebar({
   unfiledCount = 0,
   badges,
 }: {
-  /** 左栏顶部的上下文控件（知识库传空间选择器）。 */
+  /** 窄屏顶部的上下文控件（知识库传分区选择器）。 */
   header?: ReactNode;
-  /** 当前知识空间；全部文档 / 图谱可不传。 */
-  space?: string;
+  /** 当前分区 key；全部文档 / 图谱可不传。 */
+  section?: string;
   view: KnowledgeView;
-  /** 本空间分类；传了就在上下文位置渲染分类列表。 */
+  /** 分区内分类；传了就在上下文位置渲染分类筛选。 */
   categories?: TopicCategory[];
   activeCategory?: string;
   /** 知识目录（Wiki 统一索引树投影）：主目录，分类只做筛选。 */
@@ -78,16 +79,15 @@ export function KnowledgeSidebar({
           aria-label="知识区导航"
           className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-6 pr-1 scrollbar-hidden"
         >
-          {header ? <div>{header}</div> : null}
           <SidebarGroup title="探索" icon={<Compass className="size-3.5" />}>
             <SidebarLink
-              href={wikiHref({ space })}
+              href={wikiHref({ section })}
               icon={<Home className="size-3.5" />}
               label="知识库首页"
               active={view === "home"}
             />
             <SidebarLink
-              href={wikiHref({ space, view: "all" })}
+              href={wikiHref({ section, view: "all" })}
               icon={<FolderTree className="size-3.5" />}
               label="全部主题"
               active={view === "topics"}
@@ -125,13 +125,13 @@ export function KnowledgeSidebar({
           ) : null}
 
           {categories && categories.length > 0 ? (
-            <SidebarGroup title="本空间分类" icon={<FolderTree className="size-3.5" />}>
+            <SidebarGroup title="分类" icon={<FolderTree className="size-3.5" />}>
               {categories.map((category) => {
                 const active = activeCategory === category.key;
                 return (
                   <li key={category.key}>
                     <Link
-                      href={categoryHref(category.key)}
+                      href={categoryHref(category.key, { section })}
                       aria-current={active ? "page" : undefined}
                       className={navItemClass(active)}
                     >
@@ -233,9 +233,9 @@ export function KnowledgeSidebar({
         <div className="space-y-2.5 border-t border-foreground/[0.08] px-3 py-2.5">
           {header ? <div>{header}</div> : null}
           <div className="flex flex-wrap gap-1.5">
-            <MobileLink href={wikiHref({ space })} label="首页" active={view === "home"} />
+            <MobileLink href={wikiHref({ section })} label="首页" active={view === "home"} />
             <MobileLink
-              href={wikiHref({ space, view: "all" })}
+              href={wikiHref({ section, view: "all" })}
               label="全部主题"
               active={view === "topics"}
               icon={<FolderTree className="size-3" />}
@@ -290,14 +290,14 @@ export function KnowledgeSidebar({
           {categories && categories.length > 0 ? (
             <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
               <MobileCategory
-                href={wikiHref({ space })}
+                href={wikiHref({ section })}
                 label="全部"
                 active={!activeCategory}
               />
               {categories.map((category) => (
                 <MobileCategory
                   key={category.key}
-                  href={categoryHref(category.key)}
+                  href={categoryHref(category.key, { section })}
                   label={category.name}
                   count={category.docCount}
                   accent={categoryAccentVar(category.key)}

@@ -1,30 +1,33 @@
 /**
- * Wiki 导航派生回归（docs/04-知识区与Wiki/Wiki主界面重构方案.md §十一）。
+ * Wiki 导航派生回归（docs/04-知识区与Wiki/索引即分区方案.md §十一）。
  *
  *   npx vitest run verify/wiki-navigation.test.ts
  *
- * 这里锁的是首页结构口径：空间分组、空间内分类、常用页面排序、
- * 最近更新去重与限量、分类门户选题、URL 参数合法化。
- * 任何一条变了，Wiki 首页的 Tab 数量、门户链接或右栏时间线就会说不清来源。
+ * 这里锁的是「索引即分区」的结构口径：分区投影（子树主题 / 来源去重 / 未归入索引）、
+ * 分区内分类、常用页面排序、最近更新去重与限量、分类门户选题、URL 参数合法化
+ * 与旧 `?space=` 降级。任何一条变了，分区 Tab 数量、门户链接或右栏时间线就会说不清来源。
  */
 import { describe, expect, it } from "vitest";
 
 import {
-  ALL_SPACE_KEY,
-  OTHER_SPACE_KEY,
+  buildIndexSections,
   buildRecentUpdates,
-  buildSpaces,
-  categoriesForSpace,
+  categoriesInScope,
+  categoryHref,
   countTopicsByStatus,
+  findWikiSection,
   groupCategoryPortals,
   parseWikiQuery,
   pickCommonPages,
   pickFeaturedTopics,
-  spaceKeyForCategory,
-  topicsForSpace,
+  SECTION_ALL_KEY,
+  SECTION_UNPLACED_KEY,
+  topicsInSection,
   unfiledHref,
+  updatesHref,
   wikiHref,
 } from "../src/lib/wiki/navigation";
+import type { WikiIndexNav, WikiNavIndex } from "../src/lib/wiki/index-nav";
 import type { TopicCard, TopicCategory, TopicIndex } from "../src/lib/wiki/topics";
 
 function card(partial: Partial<TopicCard> & { id: string }): TopicCard {
@@ -50,6 +53,15 @@ function category(key: string, name: string, topicIds: string[]): TopicCategory 
   return { key, name, topicIds, docCount: topicIds.length };
 }
 
+function navIndex(
+  id: string,
+  title: string,
+  topicCount: number,
+  children: WikiNavIndex["children"],
+): WikiNavIndex {
+  return { kind: "index", id, title, topicCount, children };
+}
+
 const categories: TopicCategory[] = [
   category("folder:p", "产品", ["a", "b", "c"]),
   category("folder:t", "技术", ["d"]),
@@ -57,12 +69,66 @@ const categories: TopicCategory[] = [
 ];
 
 const topics: TopicCard[] = [
-  card({ id: "a", categoryKey: "folder:p", categoryName: "产品", sourceCount: 5, updatedAt: 100 }),
-  card({ id: "b", categoryKey: "folder:p", categoryName: "产品", pinned: true, updatedAt: 50 }),
-  card({ id: "c", categoryKey: "folder:p", categoryName: "产品", sourceCount: 2, updatedAt: 200 }),
-  card({ id: "d", categoryKey: "folder:t", categoryName: "技术", sourceCount: 9, updatedAt: 10 }),
-  card({ id: "e", categoryKey: "tag:随笔", categoryName: "随笔", sourceCount: 1, updatedAt: 300 }),
+  card({
+    id: "a",
+    categoryKey: "folder:p",
+    categoryName: "产品",
+    sourceDocIds: ["doc1", "doc2"],
+    sourceCount: 2,
+    updatedAt: 100,
+  }),
+  card({
+    id: "b",
+    categoryKey: "folder:p",
+    categoryName: "产品",
+    sourceDocIds: ["doc4"],
+    pinned: true,
+    updatedAt: 50,
+  }),
+  card({
+    id: "c",
+    categoryKey: "folder:p",
+    categoryName: "产品",
+    sourceDocIds: ["doc2"],
+    sourceCount: 2,
+    updatedAt: 200,
+  }),
+  card({
+    id: "d",
+    categoryKey: "folder:t",
+    categoryName: "技术",
+    sourceDocIds: ["doc3"],
+    sourceCount: 9,
+    updatedAt: 10,
+  }),
+  card({
+    id: "e",
+    categoryKey: "tag:随笔",
+    categoryName: "随笔",
+    sourceCount: 1,
+    updatedAt: 300,
+  }),
 ];
+
+const nav: WikiIndexNav = {
+  roots: [
+    navIndex("idx-tech", "技术分区", 3, [
+      navIndex("idx-fe", "前端", 1, [
+        { kind: "topic", id: "a", title: "主题a", sourceCount: 2 },
+      ]),
+      { kind: "topic", id: "c", title: "主题c", sourceCount: 2 },
+      { kind: "topic", id: "d", title: "主题d", sourceCount: 9 },
+    ]),
+    navIndex("idx-community", "社区分区", 1, [
+      { kind: "topic", id: "b", title: "主题b", sourceCount: 1 },
+    ]),
+  ],
+  unplacedTopics: [{ kind: "topic", id: "e", title: "主题e", sourceCount: 1 }],
+  indexCount: 3,
+  topicCount: topics.length,
+};
+
+const sections = buildIndexSections(nav, topics);
 
 const index: TopicIndex = {
   topics,
@@ -83,52 +149,84 @@ const index: TopicIndex = {
   },
 };
 
-describe("空间分组", () => {
-  it("全部 + 有主题的根目录（按数量降序）+ 其他", () => {
-    const spaces = buildSpaces(categories);
-    expect(spaces.map((space) => space.key)).toEqual([
-      ALL_SPACE_KEY,
-      "folder:p",
-      "folder:t",
-      OTHER_SPACE_KEY,
+describe("分区投影", () => {
+  it("全部 → 根索引子树 → 未归入索引（按索引树顺序）", () => {
+    expect(sections.map((section) => section.key)).toEqual([
+      SECTION_ALL_KEY,
+      "idx-tech",
+      "idx-community",
+      SECTION_UNPLACED_KEY,
     ]);
-    expect(spaces[0].topicCount).toBe(5);
-    expect(spaces.find((space) => space.key === OTHER_SPACE_KEY)?.topicCount).toBe(1);
+    expect(sections[0].topicCount).toBe(5);
   });
 
-  it("没有标签派生分类时不出现「其他」", () => {
-    const spaces = buildSpaces([categories[0], categories[1]]);
-    expect(spaces.some((space) => space.key === OTHER_SPACE_KEY)).toBe(false);
+  it("子树主题集合含子索引；单父规则下互不重叠", () => {
+    const tech = findWikiSection(sections, "idx-tech");
+    expect([...tech.topicIds].sort()).toEqual(["a", "c", "d"]);
+    expect([...findWikiSection(sections, "idx-community").topicIds]).toEqual(["b"]);
+    expect([...findWikiSection(sections, SECTION_UNPLACED_KEY).topicIds]).toEqual(["e"]);
+    expect(tech.indexIds.has("idx-fe")).toBe(true);
+    expect(findWikiSection(sections, SECTION_UNPLACED_KEY).indexIds.size).toBe(0);
   });
 
-  it("分类 key → 空间 key", () => {
-    expect(spaceKeyForCategory("folder:p")).toBe("folder:p");
-    expect(spaceKeyForCategory("tag:随笔")).toBe(OTHER_SPACE_KEY);
-    expect(spaceKeyForCategory("uncategorized")).toBe(OTHER_SPACE_KEY);
+  it("文档数按子树主题来源去重，不重复计同一篇", () => {
+    expect(sections[0].docCount).toBe(4); // doc1..doc4（doc2 只算一次）
+    expect(findWikiSection(sections, "idx-tech").docCount).toBe(3);
+    expect(findWikiSection(sections, "idx-community").docCount).toBe(1);
   });
 
-  it("空间内分类与主题", () => {
-    expect(categoriesForSpace(categories, "folder:p").map((item) => item.key)).toEqual(["folder:p"]);
-    expect(categoriesForSpace(categories, ALL_SPACE_KEY)).toHaveLength(3);
-    expect(topicsForSpace(topics, categories, "folder:p").map((item) => item.id)).toEqual([
-      "a",
-      "b",
-      "c",
+  it("瓦片保留直属结构：子索引在前，计数来自索引树", () => {
+    const tech = findWikiSection(sections, "idx-tech");
+    expect(tech.children.map((tile) => [tile.kind, tile.id, tile.count])).toEqual([
+      ["index", "idx-fe", 1],
+      ["topic", "c", 2],
+      ["topic", "d", 9],
     ]);
-    expect(topicsForSpace(topics, categories, OTHER_SPACE_KEY).map((item) => item.id)).toEqual([
-      "e",
+    expect(tech.rootIndexId).toBe("idx-tech");
+  });
+
+  it("没有根索引时只有「全部」，控件可据此隐藏", () => {
+    const empty = buildIndexSections(
+      { roots: [], unplacedTopics: [], indexCount: 0, topicCount: 0 },
+      [],
+    );
+    expect(empty).toHaveLength(1);
+    expect(empty[0].key).toBe(SECTION_ALL_KEY);
+  });
+
+  it("非法分区 key 回落「全部」", () => {
+    expect(findWikiSection(sections, "nope").key).toBe(SECTION_ALL_KEY);
+  });
+});
+
+describe("分区内主题与分类", () => {
+  it("按子树筛选已加载主题", () => {
+    expect(topicsInSection(topics, findWikiSection(sections, "idx-tech")).map((item) => item.id))
+      .toEqual(["a", "c", "d"]);
+    expect(topicsInSection(topics, findWikiSection(sections, SECTION_ALL_KEY))).toHaveLength(5);
+  });
+
+  it("分类计数按当前范围重算，空分类不出现", () => {
+    const scoped = categoriesInScope(
+      categories,
+      topicsInSection(topics, findWikiSection(sections, "idx-tech")),
+    );
+    expect(scoped.map((item) => [item.key, item.docCount])).toEqual([
+      ["folder:p", 2],
+      ["folder:t", 1],
     ]);
   });
 });
 
 describe("常用页面与精选主题", () => {
   it("置顶优先，其次来源数，再按更新时间", () => {
-    expect(pickCommonPages(topics, 3).map((item) => item.id)).toEqual(["b", "d", "a"]);
+    expect(pickCommonPages(topics, 3).map((item) => item.id)).toEqual(["b", "d", "c"]);
   });
 
-  it("精选主题优先用重要主题，不足时用高引用补齐", () => {
-    const featured = pickFeaturedTopics(index, topics, 3);
-    expect(featured.map((item) => item.id)).toEqual(["d", "b", "a"]);
+  it("精选主题优先用重要主题，不足时用分区内高引用补齐", () => {
+    const techTopics = topicsInSection(topics, findWikiSection(sections, "idx-tech"));
+    const featured = pickFeaturedTopics(index, techTopics, 3);
+    expect(featured.map((item) => item.id)).toEqual(["d", "c", "a"]);
   });
 
   it("按状态计数", () => {
@@ -145,53 +243,70 @@ describe("更新流与分类门户", () => {
   it("每个分类一门户，卡内取置顶/高引用主题", () => {
     const portals = groupCategoryPortals(categories, topics, 2);
     expect(portals).toHaveLength(3);
-    expect(portals[0].topics.map((item) => item.id)).toEqual(["b", "a"]);
+    expect(portals[0].topics.map((item) => item.id)).toEqual(["b", "c"]);
   });
 });
 
 describe("URL 参数合法化", () => {
   it("缺省落到「全部」门户", () => {
-    const query = parseWikiQuery({}, categories);
-    expect(query).toEqual({ space: ALL_SPACE_KEY, category: undefined, view: "portal" });
+    const query = parseWikiQuery({}, sections, categories);
+    expect(query).toEqual({ section: SECTION_ALL_KEY, category: undefined, view: "portal" });
   });
 
-  it("旧链接 ?cat= 自动落到所属空间", () => {
-    expect(parseWikiQuery({ cat: "tag:随笔" }, categories)).toMatchObject({
-      space: OTHER_SPACE_KEY,
-      category: "tag:随笔",
-    });
-    expect(parseWikiQuery({ cat: "folder:t" }, categories)).toMatchObject({
-      space: "folder:t",
+  it("?idx= 命中根索引；非法值回落全部", () => {
+    expect(parseWikiQuery({ idx: "idx-tech" }, sections, categories).section).toBe("idx-tech");
+    expect(parseWikiQuery({ idx: "nope" }, sections, categories).section).toBe(SECTION_ALL_KEY);
+  });
+
+  it("旧 ?space= 忽略并带回 legacySpace（D7 降级留痕）", () => {
+    const query = parseWikiQuery({ space: "folder:p", cat: "folder:t" }, sections, categories);
+    expect(query).toMatchObject({
+      section: SECTION_ALL_KEY,
       category: "folder:t",
+      legacySpace: "folder:p",
     });
   });
 
-  it("非法参数回落，不抛错", () => {
-    expect(parseWikiQuery({ space: "nope", cat: "nope", view: "x" }, categories)).toMatchObject({
-      space: ALL_SPACE_KEY,
+  it("非法 cat 回落，不抛错", () => {
+    expect(parseWikiQuery({ cat: "nope", view: "x" }, sections, categories)).toMatchObject({
+      section: SECTION_ALL_KEY,
       category: undefined,
       view: "portal",
     });
   });
 
   it("view=all 合法化", () => {
-    expect(parseWikiQuery({ view: "all" }, categories).view).toBe("all");
+    expect(parseWikiQuery({ view: "all" }, sections, categories).view).toBe("all");
   });
 });
 
 describe("站内链接", () => {
   it("默认参数不写进 URL", () => {
-    expect(wikiHref({ space: ALL_SPACE_KEY })).toBe("/docs/wiki");
-    expect(wikiHref({ space: "folder:p", view: "all" })).toBe(
-      "/docs/wiki?space=folder%3Ap&view=all",
+    expect(wikiHref({})).toBe("/docs/wiki");
+    expect(wikiHref({ section: SECTION_ALL_KEY })).toBe("/docs/wiki");
+    expect(wikiHref({ section: "idx-tech", view: "all" })).toBe(
+      "/docs/wiki?idx=idx-tech&view=all",
     );
   });
 
-  it("待整理用独立页，只写非默认参数", () => {
+  it("分类页链接带分区，状态筛选与分区可共存", () => {
+    expect(categoryHref("tag:随笔", { section: "idx-tech" })).toBe(
+      "/docs/wiki/c/tag%3A%E9%9A%8F%E7%AC%94?idx=idx-tech",
+    );
+    expect(categoryHref("folder:p", { section: "idx-tech", status: "stale" })).toBe(
+      "/docs/wiki/c/folder%3Ap?idx=idx-tech&status=stale",
+    );
+  });
+
+  it("独立页链接只写非默认参数", () => {
+    expect(updatesHref()).toBe("/docs/wiki/updates");
+    expect(updatesHref({ section: "idx-tech", category: "folder:p" })).toBe(
+      "/docs/wiki/updates?idx=idx-tech&cat=folder%3Ap",
+    );
     expect(unfiledHref()).toBe("/docs/wiki/unfiled");
     expect(unfiledHref({ page: 1 })).toBe("/docs/wiki/unfiled");
-    expect(unfiledHref({ q: "前端", page: 2 })).toBe(
-      "/docs/wiki/unfiled?q=%E5%89%8D%E7%AB%AF&page=2",
+    expect(unfiledHref({ q: "前端", page: 2, section: "idx-tech" })).toBe(
+      "/docs/wiki/unfiled?q=%E5%89%8D%E7%AB%AF&page=2&idx=idx-tech",
     );
   });
 });

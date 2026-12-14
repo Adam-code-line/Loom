@@ -6,7 +6,7 @@ import { FileSearch, Search } from "lucide-react";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
+import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
 import { HighlightText } from "@/components/search/HighlightText";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
@@ -14,6 +14,7 @@ import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
+import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import { prisma } from "@/lib/db";
 import { searchDocumentIds } from "@/lib/documents/search";
 import { isIndexDoc, isTopicDoc } from "@/lib/documents/taxonomy";
@@ -21,23 +22,21 @@ import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { buildSearchSnippet } from "@/lib/search/snippet";
 import { sessionUser } from "@/lib/session";
 import {
+  buildIndexSections,
   buildRecentUpdates,
-  buildSpaceOptions,
-  categoriesForSpace,
+  categoriesInScope,
   categoryHref,
+  findWikiSection,
   parseWikiQuery,
   pickCommonPages,
   pickMergeTopics,
-  spaceLabel,
-  topicsForSpace,
+  SECTION_ALL_KEY,
+  topicsInSection,
 } from "@/lib/wiki/navigation";
+import { buildWikiIndexNav, buildIndexPathsByDocId, type WikiIndexPathCrumb } from "@/lib/wiki/index-nav";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
-import {
-  buildIndexPathsByDocId,
-  type WikiIndexPathCrumb,
-} from "@/lib/wiki/index-nav";
-import { documentCategoryKey } from "@/lib/wiki/topics";
+import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
 
 /**
  * Wiki 范围搜索 /docs/wiki/search?q=（docs/04-知识区与Wiki/Wiki主界面重构方案.md §9.3）。
@@ -52,7 +51,7 @@ const RESULT_LIMIT = 50;
 export default async function WikiSearchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; space?: string; cat?: string }>;
+  searchParams: Promise<{ q?: string; idx?: string; space?: string; cat?: string }>;
 }) {
   const params = await searchParams;
   const q = (params.q ?? "").trim();
@@ -65,18 +64,23 @@ export default async function WikiSearchPage({
     loadTopicIndex(user.id, { withInFlight: true }),
     loadKnowledgeBadges(user.id),
     // 结果里的索引路径来自统一树（与首页 / 阅读左栏同源），不在页面拼 Folder 层级。
-    q ? loadWikiIndexTree(user.id) : Promise.resolve(null),
+    loadWikiIndexTree(user.id),
   ]);
-  const indexPaths = navigation ? buildIndexPathsByDocId(navigation) : null;
+  const indexPaths = buildIndexPathsByDocId(navigation);
   const index = bundle.index;
-  const query = parseWikiQuery(params, index.categories);
-  const spaceOptions = buildSpaceOptions(index.categories);
-  const currentSpace = spaceLabel(index.categories, query.space);
-  const spaceCategories = categoriesForSpace(index.categories, query.space);
-  const spaceTopics = topicsForSpace(index.topics, index.categories, query.space);
-  const spaceKeys = new Set(spaceCategories.map((category) => category.key));
-  const commonPages = pickCommonPages(spaceTopics, 5);
-  const recentUpdates = buildRecentUpdates(spaceTopics, 8);
+  const indexNav = buildWikiIndexNav(navigation);
+  const sections = buildIndexSections(indexNav, index.topics);
+  const query = parseWikiQuery(params, sections, index.categories);
+  logWikiQueryFallback("search", query);
+  const section = findWikiSection(sections, query.section);
+  const sectionTopics = topicsInSection(index.topics, section);
+  const scopedCategories = categoriesInScope(index.categories, sectionTopics);
+  const sectionDocIds = new Set<string>();
+  for (const card of sectionTopics) for (const id of card.sourceDocIds) sectionDocIds.add(id);
+  for (const id of section.indexIds) sectionDocIds.add(id);
+  const inSection = (id: string) => section.key === SECTION_ALL_KEY || sectionDocIds.has(id);
+  const commonPages = pickCommonPages(sectionTopics, 5);
+  const recentUpdates = buildRecentUpdates(sectionTopics, 8);
   const indexPages = bundle.indexPages;
 
   const found = q
@@ -108,7 +112,7 @@ export default async function WikiSearchPage({
     ? found.ids.flatMap((id) => {
         const card = topicById.get(id);
         if (!card) return [];
-        if (query.space !== "all" && !spaceKeys.has(card.categoryKey)) return [];
+        if (section.key !== SECTION_ALL_KEY && !section.topicIds.has(card.id)) return [];
         return [card];
       })
     : [];
@@ -116,12 +120,7 @@ export default async function WikiSearchPage({
     ? found.ids.flatMap((id) => {
         const row = rowById.get(id);
         if (!row || isTopicDoc(row)) return [];
-        if (
-          query.space !== "all" &&
-          !spaceKeys.has(documentCategoryKey(row, bundle.folders))
-        ) {
-          return [];
-        }
+        if (!inSection(row.id)) return [];
         const chunkText = found.chunks?.[id]?.[0]?.text ?? "";
         return [
           {
@@ -139,7 +138,7 @@ export default async function WikiSearchPage({
     : [];
   const lowered = q.toLowerCase();
   const categoryResults = q
-    ? spaceCategories.filter((category) => category.name.toLowerCase().includes(lowered))
+    ? scopedCategories.filter((category) => category.name.toLowerCase().includes(lowered))
     : [];
   const totalResults = topicResults.length + docResults.length + categoryResults.length;
 
@@ -148,7 +147,7 @@ export default async function WikiSearchPage({
       <KnowledgeChrome
         breadcrumb={[
           { label: "知识库", href: "/docs/wiki" },
-          ...(currentSpace ? [{ label: currentSpace }] : []),
+          ...(section.key !== SECTION_ALL_KEY ? [{ label: section.title }] : []),
           { label: "搜索" },
         ]}
         meta={
@@ -175,16 +174,10 @@ export default async function WikiSearchPage({
       <KnowledgeShell
         sidebar={
           <KnowledgeSidebar
-            header={
-              <SpaceSwitcher
-                spaces={spaceOptions}
-                activeSpace={query.space}
-                totalTopics={index.stats.topicCount}
-              />
-            }
-            space={query.space}
+            header={<SectionSwitcher sections={sections} activeKey={section.key} />}
+            section={section.key}
             view="search"
-            categories={spaceCategories}
+            categories={scopedCategories}
             commonPages={commonPages}
             unfiledCount={index.stats.unfiledCount}
             badges={badges}
@@ -197,13 +190,14 @@ export default async function WikiSearchPage({
             pending={index.pending}
             mergeTopics={pickMergeTopics(index.topics)}
             draftCount={index.stats.draftCount}
-            staleCount={spaceTopics.filter((card) => card.status === "stale").length}
+            staleCount={sectionTopics.filter((card) => card.status === "stale").length}
             indexPages={indexPages}
             inFlightCompileTags={bundle.inFlightCompileTags ?? []}
           />
         }
       >
         <div className="space-y-5">
+          <WikiSectionTabs sections={sections} activeKey={section.key} />
           {!q ? (
             <section className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center">
               <FileSearch className="mx-auto size-5 text-muted-foreground" />
@@ -228,7 +222,7 @@ export default async function WikiSearchPage({
                   {categoryResults.map((category) => (
                     <li key={category.key}>
                       <Link
-                        href={categoryHref(category.key)}
+                        href={categoryHref(category.key, { section: section.key })}
                         className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 transition hover:bg-secondary/50"
                       >
                         <CategoryMark
@@ -251,7 +245,7 @@ export default async function WikiSearchPage({
               {topicResults.length > 0 ? (
                 <ResultSection title="主题页" count={topicResults.length}>
                   {topicResults.map((card) => {
-                    const indexPath = indexPaths?.get(card.id) ?? [];
+                    const indexPath = indexPaths.get(card.id) ?? [];
                     return (
                     <li key={card.id}>
                       <Link
@@ -289,7 +283,7 @@ export default async function WikiSearchPage({
               {docResults.length > 0 ? (
                 <ResultSection title="文档" count={docResults.length}>
                   {docResults.map((row) => {
-                    const indexPath = indexPaths?.get(row.id) ?? [];
+                    const indexPath = indexPaths.get(row.id) ?? [];
                     return (
                     <li key={row.id}>
                       <Link

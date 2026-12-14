@@ -5,28 +5,33 @@ import { ArrowLeft, ArrowRight, Inbox, Search } from "lucide-react";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
+import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
+import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import { prisma } from "@/lib/db";
 import { folderPath } from "@/lib/documents/folders";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
 import {
+  buildIndexSections,
   buildRecentUpdates,
-  buildSpaceOptions,
-  categoriesForSpace,
+  categoriesInScope,
+  findWikiSection,
   parseWikiQuery,
   pickCommonPages,
   pickMergeTopics,
-  spaceLabel,
-  topicsForSpace,
+  SECTION_ALL_KEY,
+  topicsInSection,
   unfiledHref,
 } from "@/lib/wiki/navigation";
+import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
+import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { WIKI_INDEX_LIMITS } from "@/lib/wiki/limits";
+import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
 
 /**
  * 待整理 /docs/wiki/unfiled（docs/04-知识区与Wiki/知识库左栏与搜索优化方案.md §四 P1）。
@@ -42,13 +47,13 @@ const PAGE_SIZE = 50;
 export default async function WikiUnfiledPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; space?: string; cat?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; idx?: string; space?: string; cat?: string }>;
 }) {
   const params = await searchParams;
   const user = await sessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki/unfiled")}`);
 
-  const [bundle, folderRows, badges] = await Promise.all([
+  const [bundle, folderRows, badges, navigation] = await Promise.all([
     loadTopicIndex(user.id, { withInFlight: true }),
     prisma.folder.findMany({
       where: { ownerId: user.id },
@@ -56,15 +61,18 @@ export default async function WikiUnfiledPage({
       select: { id: true, name: true, parentId: true, order: true },
     }),
     loadKnowledgeBadges(user.id),
+    loadWikiIndexTree(user.id),
   ]);
   const index = bundle.index;
-  const query = parseWikiQuery(params, index.categories);
-  const spaceOptions = buildSpaceOptions(index.categories);
-  const currentSpace = spaceLabel(index.categories, query.space);
-  const categories = categoriesForSpace(index.categories, query.space);
-  const spaceTopics = topicsForSpace(index.topics, index.categories, query.space);
-  const commonPages = pickCommonPages(spaceTopics, 5);
-  const recentUpdates = buildRecentUpdates(spaceTopics, 8);
+  const indexNav = buildWikiIndexNav(navigation);
+  const sections = buildIndexSections(indexNav, index.topics);
+  const query = parseWikiQuery(params, sections, index.categories);
+  logWikiQueryFallback("unfiled", query);
+  const section = findWikiSection(sections, query.section);
+  const sectionTopics = topicsInSection(index.topics, section);
+  const categories = categoriesInScope(index.categories, sectionTopics);
+  const commonPages = pickCommonPages(sectionTopics, 5);
+  const recentUpdates = buildRecentUpdates(sectionTopics, 8);
   const indexPages = bundle.indexPages;
 
   const q = (params.q ?? "").trim();
@@ -94,7 +102,7 @@ export default async function WikiUnfiledPage({
       <KnowledgeChrome
         breadcrumb={[
           { label: "知识库", href: "/docs/wiki" },
-          ...(currentSpace ? [{ label: currentSpace }] : []),
+          ...(section.key !== SECTION_ALL_KEY ? [{ label: section.title }] : []),
           { label: "待整理" },
         ]}
         meta={
@@ -105,6 +113,9 @@ export default async function WikiUnfiledPage({
         actions={
           <>
             <form action="/docs/wiki/unfiled" className="relative">
+              {section.key !== SECTION_ALL_KEY ? (
+                <input type="hidden" name="idx" value={section.key} />
+              ) : null}
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <input
                 name="q"
@@ -121,14 +132,8 @@ export default async function WikiUnfiledPage({
       <KnowledgeShell
         sidebar={
           <KnowledgeSidebar
-            header={
-              <SpaceSwitcher
-                spaces={spaceOptions}
-                activeSpace={query.space}
-                totalTopics={index.stats.topicCount}
-              />
-            }
-            space={query.space}
+            header={<SectionSwitcher sections={sections} activeKey={section.key} />}
+            section={section.key}
             view="unfiled"
             categories={categories}
             commonPages={commonPages}
@@ -143,13 +148,14 @@ export default async function WikiUnfiledPage({
             pending={index.pending}
             mergeTopics={pickMergeTopics(index.topics)}
             draftCount={index.stats.draftCount}
-            staleCount={spaceTopics.filter((card) => card.status === "stale").length}
+            staleCount={sectionTopics.filter((card) => card.status === "stale").length}
             indexPages={indexPages}
             inFlightCompileTags={bundle.inFlightCompileTags ?? []}
           />
         }
       >
         <div className="space-y-4">
+          <WikiSectionTabs sections={sections} activeKey={section.key} />
           <section className="rounded-xl border border-foreground/10 bg-card/40 px-4 py-3">
             <p className="flex items-center gap-2 text-xs font-medium text-foreground">
               <Inbox className="size-3.5 text-muted-foreground" aria-hidden />
@@ -158,6 +164,9 @@ export default async function WikiUnfiledPage({
             <p className="mt-1 text-3xs leading-relaxed text-muted-foreground">
               未归档 = 还没有被任何主题页覆盖的正文文档。它们不会出现在主题墙与分类门户里，
               可以在这里盘点，再决定归档、打标签或生成主题。
+              {section.key !== SECTION_ALL_KEY
+                ? "未归档文档不属于任何分区，这里始终是全库口径。"
+                : null}
             </p>
             {/* 索引按上限截断时，这里的数量和分页都只是样本内口径，必须说清楚。 */}
             {bundle.truncated.docs ? (
@@ -237,7 +246,7 @@ export default async function WikiUnfiledPage({
             <nav className="flex items-center justify-between gap-2 pt-1 text-2xs text-muted-foreground">
               {page > 1 ? (
                 <Link
-                  href={unfiledHref({ q, page: page - 1 })}
+                  href={unfiledHref({ q, page: page - 1, section: section.key })}
                   className="inline-flex items-center gap-1 transition hover:text-foreground"
                 >
                   <ArrowLeft className="size-3" aria-hidden /> 上一页
@@ -252,7 +261,7 @@ export default async function WikiUnfiledPage({
               </span>
               {page < totalPages ? (
                 <Link
-                  href={unfiledHref({ q, page: page + 1 })}
+                  href={unfiledHref({ q, page: page + 1, section: section.key })}
                   className="inline-flex items-center gap-1 transition hover:text-foreground"
                 >
                   下一页 <ArrowRight className="size-3" aria-hidden />

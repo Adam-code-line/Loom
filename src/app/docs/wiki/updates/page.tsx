@@ -5,34 +5,39 @@ import { Clock } from "lucide-react";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
-import { SpaceSwitcher } from "@/components/knowledge/SpaceSwitcher";
+import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
+import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import { formatRelativeTime } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
 import {
-  ALL_SPACE_KEY,
+  buildIndexSections,
   buildRecentUpdates,
-  buildSpaceOptions,
-  categoriesForSpace,
+  categoriesInScope,
+  findWikiSection,
   parseWikiQuery,
   pickCommonPages,
   pickMergeTopics,
-  spaceLabel,
-  topicsForSpace,
+  SECTION_ALL_KEY,
+  topicsInSection,
+  updatesHref,
 } from "@/lib/wiki/navigation";
+import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
+import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { WIKI_INDEX_LIMITS } from "@/lib/wiki/limits";
+import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
 import { cn } from "@/lib/utils";
 
 /**
- * 全部更新 /docs/wiki/updates（docs/04-知识区与Wiki/Wiki主界面重构方案.md §十 P2）。
+ * 全部更新 /docs/wiki/updates（docs/04-知识区与Wiki/索引即分区方案.md）。
  *
- * 首页「最近更新」只给 8 条；这里按空间/分类展开到 100 条，
+ * 首页「最近更新」只给 8 条；这里按分区/分类展开到 100 条，
  * 是时间维度的索引页。数据仍来自同一份 TopicIndex，不额外建表。
  */
 export const dynamic = "force-dynamic";
@@ -42,31 +47,34 @@ const UPDATE_LIMIT = 100;
 export default async function WikiUpdatesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ space?: string; cat?: string }>;
+  searchParams: Promise<{ idx?: string; space?: string; cat?: string }>;
 }) {
   const params = await searchParams;
   const user = await sessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki/updates")}`);
 
-  const [bundle, badges] = await Promise.all([
+  const [bundle, badges, navigation] = await Promise.all([
     loadTopicIndex(user.id, { withInFlight: true }),
     loadKnowledgeBadges(user.id),
+    loadWikiIndexTree(user.id),
   ]);
   const index = bundle.index;
-  const query = parseWikiQuery(params, index.categories);
-  const spaceOptions = buildSpaceOptions(index.categories);
-  const currentSpace = spaceLabel(index.categories, query.space);
-  const categories = categoriesForSpace(index.categories, query.space);
-  const spaceTopics = topicsForSpace(index.topics, index.categories, query.space);
+  const indexNav = buildWikiIndexNav(navigation);
+  const sections = buildIndexSections(indexNav, index.topics);
+  const query = parseWikiQuery(params, sections, index.categories);
+  logWikiQueryFallback("updates", query);
+  const section = findWikiSection(sections, query.section);
+  const sectionTopics = topicsInSection(index.topics, section);
+  const categories = categoriesInScope(index.categories, sectionTopics);
   const activeCategory = query.category
     ? categories.find((category) => category.key === query.category)
     : undefined;
   const scopedTopics = activeCategory
-    ? spaceTopics.filter((card) => card.categoryKey === activeCategory.key)
-    : spaceTopics;
+    ? sectionTopics.filter((card) => card.categoryKey === activeCategory.key)
+    : sectionTopics;
   const updates = buildRecentUpdates(scopedTopics, UPDATE_LIMIT);
-  const commonPages = pickCommonPages(spaceTopics, 5);
-  const recentForRail = buildRecentUpdates(spaceTopics, 8);
+  const commonPages = pickCommonPages(sectionTopics, 5);
+  const recentForRail = buildRecentUpdates(sectionTopics, 8);
   const indexPages = bundle.indexPages;
 
   return (
@@ -74,7 +82,7 @@ export default async function WikiUpdatesPage({
       <KnowledgeChrome
         breadcrumb={[
           { label: "知识库", href: "/docs/wiki" },
-          ...(currentSpace ? [{ label: currentSpace }] : []),
+          ...(section.key !== SECTION_ALL_KEY ? [{ label: section.title }] : []),
           { label: "最近更改" },
         ]}
         meta={
@@ -93,14 +101,8 @@ export default async function WikiUpdatesPage({
       <KnowledgeShell
         sidebar={
           <KnowledgeSidebar
-            header={
-              <SpaceSwitcher
-                spaces={spaceOptions}
-                activeSpace={query.space}
-                totalTopics={index.stats.topicCount}
-              />
-            }
-            space={query.space}
+            header={<SectionSwitcher sections={sections} activeKey={section.key} />}
+            section={section.key}
             view="updates"
             categories={categories}
             activeCategory={activeCategory?.key}
@@ -116,24 +118,25 @@ export default async function WikiUpdatesPage({
             pending={index.pending}
             mergeTopics={pickMergeTopics(index.topics)}
             draftCount={index.stats.draftCount}
-            staleCount={spaceTopics.filter((card) => card.status === "stale").length}
+            staleCount={sectionTopics.filter((card) => card.status === "stale").length}
             indexPages={indexPages}
             inFlightCompileTags={bundle.inFlightCompileTags ?? []}
           />
         }
       >
         <div className="space-y-4">
+          <WikiSectionTabs sections={sections} activeKey={section.key} />
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 print:hidden">
             <ScopeChip
-              href={updatesHref(query.space)}
+              href={updatesHref({ section: section.key })}
               label="全部"
-              count={spaceTopics.length}
+              count={sectionTopics.length}
               active={!activeCategory}
             />
             {categories.map((category) => (
               <ScopeChip
                 key={category.key}
-                href={updatesHref(query.space, category.key)}
+                href={updatesHref({ section: section.key, category: category.key })}
                 label={category.name}
                 count={category.docCount}
                 active={activeCategory?.key === category.key}
@@ -187,14 +190,6 @@ export default async function WikiUpdatesPage({
       </KnowledgeShell>
     </AppShell>
   );
-}
-
-function updatesHref(space: string, categoryKey?: string): string {
-  const search = new URLSearchParams();
-  if (space !== ALL_SPACE_KEY) search.set("space", space);
-  if (categoryKey) search.set("cat", categoryKey);
-  const query = search.toString();
-  return query ? `/docs/wiki/updates?${query}` : "/docs/wiki/updates";
 }
 
 function ScopeChip({

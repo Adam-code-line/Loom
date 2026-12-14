@@ -26,7 +26,7 @@ export function WikiCategoryPortal({
   sourceCount,
   latestUpdatedAt,
   status,
-  baseHref,
+  section,
   statusCounts,
 }: {
   category: TopicCategory;
@@ -35,7 +35,8 @@ export function WikiCategoryPortal({
   sourceCount: number;
   latestUpdatedAt: number | null;
   status?: TopicStatus;
-  baseHref: string;
+  /** 当前分区 key：筛选链接带着它走，不丢分区上下文。 */
+  section?: string;
   statusCounts: Array<{ key: TopicStatus; count: number }>;
 }) {
   const filters: Array<{ key?: TopicStatus; label: string; count: number }> = [
@@ -81,7 +82,7 @@ export function WikiCategoryPortal({
         <div className="mt-3 flex flex-wrap gap-1.5 print:hidden">
           {filters.map((filter) => {
             const active = status === filter.key;
-            const href = filter.key ? `${baseHref}?status=${filter.key}` : baseHref;
+            const href = categoryHref(category.key, { section, status: filter.key });
             return (
               <Link
                 key={filter.key ?? "all"}
@@ -112,7 +113,7 @@ export function WikiCategoryPortal({
         <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-6 text-center text-xs text-muted-foreground">
           这个筛选下还没有主题页。
           {status ? (
-            <Link href={baseHref} className="ml-1 text-brand hover:underline">
+            <Link href={categoryHref(category.key, { section })} className="ml-1 text-brand hover:underline">
               查看全部
             </Link>
           ) : null}
@@ -130,6 +131,7 @@ export function WikiCategoryRail({
   sourceCount,
   totalCount,
   latestUpdatedAt,
+  section,
 }: {
   category: TopicCategory;
   siblings: TopicCategory[];
@@ -138,6 +140,8 @@ export function WikiCategoryRail({
   sourceCount: number;
   totalCount: number;
   latestUpdatedAt: number | null;
+  /** 当前分区 key：兄弟分类链接不丢分区上下文。 */
+  section?: string;
 }) {
   return (
     <KnowledgeRail>
@@ -180,12 +184,12 @@ export function WikiCategoryRail({
         ) : null}
 
         {siblings.length > 0 ? (
-          <KnowledgeRailSection title="同空间分类" icon={<FolderTree className="size-3.5 text-muted-foreground" />}>
+          <KnowledgeRailSection title="其它分类" icon={<FolderTree className="size-3.5 text-muted-foreground" />}>
             <ul className="space-y-0.5">
               {siblings.map((item) => (
                 <li key={item.key}>
                   <Link
-                    href={categoryHref(item.key)}
+                    href={categoryHref(item.key, { section })}
                     className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground"
                   >
                     <span

@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useShellRightInset } from "@/components/layout/shell-inset-context";
 import { cn } from "@/lib/utils";
 import { DocSidebarContent } from "./DocSidebarContent";
 
@@ -40,6 +41,30 @@ export function ChatDocSidebar({
     close();
   }, [pathname, close]);
 
+  /**
+   * 把展开宽度回报给壳层：右上角的全局通知铃铛按同样的像素左移
+   * （见 shell-inset-context），随右栏收展与模型切换器一起被"推"进
+   * 对话主列，而不是叠在右栏头上。
+   *
+   * 量的是**内层定宽容器**（w-80 / xl:w-96）：宽度过渡在外层，内层
+   * 始终是目标宽度，所以铃铛的 `right` 过渡与右栏的 `width` 过渡
+   * 同缓动同节奏，任意时刻两者间距保持一致。窄屏 aside 是 display:none，
+   * offsetWidth 为 0（抽屉被 Dialog 遮罩盖住，铃铛无需让位）。
+   */
+  const setRightInset = useShellRightInset();
+  const innerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const report = () => {
+      setRightInset(open ? (innerRef.current?.offsetWidth ?? 0) : 0);
+    };
+    report();
+    window.addEventListener("resize", report);
+    return () => window.removeEventListener("resize", report);
+  }, [open, setRightInset]);
+
+  // 离开对话页时归零，别的页面铃铛回到视口右缘。
+  useEffect(() => () => setRightInset(0), [setRightInset]);
+
   return (
     <>
       <aside
@@ -57,7 +82,7 @@ export function ChatDocSidebar({
         )}
       >
         {/* 内层宽度与外层对齐（lg:w-80 / xl:w-96），收起过渡时防文字重排。 */}
-        <div className="flex w-80 min-h-0 flex-1 flex-col xl:w-96">
+        <div ref={innerRef} className="flex w-80 min-h-0 flex-1 flex-col xl:w-96">
           <DocSidebarContent onCollapse={onCollapse} />
         </div>
       </aside>

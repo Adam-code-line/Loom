@@ -9,6 +9,7 @@ import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { PageTransition } from "./PageTransition";
 import { Rail } from "./Rail";
 import { RailContext } from "./rail-context";
+import { ShellRightInsetContext } from "./shell-inset-context";
 
 /**
  * 织机壳（P4）：全站应用页的统一外框——左侧一列常驻机架（Rail），
@@ -24,6 +25,12 @@ import { RailContext } from "./rail-context";
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  /**
+   * 右缘让位宽度：对话页文档右栏展开时由 ChatDocSidebar 回报（见
+   * shell-inset-context），通知铃铛与右栏同步左移，浮在对话主列上
+   * 而不是叠在右栏头上；其它页面无人回报，保持 0。
+   */
+  const [rightInset, setRightInset] = useState(0);
   const pathname = usePathname();
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -78,25 +85,32 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <RailContext.Provider value={{ open, setOpen }}>
-      <div className="flex h-dvh overflow-hidden bg-transparent">
-        <aside className="hidden w-14 shrink-0 flex-col border-r border-foreground/[0.08] bg-card/50 lg:flex print:hidden">
-          <Rail onOpenCommand={() => setCmdOpen(true)} />
-        </aside>
-        <div
-          ref={scrollRef}
-          className="relative flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-clip"
-        >
-          <PageTransition>{children}</PageTransition>
-          {/* 全局通知中心：fixed 挂在视口右上角，覆盖所有应用页；
-              放在 PageTransition 外，避免切换动画的 transform 破坏固定定位；
-              right-6 避开内容列右缘的纵向滚动条。 */}
-          <div className="pointer-events-none fixed right-6 top-2.5 z-40 print:hidden">
-            <div className="pointer-events-auto">
-              <NotificationBell />
+      <ShellRightInsetContext.Provider value={setRightInset}>
+        <div className="flex h-dvh overflow-hidden bg-transparent">
+          <aside className="hidden w-14 shrink-0 flex-col border-r border-foreground/[0.08] bg-card/50 lg:flex print:hidden">
+            <Rail onOpenCommand={() => setCmdOpen(true)} />
+          </aside>
+          <div
+            ref={scrollRef}
+            className="relative flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-clip"
+          >
+            <PageTransition>{children}</PageTransition>
+            {/* 全局通知中心：fixed 挂在视口右上角，覆盖所有应用页；
+                放在 PageTransition 外，避免切换动画的 transform 破坏固定定位。
+                基础 right=24 避开内容列右缘的纵向滚动条；rightInset 由对话页
+                文档右栏回报，铃铛与右栏收展（300ms ease-out）同步左移，始终
+                浮在对话主列顶栏让出的 pr-16 区域里。 */}
+            <div
+              className="pointer-events-none fixed top-2.5 z-40 transition-[right] duration-300 ease-out motion-reduce:transition-none print:hidden"
+              style={{ right: 24 + rightInset }}
+            >
+              <div className="pointer-events-auto">
+                <NotificationBell />
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </ShellRightInsetContext.Provider>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent

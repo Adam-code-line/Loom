@@ -55,6 +55,28 @@ export const COMPILED_DOC_KINDS = [INDEX_DOC_KIND, TOPIC_DOC_KIND] as const;
  */
 export const DERIVED_DOC_KINDS = [INDEX_DOC_KIND, TOPIC_DOC_KIND, "brief"] as const;
 
+/**
+ * 人工可设的 docKind（PATCH / 语义面板下拉）：语义五类；清空 `""` = 未分类。
+ *
+ * 索引页 / 主题页 / 简报是流程产物（索引生成器、编译任务、简报任务），
+ * 人工入口不提供（主流程审查 M3）——手造索引/主题会绕过「主题必须有来源」
+ * 「索引只有一个入口」的生成约束。
+ */
+export const MANUAL_DOC_KINDS = AUTO_DOC_KINDS;
+
+/**
+ * Agent 提案可写的 docKind（主流程审查 M3）：全部类型去掉 `index`。
+ *
+ * `index` 只归索引生成器（ensureIndexPage）；`brief`（daily_brief）与
+ * `synthesis`（wiki_compile）是 Agent 主线产出，必须保留。
+ * 比 `MANUAL_DOC_KINDS` 宽是有意的：Agent 能产出的类型多于人工面板能选的。
+ */
+export const AGENT_WRITABLE_DOC_KINDS = [
+  ...AUTO_DOC_KINDS,
+  TOPIC_DOC_KIND,
+  "brief",
+] as const;
+
 /** 简报的约定标签：历史简报的 docKind 可能被改写，但标签仍在。 */
 export const BRIEF_TAG = "简报";
 

@@ -201,7 +201,6 @@ export default async function DocPage({
       docId={doc.id}
       updatedAt={doc.updatedAt}
       tags={doc.tags}
-      canEdit={canEdit}
       viewer={vis}
       kindLabel={kindLabel}
       source={sourceMeta}
@@ -220,13 +219,14 @@ export default async function DocPage({
       <div className="xl:pr-72">
         <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />
 
-        {/* AI 语义面板（P0）：摘要 / 类型。标签由 AI 自动采用，不在这里确认。 */}
+        {/* AI 语义面板（P0）：摘要 / 类型。标签由 AI 自动采用，不在这里确认。
+            owner-only：摘要/类型是整理字段，重生成接口本身也只认 owner。 */}
         {doc.semantics && !doc.inbox ? (
           <DocSemanticsPanel
             id={doc.id}
             semantics={doc.semantics}
             inbox={doc.inbox}
-            canEdit={canEdit}
+            isOwner={isOwner}
           />
         ) : null}
 

@@ -1,17 +1,23 @@
 import { prisma } from "@/lib/db";
 import { notifyActivity } from "@/lib/documents/activity";
 import { jsonError, readJson, route } from "@/lib/api";
-import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import {
+  canPatchField,
+  docVisibleWhere,
+  loadVisibility,
+  type PatchField,
+} from "@/lib/documents/access";
 import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, toDoc } from "@/lib/db-mappers";
 import { buildSearchText } from "@/lib/search/tokenize";
-import { DOC_KINDS, isTopicDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { isTopicDoc, MANUAL_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { SEMANTICS_DEBOUNCE_MS, scheduleSemantics } from "@/lib/context/semantics";
 import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
 import { autoPlaceUnplacedTopics } from "@/lib/wiki/index-navigation";
 import { notifyMembership } from "@/lib/agent/compile-signal";
+import { logEvent } from "@/lib/observability";
 import { parseTags, reconcileManualTagEdit, sameTagSet } from "@/lib/documents/tags";
 
 /**
@@ -19,6 +25,8 @@ import { parseTags, reconcileManualTagEdit, sameTagSet } from "@/lib/documents/t
  *
  *   GET    取单份（含正文；阅读页首屏由 RSC 直查，这里给客户端刷新/跳转用）
  *   PATCH  改标题 / 正文 / 置顶 / 标签 / 正式化（inbox → false）
+ *          字段按角色分流（PATCH_FIELD_SCOPE）：edit 档接收者只能改标题 / 正文，
+ *          整理字段 owner-only（主流程审查 M2）。
  *   DELETE 删除
  *
  * PATCH 收的是**整份 content**（不是块级 diff）：content 是事实来源，
@@ -34,6 +42,18 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+/** 字段名 → 422 文案（Record 穷尽，与 PATCH_FIELD_SCOPE 同域）。 */
+const FIELD_LABELS: Record<PatchField, string> = {
+  title: "标题",
+  content: "正文",
+  pinned: "置顶",
+  inbox: "草稿状态",
+  folderId: "文件夹",
+  tags: "标签",
+  summary: "摘要",
+  docKind: "文档类型",
+};
 
 export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const user = await requireUser(req);
@@ -92,9 +112,12 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     data.summaryManual = true;
   }
   if (typeof body?.docKind === "string") {
-    // ""（未分类）合法；其余必须是枚举值，防客户端塞任意字符串。
-    const kind = body.docKind as (typeof DOC_KINDS)[number] | "";
-    if (kind !== "" && !DOC_KINDS.includes(kind)) return jsonError("未知的文档类型");
+    // ""（未分类）合法；人工只能选语义五类（主流程审查 M3）——
+    // 索引页 / 主题页 / 简报是生成物，手工设置会绕过生成约束。
+    const kind = body.docKind;
+    if (kind !== "" && !(MANUAL_DOC_KINDS as readonly string[]).includes(kind)) {
+      return jsonError("该类型只能由流程生成，不能手工设置");
+    }
     data.docKind = kind;
     data.docKindManual = true;
   }
@@ -125,6 +148,31 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     where: { id, ...docVisibleWhere(vis, "edit") },
   });
   if (!current) return jsonError(`文档不存在：${id}`, 404);
+
+  /**
+   * 字段闸（主流程审查 M2）：读到行只证明「能编辑这份文档」，不证明
+   * 「能改每个字段」。edit 档接收者只能碰 title / content；
+   * 整理字段（置顶 / 草稿状态 / 文件夹 / 标签 / 摘要 / 类型）owner-only。
+   * 整条 422 而不是静默丢弃——静默会让客户端以为保存成功。
+   */
+  const viewerRole = current.ownerId === user.id ? "owner" : "edit";
+  const touchedFields: PatchField[] = [];
+  if (typeof body?.title === "string") touchedFields.push("title");
+  if (typeof body?.content === "string") touchedFields.push("content");
+  if (typeof body?.pinned === "boolean") touchedFields.push("pinned");
+  if (typeof body?.inbox === "boolean") touchedFields.push("inbox");
+  if (requestedTags) touchedFields.push("tags");
+  if (body && "folderId" in body) touchedFields.push("folderId");
+  if (typeof body?.summary === "string") touchedFields.push("summary");
+  if (typeof body?.docKind === "string") touchedFields.push("docKind");
+  const deniedFields = touchedFields.filter((field) => !canPatchField(viewerRole, field));
+  if (deniedFields.length > 0) {
+    logEvent("doc.patch.field_denied", { docId: id, role: viewerRole, fields: deniedFields });
+    return jsonError(
+      `这类修改只有文档所有者能做：${deniedFields.map((field) => FIELD_LABELS[field]).join("、")}`,
+      422,
+    );
+  }
 
   if (current && typeof body?.baseUpdatedAt === "number") {
     if (current.updatedAt.getTime() !== body.baseUpdatedAt) {

@@ -3,7 +3,7 @@ import { scheduleSemantics } from "@/lib/context/semantics";
 import { prisma } from "@/lib/db";
 import { deriveDocumentBlocks, docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
-import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { AGENT_WRITABLE_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { notifyActivity } from "@/lib/documents/activity";
 import { createDoc } from "@/lib/documents/types";
 import { parseTags, reconcileManualTagEdit } from "@/lib/documents/tags";
@@ -127,6 +127,19 @@ export async function acceptProposal(
       throw new ReviewError(422, `正文过长（上限 ${MAX_NEW_DOC_CONTENT} 字）`);
     }
     const edited = title !== p.title || content !== p.content;
+    // docKind 落库前再校验一次（主流程审查 M3）：历史 payload 可能来自旧 schema
+    // （z.string()），非法值降级为「不写类型」并留痕，不整条拒绝。
+    const proposedKind = p.docKind;
+    const docKind =
+      proposedKind && (AGENT_WRITABLE_DOC_KINDS as readonly string[]).includes(proposedKind)
+        ? proposedKind
+        : "";
+    if (proposedKind && docKind === "") {
+      logEvent("agent.proposal.docKind_dropped", {
+        kind: proposal.kind,
+        docKind: proposedKind.slice(0, 20),
+      });
+    }
     const doc = createDoc({
       title,
       content,
@@ -142,7 +155,7 @@ export async function acceptProposal(
       });
       if (claimed.count === 0) throw new ReviewError(409, "提案已被处理过");
       const row = await tx.document.create({
-        data: { ...docWriteData(doc), ownerId, docKind: p.docKind ?? "" },
+        data: { ...docWriteData(doc), ownerId, docKind },
         select: { id: true },
       });
       // 版本「AI 提案转正」（拍板 ②）：与定稿快照同口径，写进版本抽屉。
@@ -166,7 +179,7 @@ export async function acceptProposal(
     await syncDocumentLinks(created.id, ownerId, doc.content);
     // 主题页落库后：先把已存在的同标签文档确定性补进来源（覆盖「先有文档后建主题」），
     // 再重建索引页——顺序反了索引里的来源数会少算这一批。
-    if ((p.docKind ?? "") === TOPIC_DOC_KIND) {
+    if (docKind === TOPIC_DOC_KIND) {
       await autoMergeOwner(ownerId).catch(() => 0);
       // 自动归位：只进**已有**同名 / originKey 索引，无匹配留未归入（不建索引）。
       // 先归位再重建快照，目录顺序才和树一致。
@@ -178,7 +191,7 @@ export async function acceptProposal(
       await ensureIndexPage(ownerId);
     }
     // L0 归属（B5）：只判定 + 记日志，不写来源；主题页本身不参与。
-    if ((p.docKind ?? "") !== TOPIC_DOC_KIND) notifyMembership(ownerId, created.id, "proposal");
+    if (docKind !== TOPIC_DOC_KIND) notifyMembership(ownerId, created.id, "proposal");
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed({ status: "accepted", docId: created.id });
   }

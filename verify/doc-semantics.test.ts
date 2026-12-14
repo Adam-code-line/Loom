@@ -17,7 +17,7 @@ import {
   resolveSemanticsModel,
   statusForOutcome,
 } from "../src/lib/context/semantics";
-import { AUTO_DOC_KINDS, DOC_KINDS } from "../src/lib/documents/taxonomy";
+import { AUTO_DOC_KINDS, DOC_KINDS, MANUAL_DOC_KINDS } from "../src/lib/documents/taxonomy";
 import { buildSearchText } from "../src/lib/search/tokenize";
 import { docWriteData, toDoc } from "../src/lib/db-mappers";
 import { createDoc, type Doc } from "../src/lib/documents/types";
@@ -59,9 +59,12 @@ check(
 );
 
 check(
-  "docKind 枚举：index / synthesis 是合法取值（人工与整理流程可设）",
-  DOC_KINDS.includes("index") && DOC_KINDS.includes("synthesis"),
-  "智库实施方案 任务 0.1：Wiki 载体的两类",
+  "docKind 枚举：index / synthesis 仍是合法存量值，但不在人工可选项内",
+  DOC_KINDS.includes("index") &&
+    DOC_KINDS.includes("synthesis") &&
+    !(MANUAL_DOC_KINDS as readonly string[]).includes("index") &&
+    !(MANUAL_DOC_KINDS as readonly string[]).includes("synthesis"),
+  "主流程审查 M3：生成物只能由生成器写入，人工面板不提供",
 );
 
 check(

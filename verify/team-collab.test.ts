@@ -117,9 +117,22 @@ check(
   readFileSync("src/lib/documents/access.ts", "utf8").includes("effectiveDocRole"),
 );
 check(
-  "文档页用 effectiveDocRole 计算 canEdit 并下发（标题/语义/标签/编辑器/菜单）",
+  "文档页角色收敛：标题/正文用 canEdit（edit 档），语义/标签用 isOwner（整理字段）",
   docDetailSrc.includes("effectiveDocRole") &&
-    (docDetailSrc.match(/readOnly=\{!canEdit\}|canEdit=\{canEdit\}/g) ?? []).length >= 4,
+    (docDetailSrc.match(/readOnly=\{!canEdit\}/g) ?? []).length >= 2 &&
+    docDetailSrc.match(/isOwner=\{isOwner\}/g) !== null,
+);
+check(
+  "PATCH 字段授权表：路由消费 canPatchField，非法字段 422 + 事件（主流程审查 M2）",
+  readFileSync("src/lib/documents/access.ts", "utf8").includes("PATCH_FIELD_SCOPE") &&
+    readFileSync("src/app/api/documents/[id]/route.ts", "utf8").includes("canPatchField") &&
+    readFileSync("src/app/api/documents/[id]/route.ts", "utf8").includes("doc.patch.field_denied"),
+);
+check(
+  "docKind 写入口径：PATCH 用 MANUAL_DOC_KINDS、提案用 AGENT_WRITABLE_DOC_KINDS、签收再校验（M3）",
+  readFileSync("src/app/api/documents/[id]/route.ts", "utf8").includes("MANUAL_DOC_KINDS") &&
+    readFileSync("src/lib/agent/proposals.ts", "utf8").includes("AGENT_WRITABLE_DOC_KINDS") &&
+    readFileSync("src/lib/agent/review.ts", "utf8").includes("docKind_dropped"),
 );
 check(
   "DocMoreMenu 置顶/移出草稿/删除门在 isOwner（导出仍 view 可用）",

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { AGENT_WRITABLE_DOC_KINDS } from "@/lib/documents/taxonomy";
 import { findRelatedDocHits } from "@/lib/documents/related";
 import { searchDocumentIds } from "@/lib/documents/search";
 import type { AnyToolSpec, ToolSpec } from "@/lib/extensions/types";
@@ -326,7 +327,7 @@ function proposeNewDocTool(task: TaskRef): ToolSpec<{
   title: string;
   content: string;
   tags: string[];
-  docKind?: string;
+  docKind?: (typeof AGENT_WRITABLE_DOC_KINDS)[number];
   sourceDocIds: string[];
   rationale: string;
 }> {
@@ -344,8 +345,7 @@ function proposeNewDocTool(task: TaskRef): ToolSpec<{
         .default([])
         .describe("建议标签（小写短词）"),
       docKind: z
-        .string()
-        .max(20)
+        .enum(AGENT_WRITABLE_DOC_KINDS)
         .optional()
         .describe(
           "类型（可选）：note / plan / analysis / reference / session / brief（简报）/ synthesis（主题页）",
@@ -394,7 +394,7 @@ function proposeMergeTool(task: TaskRef): ToolSpec<{
   title: string;
   content: string;
   tags: string[];
-  docKind?: string;
+  docKind?: (typeof AGENT_WRITABLE_DOC_KINDS)[number];
   sourceDocIds: string[];
   rationale: string;
 }> {
@@ -412,7 +412,7 @@ function proposeMergeTool(task: TaskRef): ToolSpec<{
         .max(10)
         .default([])
         .describe("建议标签（小写短词）"),
-      docKind: z.string().max(20).optional().describe("类型（可选）"),
+      docKind: z.enum(AGENT_WRITABLE_DOC_KINDS).optional().describe("类型（可选）"),
       sourceDocIds: z
         .array(z.string().max(64))
         .min(2)

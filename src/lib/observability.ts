@@ -78,6 +78,12 @@ export type LoomEvent =
   | "game.session"
   | "game.travel"
   /**
+   * 文档写权限（主流程审查 M2，docs/03-文档系统与协作/团队协作方案.md §5.4）：
+   * 接收者（edit 档）只共编标题/正文，碰了仅所有者能动的字段（置顶/草稿/文件夹/
+   * 标签/摘要/类型）→ 422 并留痕。出现即说明有 UI 没按 PATCH_FIELD_SCOPE 收口。
+   */
+  | "doc.patch.field_denied"
+  /**
    * 协作活动流写失败（团队协作方案 §5.2）：活动是旁路，写失败不阻塞
    * 主写入点但必须留痕——排查"通知没到"从这里进。
    */
@@ -175,6 +181,12 @@ export type LoomEvent =
   | "agent.proposal.stale"
   /** 提案留存清理（B0）：超期 pending 转 stale / 历史删除的条数，低频巡检。 */
   | "agent.proposal.cleaned"
+  /**
+   * 签收时的类型白名单再校验（主流程审查 M3）：提案里的 docKind 不在
+   * AGENT_WRITABLE_DOC_KINDS（如 index 或过期值）→ 落库前丢弃并留痕。
+   * 出现即说明提案产生端与 taxonomy 白名单脱节了。
+   */
+  | "agent.proposal.docKind_dropped"
   /** 人工取消（只能撤 queued；running 靠租约回收，方案 §5.2）。 */
   | "agent.task.canceled"
   /** 命中在飞去重（B5）：重复点击没有新建任务，直接复用已有行。 */
@@ -432,6 +444,12 @@ function defaultLevel(
       return "warn";
     case "agent.proposal.stale":
       // 并发冲突频率：说明任务窗口太长或范围太大，值得看见。
+      return "warn";
+    case "agent.proposal.docKind_dropped":
+      // 提案端与白名单脱节是缺陷信号，丢弃本身是静默降级：必须看得见。
+      return "warn";
+    case "doc.patch.field_denied":
+      // 权限拒绝发生在正常路径之外（UI 没按字段授权收口）：必须看得见。
       return "warn";
     case "agent.task.queued":
     case "agent.task.started":

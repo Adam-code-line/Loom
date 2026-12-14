@@ -54,6 +54,44 @@ export interface Visibility {
  */
 export type EffectiveRole = "owner" | ShareRole;
 
+/**
+ * PATCH 可写的字段（主流程审查 M2）。
+ * `Record<PatchField, …>` 穷尽：新增 PATCH 字段不登记就编译报错（§7.2-16）。
+ */
+export type PatchField =
+  | "title"
+  | "content"
+  | "pinned"
+  | "inbox"
+  | "folderId"
+  | "tags"
+  | "summary"
+  | "docKind";
+
+/**
+ * PATCH 字段授权表（主流程审查 M2，2026-12-14 拍板）：
+ *
+ *   - `edit` 档接收者只能共同编辑**标题与正文**（协作语义）；
+ *   - 置顶 / 草稿状态 / 文件夹 / 标签 / 摘要 / 类型是**个人整理视图**，
+ *     只有 owner 能写（团队协作方案 §3.2：接收者不落库、不动别人的整理视图）。
+ */
+export const PATCH_FIELD_SCOPE: Record<PatchField, "owner" | "edit"> = {
+  title: "edit",
+  content: "edit",
+  pinned: "owner",
+  inbox: "owner",
+  folderId: "owner",
+  tags: "owner",
+  summary: "owner",
+  docKind: "owner",
+};
+
+/** 该角色能不能写这个字段：scope=edit 时 owner/edit 都行，scope=owner 时仅 owner。 */
+export function canPatchField(role: EffectiveRole, field: PatchField): boolean {
+  const need = PATCH_FIELD_SCOPE[field];
+  return need === "edit" ? role === "owner" || role === "edit" : role === "owner";
+}
+
 export async function effectiveDocRole(
   v: Visibility,
   documentId: string,

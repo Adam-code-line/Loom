@@ -17,12 +17,15 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  AGENT_WRITABLE_DOC_KINDS,
   BRIEF_TAG,
   BRIEF_TITLE_PREFIX,
   COMPILED_DOC_KINDS,
   DERIVED_DOC_KINDS,
   DOC_KINDS,
   AUTO_DOC_KINDS,
+  INDEX_DOC_KIND,
+  MANUAL_DOC_KINDS,
   briefDocWhere,
   formalDocWhere,
   isBriefDoc,
@@ -191,6 +194,30 @@ describe("枚举关系", () => {
     expect(isTopicDoc({ docKind: "synthesis" })).toBe(true);
     expect(isTopicDoc({ docKind: "note" })).toBe(false);
     expect(isTopicDoc({ docKind: null })).toBe(false);
+  });
+});
+
+describe("写入白名单（主流程审查 M3）", () => {
+  it("人工可选 = 语义五类：不含 index / synthesis / brief", () => {
+    expect([...MANUAL_DOC_KINDS]).toEqual([...AUTO_DOC_KINDS]);
+    for (const kind of [...COMPILED_DOC_KINDS, "brief"] as const) {
+      expect(MANUAL_DOC_KINDS as readonly string[]).not.toContain(kind);
+    }
+  });
+
+  it("Agent 可写 = 全部 docKind 去掉 index，且保住 brief / synthesis 产出", () => {
+    expect([...AGENT_WRITABLE_DOC_KINDS].sort()).toEqual(
+      DOC_KINDS.filter((kind) => kind !== INDEX_DOC_KIND).sort(),
+    );
+    expect(AGENT_WRITABLE_DOC_KINDS).toContain("brief");
+    expect(AGENT_WRITABLE_DOC_KINDS).toContain(TOPIC_DOC_KIND);
+    expect(AGENT_WRITABLE_DOC_KINDS as readonly string[]).not.toContain(INDEX_DOC_KIND);
+  });
+
+  it("人工白名单是 Agent 白名单的子集（人工能设的 Agent 都能提案）", () => {
+    for (const kind of MANUAL_DOC_KINDS) {
+      expect(AGENT_WRITABLE_DOC_KINDS as readonly string[]).toContain(kind);
+    }
   });
 });
 

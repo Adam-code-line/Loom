@@ -344,6 +344,9 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 17. **`take` 不是业务全集**：列表上限只能返回 `truncated/hasMore` 并在 UI 诚实标注；
     不得用固定 `take` 的结果参与计数、查重、覆盖判定或活跃任务判断。
 18. **遇到第二份重复逻辑，先抽取再继续**（= B5）；发现旧架构不合理时，先在本批次提出并修正，再叠加新功能。
+19. **接收者只共编标题/正文**：`PATCH` 字段按 `PATCH_FIELD_SCOPE`（`documents/access.ts`）分流——
+    `edit` 档只放 `title/content`；`pinned/inbox/folderId/tags/summary/docKind` 仅 owner（422 + 事件）。
+    `docKind` 双白名单（`MANUAL_DOC_KINDS` / `AGENT_WRITABLE_DOC_KINDS`），`index` 只归索引生成器。
 
 ---
 

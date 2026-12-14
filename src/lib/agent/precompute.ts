@@ -6,7 +6,11 @@ import { buildWikiStructureView, structureNodeMap } from "@/lib/wiki/index-struc
 import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { documentTopicTags } from "@/lib/wiki/topics";
-import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import {
+  AGENT_WRITABLE_DOC_KINDS,
+  formalDocWhere,
+  TOPIC_DOC_KIND,
+} from "@/lib/documents/taxonomy";
 
 import { clusterByTags, type ClusterDoc } from "./clusters";
 import { scopeFilters } from "./scope";
@@ -41,7 +45,7 @@ export interface DeterministicReport {
   title: string;
   content: string;
   tags: string[];
-  docKind: string;
+  docKind: (typeof AGENT_WRITABLE_DOC_KINDS)[number];
   sourceDocIds: string[];
   rationale: string;
 }

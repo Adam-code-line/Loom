@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { isDerivedDocKind, MANUAL_DOC_KINDS } from "@/lib/documents/taxonomy";
 import type { DocSemantics } from "@/lib/documents/types";
 
 /**
@@ -41,29 +42,33 @@ const KIND_LABELS: Record<string, string> = {
   session: "会话整理",
   index: "索引页",
   synthesis: "主题页",
+  brief: "简报",
 };
 
-const KIND_OPTIONS = ["", "note", "plan", "analysis", "reference", "session", "index", "synthesis"] as const;
+/** 人工可选 = 语义五类 + 未分类；生成物类型不进下拉（主流程审查 M3）。 */
+const KIND_OPTIONS = ["", ...MANUAL_DOC_KINDS] as const;
 
 export function DocSemanticsPanel({
   id,
   semantics,
   inbox,
-  canEdit = true,
+  isOwner = true,
 }: {
   id: string;
   semantics: DocSemantics;
   inbox: boolean;
   /**
-   * 可编辑（团队协作 P0 收敛）：改类型 / 摘要 / 重生成全是 PATCH 写动作
-   * （edit 档才放行）。view/comment 接收者面板退化为纯展示。
+   * 仅 owner（主流程审查 M2/M3）：改类型 / 摘要 / 重生成都是 owner 字段
+   * 与 owner-only 接口。edit 档接收者面板退化为纯展示。
    */
-  canEdit?: boolean;
+  isOwner?: boolean;
 }) {
   const router = useRouter();
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState(semantics.summary);
   const [regenerating, setRegenerating] = useState(false);
+  // 索引页 / 主题页 / 简报的类型由生成器写定，面板只展示不提供切换。
+  const kindSelectable = isOwner && !isDerivedDocKind(semantics.docKind);
 
   /**
    * 失败提示的可见窗口：进 failed 状态时显示，10s 后自动收起（或点 × 手动关）。
@@ -156,7 +161,7 @@ export function DocSemanticsPanel({
         <div className="flex items-center gap-2 text-2xs text-muted-foreground">
           <Sparkles className="size-3 text-brand" />
           <span>AI 语义</span>
-          {canEdit ? (
+          {kindSelectable ? (
             // "" = 未分类，Radix Select 不允许空串 value，映射成 __none。
             <Select
               value={semantics.docKind || "__none"}
@@ -177,7 +182,9 @@ export function DocSemanticsPanel({
               </SelectContent>
             </Select>
           ) : (
-            <span>{KIND_LABELS[semantics.docKind] ?? (semantics.docKind || "未分类")}</span>
+            <span title={isOwner ? "该类型由流程生成，不可手工修改" : undefined}>
+              {KIND_LABELS[semantics.docKind] ?? (semantics.docKind || "未分类")}
+            </span>
           )}
           {semantics.summaryManual || semantics.docKindManual ? (
             <span className="rounded border border-foreground/12 bg-muted/60 px-1.5 py-0.5 text-3xs">
@@ -207,7 +214,7 @@ export function DocSemanticsPanel({
             </span>
           ) : null}
         </div>
-        {canEdit ? (
+        {isOwner ? (
           <button
             type="button"
             onClick={() => void regenerate()}
@@ -264,7 +271,7 @@ export function DocSemanticsPanel({
               </button>
             </div>
           </div>
-        ) : canEdit ? (
+        ) : isOwner ? (
           <button
             type="button"
             onClick={() => {

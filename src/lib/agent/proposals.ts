@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { notifyActivity } from "@/lib/documents/activity";
 import { appendSection } from "@/lib/documents/compose";
+import { AGENT_WRITABLE_DOC_KINDS } from "@/lib/documents/taxonomy";
 import { DOC_TAGS_MAX, normalizeTag } from "@/lib/documents/tags";
 import { logEvent } from "@/lib/observability";
 import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
@@ -34,7 +35,8 @@ export const newDocPayloadSchema = z.object({
   title: z.string().trim().min(1).max(60),
   content: z.string().min(1).max(MAX_NEW_DOC_CONTENT),
   tags: z.array(tagSchema).max(10).default([]),
-  docKind: z.string().max(20).optional(),
+  /** 白名单（主流程审查 M3）：除 index 外的 docKind；brief / synthesis 是主线产出。 */
+  docKind: z.enum(AGENT_WRITABLE_DOC_KINDS).optional(),
   /** 引用的源文档（写进 Document.sourceDocIds，P2 体检用）。 */
   sourceDocIds: z.array(z.string().max(64)).max(20).default([]),
 });
@@ -51,7 +53,8 @@ export const mergePayloadSchema = z.object({
   title: z.string().trim().min(1).max(60),
   content: z.string().min(1).max(MAX_NEW_DOC_CONTENT),
   tags: z.array(tagSchema).max(10).default([]),
-  docKind: z.string().max(20).optional(),
+  /** 同 new_doc 的白名单（主流程审查 M3）。 */
+  docKind: z.enum(AGENT_WRITABLE_DOC_KINDS).optional(),
   sourceDocIds: z.array(z.string().max(64)).min(2).max(20),
 });
 export type MergePayload = z.infer<typeof mergePayloadSchema>;

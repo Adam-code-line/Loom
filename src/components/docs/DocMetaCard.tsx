@@ -24,7 +24,6 @@ export function DocMetaCard({
   docId,
   updatedAt,
   tags,
-  canEdit,
   viewer,
   kindLabel,
   source,
@@ -37,7 +36,6 @@ export function DocMetaCard({
   docId: string;
   updatedAt: number;
   tags: string[];
-  canEdit: boolean;
   viewer: Visibility;
   kindLabel: string;
   /** 来源对话或外部原文；没有来源时传 null。 */
@@ -160,7 +158,8 @@ export function DocMetaCard({
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-foreground/[0.08] pt-2.5">
         <span className="text-3xs text-muted-foreground">标签</span>
-        <TagEditor id={docId} tags={tags} readOnly={!canEdit} />
+        {/* 标签是个人整理字段（PATCH_FIELD_SCOPE=owner）：接收者只读。 */}
+        <TagEditor id={docId} tags={tags} readOnly={!isOwner} />
       </div>
 
       {showTopics ? <DocTopics docId={docId} viewer={viewer} /> : null}

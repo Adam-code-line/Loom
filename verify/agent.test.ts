@@ -595,6 +595,36 @@ check(
 );
 
 check(
+  "new_doc / merge 负载：docKind 白名单（M3）——index 拒绝，brief / synthesis 放行",
+  (() => {
+    const base = { title: "t", content: "正文" };
+    const index = parseProposalPayload("new_doc", JSON.stringify({ ...base, docKind: "index" }));
+    const bogus = parseProposalPayload("new_doc", JSON.stringify({ ...base, docKind: "report" }));
+    const brief = parseProposalPayload("new_doc", JSON.stringify({ ...base, docKind: "brief" }));
+    const synthesis = parseProposalPayload(
+      "new_doc",
+      JSON.stringify({ ...base, docKind: "synthesis" }),
+    );
+    const mergeIndex = parseProposalPayload(
+      "merge",
+      JSON.stringify({ ...base, docKind: "index", sourceDocIds: ["doc_a1b2", "doc_c3d4"] }),
+    );
+    return (
+      index === null &&
+      bogus === null &&
+      mergeIndex === null &&
+      brief !== null &&
+      "docKind" in brief &&
+      brief.docKind === "brief" &&
+      synthesis !== null &&
+      "docKind" in synthesis &&
+      synthesis.docKind === "synthesis"
+    );
+  })(),
+  "index 只归索引生成器；brief/synthesis 是 Agent 主线产出（daily_brief / wiki_compile）",
+);
+
+check(
   "edit_doc 负载（A2）：newContent 必填可带 title，缺正文 / 超长 / 坏 JSON 一律 null",
   (() => {
     const ok = parseProposalPayload(

@@ -7,7 +7,8 @@ import { HeaderUserArea } from "@/components/auth/HeaderUserArea";
 import { KnowledgeWeave } from "@/components/landing/KnowledgeWeave";
 import { LoomHero } from "@/components/landing/LoomHero";
 import { arrowIcon as ArrowRight, landing } from "@/content/landing";
-import { registryStats } from "@/lib/extensions";
+import { ensureExtensions } from "@/lib/extensions/loader";
+import { registryStats } from "@/lib/extensions/registry";
 
 /**
  * 首页（P5：交互织机 + 知识织锦）。
@@ -27,6 +28,9 @@ import { registryStats } from "@/lib/extensions";
  */
 export default function HomePage() {
   // 从中央注册表实时读取扩展数量（块 / 模型 / 主题 / 工具 / 包）。
+  // 这个模块实例不经过 instrumentation，必须自己确保注册表就绪，
+  // 否则首屏稳定显示 0 个块（与 /api/extensions 同一套做法）。
+  ensureExtensions();
   const stats = registryStats();
 
   return (

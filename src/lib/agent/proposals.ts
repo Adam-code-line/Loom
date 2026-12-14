@@ -362,3 +362,19 @@ export async function createAgentProposal(
   });
   return row;
 }
+
+/**
+ * 收敛某任务留下的全部 pending 提案（主流程审查 M9）：重跑任务前调用。
+ *
+ * `createAgentProposal` 的 supersede 只覆盖「同 targetDocId + 同 kind」，
+ * `new_doc` / `merge` 没有目标文档——重跑后旧提案仍是 pending，用户会在
+ * 任务台签两遍。状态沿用 `proposal-status.ts` 的唯一来源 `superseded`
+ * （「已被取代」，不计入失效率分子）。返回被取代的条数。
+ */
+export async function supersedePendingOfTask(taskId: string): Promise<number> {
+  const done = await prisma.agentProposal.updateMany({
+    where: { taskId, status: "pending" },
+    data: { status: "superseded", reviewedAt: new Date() },
+  });
+  return done.count;
+}

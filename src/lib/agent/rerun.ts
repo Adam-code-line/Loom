@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 
 import { createAgentTask } from "./queue";
+import { supersedePendingOfTask } from "./proposals";
 import { ReviewError } from "./review";
 import { parseBudget, parseTaskScope, type TaskKind, type TaskSource } from "./types";
 
@@ -12,6 +13,8 @@ import { parseBudget, parseTaskScope, type TaskKind, type TaskSource } from "./t
  *
  * 不修改旧提案：stale 是合法的历史（它确实过期了），新任务产出新提案，
  * 旧的留给清理策略。这样审计链清楚：过期 → 重跑 → 新提案签收。
+ * 但旧任务残留的 **pending** 提案要先收敛为 superseded（主流程审查 M9）——
+ * 新任务会产出基于最新上下文的新提案，旧的不该再出现在待签收区。
  */
 export async function rerunTaskFromProposal(
   proposalId: string,
@@ -30,6 +33,7 @@ export async function rerunTaskFromProposal(
 
   const task = proposal.task;
   const kind = task.kind as TaskKind;
+  await supersedePendingOfTask(task.id);
   const created = await createAgentTask({
     ownerId,
     kind,
@@ -54,6 +58,7 @@ const RERUNNABLE_STATUSES = new Set<string>(RERUNNABLE_TASK_STATUSES);
  *
  * 场景：任务失败或超时过期，用户想"按原样再来一次"。复用同 kind / 目标 /
  * 作用域 / 预算 / 模型建一条新任务；旧任务保持原终态，审计链不断。
+ * 与 `rerunTaskFromProposal` 同一口径：建新任务前先收敛旧 pending 提案（M9）。
  */
 export async function rerunTask(
   taskId: string,
@@ -68,6 +73,7 @@ export async function rerunTask(
   }
 
   const kind = task.kind as TaskKind;
+  await supersedePendingOfTask(task.id);
   const created = await createAgentTask({
     ownerId,
     kind,

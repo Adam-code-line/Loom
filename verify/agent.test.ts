@@ -23,6 +23,7 @@ import {
   PROPOSAL_KINDS,
   PROPOSAL_KIND_LABELS,
   TOOLS_BY_KIND,
+  decideLeaseReclaim,
   isLeaseExpired,
   isRetriableFailure,
   isTaskKind,
@@ -563,7 +564,41 @@ check(
     isLeaseExpired(new Date(now - lease + 1_000), budget, now) === false &&
       isLeaseExpired(new Date(now - lease - 1_000), budget, now) === true,
   );
+  check(
+    "decideLeaseReclaim：未过期不动，过期一次内重排，达上限终态失败（M5）",
+    decideLeaseReclaim({ leaseExpired: false, attempts: 1 }) === "skip" &&
+      decideLeaseReclaim({ leaseExpired: true, attempts: 1 }) === "requeue" &&
+      decideLeaseReclaim({ leaseExpired: true, attempts: MAX_ATTEMPTS }) === "fail" &&
+      decideLeaseReclaim({ leaseExpired: true, attempts: MAX_ATTEMPTS + 3 }) === "fail",
+  );
+  check(
+    "decideLeaseReclaim：maxAttempts 可注入（与 MAX_ATTEMPTS 同口径，默认 2）",
+    decideLeaseReclaim({ leaseExpired: true, attempts: 1, maxAttempts: 1 }) === "fail" &&
+      decideLeaseReclaim({ leaseExpired: true, attempts: 2, maxAttempts: 5 }) === "requeue",
+  );
 }
+
+check(
+  "租约回收接线：queue 走 decideLeaseReclaim，重跑先收敛旧 pending（M5/M9 静态守卫）",
+  (() => {
+    const queue = readFileSync("src/lib/agent/queue.ts", "utf8");
+    const rerun = readFileSync("src/lib/agent/rerun.ts", "utf8");
+    const orderedPerFunction = [
+      "export async function rerunTaskFromProposal(",
+      "export async function rerunTask(",
+    ].every((marker) => {
+      const slice = rerun.slice(rerun.indexOf(marker));
+      const supersede = slice.indexOf("supersedePendingOfTask(task.id)");
+      return supersede !== -1 && supersede < slice.indexOf("createAgentTask(");
+    });
+    return (
+      queue.includes("decideLeaseReclaim(") &&
+      queue.includes("attempts: true") &&
+      queue.includes('error: "lease_expired"') &&
+      orderedPerFunction
+    );
+  })(),
+);
 
 /* ── 5.5 提案负载（唯一事实来源：schema 校验 + 标签合并） ─────── */
 

@@ -7,6 +7,7 @@ import { COMPILE_INFLIGHT_TASK_STATUSES, IN_FLIGHT_TASK_STATUSES } from "./task-
 import {
   DEFAULT_BUDGETS,
   MAX_ATTEMPTS,
+  decideLeaseReclaim,
   isLeaseExpired,
   isRetriableFailure,
   isTaskKind,
@@ -331,18 +332,47 @@ async function claimWithSkipLocked(workerId?: string) {
 
 /**
  * 回收租约过期的 running 行（worker 启动时 + 周期性调用）。
- * 返回收回的条数；每条发一条 queued 事件（reason=lease_expired）——
- * 这是"任务被谁杀掉了"的唯一痕迹。
+ *
+ * 判定统一走 `decideLeaseReclaim`（主流程审查 M5）：未过期不动；过期且
+ * `attempts < MAX_ATTEMPTS` 重排（queued 事件 reason=lease_expired）；
+ * 超过上限置 failed（`error="lease_expired"` + failed 事件）——
+ * 否则必然超时的任务会被回收循环无限重排，每轮烧一次模型调用。
+ * 返回重排的条数。
  */
 export async function requeueStaleTasks(now: number = Date.now()): Promise<number> {
   const running = await prisma.agentTask.findMany({
     where: { status: "running" },
-    select: { id: true, kind: true, budget: true, startedAt: true },
+    select: { id: true, kind: true, budget: true, startedAt: true, attempts: true },
   });
   let requeued = 0;
   for (const task of running) {
     const budget = parseBudget(task.budget, task.kind as TaskKind);
-    if (!isLeaseExpired(task.startedAt, budget, now)) continue;
+    const action = decideLeaseReclaim({
+      leaseExpired: isLeaseExpired(task.startedAt, budget, now),
+      attempts: task.attempts,
+    });
+    if (action === "skip") continue;
+
+    if (action === "fail") {
+      const failed = await prisma.agentTask.updateMany({
+        where: { id: task.id, status: "running" },
+        data: {
+          status: "failed",
+          error: "lease_expired",
+          finishedAt: new Date(now),
+        },
+      });
+      if (failed.count === 1) {
+        logEvent("agent.task.failed", {
+          taskId: task.id.slice(0, 8),
+          kind: task.kind,
+          reason: "lease_expired",
+          attempts: task.attempts,
+        });
+      }
+      continue;
+    }
+
     const done = await prisma.agentTask.updateMany({
       where: { id: task.id, status: "running" },
       data: { status: "queued", startedAt: null, leaseOwner: null },

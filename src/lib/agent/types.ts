@@ -232,6 +232,23 @@ export function isLeaseExpired(
   return now - startedAt.getTime() > budget.timeoutMs + marginMs;
 }
 
+export type LeaseReclaimAction = "skip" | "requeue" | "fail";
+
+/**
+ * 租约回收判定（主流程审查 M5）：过期的 running 行该不该重排。
+ *
+ * `attempts` 在抢占时 +1，与 `failAgentTask` 同一口径：达到 `MAX_ATTEMPTS`
+ * 就终态失败——否则必然超时的任务会被回收循环无限重排，每轮烧一次模型调用。
+ */
+export function decideLeaseReclaim(input: {
+  leaseExpired: boolean;
+  attempts: number;
+  maxAttempts?: number;
+}): LeaseReclaimAction {
+  if (!input.leaseExpired) return "skip";
+  return input.attempts >= (input.maxAttempts ?? MAX_ATTEMPTS) ? "fail" : "requeue";
+}
+
 /* ------------------------------ 复核收敛 ------------------------------ */
 
 /** 待签收任务的复核保留期（天）：超过仍未处理，进入过期收敛。 */

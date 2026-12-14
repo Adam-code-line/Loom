@@ -207,7 +207,8 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 
 1. **定稿即断开**：源消息后续编辑/删除不影响文档。
 2. **原文原样搬，不清洗**；带提问要转义围栏（`compose.ts` 的 `escapeFences()`）。
-3. **草稿（inbox）每会话最多一份**，按 messageId 去重追加。
+3. **草稿（inbox）每会话最多一份**，按 messageId 去重、**按时间序合并**：
+   `mergeConversationSections()` 快路径追加 / 逐字校验重排 / 不匹配降级追加（`doc.merge.reorder_fallback`）。
 4. **`PATCH` 带 `baseUpdatedAt`**，不一致回 409；客户端保存成功后必须更新 base。
 5. **派生数据在写入点一起算**（blocks / searchText 随 content 更新）。
 6. 文档页包 `BlockContextProvider`（`canPatch: true, canAsk: false`）；分享页不包。

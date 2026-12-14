@@ -3,7 +3,8 @@ import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { docWriteData, parseAttachments, toDoc, toDocSummary } from "@/lib/db-mappers";
 import { scheduleSemantics } from "@/lib/context/semantics";
-import { composeDraft, composeConversationDraft, conversationSection, mergeIntoDoc, appendSection, titleFromAnswer } from "@/lib/documents/compose";
+import { composeDraft, composeConversationDraft, mergeConversationSections, mergeIntoDoc, titleFromAnswer } from "@/lib/documents/compose";
+import { logEvent } from "@/lib/observability";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { searchDocumentIds } from "@/lib/documents/search";
@@ -183,23 +184,28 @@ export const POST = route(async (req: Request): Promise<Response> => {
 
       if (existing) {
         const prevIds = JSON.parse(existing.sourceMessageIds) as string[];
-        let content = existing.content;
-        const newIds: string[] = [];
-        for (const message of messages) {
-          if (prevIds.includes(message.id) || newIds.includes(message.id)) continue;
-          const section = conversationSection(message.role, message.content, message.images);
-          if (!section) continue;
-          content = appendSection(content, section);
-          newIds.push(message.id);
+        // 按时间序合并（主流程审查 M4）：快路径追加 / 逐字校验后重排 /
+        // 不匹配则降级追加。降级是保守的预期行为，但必须留痕（§5.9）。
+        const merged = mergeConversationSections(
+          { content: existing.content, sourceMessageIds: prevIds },
+          messages,
+        );
+        if (merged.fallback) {
+          logEvent("doc.merge.reorder_fallback", {
+            docId: existing.id.slice(0, 8),
+            reason: merged.fallback,
+            prev: prevIds.length,
+            total: messages.length,
+          });
         }
         // 全部消息都已收过：原样返回，不动时间戳（否则列表会以为"刚改过"）。
-        if (newIds.length === 0) {
+        if (!merged.appended) {
           return Response.json({ document: toDoc(existing), appended: false });
         }
         const next: Doc = {
           ...toDoc(existing),
-          content,
-          sourceMessageIds: [...prevIds, ...newIds],
+          content: merged.content,
+          sourceMessageIds: merged.sourceMessageIds,
         };
         const write = docWriteData(next);
         const row = await prisma.document.update({
@@ -212,7 +218,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
             sourceMessageIds: write.sourceMessageIds,
           },
         });
-        await syncDocumentLinks(existing.id, user.id, content); // 双链派生表重算（P3）
+        await syncDocumentLinks(existing.id, user.id, merged.content); // 双链派生表重算（P3）
         return Response.json({ document: toDoc(row), appended: true }, { status: 201 });
       }
     }

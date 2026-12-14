@@ -84,6 +84,12 @@ export type LoomEvent =
    */
   | "doc.patch.field_denied"
   /**
+   * 整会话定稿的合并降级（主流程审查 M4，documents/compose.ts）：逐字校验
+   * 不通过（草稿被人工编辑 / 消息被删 / 旧格式）→ 回退为末尾追加。
+   * 降级本身保守安全，但顺序可能因此不符合时间序，必须能看见。
+   */
+  | "doc.merge.reorder_fallback"
+  /**
    * 协作活动流写失败（团队协作方案 §5.2）：活动是旁路，写失败不阻塞
    * 主写入点但必须留痕——排查"通知没到"从这里进。
    */
@@ -451,6 +457,9 @@ function defaultLevel(
     case "doc.patch.field_denied":
       // 权限拒绝发生在正常路径之外（UI 没按字段授权收口）：必须看得见。
       return "warn";
+    case "doc.merge.reorder_fallback":
+      // 降级是预期内的保守行为（人工编辑过的草稿），但顺序可能失真：keep info。
+      return "info";
     case "agent.task.queued":
     case "agent.task.started":
     case "agent.task.finished":

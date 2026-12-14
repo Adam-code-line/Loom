@@ -227,3 +227,139 @@ export function mergeIntoDoc(
     appended: true,
   };
 }
+
+export interface ConversationMergeMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  images?: readonly MessageImage[];
+}
+
+/** 回退追加的原因（主流程审查 M4）：出现即说明没有走重排，调用方据此打事件。 */
+export type ConversationMergeFallback =
+  | "count_mismatch"
+  | "section_mismatch"
+  | "missing_message";
+
+export interface ConversationMergeResult {
+  content: string;
+  sourceMessageIds: string[];
+  appended: boolean;
+  fallback?: ConversationMergeFallback;
+}
+
+/**
+ * 整会话定稿的增量合并（主流程审查 M4）：**按时间序合并**，而不是一律追加到末尾。
+ *
+ * 起因：先对第 5 条消息「存为草稿」，再整会话「定稿」，旧实现得到顺序 5,1,2,3,4。
+ *
+ * 三条路径（不向正文写任何标记，导出/渲染零改动）：
+ *   1. **快路径**：已收录的正好是时间序前缀 → 新消息直接追加（反复点定稿的常见情况，
+ *      与旧行为一致）；
+ *   2. **重排**：按分隔线切块，块数 === 已收录条数，且每块与按 messageId 重算的
+ *      section 逐字相等 → 按全局时间序重建；已收录段落保留库内原文（用 matched 块），
+ *      缺失消息插入对应时间位；
+ *   3. **降级**：任何不匹配（人工编辑过 / 段落带提问形态对不上 / 消息被删）→
+ *      回退追加，现有正文一字不动，返回 `fallback` 原因由调用方留痕。
+ *
+ * 逐字校验认两种单条定稿形态：整会话 section（用户=引用块、回答=原文），
+ * 以及单条「存为文档」的产物（回答默认把提问引在前面、用户消息不包引用块）——
+ * 否则 M4 的典型场景（先存单条再定稿）永远走不到重排。
+ */
+export function mergeConversationSections(
+  existing: { content: string; sourceMessageIds: string[] },
+  allMessages: ReadonlyArray<ConversationMergeMessage>,
+): ConversationMergeResult {
+  const prevIds = existing.sourceMessageIds;
+
+  // 每条消息的规范 section 与「单条定稿形态」候选（逐字校验用，时间序）。
+  const sectionOf = new Map<string, string>();
+  const candidatesOf = new Map<string, string[]>();
+  const chronological: string[] = [];
+  let previousUser: ConversationMergeMessage | null = null;
+  for (const message of allMessages) {
+    if (!sectionOf.has(message.id)) {
+      const section = conversationSection(message.role, message.content, message.images);
+      if (section) {
+        sectionOf.set(message.id, section);
+        chronological.push(message.id);
+        const candidates = [section];
+        const text = message.content.trim();
+        if (message.role === "assistant") {
+          // 单条定稿的正文 =（可选）提问引用块 + 回答（composeDraft 的默认行为）。
+          const promptLines = [
+            ...(previousUser && previousUser.content.trim()
+              ? [escapeFences(previousUser.content.trim())]
+              : []),
+            ...inlineImageLines(previousUser?.images),
+          ];
+          const withPrompt =
+            promptLines.length > 0 && text
+              ? `${quote(promptLines.join("\n"))}\n\n${text}`
+              : null;
+          if (withPrompt && withPrompt !== section) candidates.push(withPrompt);
+        } else if (text && text !== section) {
+          // 单条定稿对用户消息不包引用块：正文原样。
+          candidates.push(text);
+        }
+        candidatesOf.set(message.id, candidates);
+      }
+    }
+    if (message.role === "user") previousUser = message;
+  }
+
+  const missing = chronological.filter((id) => !prevIds.includes(id));
+  if (missing.length === 0) {
+    return { content: existing.content, sourceMessageIds: prevIds, appended: false };
+  }
+
+  const isPrefix =
+    prevIds.length <= chronological.length &&
+    prevIds.every((id, index) => id === chronological[index]);
+  if (isPrefix) {
+    let content = existing.content;
+    for (const id of chronological.slice(prevIds.length)) {
+      content = appendSection(content, sectionOf.get(id)!);
+    }
+    return { content, sourceMessageIds: [...chronological], appended: true };
+  }
+
+  // 重排：先过逐字校验，任何一块对不上就降级。
+  const chunks = existing.content.split(SEPARATOR);
+  let fallback: ConversationMergeFallback | undefined;
+  const chunkOf = new Map<string, string>();
+  if (chunks.length !== prevIds.length) {
+    fallback = "count_mismatch";
+  } else {
+    for (let index = 0; index < prevIds.length; index += 1) {
+      const id = prevIds[index];
+      const candidates = candidatesOf.get(id);
+      if (!candidates) {
+        fallback = "missing_message";
+        break;
+      }
+      if (!candidates.includes(chunks[index])) {
+        fallback = "section_mismatch";
+        break;
+      }
+      chunkOf.set(id, chunks[index]);
+    }
+  }
+
+  if (!fallback) {
+    let content = "";
+    for (const id of chronological) {
+      content = appendSection(content, chunkOf.get(id) ?? sectionOf.get(id)!);
+    }
+    return { content, sourceMessageIds: [...chronological], appended: true };
+  }
+
+  // 降级：保留现有正文（可能含人工编辑），新消息按时间序追加到末尾。
+  let content = existing.content;
+  const nextIds = [...prevIds];
+  for (const id of missing) {
+    content = appendSection(content, sectionOf.get(id)!);
+    nextIds.push(id);
+  }
+  return { content, sourceMessageIds: nextIds, appended: true, fallback };
+}

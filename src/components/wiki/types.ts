@@ -18,4 +18,6 @@ export interface WikiCatalogPage {
   updatedAt?: number;
   /** 人工编辑过 / 旧页 → 自动维护已暂停。 */
   frozen?: boolean;
+  /** 正文导语：分区门户简介卡直接用它，不另起一次查询。 */
+  lead?: string;
 }

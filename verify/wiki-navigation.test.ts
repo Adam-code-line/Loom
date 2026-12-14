@@ -20,6 +20,8 @@ import {
   parseWikiQuery,
   pickCommonPages,
   pickFeaturedTopics,
+  pickSectionTiles,
+  pickSectionTutorials,
   SECTION_ALL_KEY,
   SECTION_UNPLACED_KEY,
   topicsInSection,
@@ -231,6 +233,49 @@ describe("常用页面与精选主题", () => {
 
   it("按状态计数", () => {
     expect(countTopicsByStatus(topics, "ok")).toBe(5);
+  });
+});
+
+describe("分区门户（P2）", () => {
+  it("瓦片：子索引在前，主题按置顶/来源/更新排序", () => {
+    const tech = findWikiSection(sections, "idx-tech");
+    const view = pickSectionTiles(tech, topics);
+    expect(view.tiles.map((tile) => [tile.kind, tile.id])).toEqual([
+      ["index", "idx-fe"],
+      ["topic", "d"],
+      ["topic", "c"],
+    ]);
+    expect(view.total).toBe(3);
+  });
+
+  it("瓦片上限定截：total 保留真实总数供「查看全部」", () => {
+    const tech = findWikiSection(sections, "idx-tech");
+    const view = pickSectionTiles(tech, topics, 2);
+    expect(view.tiles.map((tile) => tile.id)).toEqual(["idx-fe", "d"]);
+    expect(view.total).toBe(3);
+  });
+
+  it("「全部」瓦片 = 根索引；未归入索引瓦片 = 兜底主题", () => {
+    const all = pickSectionTiles(findWikiSection(sections, SECTION_ALL_KEY), topics);
+    expect(all.tiles.map((tile) => tile.id)).toEqual(["idx-tech", "idx-community"]);
+    const unplaced = pickSectionTiles(findWikiSection(sections, SECTION_UNPLACED_KEY), topics);
+    expect(unplaced.tiles.map((tile) => tile.id)).toEqual(["e"]);
+  });
+
+  it("教程只认分区来源文档 +「教程」标签，跨区不串", () => {
+    const docs = [
+      { id: "doc1", title: "doc1", summary: "", tags: ["教程"], updatedAt: 10 },
+      { id: "doc2", title: "doc2", summary: "", tags: [], updatedAt: 30 },
+      { id: "doc3", title: "doc3", summary: "", tags: ["#教程"], updatedAt: 20 },
+      { id: "doc4", title: "doc4", summary: "", tags: ["教程"], updatedAt: 40 },
+    ];
+    const techTopics = topicsInSection(topics, findWikiSection(sections, "idx-tech"));
+    // 技术分区来源 = doc1 / doc2 / doc3；带教程标签 = doc1、doc3（doc4 属社区，不串区）
+    expect(pickSectionTutorials(docs, techTopics).map((doc) => doc.id)).toEqual(["doc3", "doc1"]);
+  });
+
+  it("没有来源文档时不产生教程", () => {
+    expect(pickSectionTutorials([], topics)).toEqual([]);
   });
 });
 

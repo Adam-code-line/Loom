@@ -22,6 +22,7 @@ export function WikiFeaturedTopics({
 }) {
   if (topics.length === 0) return null;
   const [lead, ...rest] = topics;
+  const extras = rest.slice(0, 2);
   const accent = categoryAccentVar(lead.categoryKey);
 
   return (
@@ -31,7 +32,13 @@ export function WikiFeaturedTopics({
         hint="置顶与高引用"
         action={{ href: wikiHref({ section, view: "all" }), label: "全部主题" }}
       />
-      <div className="mt-2.5 grid gap-2.5 md:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+      <div
+        className={
+          extras.length > 0
+            ? "mt-2.5 grid gap-2.5 md:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]"
+            : "mt-2.5"
+        }
+      >
         <article className="group relative flex min-h-32 flex-col overflow-hidden rounded-xl border border-foreground/10 bg-card p-4 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-panel-lg focus-within:border-brand/35 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
           <span
             aria-hidden
@@ -70,8 +77,9 @@ export function WikiFeaturedTopics({
           />
         </article>
 
-        <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-1">
-          {rest.slice(0, 2).map((card) => (
+        {extras.length > 0 ? (
+          <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-1">
+            {extras.map((card) => (
             <article
               key={card.id}
               className="group relative flex items-center gap-2 rounded-xl border border-foreground/10 bg-card/70 p-3 shadow-panel transition hover:border-brand/35 hover:bg-card focus-within:border-brand/35"
@@ -96,8 +104,9 @@ export function WikiFeaturedTopics({
                 className="absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </article>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     </section>
   );
@@ -220,7 +229,7 @@ export function WikiRecentUpdates({ updates }: { updates: WikiRecentUpdate[] }) 
   );
 }
 
-function SectionHeading({
+export function SectionHeading({
   title,
   hint,
   action,

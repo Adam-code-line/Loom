@@ -10,7 +10,14 @@
  */
 
 import type { WikiIndexNav, WikiNavIndex, WikiNavTopic } from "./index-nav";
-import { type TopicCard, type TopicCategory, type TopicIndex, type TopicStatus } from "./topics";
+import {
+  documentTopicTags,
+  type TopicCard,
+  type TopicCategory,
+  type TopicDocInput,
+  type TopicIndex,
+  type TopicStatus,
+} from "./topics";
 
 /** 虚拟分区：全部主题（不筛子树）。 */
 export const SECTION_ALL_KEY = "all";
@@ -178,6 +185,66 @@ export function topicsInSection(topics: TopicCard[], section: WikiSection): Topi
   return topics.filter((card) => section.topicIds.has(card.id));
 }
 
+/** 分区瓦片视图：`total` 是直属子节点总数，截断后仍如实返回（§7.2-17）。 */
+export interface WikiSectionTilesView {
+  tiles: WikiSectionTile[];
+  total: number;
+}
+
+/**
+ * 分区门户瓦片：子索引保持树内顺序，直属主题按「置顶 → 来源数 → 更新时间」排序；
+ * 每区最多 `limit` 片，超出由调用方渲染「查看全部」（D6）。
+ */
+export function pickSectionTiles(
+  section: WikiSection,
+  topics: TopicCard[],
+  limit = 12,
+): WikiSectionTilesView {
+  const byId = new Map(topics.map((card) => [card.id, card]));
+  const topicTiles = section.children
+    .filter((tile) => tile.kind === "topic")
+    .sort((left, right) => {
+      const a = byId.get(left.id);
+      const b = byId.get(right.id);
+      // 超出主题页取数上限的瓦片没有正文可排序：排在已加载主题之后，按标题稳定排序。
+      if (a && b) return compareTopicPriority(a, b);
+      if (a) return -1;
+      if (b) return 1;
+      return left.title.localeCompare(right.title, "zh") || left.id.localeCompare(right.id);
+    });
+  const ordered = [...section.children.filter((tile) => tile.kind === "index"), ...topicTiles];
+  return { tiles: ordered.slice(0, Math.max(0, limit)), total: ordered.length };
+}
+
+/** 教程标签（D2）：分区子树主题的来源文档中带此标签者进入教程行。 */
+export const TUTORIAL_TAG = "教程";
+
+export interface WikiTutorialDoc {
+  id: string;
+  title: string;
+  summary: string;
+  updatedAt: number;
+}
+
+/**
+ * 分区教程行：只认分区子树主题的**来源文档** + 「教程」标签（D2，不新增 docKind）。
+ * 与主题来源同一口径：未声明的文档不冒充教程，跨分区文档不串区。
+ */
+export function pickSectionTutorials(
+  docs: ReadonlyArray<Pick<TopicDocInput, "id" | "title" | "summary" | "tags" | "updatedAt">>,
+  sectionTopics: TopicCard[],
+  limit = 6,
+): WikiTutorialDoc[] {
+  const sourceIds = new Set<string>();
+  for (const card of sectionTopics) for (const id of card.sourceDocIds) sourceIds.add(id);
+  if (sourceIds.size === 0) return [];
+  return docs
+    .filter((doc) => sourceIds.has(doc.id) && documentTopicTags(doc).includes(TUTORIAL_TAG))
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
+    .slice(0, Math.max(0, limit))
+    .map(({ id, title, summary, updatedAt }) => ({ id, title, summary, updatedAt }));
+}
+
 /** 当前范围内的分类：只保留命中主题的分类，计数按范围内重算。 */
 export function categoriesInScope(
   categories: TopicCategory[],
@@ -197,20 +264,22 @@ export function categoriesInScope(
     .filter((category) => category.docCount > 0);
 }
 
+/** 主题优先级：置顶 → 来源数 → 更新时间 → id 稳定排序（常用页面 / 瓦片共用）。 */
+function compareTopicPriority(a: TopicCard, b: TopicCard): number {
+  return (
+    Number(b.pinned) - Number(a.pinned) ||
+    b.sourceCount - a.sourceCount ||
+    b.updatedAt - a.updatedAt ||
+    a.id.localeCompare(b.id)
+  );
+}
+
 /**
  * 常用页面：置顶优先，其次来源数，再按更新时间。
  * P1 不引入浏览统计——标题旁会标注「置顶与高引用」，不伪造浏览量。
  */
 export function pickCommonPages(topics: TopicCard[], limit = 5): TopicCard[] {
-  return [...topics]
-    .sort(
-      (a, b) =>
-        Number(b.pinned) - Number(a.pinned) ||
-        b.sourceCount - a.sourceCount ||
-        b.updatedAt - a.updatedAt ||
-        a.id.localeCompare(b.id),
-    )
-    .slice(0, Math.max(0, limit));
+  return [...topics].sort(compareTopicPriority).slice(0, Math.max(0, limit));
 }
 
 /** 最近更新流：按更新时间倒序、按 id 去重、限量。 */

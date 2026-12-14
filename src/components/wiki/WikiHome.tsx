@@ -18,6 +18,12 @@ import {
   WikiRecentUpdates,
 } from "@/components/wiki/WikiHomeSections";
 import { WikiRail } from "@/components/wiki/WikiRail";
+import {
+  WikiSectionIntro,
+  WikiSectionTiles,
+  WikiTutorials,
+  WikiUnplacedHint,
+} from "@/components/wiki/WikiSectionPortal";
 import type { WikiBriefView, WikiCatalogPage } from "@/components/wiki/types";
 import { formatRelativeTime } from "@/lib/format";
 import type { WikiIndexNav } from "@/lib/wiki/index-nav";
@@ -30,27 +36,34 @@ import {
   pickCommonPages,
   pickFeaturedTopics,
   pickMergeTopics,
+  pickSectionTiles,
+  pickSectionTutorials,
   SECTION_ALL_KEY,
+  SECTION_UNPLACED_KEY,
   topicsInSection,
   type WikiQuery,
   type WikiSection,
 } from "@/lib/wiki/navigation";
 import type { KnowledgeBadges } from "@/lib/wiki/load";
 import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "@/lib/wiki/limits";
-import type { TopicCard, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
+import type { TopicCard, TopicDocInput, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
 
 /**
  * Wiki 首页主体（docs/04-知识区与Wiki/索引即分区方案.md §五）。
  *
  * 分区 Tab（宽屏）/ 分区下拉（窄屏）+ 常驻左栏 + 中栏
- * （精选主题 / 知识目录 / 分类门户 / 最近更新）+ 右栏（概况 / 更新流 / 待处理 / 维护）。
+ * （分区门户 / 精选主题 / 最近更新）+ 右栏（概况 / 更新流 / 待处理 / 维护）。
  * `?idx=` 是分区筛选，`?cat=` 是分区内分类筛选，`?view=all` 展示当前分区全部主题墙。
+ *
+ * 有根索引 = 分区门户（简介卡 / 瓦片组 / 教程行 / 精选 / 更新）；
+ * 没有根索引 = 降级为原首页形态（知识目录 + 分类门户），新建库不会看到空门户。
  * 所有数字来自 RSC 传入的 TopicIndex 与索引树投影，组件只做纯派生。
  */
 export function WikiHome({
   index,
   indexNav,
   sections,
+  docs,
   brief,
   duplicateBriefCount,
   query,
@@ -64,6 +77,8 @@ export function WikiHome({
   indexNav: WikiIndexNav;
   /** 分区投影（全部 → 根索引子树 → 未归入索引），由页面与面包屑共用。 */
   sections: WikiSection[];
+  /** 正式普通文档：教程行按「来源 + 教程标签」从这份读模型筛选（D2）。 */
+  docs: TopicDocInput[];
   brief: WikiBriefView;
   duplicateBriefCount: number;
   query: WikiQuery;
@@ -89,7 +104,19 @@ export function WikiHome({
   const staleCount = countTopicsByStatus(sectionTopics, "stale" satisfies TopicStatus);
   const catalogPages = indexPages ?? [];
 
-  const featured = pickFeaturedTopics(index, sectionTopics, 3);
+  const hasRoots = indexNav.roots.length > 0;
+  const sectionIndexPage = section.rootIndexId
+    ? catalogPages.find((page) => page.id === section.rootIndexId)
+    : undefined;
+  // 特色条目在真实分区 / 未归入索引只取 1 张（门户主位），「全部」保留 3 张。
+  const featured = pickFeaturedTopics(
+    index,
+    sectionTopics,
+    section.key === SECTION_ALL_KEY ? 3 : 1,
+  );
+  const tiles = pickSectionTiles(section, sectionTopics);
+  // 教程行只属于真实分区：「全部」的教程 = 全库教程，没有分区含义。
+  const tutorials = section.rootIndexId ? pickSectionTutorials(docs, sectionTopics) : [];
   const portals = groupCategoryPortals(
     activeCategory ? [activeCategory] : categories,
     activeCategory ? focusTopics : sectionTopics,
@@ -153,9 +180,14 @@ export function WikiHome({
           {duplicateBriefCount > 0 ? <DedupBriefButton count={duplicateBriefCount} /> : null}
 
           {emptySection ? (
-            <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center text-xs text-muted-foreground">
-              「{section.title}」分区还没有主题。把主题页放进这个索引后，精选、分类与更新流会在这里出现。
-            </p>
+            <>
+              {section.rootIndexId ? (
+                <WikiSectionIntro section={section} lead={sectionIndexPage?.lead} />
+              ) : null}
+              <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center text-xs text-muted-foreground">
+                「{section.title}」分区还没有主题。把主题页放进这个索引后，目录、教程与更新流会在这里出现。
+              </p>
+            </>
           ) : activeCategory ? (
             <TopicWall
               topics={focusTopics}
@@ -168,10 +200,22 @@ export function WikiHome({
               title={section.key === SECTION_ALL_KEY ? "全部主题" : `${section.title} · 全部主题`}
               hint={
                 section.key === SECTION_ALL_KEY
-                  ? "按更新时间倒序；分类门户在首页。"
+                  ? "按更新时间倒序；分类筛选在左栏。"
                   : "当前分区按更新时间倒序；分类筛选在左栏。"
               }
             />
+          ) : hasRoots ? (
+            <>
+              {section.rootIndexId ? (
+                <WikiSectionIntro section={section} lead={sectionIndexPage?.lead} />
+              ) : section.key === SECTION_UNPLACED_KEY ? (
+                <WikiUnplacedHint count={section.topicCount} />
+              ) : null}
+              <WikiSectionTiles section={section} view={tiles} />
+              <WikiTutorials tutorials={tutorials} />
+              <WikiFeaturedTopics topics={featured} section={section.key} />
+              <WikiRecentUpdates updates={recentUpdates} />
+            </>
           ) : (
             <>
               <WikiFeaturedTopics topics={featured} section={section.key} />

@@ -1,6 +1,7 @@
 import { getInFlightWikiCompileTags } from "@/lib/agent/queue";
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
+import { markdownToPlainText } from "@/lib/format";
 import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
@@ -51,6 +52,8 @@ export interface IndexPageEntry {
   /** 人工编辑过或旧页 → 自动维护已暂停。 */
   frozen: boolean;
   frozenReason: "edited" | "legacy" | null;
+  /** 正文导语（P2 分区简介卡，D5：索引页正文即分区简介）。 */
+  lead: string;
 }
 
 const SYNTHESIS_SELECT = {
@@ -235,6 +238,7 @@ export async function loadTopicIndex(
       updatedAt: row.updatedAt.getTime(),
       frozen: state !== "ok",
       frozenReason: state === "ok" ? null : state,
+      lead: markdownToPlainText(row.content, 220),
     };
   });
   const topicLinks = limitedLinks

@@ -24,9 +24,9 @@ import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 /**
  * 知识库首页 /docs/wiki（docs/04-知识区与Wiki/Wiki主界面重构方案.md）。
  *
- * 文档区的默认首页：空间 Tab 切换内容宇宙，分类门户负责「点大类 → 找主题」，
- * 更新流回答「最近整理了什么」。`/docs` 已 308 重定向到这里，
- * 原始文档列表迁到 `/docs/all`。
+ * 文档区的默认首页：分区 Tab 切换内容宇宙，有根索引时渲染分区门户
+ * （简介 / 瓦片 / 教程 / 精选 / 更新），没有根索引时降级为知识目录 + 分类门户。
+ * `/docs` 已 308 重定向到这里，原始文档列表迁到 `/docs/all`。
  *
  * 所有数字都由 `buildTopicIndex` 从真实文档派生，页面只做取数与装配。
  */
@@ -172,6 +172,7 @@ export default async function WikiPage({
         index={index}
         indexNav={indexNav}
         sections={sections}
+        docs={bundle.docs}
         brief={brief}
         duplicateBriefCount={duplicateBriefCount}
         query={query}

@@ -508,7 +508,8 @@ model DocSnapshot {
 /// 授权是元数据不是派生数据，写路径只有「授 / 撤」两个动作，无重算问题。
 /// 共享的最小单元是文档：ownerId 原样不动（所有者永远最高权限），
 /// 接收者侧不落库任何东西——共享文档经可见性谓词（lib/documents/access.ts）
-/// 自然混进详情/检索/注入，并出现在「与我共享」视图里。
+/// 进入详情与 AI 上下文注入，并出现在「与我共享」视图里；
+/// 个人列表与站内检索仍只查 ownerId（主流程审查 M1，2026-12-14 拍板）。
 model DocumentShare {
   id          String   @id @default(cuid())
   documentId  String

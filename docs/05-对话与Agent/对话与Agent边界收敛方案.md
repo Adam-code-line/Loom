@@ -171,7 +171,7 @@ schema / parser / renderer / 序列化，且卡片是状态而不是内容，成
 
 **方案**：
 
-- 新增 `src/lib/agent/work-items.ts`，统一查询与视图映射：
+- 新增 `src/lib/agent/work-overview.ts`，统一查询与视图映射：
   - `inbox` 草稿（`inbox=true`）
   - `pending` 提案
   - `stale / superseded` 提案
@@ -284,7 +284,7 @@ schema / parser / renderer / 序列化，且卡片是状态而不是内容，成
 
 **范围**：
 
-- 新增 `src/lib/agent/work-items.ts`，统一草稿 / 提案 / 任务读模型；
+- 新增 `src/lib/agent/work-overview.ts`，统一草稿 / 提案 / 任务读模型；
 - `/today`、`/tasks` 改用它，删除重复统计；
 - 审阅入口收敛，草稿组与提案组同页分组；
 - `Message.meta` 迁移 + `use-conversation-sync` 透传 `{ taskId }`；

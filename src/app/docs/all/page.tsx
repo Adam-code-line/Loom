@@ -519,7 +519,7 @@ export default async function DocsPage({
             {sharedDocs.length > 0 ? (
               <DocSection
                 title="与我共享"
-                hint="别人授给你的文档；检索与 AI 上下文注入也会带上它们"
+                hint="别人授给你的文档；AI 上下文注入会带上它们，站内检索只查你自己的文档"
                 className="mt-10"
               >
                 {/* 接收者不做目录/置顶等个人整理动作（§3.2：不落库），无 actions。 */}

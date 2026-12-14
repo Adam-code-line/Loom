@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
  *   - 旧库首次补齐索引页；
  *   - 索引页被人工编辑后冻结，用户在这里显式「恢复自动维护」（force）。
  *
- * 不常驻显眼位置：与导入/剪藏同一排，图标按钮 + title 说明。
+ * 不常驻显眼位置：只放在右栏「维护」卡内，不进顶部工具栏（避免与导入/剪藏同排入口过载）。
  */
 export function IndexRebuildButton({ className }: { className?: string }) {
   const router = useRouter();

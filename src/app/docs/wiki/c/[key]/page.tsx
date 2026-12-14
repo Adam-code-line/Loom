@@ -7,7 +7,6 @@ import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiCategoryPortal, WikiCategoryRail } from "@/components/wiki/WikiCategoryPortal";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
-import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import { sessionUser } from "@/lib/session";
@@ -116,7 +115,6 @@ export default async function WikiCategoryPage({
           <>
             <WikiImportButton />
             <WikiClipButton />
-            <IndexRebuildButton />
           </>
         }
       />

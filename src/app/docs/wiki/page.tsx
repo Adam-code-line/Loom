@@ -4,7 +4,6 @@ import { Search } from "lucide-react";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
-import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
 import { WikiHome } from "@/components/wiki/WikiHome";
 import type { WikiBriefView } from "@/components/wiki/types";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
@@ -164,7 +163,6 @@ export default async function WikiPage({
             </form>
             <WikiImportButton />
             <WikiClipButton />
-            <IndexRebuildButton />
           </>
         }
       />

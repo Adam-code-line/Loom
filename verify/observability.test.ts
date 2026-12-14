@@ -285,6 +285,16 @@ async function main() {
     String(pickEvent?.level),
   );
 
+  // 旧 ?space= 被忽略（索引即分区 D7）：降级必须留痕，否则用户看不出链接为什么失效。
+  const wikiFallback = await capture(() =>
+    logEvent("wiki.query", { surface: "home", reason: "space_retired" }),
+  );
+  check(
+    "wiki.query 旧参数降级 = warn",
+    of(wikiFallback, "wiki.query")[0]?.level === "warn",
+    String(of(wikiFallback, "wiki.query")[0]?.level),
+  );
+
   // ── 8. schema 版本 ───────────────────────────────────────────
   check(
     "事件带 schema 版本 v:1（将来改字段靠它兼容）",

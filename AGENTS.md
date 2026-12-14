@@ -364,6 +364,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 只在切换/导航时 loading、刷新反而正常 | 被 `key` 重挂的组件在自己 fetch——改走 `useQuery`（§5.6） |
 | `PrismaClient<…, never, …>` 上不存在属性 | 生成物丢了：`pnpm db:generate`，不要改业务代码；dev/build 已有 `ensure-prisma` 自检 |
 | 新增 agent kind 后任务报 `kind_not_implemented` | 内嵌 worker（instrumentation 启动）不参与 HMR：改 `src/lib/agent/**` 后重启 dev，或 `LOOM_AGENT_INLINE=0 pnpm dev` + `pnpm agent:worker:watch`；详录踩坑文档 §12 |
+| 左栏空间选择器只剩「全部主题」/ 旧 `?space=` 链接失效 | 空间已退役（2026-12-14）：分区 = 索引树**根节点子树**，切区用 `?idx=<根索引 id>`，分类只做分区内筛选；口径只在 `src/lib/wiki/navigation.ts`，不复活 Space/space API（详见 `docs/04-知识区与Wiki/索引即分区方案.md`） |
 
 ---
 

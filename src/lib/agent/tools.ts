@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { AGENT_WRITABLE_DOC_KINDS } from "@/lib/documents/taxonomy";
+import { logEvent } from "@/lib/observability";
+import { getAgentPrefs } from "@/lib/preferences/server";
 import { findRelatedDocHits } from "@/lib/documents/related";
 import { searchDocumentIds } from "@/lib/documents/search";
 import type { AnyToolSpec, ToolSpec } from "@/lib/extensions/types";
@@ -19,6 +21,7 @@ import {
   createAgentProposal,
   filterLinkSuggestions,
 } from "./proposals";
+import { applyMove, applyTagChange } from "./metadata-apply";
 import { FINISH_TOOL, TOOLS_BY_KIND, type TaskKind } from "./types";
 
 /**
@@ -33,8 +36,11 @@ import { FINISH_TOOL, TOOLS_BY_KIND, type TaskKind } from "./types";
  * 硬规矩（与方案 §5.4 一致）：
  *   - 工具不接受 ownerId / 路径 / URL，归属只来自服务端会话（ctx 或闭包）；
  *   - 输出用 <<<DOC>>> 分隔符包装（提示词注入缓解的第二层）；
- *   - 写操作只能产生提案（A1 起）：propose_* 只写 AgentProposal，
+ *   - 写操作默认只能产生提案（A1 起）：propose_* 只写 AgentProposal，
  *     不碰任何文档；接受动作在 review.ts，由人逐个签收。
+ *   - 例外（提案简化方案 §3，L0）：低风险元数据（标签追加 / 移动目录）在用户
+ *     偏好 `autoApplyLowRisk` 开启时直接落库（`metadata-apply.ts`），不产提案；
+ *     正文变更永远是提案，且标签只增不删。
  */
 
 /** full 模式单次读取上限：长文分页，防止一次把预算烧在正文上。 */
@@ -463,18 +469,18 @@ function proposeMergeTool(task: TaskRef): ToolSpec<{
   };
 }
 
-/** propose_tags：给目标文档并入 / 移除人工标签（低风险，接受时可批量）。 */
+/** propose_tags：给目标文档追加人工标签（低风险；只加不删，自动生效开启时直接落库）。 */
 function proposeTagsTool(task: TaskRef): ToolSpec<{
   docId: string;
   add: string[];
-  remove: string[];
   rationale: string;
 }> {
   return {
     name: "propose_tags",
     description:
-      "建议给一篇文档加标签或去标签（用户签收后落库）。标签用小写短词；" +
-      "add 与 remove 至少填一个。低风险建议，但仍要给 rationale 说明理由。",
+      "建议给一篇文档追加标签（低风险：签收后落库；用户开低风险自动生效时直接加上）。" +
+      "只加不删——标签删除只由用户手动做，觉得某个标签不合适就在 rationale 里说明。" +
+      "标签用小写短词；add 至少填一个，仍要给 rationale 说明理由。",
     parameters: z.object({
       docId: z.string().min(1).max(64).describe("目标文档 id（真实出现过的）"),
       add: z
@@ -482,16 +488,50 @@ function proposeTagsTool(task: TaskRef): ToolSpec<{
         .max(10)
         .default([])
         .describe("要添加的标签"),
-      remove: z
-        .array(z.string().trim().min(1).max(MAX_TAG_LENGTH))
-        .max(10)
-        .default([])
-        .describe("要移除的标签"),
       rationale: z.string().trim().min(1).max(300).describe("为什么提这个建议（一句话）"),
     }),
     execute: async (args) => {
-      if (args.add.length === 0 && args.remove.length === 0) {
-        return { text: "add 与 remove 都是空的——没有要改的就不该调用 propose_tags。" };
+      if (args.add.length === 0) {
+        return { text: "add 是空的——没有要加的标签就不该调用 propose_tags。" };
+      }
+      const prefs = await getAgentPrefs(task.ownerId);
+      if (prefs.autoApplyLowRisk) {
+        const outcome = await applyTagChange({
+          ownerId: task.ownerId,
+          docId: args.docId,
+          add: args.add,
+          mode: "auto",
+        });
+        if (outcome.status === "applied") {
+          logEvent("agent.proposal.auto_applied", {
+            kind: "tag_suggestions",
+            docId: outcome.docId,
+            added: outcome.added.length,
+          });
+          return {
+            text:
+              `已直接为文档 ${outcome.docId} 追加 ${outcome.added.length} 个标签（低风险自动生效，无需签收）。` +
+              "不要把它写进 finish_task 的 proposalIds。",
+            meta: {
+              autoApplied: true,
+              kind: "tag_suggestions",
+              docId: outcome.docId,
+              added: outcome.added.length,
+            },
+          };
+        }
+        if (outcome.status === "doc_missing") {
+          return {
+            text: `找不到文档或你没有写权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,
+          };
+        }
+        if (outcome.status === "no_change") {
+          return {
+            text: "这些标签已在文档上或已被用户拒绝，无需再提，也不要写进 proposalIds。",
+            meta: { autoApplied: false, kind: "tag_suggestions", docId: outcome.docId },
+          };
+        }
+        // conflict（并发改了标签）：降级成提案让用户签收。
       }
       const doc = await editVisibleDoc(task.ownerId, args.docId);
       if (!doc) {
@@ -504,12 +544,12 @@ function proposeTagsTool(task: TaskRef): ToolSpec<{
         ownerId: task.ownerId,
         kind: "tag_suggestions",
         targetDocId: doc.id,
-        payload: { add: args.add, remove: args.remove },
+        payload: { add: args.add, remove: [] },
         rationale: args.rationale,
       });
       return {
         text:
-          `已创建提案 ${proposal.id}（《${doc.title}》+${args.add.length} / -${args.remove.length} 个标签）。` +
+          `已创建提案 ${proposal.id}（《${doc.title}》+${args.add.length} 个标签）。` +
           "finish_task 的 proposalIds 里要包含这个 id。",
         meta: { proposalId: proposal.id, kind: "tag_suggestions" },
       };
@@ -517,7 +557,7 @@ function proposeTagsTool(task: TaskRef): ToolSpec<{
   };
 }
 
-/** propose_move：建议把目标文档移动到一个目录（低风险，接受时可批量）。 */
+/** propose_move：建议把目标文档移动到一个目录（低风险；自动生效开启时直接落库）。 */
 function proposeMoveTool(task: TaskRef): ToolSpec<{
   docId: string;
   folderId: string | null;
@@ -526,8 +566,8 @@ function proposeMoveTool(task: TaskRef): ToolSpec<{
   return {
     name: "propose_move",
     description:
-      "建议把一篇文档移动到某个文件夹（用户签收后落库）。folderId 只能从任务提示的" +
-      "【可选文件夹】清单里选；移回顶层传 null。",
+      "建议把一篇文档移动到某个文件夹（低风险：签收后落库；用户开低风险自动生效时直接移动）。" +
+      "folderId 只能从任务提示的【可选文件夹】清单里选；移回顶层传 null。",
     parameters: z.object({
       docId: z.string().min(1).max(64).describe("目标文档 id（真实出现过的）"),
       folderId: z
@@ -538,6 +578,40 @@ function proposeMoveTool(task: TaskRef): ToolSpec<{
       rationale: z.string().trim().min(1).max(300).describe("为什么提这个建议（一句话）"),
     }),
     execute: async (args) => {
+      const prefs = await getAgentPrefs(task.ownerId);
+      if (prefs.autoApplyLowRisk) {
+        const outcome = await applyMove({
+          ownerId: task.ownerId,
+          docId: args.docId,
+          folderId: args.folderId,
+        });
+        if (outcome.status === "applied") {
+          logEvent("agent.proposal.auto_applied", {
+            kind: "move",
+            docId: outcome.docId,
+            hasFolder: args.folderId !== null,
+          });
+          return {
+            text:
+              `已直接把文档 ${outcome.docId} 移动到${args.folderId ? "目标文件夹" : "顶层"}` +
+              "（低风险自动生效，无需签收）。不要把它写进 finish_task 的 proposalIds。",
+            meta: { autoApplied: true, kind: "move", docId: outcome.docId },
+          };
+        }
+        if (outcome.status === "doc_missing") {
+          return {
+            text: `找不到文档或你没有写权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,
+          };
+        }
+        if (outcome.status === "folder_missing") {
+          return {
+            text:
+              `文件夹不存在：folderId=${args.folderId}。只能从任务提示的【可选文件夹】里选；` +
+              "没有合适的文件夹就不提移动，或传 null 表示移回顶层。",
+          };
+        }
+        // conflict（自动路径基本不会走到）：降级成提案让用户签收。
+      }
       const doc = await editVisibleDoc(task.ownerId, args.docId);
       if (!doc) {
         return {

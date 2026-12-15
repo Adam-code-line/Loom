@@ -28,21 +28,30 @@ describe("Agent 偏好（P3-1）", () => {
     expect(isValidPrefScope("../etc")).toBe(false);
   });
 
-  it("体检默认关；坏 json / 非 true 一律回落，编译档位回落到产品默认 propose", () => {
-    const fallback = { autoLintWeekly: false, autoCompile: "propose" as const };
+  it("体检默认关；坏 json / 非 true 一律回落，编译档位回落到产品默认 propose，低风险自动生效默认开", () => {
+    const fallback = {
+      autoLintWeekly: false,
+      autoCompile: "propose" as const,
+      autoApplyLowRisk: true,
+    };
     expect(parseAgentPrefs(null)).toEqual(fallback);
     expect(parseAgentPrefs("{bad")).toEqual(fallback);
     expect(parseAgentPrefs('{"autoLintWeekly":"yes"}')).toEqual(fallback);
     expect(parseAgentPrefs('{"autoLintWeekly":true}')).toEqual({
       autoLintWeekly: true,
       autoCompile: "propose",
+      autoApplyLowRisk: true,
     });
     expect(parseAgentPrefs('{"autoCompile":"off"}')).toEqual({
       autoLintWeekly: false,
       autoCompile: "off",
+      autoApplyLowRisk: true,
     });
     // 非法档位不认，回落默认。
     expect(parseAgentPrefs('{"autoCompile":"always"}').autoCompile).toBe("propose");
+    // 低风险自动生效显式关掉才关；旧数据没有该字段时保持默认开。
+    expect(parseAgentPrefs('{"autoApplyLowRisk":false}').autoApplyLowRisk).toBe(false);
+    expect(parseAgentPrefs('{"autoApplyLowRisk":"no"}').autoApplyLowRisk).toBe(true);
   });
 });
 

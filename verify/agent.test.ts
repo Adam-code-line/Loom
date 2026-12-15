@@ -52,7 +52,7 @@ import {
   describeScope,
   kindGuide,
 } from "../src/lib/agent/prompts";
-import { outlineOf } from "../src/lib/agent/tools";
+import { buildAgentTools, outlineOf } from "../src/lib/agent/tools";
 import { clusterByTags, uncoveredClusters } from "../src/lib/agent/clusters";
 import { clusterCoverageNote } from "../src/lib/agent/precompute";
 import {
@@ -1217,6 +1217,7 @@ check(
     logEvent("agent.task.finished", { taskId: "abcd1234" });
     logEvent("agent.proposal.stale", { proposalId: "p1" });
     logEvent("agent.proposal.accepted", { kind: "move" });
+    logEvent("agent.proposal.auto_applied", { kind: "tag_suggestions" });
     logEvent("agent.proposal.rejected", { kind: "new_doc" });
     logEvent("agent.task.canceled", { taskId: "abcd1234" });
     logEvent("agent.schedule.fired", { kind: "daily_brief" });
@@ -1238,6 +1239,7 @@ check(
       byLevel("agent.task.reviewed", "debug") &&
       byLevel("agent.proposal.stale", "warn") &&
       byLevel("agent.proposal.accepted", "debug") &&
+      byLevel("agent.proposal.auto_applied", "debug") &&
       byLevel("agent.proposal.rejected", "debug") &&
       byLevel("agent.task.canceled", "debug") &&
       byLevel("agent.schedule.fired", "debug") &&
@@ -1360,6 +1362,55 @@ check(
       !source.includes("isBriefPayload") &&
       !source.includes("take: 20")
     );
+  })(),
+);
+
+/* ── 8.1 L0 低风险自动生效（提案简化方案 §3） ─────────────── */
+
+check(
+  "propose_tags 工具不再接受 remove 参数（删标签只由人做）",
+  (() => {
+    const tool = buildAgentTools({ id: "t1", ownerId: "o1", kind: "custom" }, {}).get("propose_tags");
+    const shape = (tool?.parameters as unknown as { shape?: Record<string, unknown> })?.shape ?? {};
+    return "add" in shape && "rationale" in shape && !("remove" in shape);
+  })(),
+);
+
+check(
+  "L0 元数据写路径复用标签通道且不碰正文；工具受 autoApplyLowRisk 门控",
+  (() => {
+    const apply = readFileSync("src/lib/agent/metadata-apply.ts", "utf8");
+    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    const write = readFileSync("src/lib/documents/tags-write.ts", "utf8");
+    const panel = readFileSync("src/components/settings/WikiAutomationPanel.tsx", "utf8");
+    const page = readFileSync("src/app/settings/page.tsx", "utf8");
+    return (
+      apply.includes("mergeAdoptedTags") &&
+      apply.includes("applyAdoptedTags") &&
+      apply.includes("reconcileManualTagEdit") &&
+      !apply.includes("deriveDocumentBlocks") &&
+      !apply.includes("newContent") &&
+      apply.includes("data: { folderId") &&
+      tools.includes("getAgentPrefs") &&
+      tools.includes("autoApplyLowRisk") &&
+      tools.includes("applyTagChange") &&
+      tools.includes("applyMove") &&
+      tools.includes('logEvent("agent.proposal.auto_applied"') &&
+      write.includes("tagRejected") &&
+      panel.includes("autoApplyLowRisk") &&
+      panel.includes("低风险建议自动生效") &&
+      page.includes("initialAutoApplyLowRisk")
+    );
+  })(),
+);
+
+check(
+  "验收：自动路径日志只记结构与数量，不含标签文本（事件参数无 tag 字段）",
+  (() => {
+    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    const marker = tools.indexOf('logEvent("agent.proposal.auto_applied"');
+    const snippet = tools.slice(marker, marker + 260);
+    return marker > 0 && snippet.includes("added: outcome.added.length") && !snippet.includes("args.add");
   })(),
 );
 

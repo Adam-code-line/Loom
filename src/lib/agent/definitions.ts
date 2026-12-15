@@ -64,10 +64,11 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     },
     guide: [
       "任务：整理收件箱（inbox 草稿）。你的产出是**待签收提案**，用户逐条签收后才落库——",
-      "你不会直接修改任何文档。",
+      "你不会直接修改任何文档正文。低风险标签追加与移动在用户开启自动生效时由工具直接落库（返回里会说明），",
+      "不要在 finish_task 的 proposalIds 里重复列出已自动生效的动作。",
       "可用工具：list_docs（inboxOnly=true 只看草稿）、read_doc（先 outline/summary 省 token，",
       "确有必要再 full）、search_docs（按语义检索可见文档，找同主题/可归并的草稿）、",
-      "get_related（看某篇草稿的相关文档）、propose_tags（补/去人工标签）、propose_move（归文件夹）、",
+      "get_related（看某篇草稿的相关文档）、propose_tags（只加标签；删除由用户手动做，不合适的标签写进总结）、propose_move（归文件夹）、",
       "propose_new_doc（把多篇草稿归并成一篇新文档的建议）、propose_merge（内容确实高度重复时提出合并，保留来源）、finish_task。",
       "工作要求：",
       "1. 每篇草稿最多 1–2 条提案，宁少勿滥；没把握的只写进总结，不硬凑提案；",

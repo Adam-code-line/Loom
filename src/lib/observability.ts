@@ -197,6 +197,8 @@ export type LoomEvent =
   | "agent.task.failed"
   | "agent.proposal.created"
   | "agent.proposal.accepted"
+  /** 低风险元数据自动生效（提案简化方案 §3，L0）：标签追加 / 移动目录直接落库，不占签收。 */
+  | "agent.proposal.auto_applied"
   | "agent.proposal.rejected"
   | "agent.proposal.stale"
   /** 提案留存清理（B0）：超期 pending 转 stale / 历史删除的条数，低频巡检。 */
@@ -501,6 +503,7 @@ function defaultLevel(
     case "agent.task.reconciled":
     case "agent.proposal.created":
     case "agent.proposal.accepted":
+    case "agent.proposal.auto_applied":
     case "agent.proposal.rejected":
     case "agent.proposal.cleaned":
     case "agent.task.canceled":

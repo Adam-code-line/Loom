@@ -2,11 +2,9 @@ import { buildSearchText } from "@/lib/search/tokenize";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { prisma } from "@/lib/db";
 import { deriveDocumentBlocks, docWriteData, parseStringArray } from "@/lib/db-mappers";
-import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { AGENT_WRITABLE_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { notifyActivity } from "@/lib/documents/activity";
 import { createDoc } from "@/lib/documents/types";
-import { parseTags, reconcileManualTagEdit } from "@/lib/documents/tags";
 import { logEvent } from "@/lib/observability";
 import { autoMergeOwner } from "@/lib/wiki/auto-merge";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
@@ -18,6 +16,7 @@ import {
   createWikiIndexInTx,
 } from "@/lib/wiki/index-navigation";
 import { notifyMembership } from "./compile-signal";
+import { applyMove, applyTagChange, loadEditableDoc } from "./metadata-apply";
 import {
   extractDocIdRefs,
   filterVisibleSourceIds,
@@ -28,7 +27,6 @@ import {
   MAX_EDIT_CONTENT,
   MAX_NEW_DOC_CONTENT,
   mergeRelatedSection,
-  mergeTags,
   normalizeTag,
   parseProposalPayload,
   type EditPayload,
@@ -53,7 +51,7 @@ import {
  *      抢不到 = 已被处理（防双击 / 双标签页双建文档）；
  *   2. **接受时再验一次权限与存在性**（方案 §九-2）：提案生成后被撤权或目标文档
  *      被删 → 拒绝应用，提案标 stale（不是 500，也不是静默成功）；
- *   3. **低风险才允许批量**（tags / move）；new_doc 必须逐条预览——"审阅即转正"
+ *   3. **低风险才允许批量**（tags / move / links）；new_doc 必须逐条预览——"审阅即转正"
  *      的代价，不能让人闭眼把幻觉批量入库（方案 §7.2）。
  *
  * 刻意不 import next/headers（HttpError 在 session.ts）：这个文件要能被
@@ -206,85 +204,40 @@ export async function acceptProposal(
 
   if (proposal.kind === "tag_suggestions") {
     const p = payload as TagsPayload;
-    const doc = await loadEditableDoc(ownerId, proposal.targetDocId);
-    if (!doc) {
+    // 签收提案 = 人对标签的一次编辑：归一 + 维护拒绝名单（删掉的 AI 标签不再自动加回）。
+    const applied = await applyTagChange({
+      ownerId,
+      docId: proposal.targetDocId ?? "",
+      add: p.add,
+      remove: p.remove,
+      mode: "accept",
+      proposalId: proposal.id,
+    });
+    if (applied.status === "doc_missing") {
       await markStale(proposal.id, proposal.kind);
       return reviewed({ status: "stale" });
     }
-    // 签收提案 = 人对标签的一次编辑：归一 + 维护拒绝名单（删掉的 AI 标签不再自动加回）。
-    const currentTags = parseTags(doc.tags);
-    const { tags, rejected } = reconcileManualTagEdit({
-      current: currentTags,
-      next: mergeTags(currentTags, p.add, p.remove),
-      aiTags: parseTags(doc.aiTags),
-      rejected: parseTags(doc.tagRejected),
-    });
-    await prisma.$transaction(async (tx) => {
-      const claimed = await tx.agentProposal.updateMany({
-        where: { id: proposal.id, status: "pending" },
-        data: { status: "accepted", reviewedAt: new Date() },
-      });
-      if (claimed.count === 0) throw new ReviewError(409, "提案已被处理过");
-      await tx.document.update({
-        where: { id: doc.id },
-        data: {
-          tags: JSON.stringify(tags),
-          // 拒绝名单与 tags 一起落库：删掉的 AI 标签不再被下一轮生成加回来。
-          tagRejected: JSON.stringify(rejected),
-          // 标签进检索列：只改 tags 不重算 searchText 会出现"加了标签却搜不到"。
-          searchText: buildSearchText({
-            title: doc.title,
-            content: doc.content,
-            summary: doc.summary,
-            tags,
-          }),
-        },
-      });
-      await tx.agentProposal.update({
-        where: { id: proposal.id },
-        data: { appliedDocId: doc.id },
-      });
-    });
-    notifyMembership(ownerId, doc.id, "tags");
+    if (applied.status === "conflict") throw new ReviewError(409, "提案已被处理过");
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
-    return reviewed({ status: "accepted", docId: doc.id });
+    return reviewed({ status: "accepted", docId: applied.docId });
   }
 
   if (proposal.kind === "move") {
     const p = payload as MovePayload;
-    const doc = await loadEditableDoc(ownerId, proposal.targetDocId);
-    if (!doc) {
+    const applied = await applyMove({
+      ownerId,
+      docId: proposal.targetDocId ?? "",
+      folderId: p.folderId,
+      proposalId: proposal.id,
+    });
+    if (applied.status === "doc_missing" || applied.status === "folder_missing") {
+      // 目录被删了：提案永远无法按原意应用，标 stale 而不是报 500 留个死提案。
       await markStale(proposal.id, proposal.kind);
       return reviewed({ status: "stale" });
     }
-    if (p.folderId) {
-      const folder = await prisma.folder.findFirst({
-        where: { id: p.folderId, ownerId },
-        select: { id: true },
-      });
-      if (!folder) {
-        // 目录被删了：提案永远无法按原意应用，标 stale 而不是报 500 留个死提案。
-        await markStale(proposal.id, proposal.kind);
-        return reviewed({ status: "stale" });
-      }
-    }
-    await prisma.$transaction(async (tx) => {
-      const claimed = await tx.agentProposal.updateMany({
-        where: { id: proposal.id, status: "pending" },
-        data: { status: "accepted", reviewedAt: new Date() },
-      });
-      if (claimed.count === 0) throw new ReviewError(409, "提案已被处理过");
-      await tx.document.update({
-        where: { id: doc.id },
-        data: { folderId: p.folderId },
-      });
-      await tx.agentProposal.update({
-        where: { id: proposal.id },
-        data: { appliedDocId: doc.id },
-      });
-    });
+    if (applied.status === "conflict") throw new ReviewError(409, "提案已被处理过");
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
-    return reviewed({ status: "accepted", docId: doc.id });
+    return reviewed({ status: "accepted", docId: applied.docId });
   }
 
   if (proposal.kind === "edit_doc") {
@@ -541,31 +494,6 @@ export async function batchAcceptProposals(
 }
 
 /* ------------------------------ 内部 ------------------------------ */
-
-/** 目标文档按 edit 角色可见（owner 永远顶格）；不存在 = 提案失效。 */
-async function loadEditableDoc(ownerId: string, docId: string | null) {
-  if (!docId) return null;
-  const visibility = await loadVisibility(ownerId);
-  return prisma.document.findFirst({
-    where: { AND: [{ id: docId }, docVisibleWhere(visibility, "edit")] },
-    select: {
-      id: true,
-      title: true,
-      content: true,
-      summary: true,
-      tags: true,
-      // 标签签收要判断"删掉的标签是不是 AI 建议过"（拒绝名单），并写回 tagRejected。
-      aiTags: true,
-      tagRejected: true,
-      docKind: true,
-      inbox: true,
-      // 来源声明：edit_doc 签收时与新增来源求并集（主题页编译一致性 P0-1）。
-      sourceDocIds: true,
-      ownerId: true,
-      updatedAt: true,
-    },
-  });
-}
 
 /**
  * edit_doc / link_suggestions 共用的正文落库：抢占 → 更新正文（+标题/+来源）→

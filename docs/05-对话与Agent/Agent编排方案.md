@@ -269,9 +269,9 @@ if (claimed.count === 0) continue; // 被别人抢了
 | --- | --- | --- |
 | `propose_new_doc` | title, docKind, content, rationale, sourceDocIds≤20 | `createDoc` 建正式文档（`inbox=false`）+ 版本「AI 提案转正」 |
 | `propose_edit` | docId, baseUpdatedAt, newContent, rationale | 复验 `updatedAt` → `docWriteData` + PATCH 同款写路径 + 版本 |
-| `propose_tags` | docId, add[], remove[] | 写有效 `tags`（人工 ∪ AI 自动采用）；签收即"承诺"，删掉的 AI 标签进 `tagRejected` 拒绝名单 |
+| `propose_tags` | docId, add[], rationale | 写有效 `tags`（人工 ∪ AI 自动采用）；只加不删，删标签只由人做；签收时维护 `tagRejected` 拒绝名单；`autoApplyLowRisk` 开启时直接按 `mergeAdoptedTags` 追加（L0） |
 | `propose_links` | docId, links[{targetTitle, reason}] | 追加「## 相关主题」段落（`appendSection`），走 edit_doc 同款写路径 |
-| `propose_move` | docId, folderId | 复用 `canMoveFolder` 校验后改 folderId |
+| `propose_move` | docId, folderId | 复用 `canMoveFolder` 校验后改 folderId；`autoApplyLowRisk` 开启时直接落库（L0） |
 | `finish_task` | summary, proposalIds | 任务收尾（校验所有 id 属于本任务） |
 
 **硬规矩**：
@@ -279,7 +279,9 @@ if (claimed.count === 0) continue; // 被别人抢了
 1. 工具不接受 ownerId / 文件路径 / URL——归属只来自 `ctx`（与 `wiki_upsert` 同款）；
 2. `propose_edit` 必须带 `baseUpdatedAt`，正文长度上限 40k 字符；
 3. 工具输出用明确分隔符包装（`<<<DOC docId=…>>>…<<<END>>>`），配合提示词声明，
-   缓解提示词注入；写操作只能产生提案，**最坏情况是一条坏提案，人签收时拦住**；
+   缓解提示词注入；写操作默认只能产生提案，**最坏情况是一条坏提案，人签收时拦住**；
+   例外是 L0 低风险元数据（标签追加 / 移动目录，`metadata-apply.ts`，受 `AgentPrefs.autoApplyLowRisk`
+   门控且可逆），正文变更永远只产提案。
 4. 所有工具调用进 `agent.step` 事件（只记结构不记正文，沿用观测规矩）。
 
 ### 5.5 与聊天的边界
@@ -361,14 +363,15 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 | --- | --- | --- |
 | new_doc | `createDoc` 建**正式**文档（审阅即转正）+ 版本「AI 提案转正」 | `updateMany where status=pending` 抢占，防双击双建 |
 | edit_doc | 复验 `updatedAt === baseUpdatedAt` → `docWriteData` → 更新 + `syncDocumentLinks` + 版本 | 不一致 → 提案标 stale（409 语义同 PATCH） |
-| tag_suggestions | 并入 `tags`（小写去重） | 低风险，支持批量接受 |
+| tag_suggestions | 并入 `tags`（小写去重，只加不删） | 低风险，支持批量接受；`autoApplyLowRisk` 开启时工具直接追加（L0，不产提案） |
 | link_suggestions | 追加「## 相关主题」（目标标题须命中可见文档） | 低风险，支持批量接受；生成 edit 同款版本快照 |
-| move | `canMoveFolder` 校验 → 改 folderId | 低风险，支持批量接受 |
+| move | `canMoveFolder` 校验 → 改 folderId | 低风险，支持批量接受；`autoApplyLowRisk` 开启时工具直接移动（L0） |
 
 **批量接受只允许低风险类型**（tags / move / links）；new_doc / edit_doc / merge 与 wiki_structure
 必须逐条预览——这是"审阅即转正"成立的代价，不能让人闭眼点"全部接受"把幻觉批量入库。
 分档细则（L0 免确认 / L1 轻确认 / L2 逐条预览）见 `docs/05-对话与Agent/提案简化与免确认方案.md`
-（2026-12-15 已确认；批 1 已实施，批 2 / 批 3 推进中）。
+（2026-12-15 已确认；批 1 / 批 2 已实施，批 3 / F2 推进中）。L0 自动生效打
+`agent.proposal.auto_applied`（只记 kind / docId / 数量），不计入 `agent.proposal.accepted` 签收率。
 
 ### 7.3 拒绝与指标
 
@@ -543,6 +546,7 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 >   ③ **先抢占再应用**：事务内 `updateMany where status=pending`，双击 / 双标签页
 >   抢同一条提案只有一个能落库；目标失效走原子标 stale（并发签收只生效一次）；
 >   批量接受只放开低风险两类（tags / move），new_doc 必须逐条预览（拍板②）；
+>   （2026-12-15 更新：低风险扩为 tags / move / links，且 L0 元数据可自动生效，见 §7.2）；
 > - 任务台的"最新提案"由 `router.refresh()` 驱动（5s，仅在有 running/queued 时），
 >   不做客户端轮询——提案要拼目标文档标题与目录路径，整页重算才不出现"半新半旧"。
 

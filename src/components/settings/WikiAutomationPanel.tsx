@@ -7,16 +7,18 @@ import type { CompileAutomation } from "@/lib/preferences/server";
 import { cn } from "@/lib/utils";
 
 /**
- * Agent 自动化设置（Wiki 能力补强 P3-1 + 主题页编译一致性 §5.6）。
+ * Agent 自动化设置（Wiki 能力补强 P3-1 + 主题页编译一致性 §5.6 + 提案简化方案 §3）。
  *
- * 两个开关：
+ * 三个开关：
  *   - 每周自动体检（默认关）：只产报告与修复提案，不自动改文档；
+ *   - 低风险建议自动生效（默认开）：标签追加与移动目录直接落库，不再产提案；
+ *     关闭后一切回到待签收提案；
  *   - 主题页自动整理档位：关闭 / 只提示 / 自动整理（默认，产品拍板）。
  *     自动整理 = 唯一命中直接补来源声明（元数据，不调模型）；多候选才产提案。
  *
  * 自动整理**不受** `LOOM_AGENT_AUTO` 约束：它是用户写操作（转正 / 导入 /
  * 改标签）的延续，开关就是这里的档位。`LOOM_AGENT_AUTO` 只管定时体检与简报。
- * 偏好是整份覆盖写（/api/prefs/[scope] 的语义），所以每次都要带上另一项。
+ * 偏好是整份覆盖写（/api/prefs/[scope] 的语义），所以每次都要带上其余几项。
  */
 
 const COMPILE_OPTIONS: Array<{
@@ -32,21 +34,29 @@ const COMPILE_OPTIONS: Array<{
 export function WikiAutomationPanel({
   initialAutoLint,
   initialAutoCompile,
+  initialAutoApplyLowRisk,
   deployEnabled,
 }: {
   initialAutoLint: boolean;
   initialAutoCompile: CompileAutomation;
+  initialAutoApplyLowRisk: boolean;
   deployEnabled: boolean;
 }) {
   const [lint, setLint] = useState(initialAutoLint);
   const [compile, setCompile] = useState<CompileAutomation>(initialAutoCompile);
+  const [autoApply, setAutoApply] = useState(initialAutoApplyLowRisk);
   const [busy, setBusy] = useState(false);
 
-  async function save(next: { autoLintWeekly: boolean; autoCompile: CompileAutomation }): Promise<void> {
+  async function save(next: {
+    autoLintWeekly: boolean;
+    autoCompile: CompileAutomation;
+    autoApplyLowRisk: boolean;
+  }): Promise<void> {
     setBusy(true);
-    const previous = { lint, compile };
+    const previous = { lint, compile, autoApply };
     setLint(next.autoLintWeekly);
     setCompile(next.autoCompile);
+    setAutoApply(next.autoApplyLowRisk);
     try {
       const res = await fetch("/api/prefs/agent", {
         method: "PUT",
@@ -61,6 +71,7 @@ export function WikiAutomationPanel({
     } catch (error) {
       setLint(previous.lint);
       setCompile(previous.compile);
+      setAutoApply(previous.autoApply);
       toast.error(error instanceof Error ? error.message : "保存失败");
     } finally {
       setBusy(false);
@@ -83,7 +94,13 @@ export function WikiAutomationPanel({
           aria-checked={lint}
           aria-label="每周自动体检"
           disabled={busy}
-          onClick={() => void save({ autoLintWeekly: !lint, autoCompile: compile })}
+          onClick={() =>
+            void save({
+              autoLintWeekly: !lint,
+              autoCompile: compile,
+              autoApplyLowRisk: autoApply,
+            })
+          }
           className={cn(
             "relative h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-50",
             lint ? "border-brand/50 bg-brand/80" : "border-foreground/15 bg-muted",
@@ -96,6 +113,43 @@ export function WikiAutomationPanel({
             )}
           />
         </button>
+      </div>
+
+      <div className="mt-4 border-t border-foreground/[0.06] pt-3">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">低风险建议自动生效</p>
+            <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+              整理任务给出的标签追加与文件夹移动直接生效，不再占待签收列表；只增标签、不删标签、不碰正文。
+              关闭后一切回到提案模式，逐条签收。
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoApply}
+            aria-label="低风险建议自动生效"
+            disabled={busy}
+            onClick={() =>
+              void save({
+                autoLintWeekly: lint,
+                autoCompile: compile,
+                autoApplyLowRisk: !autoApply,
+              })
+            }
+            className={cn(
+              "relative h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-50",
+              autoApply ? "border-brand/50 bg-brand/80" : "border-foreground/15 bg-muted",
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-0.5 size-5 rounded-full bg-background shadow-sm transition",
+                autoApply ? "left-[22px]" : "left-0.5",
+              )}
+            />
+          </button>
+        </div>
       </div>
 
       <div className="mt-4 border-t border-foreground/[0.06] pt-3">
@@ -115,7 +169,11 @@ export function WikiAutomationPanel({
                 disabled={busy}
                 aria-pressed={active}
                 onClick={() =>
-                  void save({ autoLintWeekly: lint, autoCompile: option.value })
+                  void save({
+                    autoLintWeekly: lint,
+                    autoCompile: option.value,
+                    autoApplyLowRisk: autoApply,
+                  })
                 }
                 className={cn(
                   "rounded-lg border px-2.5 py-2 text-left transition disabled:opacity-50",
@@ -143,7 +201,7 @@ export function WikiAutomationPanel({
 
       {!deployEnabled ? (
         <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-2xs text-amber-700 dark:text-amber-300">
-          部署环境未开启定时任务（LOOM_AGENT_AUTO=1），每周自动体检暂不生效；主题页自动整理不受影响。
+          部署环境未开启定时任务（LOOM_AGENT_AUTO=1），每周自动体检暂不生效；低风险自动生效与主题页自动整理不受影响。
         </p>
       ) : null}
     </section>

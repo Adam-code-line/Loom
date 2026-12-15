@@ -94,6 +94,7 @@ export default async function SettingsPage() {
           <WikiAutomationPanel
             initialAutoLint={agentPrefs.autoLintWeekly}
             initialAutoCompile={agentPrefs.autoCompile}
+            initialAutoApplyLowRisk={agentPrefs.autoApplyLowRisk}
             deployEnabled={process.env.LOOM_AGENT_AUTO === "1"}
           />
         </div>

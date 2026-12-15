@@ -26,17 +26,25 @@ export async function applyAdoptedTags(input: {
   searchText: string;
   /** 是否顺带更新 `aiTags` 快照（语义生成写，回填不写）。 */
   aiTags?: readonly string[];
+  /** 签收标签提案时一并写回拒绝名单（与 tags 同源，不拆两次写）。 */
+  tagRejected?: readonly string[];
   /** compare-and-set：库里 `tags` 仍是这个 JSON 才写。 */
   expectedTags?: string;
+  /** 传事务客户端可在签收事务内与状态抢占一起提交。 */
+  tx?: Prisma.TransactionClient;
 }): Promise<boolean> {
   const sets: Prisma.Sql[] = [
     Prisma.sql`"tags" = ${JSON.stringify(input.tags)}`,
     Prisma.sql`"searchText" = ${input.searchText}`,
   ];
   if (input.aiTags) sets.push(Prisma.sql`"aiTags" = ${JSON.stringify(input.aiTags)}`);
+  if (input.tagRejected) {
+    sets.push(Prisma.sql`"tagRejected" = ${JSON.stringify(input.tagRejected)}`);
+  }
   const guard =
     input.expectedTags === undefined ? Prisma.empty : Prisma.sql` AND "tags" = ${input.expectedTags}`;
-  const updated = await prisma.$executeRaw`
+  const db = input.tx ?? prisma;
+  const updated = await db.$executeRaw`
     UPDATE "Document" SET ${Prisma.join(sets)} WHERE "id" = ${input.docId}${guard}
   `;
   return updated > 0;

@@ -104,21 +104,36 @@ export interface AgentPrefs {
   autoLintWeekly: boolean;
   /** 自动编译档位（见 CompileAutomation）。 */
   autoCompile: CompileAutomation;
+  /**
+   * 低风险元数据自动生效（提案简化方案 §3，L0）：标签追加与移动目录由回复
+   * 任务的工具调用直接落库（可逆、不碰正文），不再产待签收提案。
+   * 默认开；关掉后一切回到提案模式。
+   */
+  autoApplyLowRisk: boolean;
 }
 
 export function isCompileAutomation(value: unknown): value is CompileAutomation {
   return value === "off" || value === "suggest" || value === "propose";
 }
 
-/** 坏 json / 旧数据：体检回落到关；编译档位回落到产品默认 propose。 */
+/** 坏 json / 旧数据：体检回落到关；编译档位回落到产品默认 propose；低风险自动生效默认开。 */
 export function parseAgentPrefs(json: string | null | undefined): AgentPrefs {
-  const fallback: AgentPrefs = { autoLintWeekly: false, autoCompile: "propose" };
+  const fallback: AgentPrefs = {
+    autoLintWeekly: false,
+    autoCompile: "propose",
+    autoApplyLowRisk: true,
+  };
   if (!json) return fallback;
   try {
-    const v = JSON.parse(json) as { autoLintWeekly?: unknown; autoCompile?: unknown };
+    const v = JSON.parse(json) as {
+      autoLintWeekly?: unknown;
+      autoCompile?: unknown;
+      autoApplyLowRisk?: unknown;
+    };
     return {
       autoLintWeekly: v.autoLintWeekly === true,
       autoCompile: isCompileAutomation(v.autoCompile) ? v.autoCompile : fallback.autoCompile,
+      autoApplyLowRisk: v.autoApplyLowRisk !== false,
     };
   } catch {
     return fallback;

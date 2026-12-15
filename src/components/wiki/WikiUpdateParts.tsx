@@ -174,14 +174,17 @@ export function WikiIndexUpdateHint({
 
   const first = entries[0];
   return (
-    <details className="group">
+    <details className="group details-fold">
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-1.5 py-1.5 text-2xs text-muted-foreground transition hover:bg-secondary/40">
         <BookOpen className="size-3.5 shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate">
           索引有变动 {count} 项：{first.title} · {describe(first)}
         </span>
         {entries.some(isNew) ? <WikiNewBadge /> : null}
-        <ChevronDown className="size-3.5 shrink-0 transition group-open:rotate-180" aria-hidden />
+        <ChevronDown
+          className="size-3.5 shrink-0 transition-transform duration-base ease-weave group-open:rotate-180 motion-reduce:transition-none"
+          aria-hidden
+        />
       </summary>
       <ul className="space-y-0.5 border-t border-foreground/10 py-1">
         {entries.map((entry) => (

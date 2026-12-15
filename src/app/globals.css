@@ -902,6 +902,33 @@
     color: hsl(var(--foreground));
   }
 
+  /* 原生 <details> 折叠过渡（知识库统一更新面板的索引 / 文档折叠行）：
+     配合 interpolate-size 把 0 ↔ auto 的高度做成展开动画，内容同时淡入淡出；
+     `allow-discrete` 让 content-visibility 等收起动画播完后再隐藏。
+     不支持这些特性的浏览器退化为瞬时开合（结构与可用性不变）。
+     时长 / 缓动与 motion token（duration.base / ease-weave）保持一致。 */
+  .details-fold {
+    interpolate-size: allow-keywords;
+  }
+  .details-fold::details-content {
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      block-size 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      content-visibility 180ms allow-discrete;
+  }
+  .details-fold[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .details-fold::details-content {
+      transition: none;
+    }
+  }
+
   /* 路由切换的轻量转场：只做透明度，不做位移——
      位移/transform 会给 sticky 后代制造新的包含块，反而破坏吸顶。 */
   @keyframes page-enter {

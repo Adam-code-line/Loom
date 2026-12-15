@@ -108,10 +108,10 @@ export function WikiUpdatePanel({
               <p className="px-1.5 text-2xs text-muted-foreground">最近还没有主题页更新。</p>
             ) : null}
             {docUpdates.length > 0 ? (
-              <details className="group mt-1">
+              <details className="group details-fold mt-1">
                 <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-2xs text-muted-foreground transition hover:bg-secondary/40">
                   <ChevronDown
-                    className="size-3 shrink-0 transition group-open:rotate-180"
+                    className="size-3 shrink-0 transition-transform duration-base ease-weave group-open:rotate-180 motion-reduce:transition-none"
                     aria-hidden
                   />
                   <span className="min-w-0 flex-1 truncate">

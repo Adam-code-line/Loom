@@ -63,7 +63,7 @@ export function UnfiledDisclosure({ docs, total }: { docs: UnfiledDoc[]; total: 
           ) : null}
           <ChevronDown
             className={cn(
-              "size-3.5 shrink-0 text-muted-foreground transition-transform duration-quick motion-reduce:transition-none",
+              "size-3.5 shrink-0 text-muted-foreground transition-transform duration-base ease-weave motion-reduce:transition-none",
               open && "rotate-180",
             )}
             aria-hidden
@@ -79,7 +79,7 @@ export function UnfiledDisclosure({ docs, total }: { docs: UnfiledDoc[]; total: 
 
       <div
         className={cn(
-          "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+          "grid transition-[grid-template-rows] duration-base ease-weave motion-reduce:transition-none",
           open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
         )}
       >

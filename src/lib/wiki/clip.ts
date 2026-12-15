@@ -13,6 +13,7 @@ import { contentHash } from "@/lib/wiki/content-hash";
 import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
 import { htmlToMarkdown } from "@/lib/wiki/markdown";
 import { prisma } from "@/lib/db";
+import { recordDocumentCreated } from "@/lib/wiki/updates-record";
 import type { ToolExecContext } from "@/lib/extensions/types";
 
 export { htmlToMarkdown } from "@/lib/wiki/markdown";
@@ -270,6 +271,13 @@ export async function clipWebPage(
   await snapshotDocument(row.id, "剪藏", ctx.ownerId);
   scheduleSemantics(row.id, 0);
   await syncDocumentLinks(row.id, ctx.ownerId, doc.content);
+  await recordDocumentCreated({
+    ownerId: ctx.ownerId,
+    documentId: row.id,
+    docKind: "",
+    channel: "clip",
+    actorId: ctx.ownerId,
+  });
 
   logEvent("wiki.clip", {
     owner: ctx.ownerId.slice(0, 8),

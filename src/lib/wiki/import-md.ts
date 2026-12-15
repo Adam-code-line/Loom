@@ -5,6 +5,7 @@ import { snapshotDocument } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { prisma } from "@/lib/db";
+import { recordDocumentCreated } from "@/lib/wiki/updates-record";
 import type { ToolExecContext } from "@/lib/extensions/types";
 import {
   parseFrontMatter,
@@ -74,6 +75,13 @@ export async function importMarkdownFiles(
       await snapshotDocument(row.id, "导入", ctx.ownerId);
       scheduleSemantics(row.id, 0);
       await syncDocumentLinks(row.id, ctx.ownerId, doc.content); // 双链派生表重算（P3）
+      await recordDocumentCreated({
+        ownerId: ctx.ownerId,
+        documentId: row.id,
+        docKind: row.docKind,
+        channel: "import",
+        actorId: ctx.ownerId,
+      });
       docIds.push(row.id);
     } catch {
       failed.push(file.name);

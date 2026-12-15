@@ -28,6 +28,7 @@ import { indexPageFreezeState } from "./index-status";
 import { INDEX_PAGE_TITLE } from "./index-tree";
 import { loadWikiIndexTree } from "./load-index-tree";
 import { syncDocumentLinks } from "./links-sync";
+import { recordContentUpdate } from "./updates-record";
 
 /* --------------------------- 上下文投影 --------------------------- */
 
@@ -237,6 +238,7 @@ export async function generateIndexIntro(
       select: { content: true, derivedHash: true },
     });
     if (!fresh || indexPageFreezeState(fresh) !== "ok") return fail("frozen", docId);
+    const beforeContent = fresh.content;
 
     await prisma.document.update({
       where: { id: docId },
@@ -253,6 +255,16 @@ export async function generateIndexIntro(
       },
     });
     await syncDocumentLinks(docId, ownerId, intro);
+    await recordContentUpdate({
+      ownerId,
+      documentId: docId,
+      docKind: row.docKind,
+      inbox: row.inbox,
+      before: { title: row.title, content: beforeContent, sourceDocIds: [] },
+      after: { title: row.title, content: intro, sourceDocIds: [] },
+      via: "intro",
+      actorId: null,
+    });
 
     logEvent("wiki.intro", {
       outcome: "generated",

@@ -6,6 +6,7 @@ import { scheduleSemantics } from "@/lib/context/semantics";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { buildSearchText } from "@/lib/search/tokenize";
+import { recordContentUpdate } from "@/lib/wiki/updates-record";
 
 /**
  * POST /api/documents/[id]/revisions/[revId]/restore
@@ -70,5 +71,23 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   scheduleSemantics(id, 0);
   // content 回到旧版本 → 双链派生表也回到那个版本的出链（P3）。
   await syncDocumentLinks(id, user.id, updated.content);
+  await recordContentUpdate({
+    ownerId: user.id,
+    documentId: id,
+    docKind: updated.docKind,
+    inbox: updated.inbox,
+    before: {
+      title: doc.title,
+      content: doc.content,
+      sourceDocIds: parseStringArray(doc.sourceDocIds),
+    },
+    after: {
+      title: updated.title,
+      content: updated.content,
+      sourceDocIds: parseStringArray(updated.sourceDocIds),
+    },
+    via: "restore",
+    actorId: user.id,
+  });
   return Response.json({ document: toDoc(updated) });
 });

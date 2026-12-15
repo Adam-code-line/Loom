@@ -10,6 +10,7 @@ import { conflictMarker, detectConflict, type ParagraphConflict } from "./confli
 import { extractDocIdRefs, filterVisibleSourceIds, unionSourceDocIds } from "./sources";
 import { splitParagraphs, tokenOverlap, tokenSet } from "./text-similarity";
 import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
+import { recordContentUpdate } from "./updates-record";
 import type { ToolExecContext } from "@/lib/extensions/types";
 
 /**
@@ -190,6 +191,11 @@ interface UpsertTxResult {
   text: string;
   docId?: string;
   reason: "created" | "merged" | "noop" | "near_title";
+  /** 正式主题页被合并时的前后快照（更新流日志在事务外写；草稿不记）。 */
+  topicUpdate?: {
+    before: { title: string; content: string; sourceDocIds: string[] };
+    after: { title: string; content: string; sourceDocIds: string[] };
+  };
 }
 
 /**
@@ -211,7 +217,7 @@ export async function wikiUpsert(
   const sources = sourceDocIds.length;
   const lockKey = `${ctx.ownerId}:${normalizeTitle(page)}`;
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result: UpsertTxResult = await prisma.$transaction(async (tx) => {
     // 并发保护：同一 owner + 目标页的整理串行化（事务结束自动释放）。
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
 
@@ -295,6 +301,8 @@ export async function wikiUpsert(
         // 这列是 P2 体检查"引用的源文档已删除"的数据源。
         sourceDocIds: unionIds(parseStringArray(existing.sourceDocIds ?? "[]"), sourceDocIds),
       });
+      const beforeSourceIds = parseStringArray(existing.sourceDocIds ?? "[]");
+      const afterSourceIds = unionIds(beforeSourceIds, sourceDocIds);
       const write = docWriteData(doc);
       const { id: _omit, ...updateData } = write;
       await tx.document.update({ where: { id: exact.id }, data: updateData });
@@ -316,6 +324,22 @@ export async function wikiUpsert(
         content: doc.content,
         docId: exact.id,
         reason: "merged" as const,
+        ...(existing.inbox
+          ? {}
+          : {
+              topicUpdate: {
+                before: {
+                  title: existing.title,
+                  content: existing.content,
+                  sourceDocIds: beforeSourceIds,
+                },
+                after: {
+                  title: existing.title,
+                  content: doc.content,
+                  sourceDocIds: afterSourceIds,
+                },
+              },
+            }),
         text:
           `已把整理内容并入主题页《${existing.title}》${existing.inbox ? "（目前是收件箱草稿）" : ""}：` +
           `新增 ${filtered.kept} 段、跳过 ${filtered.dropped} 段重复。${conflictNote}` +
@@ -361,6 +385,18 @@ export async function wikiUpsert(
     if (result.meta.outcome === "created" || result.meta.outcome === "merged") {
       await ensureIndexPage(ctx.ownerId);
     }
+  }
+  if (result.topicUpdate && result.docId) {
+    await recordContentUpdate({
+      ownerId: ctx.ownerId,
+      documentId: result.docId,
+      docKind: TOPIC_DOC_KIND,
+      inbox: false,
+      before: result.topicUpdate.before,
+      after: result.topicUpdate.after,
+      via: "agent_tool",
+      actorId: ctx.ownerId,
+    });
   }
 
   logEvent("wiki.ingest", {

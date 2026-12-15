@@ -11,6 +11,7 @@ import { loadDocListPage } from "@/lib/documents/list";
 import { createDoc } from "@/lib/documents/types";
 import type { Doc } from "@/lib/documents/types";
 import { scanBlockSpans } from "@/lib/chat/blocks-parser";
+import { recordDocumentCreated } from "@/lib/wiki/updates-record";
 
 /**
  * GET  /api/documents?q=   文档列表（不含正文，只给摘要）
@@ -55,6 +56,13 @@ async function createDocumentDirect(
   await snapshotDocument(row.id, "定稿", userId);
   scheduleSemantics(row.id, 0);
   await syncDocumentLinks(row.id, userId, doc.content); // 双链派生表重算（P3）
+  await recordDocumentCreated({
+    ownerId: userId,
+    documentId: row.id,
+    docKind: row.docKind,
+    channel: "manual",
+    actorId: userId,
+  });
   return toDoc(row);
 }
 
@@ -224,6 +232,13 @@ export const POST = route(async (req: Request): Promise<Response> => {
     await snapshotDocument(row.id, "定稿", user.id);
     scheduleSemantics(row.id, 0);
     await syncDocumentLinks(row.id, user.id, doc.content); // 双链派生表重算（P3）
+    await recordDocumentCreated({
+      ownerId: user.id,
+      documentId: row.id,
+      docKind: row.docKind,
+      channel: "conversation",
+      actorId: user.id,
+    });
     return Response.json({ document: toDoc(row) }, { status: 201 });
   }
 
@@ -315,6 +330,13 @@ export const POST = route(async (req: Request): Promise<Response> => {
   await snapshotDocument(row.id, "定稿", user.id);
   // 定稿即生成语义字段（§3.2 的触发点①）：响应不等它，后台异步跑。
   scheduleSemantics(row.id, 0);
+  await recordDocumentCreated({
+    ownerId: user.id,
+    documentId: row.id,
+    docKind: row.docKind,
+    channel: "conversation",
+    actorId: user.id,
+  });
   return Response.json({ document: toDoc(row) }, { status: 201 });
 });
 
@@ -401,5 +423,12 @@ async function saveSingleBlock(
   await snapshotDocument(row.id, "定稿", userId);
   scheduleSemantics(row.id, 0);
   await syncDocumentLinks(row.id, userId, doc.content); // 双链派生表重算（P3）
+  await recordDocumentCreated({
+    ownerId: userId,
+    documentId: row.id,
+    docKind: row.docKind,
+    channel: "conversation",
+    actorId: userId,
+  });
   return Response.json({ document: toDoc(row) }, { status: 201 });
 }

@@ -3,6 +3,7 @@ import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { logEvent } from "@/lib/observability";
+import { recordWikiUpdate } from "@/lib/wiki/updates-record";
 
 /**
  * 主题页来源声明（`Document.sourceDocIds`）的归一（主题页编译一致性方案 P0-1）。
@@ -160,7 +161,16 @@ export async function appendSourceDocIds(
         autoSourceDocIds: JSON.stringify(merged.autoSourceDocIds),
       },
     });
-    if (updated.count > 0) return { added: merged.addedIds.length, addedIds: merged.addedIds };
+    if (updated.count > 0) {
+      await recordWikiUpdate({
+        ownerId,
+        level: "topic",
+        kind: "topic_sources_changed",
+        documentId: topicId,
+        detail: { addedSourceIds: merged.addedIds, via: "auto_merge" },
+      });
+      return { added: merged.addedIds.length, addedIds: merged.addedIds };
+    }
   }
   return EMPTY_APPEND;
 }
@@ -202,6 +212,13 @@ export async function removeAutoSourceDocId(
     });
     if (updated.count > 0) {
       logEvent("wiki.merge.auto_undo", { topicId, docId });
+      await recordWikiUpdate({
+        ownerId,
+        level: "topic",
+        kind: "topic_sources_changed",
+        documentId: topicId,
+        detail: { removedSourceIds: [docId], via: "auto_undo" },
+      });
       return true;
     }
   }

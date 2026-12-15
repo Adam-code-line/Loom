@@ -7,6 +7,7 @@ import { clipExternalId, normalizeClipUrl } from "@/lib/wiki/clip";
 import { contentHash } from "@/lib/wiki/content-hash";
 import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
+import { recordDocumentCreated } from "@/lib/wiki/updates-record";
 
 import { titleFromContent } from "./text";
 
@@ -203,6 +204,13 @@ export async function ingestInboxContent(
 
   await snapshotDocument(row.id, "外部投递", userId);
   await syncDocumentLinks(row.id, userId, doc.content);
+  await recordDocumentCreated({
+    ownerId: userId,
+    documentId: row.id,
+    docKind: "",
+    channel: "inbox",
+    actorId: userId,
+  });
 
   logEvent("external.ingest", {
     source,

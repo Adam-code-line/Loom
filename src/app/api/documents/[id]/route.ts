@@ -10,7 +10,9 @@ import {
 import { requireUser } from "@/lib/session";
 import { deriveDocumentBlocks, toDoc } from "@/lib/db-mappers";
 import { buildSearchText } from "@/lib/search/tokenize";
-import { isTopicDoc, MANUAL_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { isBriefDoc, isIndexDoc, isTopicDoc, MANUAL_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { parseStringArray } from "@/lib/db-mappers";
+import { recordContentUpdate, recordDocumentCreated } from "@/lib/wiki/updates-record";
 import { SEMANTICS_DEBOUNCE_MS, scheduleSemantics } from "@/lib/context/semantics";
 import { snapshotIfDue } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
@@ -289,6 +291,42 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
         actorId: user.id,
         targetId: current.ownerId,
         payload: { docTitle: row.title },
+      });
+    }
+    // 知识回流（F1）：草稿不进知识库；转正记「新建」，其余记正文 / 标题变更。
+    const briefLike = isBriefDoc(row);
+    if (becamePublished) {
+      if (!briefLike && !isIndexDoc(row)) {
+        await recordDocumentCreated({
+          ownerId: row.ownerId,
+          documentId: row.id,
+          docKind: row.docKind,
+          channel: isTopicDoc(row) ? "manual" : "promoted",
+          actorId: user.id,
+        });
+      }
+    } else if (
+      !row.inbox &&
+      !briefLike &&
+      (typeof body?.content === "string" || typeof body?.title === "string")
+    ) {
+      await recordContentUpdate({
+        ownerId: row.ownerId,
+        documentId: row.id,
+        docKind: row.docKind,
+        inbox: row.inbox,
+        before: {
+          title: current.title,
+          content: current.content,
+          sourceDocIds: parseStringArray(current.sourceDocIds),
+        },
+        after: {
+          title: row.title,
+          content: row.content,
+          sourceDocIds: parseStringArray(row.sourceDocIds),
+        },
+        via: "manual",
+        actorId: user.id,
       });
     }
     return Response.json({ document: toDoc(row) });

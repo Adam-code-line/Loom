@@ -36,9 +36,10 @@ import {
 } from "@/lib/wiki/load-index-tree";
 import { planWikiAutoPlacement } from "@/lib/wiki/index-auto-place";
 import { documentTopicTags, resolveRootFolders } from "@/lib/wiki/topics";
+import type { WikiIndexAction, WikiNavSource } from "@/lib/wiki/updates-pure";
 
-/** 导航写入来源：与 `WikiIndexChange.source` 同一枚举。 */
-export type WikiNavigationSource = "manual" | "auto" | "backfill" | "agent_proposal";
+/** 导航写入来源：唯一来源在 updates-pure（与更新流映射共用）。 */
+export type WikiNavigationSource = WikiNavSource;
 
 /** 位置最后决定者：自动任务只跳过 `manual`；`locked` 优先于一切自动写入。 */
 const MANAGED_BY: Record<WikiNavigationSource, "manual" | "auto" | "backfill"> = {
@@ -48,15 +49,8 @@ const MANAGED_BY: Record<WikiNavigationSource, "manual" | "auto" | "backfill"> =
   backfill: "backfill",
 };
 
-export type WikiNavigationAction =
-  | "create-index"
-  | "place"
-  | "move"
-  | "remove"
-  | "reorder"
-  | "lock"
-  | "unlock"
-  | "undo";
+/** 导航动作：唯一来源在 updates-pure（与更新流映射共用）。 */
+export type WikiNavigationAction = WikiIndexAction;
 
 type NavigationRow = WikiNavigationRow & {
   managedBy: string;

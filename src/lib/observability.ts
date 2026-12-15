@@ -104,6 +104,15 @@ export type LoomEvent =
   | "notifications.cursor_read_failed"
   | "notifications.cursor_write_failed"
   /**
+   * 知识回流（第二大脑能力补全方案 F1）：更新日志写入 / 清理失败与 wikiSeenAt
+   * 游标读写失败——旁路失败不阻塞主写入，但必须留痕。
+   */
+  | "wiki.update.record"
+  | "wiki.update.record_failed"
+  | "wiki.update.prune_failed"
+  | "wiki.cursor_read_failed"
+  | "wiki.cursor_write_failed"
+  /**
    * 整理归档（智库实施方案 P1）：wiki_upsert 的落点结果。
    * outcome：created / merged / noop——noop（重复整理被去重挡下）是正常路径，
    * 也是"去重真的在工作"的唯一证据，必须留痕。
@@ -453,6 +462,14 @@ function defaultLevel(
     case "wiki.clip":
       // 剪藏失败（抓取/提取/私网拒绝）必须看得见；成功与幂等命中是正常路径。
       return outcome === "error" ? "warn" : "debug";
+    case "wiki.update.record":
+      return "debug";
+    case "wiki.update.record_failed":
+    case "wiki.update.prune_failed":
+    case "wiki.cursor_read_failed":
+    case "wiki.cursor_write_failed":
+      // 更新流是旁路：失败不挡主写入，但静默不得——必须在日志里看见。
+      return "warn";
     case "agent.step":
       // 正常步骤量大，debug；工具执行异常值得看见。
       return outcome === "error" ? "warn" : "debug";

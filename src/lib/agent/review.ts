@@ -11,6 +11,7 @@ import { logEvent } from "@/lib/observability";
 import { autoMergeOwner } from "@/lib/wiki/auto-merge";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
+import { recordContentUpdate, recordDocumentCreated } from "@/lib/wiki/updates-record";
 import {
   applyNavigationPlanInTx,
   autoPlaceUnplacedTopics,
@@ -192,6 +193,13 @@ export async function acceptProposal(
     }
     // L0 归属（B5）：只判定 + 记日志，不写来源；主题页本身不参与。
     if (docKind !== TOPIC_DOC_KIND) notifyMembership(ownerId, created.id, "proposal");
+    await recordDocumentCreated({
+      ownerId,
+      documentId: created.id,
+      docKind,
+      channel: "proposal",
+      actorId: ownerId,
+    });
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed({ status: "accepted", docId: created.id });
   }
@@ -550,6 +558,7 @@ async function loadEditableDoc(ownerId: string, docId: string | null) {
       aiTags: true,
       tagRejected: true,
       docKind: true,
+      inbox: true,
       // 来源声明：edit_doc 签收时与新增来源求并集（主题页编译一致性 P0-1）。
       sourceDocIds: true,
       ownerId: true,
@@ -569,10 +578,12 @@ async function applyContentProposal(input: {
   doc: {
     id: string;
     title: string;
+    content: string;
     ownerId: string;
     summary: string;
     tags: string;
     docKind: string;
+    inbox: boolean;
     sourceDocIds: string;
   };
   newTitle: string;
@@ -636,6 +647,27 @@ async function applyContentProposal(input: {
   await syncDocumentLinks(input.doc.id, input.doc.ownerId, input.newContent);
   // 索引页跟着主题页走（P1-1）：主题页正文被签收改动后重建目录。
   if (input.doc.docKind === TOPIC_DOC_KIND) await ensureIndexPage(input.doc.ownerId);
+  const beforeSources = parseStringArray(input.doc.sourceDocIds);
+  await recordContentUpdate({
+    ownerId: input.doc.ownerId,
+    documentId: input.doc.id,
+    docKind: input.doc.docKind,
+    inbox: input.doc.inbox,
+    before: { title: input.doc.title, content: input.doc.content, sourceDocIds: beforeSources },
+    after: {
+      title: input.newTitle,
+      content: input.newContent,
+      sourceDocIds: sourceDocIds ?? beforeSources,
+    },
+    via: "proposal",
+    proposalKind:
+      input.kind === "edit_doc"
+        ? "edit_doc"
+        : input.kind === "link_suggestions"
+          ? "link_suggestions"
+          : undefined,
+    actorId: input.reviewerId,
+  });
   // 活动流合流（方案 §M6.3）：改的是别人的共享文档 → 通知 owner（与 PATCH 同款）。
   if (input.doc.ownerId !== input.reviewerId) {
     await notifyActivity({

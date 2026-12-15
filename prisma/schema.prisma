@@ -461,6 +461,31 @@ model WikiIndexChange {
   @@index([batchId])
 }
 
+/// 知识回流更新日志（docs/00-总览与理念/第二大脑能力补全方案.md F1）。
+///
+/// 三层更新流：索引级（index）/ 主题页级（topic）/ 文档级（doc）。
+/// 只记结构与要点（`detail` JSON：章节名 / 来源 id / 渠道），不存正文。
+/// `documentId` 不设外键：文档删除后更新仍可作为历史线索，读模型按缺失降级。
+/// 90 天滚动清理由写入侧触发；目录结构类更新（WikiIndexChange）不重复写入，
+/// 在读模型归并时映射。
+model WikiUpdate {
+  id         String   @id @default(cuid())
+  ownerId    String
+  /// index / topic / doc
+  level      String
+  /// 见 src/lib/wiki/updates-pure.ts 的 WikiUpdateKind
+  kind       String
+  documentId String
+  /// 仅要点：{sections/sourceIds/via/channel/...}，不含正文
+  detail     String   @default("{}")
+  actorId    String?
+  createdAt  DateTime @default(now())
+
+  @@index([ownerId, createdAt])
+  @@index([documentId, createdAt])
+  @@index([ownerId, documentId, kind, createdAt])
+}
+
 /// 文档的公开分享快照：发布瞬间把 content 冻结一份。
 ///
 /// 为什么不复用 `Snapshot`：那张表的 `artifactId` 是非空外键，还带 `themeId`

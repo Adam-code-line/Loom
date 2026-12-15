@@ -195,7 +195,9 @@ export function WikiHome({
           />
         }
       >
-        <div className="space-y-5">
+        {/* 中栏至少撑到视口底部（再加 main 的 pb-12），页面从首屏起就有滚动条；
+            更新面板折叠行展开/收起时页面高度变化不再触发滚动条出现/消失的抖动。 */}
+        <div className="min-h-[calc(100dvh_-_var(--knowledge-sticky-top,73px))] space-y-5">
           <WikiSectionTabs sections={sections} activeKey={section.key} />
           {truncated &&
           (truncated.docs || truncated.syntheses || truncated.indexes || truncated.topicLinks) ? (

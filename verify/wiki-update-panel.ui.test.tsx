@@ -2,7 +2,7 @@
 /**
  * 知识库首页统一更新面板（`WikiUpdatePanel`，2026-12-15 收口）展示守卫：
  *   - 索引变动（多条折叠）、主题页更新、来源文档更新（默认折叠）与未归档底栏都在同一张卡；
- *   - 「最近更新」标题在卡外（与其他分区一致），卡片有最小高度以防展开/收起引起滚动条抖动；
+ *   - 「最近更新」标题在卡外（与其他分区一致）；卡片不硬撑空白高度（滚动条由中栏撑满视口保证）；
  *   - 「自你上次来」摘要中的条目在对应行标「新」；
  *   - 只有未归档时卡片照常渲染（无「最近更新」标题）；全空时不渲染；
  *   - 锚点 #since-last-visit / #wiki-unfiled 保留（铃铛与旧链接可达）。
@@ -171,8 +171,8 @@ describe("WikiUpdatePanel", () => {
     expect(section?.firstElementChild).toBe(heading?.parentElement);
     expect(container.querySelector('a[href="/docs/wiki/updates"]')).not.toBeNull();
     expect(card?.querySelector('a[href="/docs/wiki/updates"]')).toBeNull();
-    expect(card?.className).toContain("min-h-");
-    expect(card?.className).toContain("flex-col");
+    // 卡片按内容自适应，不再硬撑最小高度（滚动条由 WikiHome 中栏撑满视口保证）
+    expect(card?.className).not.toContain("min-h-");
 
     const text = card?.textContent ?? "";
     expect(text).not.toContain("最近更新");

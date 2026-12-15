@@ -27,8 +27,8 @@ import { cn } from "@/lib/utils";
  *
  * 数据全部由 RSC 传入（`loadWikiSectionUpdates` / `loadWikiSinceLastVisit` / TopicIndex），
  * 组件不查库、不造数；「新」标记来自旧游标算出的「自你上次来」摘要 id 集合。
- * 标题与「精选主题」「分区目录」同款提到卡外；卡片给最小高度、列表区 flex-1 撑开，
- * 未归档底栏贴底，页面首屏就产生滚动条，展开/收起折叠行时不再反复出现/消失。
+ * 标题与「精选主题」「分区目录」同款提到卡外；卡片按内容自适应高度，不硬撑空白
+ * （首页中栏在 `WikiHome` 里保证至少撑到视口底部，滚动条从首屏就在，展开/收起不抖动）。
  */
 export function WikiUpdatePanel({
   updates,
@@ -88,13 +88,13 @@ export function WikiUpdatePanel({
         id="wiki-updates"
         className={cn(
           "scroll-mt-24 rounded-xl border border-foreground/10 bg-card/60 shadow-panel",
-          hasUpdates && "mt-2.5 flex min-h-[28rem] flex-col",
+          hasUpdates && "mt-2.5",
         )}
       >
         {hasUpdates ? (
           <>
             {trackWikiSeen ? <WikiSinceLastVisitTracker summary={sinceLastVisit} /> : null}
-            <div className="flex-1 px-2.5 pb-2 pt-2">
+            <div className="px-2.5 pb-2 pt-2">
               {indexEntries.length > 0 ? (
                 <WikiIndexUpdateHint
                   entries={indexEntries}

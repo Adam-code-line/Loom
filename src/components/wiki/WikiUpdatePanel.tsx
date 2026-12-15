@@ -18,6 +18,7 @@ import { categoryAccentVar } from "@/lib/wiki/style";
 import type { UnfiledDoc } from "@/lib/wiki/topics";
 import type { WikiSinceLastVisit, WikiUpdateEntry } from "@/lib/wiki/updates-pure";
 import { newUpdateIdsOf } from "@/lib/wiki/updates-view";
+import { cn } from "@/lib/utils";
 
 /**
  * 知识库首页统一更新面板（docs/04-知识区与Wiki/索引即分区方案.md §5.2）：
@@ -26,6 +27,8 @@ import { newUpdateIdsOf } from "@/lib/wiki/updates-view";
  *
  * 数据全部由 RSC 传入（`loadWikiSectionUpdates` / `loadWikiSinceLastVisit` / TopicIndex），
  * 组件不查库、不造数；「新」标记来自旧游标算出的「自你上次来」摘要 id 集合。
+ * 标题与「精选主题」「分区目录」同款提到卡外；卡片给最小高度、列表区 flex-1 撑开，
+ * 未归档底栏贴底，页面首屏就产生滚动条，展开/收起折叠行时不再反复出现/消失。
  */
 export function WikiUpdatePanel({
   updates,
@@ -73,74 +76,79 @@ export function WikiUpdatePanel({
   const isNew = (id: string) => newIds.has(id);
 
   return (
-    <section
-      id="wiki-updates"
-      className="scroll-mt-24 rounded-xl border border-foreground/10 bg-card/60"
-    >
+    <section>
       {hasUpdates ? (
-        <>
-          <div className="px-4 pt-3.5">
-            <SectionHeading
-              title="最近更新"
-              hint="按更新时间倒序"
-              action={{ href: allUpdatesHref, label: "全部更新" }}
-            />
-          </div>
-          {trackWikiSeen ? <WikiSinceLastVisitTracker summary={sinceLastVisit} /> : null}
-          <div className="px-2.5 pb-2 pt-1.5">
-            {indexEntries.length > 0 ? (
-              <WikiIndexUpdateHint
-                entries={indexEntries}
-                total={indexTotal}
-                truncated={indexTruncated}
-                newIds={newIds}
-              />
-            ) : null}
-            {updates.length > 0 ? (
-              <ol className="space-y-0.5">
-                {updates.map((update) => (
-                  <li key={update.id}>
-                    <RecentUpdateRow update={update} isNew={isNew(update.id)} />
-                  </li>
-                ))}
-              </ol>
-            ) : indexEntries.length === 0 && docUpdates.length === 0 ? (
-              <p className="px-1.5 text-2xs text-muted-foreground">最近还没有主题页更新。</p>
-            ) : null}
-            {docUpdates.length > 0 ? (
-              <details className="group details-fold mt-1">
-                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-2xs text-muted-foreground transition hover:bg-secondary/40">
-                  <ChevronDown
-                    className="size-3 shrink-0 transition-transform duration-base ease-weave group-open:rotate-180 motion-reduce:transition-none"
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1 truncate">
-                    来源文档更新 {docsCount} 条
-                    <span className="ml-1 text-3xs">（新增 / 编辑，默认折叠）</span>
-                  </span>
-                  {docUpdates.some((entry) => isNew(entry.id)) ? <WikiNewBadge /> : null}
-                </summary>
-                <ul className="space-y-0.5 border-t border-foreground/10 py-1">
-                  {docUpdates.map((entry) => (
-                    <li key={entry.id}>
-                      <CompactUpdateRow entry={entry} isNew={isNew(entry.id)} />
+        <SectionHeading
+          title="最近更新"
+          hint="按更新时间倒序"
+          action={{ href: allUpdatesHref, label: "全部更新" }}
+        />
+      ) : null}
+      <div
+        id="wiki-updates"
+        className={cn(
+          "scroll-mt-24 rounded-xl border border-foreground/10 bg-card/60 shadow-panel",
+          hasUpdates && "mt-2.5 flex min-h-[28rem] flex-col",
+        )}
+      >
+        {hasUpdates ? (
+          <>
+            {trackWikiSeen ? <WikiSinceLastVisitTracker summary={sinceLastVisit} /> : null}
+            <div className="flex-1 px-2.5 pb-2 pt-2">
+              {indexEntries.length > 0 ? (
+                <WikiIndexUpdateHint
+                  entries={indexEntries}
+                  total={indexTotal}
+                  truncated={indexTruncated}
+                  newIds={newIds}
+                />
+              ) : null}
+              {updates.length > 0 ? (
+                <ol className="space-y-0.5">
+                  {updates.map((update) => (
+                    <li key={update.id}>
+                      <RecentUpdateRow update={update} isNew={isNew(update.id)} />
                     </li>
                   ))}
-                </ul>
-                {docTruncated && docUpdatesHref ? (
-                  <Link
-                    href={docUpdatesHref}
-                    className="block border-t border-foreground/10 px-1.5 py-1.5 text-2xs text-muted-foreground transition hover:text-foreground"
-                  >
-                    查看全部文档更新 →
-                  </Link>
-                ) : null}
-              </details>
-            ) : null}
-          </div>
-        </>
-      ) : null}
-      <UnfiledDisclosure docs={unfiledDocs} total={unfiledTotal} />
+                </ol>
+              ) : indexEntries.length === 0 && docUpdates.length === 0 ? (
+                <p className="px-1.5 text-2xs text-muted-foreground">最近还没有主题页更新。</p>
+              ) : null}
+              {docUpdates.length > 0 ? (
+                <details className="group details-fold mt-1">
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-2xs text-muted-foreground transition hover:bg-secondary/40">
+                    <ChevronDown
+                      className="size-3 shrink-0 transition-transform duration-base ease-weave group-open:rotate-180 motion-reduce:transition-none"
+                      aria-hidden
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      来源文档更新 {docsCount} 条
+                      <span className="ml-1 text-3xs">（新增 / 编辑，默认折叠）</span>
+                    </span>
+                    {docUpdates.some((entry) => isNew(entry.id)) ? <WikiNewBadge /> : null}
+                  </summary>
+                  <ul className="space-y-0.5 border-t border-foreground/10 py-1">
+                    {docUpdates.map((entry) => (
+                      <li key={entry.id}>
+                        <CompactUpdateRow entry={entry} isNew={isNew(entry.id)} />
+                      </li>
+                    ))}
+                  </ul>
+                  {docTruncated && docUpdatesHref ? (
+                    <Link
+                      href={docUpdatesHref}
+                      className="block border-t border-foreground/10 px-1.5 py-1.5 text-2xs text-muted-foreground transition hover:text-foreground"
+                    >
+                      查看全部文档更新 →
+                    </Link>
+                  ) : null}
+                </details>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+        <UnfiledDisclosure docs={unfiledDocs} total={unfiledTotal} />
+      </div>
     </section>
   );
 }

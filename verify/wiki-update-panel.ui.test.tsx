@@ -2,6 +2,7 @@
 /**
  * 知识库首页统一更新面板（`WikiUpdatePanel`，2026-12-15 收口）展示守卫：
  *   - 索引变动（多条折叠）、主题页更新、来源文档更新（默认折叠）与未归档底栏都在同一张卡；
+ *   - 「最近更新」标题在卡外（与其他分区一致），卡片有最小高度以防展开/收起引起滚动条抖动；
  *   - 「自你上次来」摘要中的条目在对应行标「新」；
  *   - 只有未归档时卡片照常渲染（无「最近更新」标题）；全空时不渲染；
  *   - 锚点 #since-last-visit / #wiki-unfiled 保留（铃铛与旧链接可达）。
@@ -161,15 +162,26 @@ describe("WikiUpdatePanel", () => {
 
     const card = container.querySelector("#wiki-updates");
     expect(card).not.toBeNull();
+    // 标题提到卡外（与「精选主题」「分区目录」同款），「全部更新」链接随标题；卡片本身给最小高度
+    const heading = container.querySelector("h2");
+    expect(heading?.textContent).toContain("最近更新");
+    expect(heading?.textContent).toContain("按更新时间倒序");
+    const section = heading?.closest("section");
+    expect(section).toBe(card?.parentElement);
+    expect(section?.firstElementChild).toBe(heading?.parentElement);
+    expect(container.querySelector('a[href="/docs/wiki/updates"]')).not.toBeNull();
+    expect(card?.querySelector('a[href="/docs/wiki/updates"]')).toBeNull();
+    expect(card?.className).toContain("min-h-");
+    expect(card?.className).toContain("flex-col");
+
     const text = card?.textContent ?? "";
-    expect(text).toContain("最近更新");
+    expect(text).not.toContain("最近更新");
     expect(text).toContain("索引有变动 2 项：上下文系统 · 主题归位 · 归入《技术》");
     expect(text).toContain("前端");
     expect(text).toContain("上下文系统");
     expect(text).toContain("来源文档更新 1 条");
     expect(text).toContain("未归档 8");
     expect(text).toContain("通知中心与任务台轻量化_plan");
-    expect(card?.querySelector('a[href="/docs/wiki/updates"]')).not.toBeNull();
 
     // 索引变动与来源文档更新默认折叠
     const details = Array.from(card?.querySelectorAll("details") ?? []);
@@ -229,7 +241,9 @@ describe("WikiUpdatePanel", () => {
     });
     const card = container.querySelector("#wiki-updates");
     expect(card).not.toBeNull();
+    expect(container.querySelector("h2")).toBeNull();
     expect(card?.textContent).not.toContain("最近更新");
+    expect(card?.className).not.toContain("min-h-");
     expect(card?.querySelector("#wiki-unfiled")?.textContent).toContain("未归档 1");
 
     await act(async () => {

@@ -654,6 +654,8 @@ export interface WikiSinceLastVisit {
   latestAt: number | null;
   /** 列表超过各层上限被截断（total 仍为已扫描命中数）。 */
   truncated: boolean;
+  /** 各层级计数：按扫描到的全部条目统计，不受分组上限裁剪；truncated 表示扫描上限触发。 */
+  counts: WikiUpdateCounts;
 }
 
 /** 「自你上次来」分组：按层级拆分并封顶（索引 → 主题页 → 文档）。 */
@@ -662,11 +664,10 @@ export function groupSinceLastVisit(
   limits: { index: number; topics: number; docs: number } = WIKI_SINCE_LIMITS,
 ): WikiSinceLastVisit {
   const sorted = [...entries].sort((a, b) => b.createdAt - a.createdAt);
+  const counts = summarizeUpdateCounts(sorted);
   const buckets: Record<WikiUpdateLevel, WikiUpdateEntry[]> = { index: [], topic: [], doc: [] };
-  let latestAt: number | null = null;
   for (const entry of sorted) {
     buckets[entry.level].push(entry);
-    if (latestAt === null || entry.createdAt > latestAt) latestAt = entry.createdAt;
   }
   let truncated = false;
   const cap = (list: WikiUpdateEntry[], limit: number): WikiUpdateEntry[] => {
@@ -679,7 +680,8 @@ export function groupSinceLastVisit(
     index: cap(buckets.index, limits.index),
     topics: cap(buckets.topic, limits.topics),
     docs: cap(buckets.doc, limits.docs),
-    latestAt,
+    latestAt: counts.latestAt,
     truncated,
+    counts,
   };
 }

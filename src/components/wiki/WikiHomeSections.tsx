@@ -3,7 +3,7 @@ import { ArrowRight, ChevronDown, Clock, Star } from "lucide-react";
 
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
-import { DocUpdateRow, updateHref, updateMeta } from "@/components/wiki/WikiUpdateParts";
+import { CompactUpdateRow, updateHref, updateMeta } from "@/components/wiki/WikiUpdateParts";
 import { formatRelativeTime } from "@/lib/format";
 import { categoryHref, wikiHref, type WikiPortal, type WikiRecentUpdate } from "@/lib/wiki/navigation";
 import { categoryAccentVar } from "@/lib/wiki/style";
@@ -241,7 +241,7 @@ export function WikiRecentUpdates({
           <ul className="space-y-0.5 border-t border-foreground/10 p-1.5">
             {docUpdates.map((entry) => (
               <li key={entry.id}>
-                <DocUpdateRow entry={entry} />
+                <CompactUpdateRow entry={entry} />
               </li>
             ))}
           </ul>

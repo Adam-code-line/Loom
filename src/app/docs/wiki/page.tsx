@@ -8,6 +8,7 @@ import { WikiHome } from "@/components/wiki/WikiHome";
 import type { WikiBriefView } from "@/components/wiki/types";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { prisma } from "@/lib/db";
+import { getWikiSeenAt } from "@/lib/notifications/cursor";
 import { sessionUser } from "@/lib/session";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { briefDocWhere } from "@/lib/documents/taxonomy";
@@ -19,7 +20,7 @@ import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
-import { loadWikiSectionUpdates } from "@/lib/wiki/updates";
+import { loadWikiSectionUpdates, loadWikiSinceLastVisit } from "@/lib/wiki/updates";
 
 /**
  * 知识库首页 /docs/wiki（docs/04-知识区与Wiki/Wiki主界面重构方案.md）。
@@ -50,7 +51,7 @@ export default async function WikiPage({
   const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
 
-  const [bundle, briefProposalRows, briefDoc, activeBriefTasks, badges, navigation] =
+  const [bundle, briefProposalRows, briefDoc, activeBriefTasks, badges, navigation, wikiSeenAt] =
     await Promise.all([
       loadTopicIndex(user.id, { withInFlight: true }),
       prisma.agentProposal.findMany({
@@ -80,6 +81,7 @@ export default async function WikiPage({
       loadKnowledgeBadges(user.id),
       // 主目录与阅读左栏共用同一棵树：首页不再从分类另建一套层级。
       loadWikiIndexTree(user.id),
+      getWikiSeenAt(user.id),
     ]);
   const index = bundle.index;
   const indexNav = buildWikiIndexNav(navigation);
@@ -134,10 +136,16 @@ export default async function WikiPage({
   const query = parseWikiQuery(params, sections, index.categories);
   logWikiQueryFallback("home", query);
   const section = findWikiSection(sections, query.section);
-  const sectionUpdates = await loadWikiSectionUpdates(user.id, {
-    sectionKey: section.key,
-    context: { navigation, topics: index.topics },
-  });
+  // 「自你上次来」只在「全部」默认门户视图：服务端按旧游标算摘要，客户端挂载后推进游标。
+  const trackWikiSeen =
+    section.key === SECTION_ALL_KEY && !query.category && query.view !== "all";
+  const context = { navigation, topics: index.topics };
+  const [sectionUpdates, sinceLastVisit] = await Promise.all([
+    loadWikiSectionUpdates(user.id, { sectionKey: section.key, context }),
+    trackWikiSeen
+      ? loadWikiSinceLastVisit(user.id, wikiSeenAt, context)
+      : Promise.resolve(null),
+  ]);
   const currentCategory = query.category
     ? index.categories.find((category) => category.key === query.category)?.name
     : undefined;
@@ -184,6 +192,8 @@ export default async function WikiPage({
         inFlightCompileTags={bundle.inFlightCompileTags ?? []}
         truncated={bundle.truncated}
         sectionUpdates={sectionUpdates}
+        sinceLastVisit={sinceLastVisit}
+        trackWikiSeen={trackWikiSeen}
       />
     </AppShell>
   );

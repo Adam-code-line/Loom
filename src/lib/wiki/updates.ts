@@ -430,5 +430,6 @@ export async function loadWikiSinceLastVisit(
   return {
     ...grouped,
     truncated: grouped.truncated || feed.truncated,
+    counts: { ...grouped.counts, truncated: grouped.counts.truncated || feed.truncated },
   };
 }

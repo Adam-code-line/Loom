@@ -56,15 +56,32 @@ export function RailUpdateRow({ update }: { update: WikiRecentUpdate }) {
   );
 }
 
-/** 文档级折叠行（分区门户「来源文档更新」展开项用）。 */
-export function DocUpdateRow({ entry }: { entry: WikiUpdateEntry }) {
+/** 紧凑更新行（摘要带 / 门户文档折叠 / 索引提示展开项共用），按层级给图标。 */
+export function CompactUpdateRow({ entry }: { entry: WikiUpdateEntry }) {
   const href = entry.available ? `/docs/${entry.documentId}` : null;
-  const meta = [entry.summary, entry.topicTitle ? `《${entry.topicTitle}》` : null]
+  const meta = [
+    entry.kindLabel,
+    entry.summary,
+    entry.topicTitle ? `《${entry.topicTitle}》` : null,
+  ]
     .filter(Boolean)
     .join(" · ");
+  const mark =
+    entry.level === "index" ? (
+      <BookOpen className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+    ) : entry.level === "topic" ? (
+      <CategoryMark
+        categoryKey={entry.categoryKey ?? ""}
+        categoryName={entry.categoryName ?? ""}
+        className="size-5 rounded"
+        iconClassName="size-3"
+      />
+    ) : (
+      <FileText className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+    );
   const content = (
     <>
-      <FileText className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+      {mark}
       <span className="min-w-0 flex-1 truncate text-2xs text-foreground transition group-hover:text-brand">
         {entry.title}
       </span>
@@ -72,8 +89,7 @@ export function DocUpdateRow({ entry }: { entry: WikiUpdateEntry }) {
         className="hidden shrink-0 truncate text-3xs text-muted-foreground sm:inline"
         title={meta}
       >
-        {entry.kindLabel}
-        {meta ? ` · ${meta}` : ""}
+        {meta}
       </span>
       <span className="shrink-0 text-3xs text-muted-foreground">
         {formatRelativeTime(entry.createdAt)}
@@ -143,34 +159,12 @@ export function WikiIndexUpdateHint({
         </span>
         <ChevronDown className="size-3.5 shrink-0 transition group-open:rotate-180" aria-hidden />
       </summary>
-      <ul className="space-y-0.5 border-t border-foreground/10 px-3 py-1.5">
-        {entries.map((entry) => {
-          const text = (
-            <>
-              <span className="min-w-0 flex-1 truncate text-2xs text-foreground transition group-hover:text-brand">
-                {entry.title}
-              </span>
-              <span className="shrink-0 text-3xs text-muted-foreground">{describe(entry)}</span>
-              <span className="shrink-0 text-3xs text-muted-foreground">
-                {formatRelativeTime(entry.createdAt)}
-              </span>
-            </>
-          );
-          return (
-            <li key={entry.id}>
-              {entry.available ? (
-                <Link
-                  href={`/docs/${entry.documentId}`}
-                  className="group flex min-w-0 items-center gap-2 rounded-md px-1 py-1 transition hover:bg-secondary/40"
-                >
-                  {text}
-                </Link>
-              ) : (
-                <div className="flex min-w-0 items-center gap-2 px-1 py-1">{text}</div>
-              )}
-            </li>
-          );
-        })}
+      <ul className="space-y-0.5 border-t border-foreground/10 px-3 py-1">
+        {entries.map((entry) => (
+          <li key={entry.id}>
+            <CompactUpdateRow entry={entry} />
+          </li>
+        ))}
       </ul>
     </details>
   );

@@ -18,6 +18,7 @@ import {
   WikiRecentUpdates,
 } from "@/components/wiki/WikiHomeSections";
 import { WikiRail } from "@/components/wiki/WikiRail";
+import { WikiSinceLastVisitBand } from "@/components/wiki/WikiSinceLastVisit";
 import { WikiIndexUpdateHint } from "@/components/wiki/WikiUpdateParts";
 import {
   WikiSectionIntro,
@@ -50,6 +51,7 @@ import { toRecentUpdateItem, topicStatusMapOf, type WikiSectionUpdates } from "@
 import type { KnowledgeBadges } from "@/lib/wiki/load";
 import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "@/lib/wiki/limits";
 import type { TopicCard, TopicDocInput, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
+import type { WikiSinceLastVisit } from "@/lib/wiki/updates-pure";
 
 /**
  * Wiki 首页主体（docs/04-知识区与Wiki/索引即分区方案.md §五）。
@@ -75,6 +77,8 @@ export function WikiHome({
   inFlightCompileTags = [],
   truncated,
   sectionUpdates,
+  sinceLastVisit,
+  trackWikiSeen = false,
 }: {
   index: TopicIndex;
   /** 统一索引树投影：左栏知识目录与中栏索引门户的主结构。 */
@@ -94,6 +98,10 @@ export function WikiHome({
   truncated?: WikiIndexTruncated;
   /** 当前分区三层更新流（F1）：无日志时整体降级回 updatedAt 排序。 */
   sectionUpdates?: WikiSectionUpdates;
+  /** 「自你上次来」摘要数据（F1）：仅「全部」默认门户视图由页面按旧游标算出。 */
+  sinceLastVisit?: WikiSinceLastVisit | null;
+  /** 为 true 时挂载游标追踪（首次访问也会静默建立 wikiSeenAt）。 */
+  trackWikiSeen?: boolean;
 }) {
   const { stats } = index;
   const section = findWikiSection(sections, query.section);
@@ -192,6 +200,7 @@ export function WikiHome({
       >
         <div className="space-y-5">
           <WikiSectionTabs sections={sections} activeKey={section.key} />
+          {trackWikiSeen ? <WikiSinceLastVisitBand summary={sinceLastVisit ?? null} /> : null}
           {truncated &&
           (truncated.docs || truncated.syntheses || truncated.indexes || truncated.topicLinks) ? (
             <p className="rounded-lg border border-foreground/10 bg-muted/30 px-3 py-2 text-3xs leading-relaxed text-muted-foreground">

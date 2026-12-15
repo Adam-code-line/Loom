@@ -399,6 +399,36 @@ describe("计数与「自你上次来」分组", () => {
     expect(groups.docs.map((e) => e.id)).toEqual(["e", "a"]);
     expect(groups.latestAt).toBe(400);
     expect(groups.truncated).toBe(true);
+    expect(groups.counts).toMatchObject({
+      index: 1,
+      topic: 2,
+      doc: 2,
+      total: 5,
+      truncated: false,
+      latestAt: 400,
+    });
+  });
+
+  it("counts 不受分组上限裁剪：数组封顶后计数仍是真实命中数", () => {
+    const groups = groupSinceLastVisit(
+      [
+        entry({ id: "i1", level: "index", kind: "index_created", createdAt: 100 }),
+        entry({ id: "i2", level: "index", kind: "index_created", createdAt: 90 }),
+        entry({ id: "t1", createdAt: 80 }),
+        entry({ id: "t2", createdAt: 70 }),
+        entry({ id: "d1", level: "doc", kind: "doc_added", createdAt: 60 }),
+      ],
+      { index: 1, topics: 1, docs: 1 },
+    );
+    expect(groups.index).toHaveLength(1);
+    expect(groups.topics).toHaveLength(1);
+    expect(groups.docs).toHaveLength(1);
+    expect(groups.total).toBe(5);
+    expect(groups.truncated).toBe(true);
+    expect(groups.counts).toMatchObject({ index: 2, topic: 2, doc: 1, total: 5, truncated: false });
+    expect(describeWikiUpdateCounts(groups.counts)).toBe(
+      "2 项索引变动、2 个主题页更新、1 篇文档更新",
+    );
   });
 
   it("空列表：total 0、latestAt null、未截断", () => {
@@ -407,6 +437,7 @@ describe("计数与「自你上次来」分组", () => {
     expect(groups.index).toEqual([]);
     expect(groups.topics).toEqual([]);
     expect(groups.docs).toEqual([]);
+    expect(groups.counts).toEqual(emptyWikiUpdateCounts());
   });
 });
 

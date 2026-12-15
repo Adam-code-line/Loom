@@ -9,10 +9,12 @@ import { cn } from "@/lib/utils";
 /**
  * Agent 自动化设置（Wiki 能力补强 P3-1 + 主题页编译一致性 §5.6 + 提案简化方案 §3）。
  *
- * 三个开关：
+ * 四个开关：
  *   - 每周自动体检（默认关）：只产报告与修复提案，不自动改文档；
  *   - 低风险建议自动生效（默认开）：标签追加与移动目录直接落库，不再产提案；
  *     关闭后一切回到待签收提案；
+ *   - 简报与体检报告自动入库（默认开）：内置任务的固定报告直接落正式文档，
+ *     修复提案与其它新文档照旧签收；
  *   - 主题页自动整理档位：关闭 / 只提示 / 自动整理（默认，产品拍板）。
  *     自动整理 = 唯一命中直接补来源声明（元数据，不调模型）；多候选才产提案。
  *
@@ -35,28 +37,33 @@ export function WikiAutomationPanel({
   initialAutoLint,
   initialAutoCompile,
   initialAutoApplyLowRisk,
+  initialAutoFileReports,
   deployEnabled,
 }: {
   initialAutoLint: boolean;
   initialAutoCompile: CompileAutomation;
   initialAutoApplyLowRisk: boolean;
+  initialAutoFileReports: boolean;
   deployEnabled: boolean;
 }) {
   const [lint, setLint] = useState(initialAutoLint);
   const [compile, setCompile] = useState<CompileAutomation>(initialAutoCompile);
   const [autoApply, setAutoApply] = useState(initialAutoApplyLowRisk);
+  const [fileReports, setFileReports] = useState(initialAutoFileReports);
   const [busy, setBusy] = useState(false);
 
   async function save(next: {
     autoLintWeekly: boolean;
     autoCompile: CompileAutomation;
     autoApplyLowRisk: boolean;
+    autoFileReports: boolean;
   }): Promise<void> {
     setBusy(true);
-    const previous = { lint, compile, autoApply };
+    const previous = { lint, compile, autoApply, fileReports };
     setLint(next.autoLintWeekly);
     setCompile(next.autoCompile);
     setAutoApply(next.autoApplyLowRisk);
+    setFileReports(next.autoFileReports);
     try {
       const res = await fetch("/api/prefs/agent", {
         method: "PUT",
@@ -72,6 +79,7 @@ export function WikiAutomationPanel({
       setLint(previous.lint);
       setCompile(previous.compile);
       setAutoApply(previous.autoApply);
+      setFileReports(previous.fileReports);
       toast.error(error instanceof Error ? error.message : "保存失败");
     } finally {
       setBusy(false);
@@ -99,6 +107,7 @@ export function WikiAutomationPanel({
               autoLintWeekly: !lint,
               autoCompile: compile,
               autoApplyLowRisk: autoApply,
+              autoFileReports: fileReports,
             })
           }
           className={cn(
@@ -135,6 +144,7 @@ export function WikiAutomationPanel({
                 autoLintWeekly: lint,
                 autoCompile: compile,
                 autoApplyLowRisk: !autoApply,
+                autoFileReports: fileReports,
               })
             }
             className={cn(
@@ -146,6 +156,44 @@ export function WikiAutomationPanel({
               className={cn(
                 "absolute top-0.5 size-5 rounded-full bg-background shadow-sm transition",
                 autoApply ? "left-[22px]" : "left-0.5",
+              )}
+            />
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4 border-t border-foreground/[0.06] pt-3">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">简报与体检报告自动入库</p>
+            <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+              每日简报与体检报告这两类固定产物直接落成正式文档（仍写版本、仍可删），不再占待签收列表；
+              修复提案与其它新文档照旧逐条签收。
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={fileReports}
+            aria-label="简报与体检报告自动入库"
+            disabled={busy}
+            onClick={() =>
+              void save({
+                autoLintWeekly: lint,
+                autoCompile: compile,
+                autoApplyLowRisk: autoApply,
+                autoFileReports: !fileReports,
+              })
+            }
+            className={cn(
+              "relative h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-50",
+              fileReports ? "border-brand/50 bg-brand/80" : "border-foreground/15 bg-muted",
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-0.5 size-5 rounded-full bg-background shadow-sm transition",
+                fileReports ? "left-[22px]" : "left-0.5",
               )}
             />
           </button>
@@ -173,6 +221,7 @@ export function WikiAutomationPanel({
                     autoLintWeekly: lint,
                     autoCompile: option.value,
                     autoApplyLowRisk: autoApply,
+                    autoFileReports: fileReports,
                   })
                 }
                 className={cn(
@@ -201,7 +250,7 @@ export function WikiAutomationPanel({
 
       {!deployEnabled ? (
         <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-2xs text-amber-700 dark:text-amber-300">
-          部署环境未开启定时任务（LOOM_AGENT_AUTO=1），每周自动体检暂不生效；低风险自动生效与主题页自动整理不受影响。
+          部署环境未开启定时任务（LOOM_AGENT_AUTO=1），每周自动体检暂不生效；低风险自动生效、报告自动入库与主题页自动整理不受影响。
         </p>
       ) : null}
     </section>

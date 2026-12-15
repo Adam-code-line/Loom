@@ -8,6 +8,7 @@ import type { ChatMessage, ToolCallRequest, ToolDefinition } from "@/lib/extensi
 
 import { precompute } from "./precompute";
 import { createAgentProposal } from "./proposals";
+import { autoFinalizeReport } from "./finalize";
 import { buildTaskMessages } from "./prompts";
 import { failAgentTask, finishAgentTask, updateTaskProgress } from "./queue";
 import { buildAgentTools, type AgentRunState } from "./tools";
@@ -152,26 +153,59 @@ async function execute(
       return;
     }
     const report = precomputed.report;
+    let filed: Awaited<ReturnType<typeof autoFinalizeReport>>;
     try {
-      await createAgentProposal({
-        taskId: task.id,
+      filed = await autoFinalizeReport({
         ownerId: task.ownerId,
-        kind: "new_doc",
-        payload: {
+        taskId: task.id,
+        taskKind: kind,
+        source: "deterministic",
+        draft: {
           title: report.title,
           content: report.content,
           tags: report.tags,
           docKind: report.docKind,
           sourceDocIds: report.sourceDocIds,
         },
-        rationale: report.rationale,
       });
+      if (filed.status === "skipped") {
+        await createAgentProposal({
+          taskId: task.id,
+          ownerId: task.ownerId,
+          kind: "new_doc",
+          payload: {
+            title: report.title,
+            content: report.content,
+            tags: report.tags,
+            docKind: report.docKind,
+            sourceDocIds: report.sourceDocIds,
+          },
+          rationale: report.rationale,
+        });
+      }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       await fail(`proposal_error: ${message.slice(0, 120)}`);
       return;
     }
     const ms = Date.now() - startedAt;
+    if (filed.status === "created") {
+      await finishAgentTask(task.id, "done", {
+        summary: `模型不支持工具，已按确定性骨架自动入库《${report.title}》。`,
+        proposals: 0,
+        stats: { ...stats, ms },
+      });
+      logEvent("agent.task.finished", {
+        taskId: task.id.slice(0, 8),
+        kind,
+        proposals: 0,
+        steps: 0,
+        tokens: 0,
+        ms,
+        deterministic: true,
+      });
+      return;
+    }
     await finishAgentTask(task.id, "awaiting_review", {
       summary: `模型不支持工具，已按确定性骨架生成《${report.title}》，等待签收。`,
       proposals: 1,

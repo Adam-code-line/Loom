@@ -95,6 +95,7 @@ export default async function SettingsPage() {
             initialAutoLint={agentPrefs.autoLintWeekly}
             initialAutoCompile={agentPrefs.autoCompile}
             initialAutoApplyLowRisk={agentPrefs.autoApplyLowRisk}
+            initialAutoFileReports={agentPrefs.autoFileReports}
             deployEnabled={process.env.LOOM_AGENT_AUTO === "1"}
           />
         </div>

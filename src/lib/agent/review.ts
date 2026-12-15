@@ -4,19 +4,13 @@ import { prisma } from "@/lib/db";
 import { deriveDocumentBlocks, docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { AGENT_WRITABLE_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { notifyActivity } from "@/lib/documents/activity";
-import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
-import { autoMergeOwner } from "@/lib/wiki/auto-merge";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
-import { recordContentUpdate, recordDocumentCreated } from "@/lib/wiki/updates-record";
-import {
-  applyNavigationPlanInTx,
-  autoPlaceUnplacedTopics,
-  createWikiIndexInTx,
-} from "@/lib/wiki/index-navigation";
-import { notifyMembership } from "./compile-signal";
+import { recordContentUpdate } from "@/lib/wiki/updates-record";
+import { applyNavigationPlanInTx, createWikiIndexInTx } from "@/lib/wiki/index-navigation";
 import { applyMove, applyTagChange, loadEditableDoc } from "./metadata-apply";
+import { finalizeNewDoc } from "./finalize";
 import {
   extractDocIdRefs,
   filterVisibleSourceIds,
@@ -27,7 +21,6 @@ import {
   MAX_EDIT_CONTENT,
   MAX_NEW_DOC_CONTENT,
   mergeRelatedSection,
-  normalizeTag,
   parseProposalPayload,
   type EditPayload,
   type LinkSuggestionsPayload,
@@ -139,67 +132,21 @@ export async function acceptProposal(
         docKind: proposedKind.slice(0, 20),
       });
     }
-    const doc = createDoc({
-      title,
-      content,
-      // 拍板 ②：审阅即转正——接受后直接建正式文档，不再进草稿区。
-      inbox: false,
-      tags: p.tags.map(normalizeTag).filter(Boolean),
-      sourceDocIds: p.sourceDocIds,
-    });
-    const created = await prisma.$transaction(async (tx) => {
-      const claimed = await tx.agentProposal.updateMany({
-        where: { id: proposal.id, status: "pending" },
-        data: { status: "accepted", reviewedAt: new Date(), editedAtReview: edited },
-      });
-      if (claimed.count === 0) throw new ReviewError(409, "提案已被处理过");
-      const row = await tx.document.create({
-        data: { ...docWriteData(doc), ownerId, docKind },
-        select: { id: true },
-      });
-      // 版本「AI 提案转正」（拍板 ②）：与定稿快照同口径，写进版本抽屉。
-      await tx.documentRevision.create({
-        data: {
-          documentId: row.id,
-          content: doc.content,
-          blocks: deriveDocumentBlocks(doc.content),
-          note: edited ? "AI 提案转正（人工编辑）" : "AI 提案转正",
-          authorId: ownerId,
-        },
-      });
-      await tx.agentProposal.update({
-        where: { id: proposal.id },
-        data: { appliedDocId: row.id },
-      });
-      return row;
-    });
-    // 事务外的派生：语义排程 / 双链重算（与 POST /api/documents 的直写路径同款）。
-    scheduleSemantics(created.id, 0);
-    await syncDocumentLinks(created.id, ownerId, doc.content);
-    // 主题页落库后：先把已存在的同标签文档确定性补进来源（覆盖「先有文档后建主题」），
-    // 再重建索引页——顺序反了索引里的来源数会少算这一批。
-    if (docKind === TOPIC_DOC_KIND) {
-      await autoMergeOwner(ownerId).catch(() => 0);
-      // 自动归位：只进**已有**同名 / originKey 索引，无匹配留未归入（不建索引）。
-      // 先归位再重建快照，目录顺序才和树一致。
-      await autoPlaceUnplacedTopics({
-        ownerId,
-        documentIds: [created.id],
-        actorId: ownerId,
-      });
-      await ensureIndexPage(ownerId);
-    }
-    // L0 归属（B5）：只判定 + 记日志，不写来源；主题页本身不参与。
-    if (docKind !== TOPIC_DOC_KIND) notifyMembership(ownerId, created.id, "proposal");
-    await recordDocumentCreated({
+    const outcome = await finalizeNewDoc({
       ownerId,
-      documentId: created.id,
-      docKind,
-      channel: "proposal",
-      actorId: ownerId,
+      draft: {
+        title,
+        content,
+        tags: p.tags,
+        docKind,
+        sourceDocIds: p.sourceDocIds,
+      },
+      revisionNote: edited ? "AI 提案转正（人工编辑）" : "AI 提案转正",
+      claim: { proposalId: proposal.id, edited },
     });
+    if (outcome.status === "conflict") throw new ReviewError(409, "提案已被处理过");
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
-    return reviewed({ status: "accepted", docId: created.id });
+    return reviewed({ status: "accepted", docId: outcome.docId });
   }
 
   if (proposal.kind === "tag_suggestions") {

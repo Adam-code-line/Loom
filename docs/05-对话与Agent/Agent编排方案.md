@@ -267,7 +267,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 
 | 工具 | 参数 | 接受时的落点 |
 | --- | --- | --- |
-| `propose_new_doc` | title, docKind, content, rationale, sourceDocIds≤20 | `createDoc` 建正式文档（`inbox=false`）+ 版本「AI 提案转正」 |
+| `propose_new_doc` | title, docKind, content, rationale, sourceDocIds≤20 | 签收时走 `finalizeNewDoc` 建正式文档（`inbox=false`）+ 版本「AI 提案转正」；内置任务固定报告（`daily_brief`→`brief`、`lint_audit`→`analysis`）按 `AgentPrefs.autoFileReports` 直接入库（批 3） |
 | `propose_edit` | docId, baseUpdatedAt, newContent, rationale | 复验 `updatedAt` → `docWriteData` + PATCH 同款写路径 + 版本 |
 | `propose_tags` | docId, add[], rationale | 写有效 `tags`（人工 ∪ AI 自动采用）；只加不删，删标签只由人做；签收时维护 `tagRejected` 拒绝名单；`autoApplyLowRisk` 开启时直接按 `mergeAdoptedTags` 追加（L0） |
 | `propose_links` | docId, links[{targetTitle, reason}] | 追加「## 相关主题」段落（`appendSection`），走 edit_doc 同款写路径 |
@@ -280,8 +280,10 @@ if (claimed.count === 0) continue; // 被别人抢了
 2. `propose_edit` 必须带 `baseUpdatedAt`，正文长度上限 40k 字符；
 3. 工具输出用明确分隔符包装（`<<<DOC docId=…>>>…<<<END>>>`），配合提示词声明，
    缓解提示词注入；写操作默认只能产生提案，**最坏情况是一条坏提案，人签收时拦住**；
-   例外是 L0 低风险元数据（标签追加 / 移动目录，`metadata-apply.ts`，受 `AgentPrefs.autoApplyLowRisk`
-   门控且可逆），正文变更永远只产提案。
+   例外一是 L0 低风险元数据（标签追加 / 移动目录，`metadata-apply.ts`，受 `AgentPrefs.autoApplyLowRisk`
+   门控且可逆）；例外二是内置任务的固定报告本体（`reports.ts` 按任务配对白名单，受
+   `AgentPrefs.autoFileReports` 门控）：`autoFinalizeReport` 直接落成新正式文档，不改任何已有正文；
+   其余正文变更永远只产提案。
 4. 所有工具调用进 `agent.step` 事件（只记结构不记正文，沿用观测规矩）。
 
 ### 5.5 与聊天的边界
@@ -320,16 +322,19 @@ if (claimed.count === 0) continue; // 被别人抢了
   过时摘要（`semanticsHash` 过期）、幽灵双链（resolved=false）、空壳主题页（sources≤1）、
   重复主题页（标题近似 + 向量≥0.9）。
 - **步骤**：规则清单已由服务端预计算注入 → Agent 只负责"生成修复提案"与"写报告"。
-- **产出**：《体检报告 YYYY-MM-DD》`propose_new_doc`（统计表 + 问题清单 + 建议）+ 修复提案。
+- **产出**：《体检报告 YYYY-MM-DD》`propose_new_doc`（统计表 + 问题清单 + 建议；默认经
+  `autoFinalizeReport` 自动入库为正式文档，关闭 `autoFileReports` 时回到待签收提案）+ 修复提案。
 - **预算**：maxDocs 200（元数据）· maxSteps 12 · 60k · 5 分钟。
-- **注意**：体检永不自动改数据（拍板⑥的延伸）；报告本身就是理念一的兑现——给人看的页面。
+- **注意**：体检永不自动改已有数据（修复仍逐条签收；批 3 只放开固定报告入库）；
+  报告本身就是理念一的兑现——给人看的页面。
 
 ### 6.3 `daily_brief` 每日简报（旗舰体验）
 
 - **输入**：近 N 天变更文档、待签收提案、inbox 数、最近对话标题。
 - **步骤**：变更扫描 → 关键文档摘要 → 生成《今日上下文》，结构：
   今天值得关注 / 3 个待决问题 / 相关文档（真实 docId 引用）/ 建议动作（整理或编译）。
-- **产出**：`propose_new_doc`（标题「今日上下文 2026-12-03」，建议置顶）。
+- **产出**：`propose_new_doc`（标题「今日上下文 2026-12-03」，建议置顶；默认经 `autoFinalizeReport`
+  自动入库为正式文档，关闭 `autoFileReports` 时回到待签收提案）。
 - **预算**：maxDocs 30 · maxSteps 12 · 80k · 8 分钟。
 - **为什么是旗舰**：README 的"早上打开电脑拿到今天需要的上下文"就是它；引用必须来自真实检索，
   编不出东西就明确说"今天没有新的上下文"。
@@ -361,7 +366,7 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 
 | kind | 接受动作 | 并发/冲突处理 |
 | --- | --- | --- |
-| new_doc | `createDoc` 建**正式**文档（审阅即转正）+ 版本「AI 提案转正」 | `updateMany where status=pending` 抢占，防双击双建 |
+| new_doc | `finalizeNewDoc` 建**正式**文档（审阅即转正）+ 版本「AI 提案转正」；同一写路径也供 `autoFinalizeReport` 自动入库固定报告 | `updateMany where status=pending` 抢占，防双击双建；自动入库不经过提案 |
 | edit_doc | 复验 `updatedAt === baseUpdatedAt` → `docWriteData` → 更新 + `syncDocumentLinks` + 版本 | 不一致 → 提案标 stale（409 语义同 PATCH） |
 | tag_suggestions | 并入 `tags`（小写去重，只加不删） | 低风险，支持批量接受；`autoApplyLowRisk` 开启时工具直接追加（L0，不产提案） |
 | link_suggestions | 追加「## 相关主题」（目标标题须命中可见文档） | 低风险，支持批量接受；生成 edit 同款版本快照 |
@@ -370,14 +375,17 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 **批量接受只允许低风险类型**（tags / move / links）；new_doc / edit_doc / merge 与 wiki_structure
 必须逐条预览——这是"审阅即转正"成立的代价，不能让人闭眼点"全部接受"把幻觉批量入库。
 分档细则（L0 免确认 / L1 轻确认 / L2 逐条预览）见 `docs/05-对话与Agent/提案简化与免确认方案.md`
-（2026-12-15 已确认；批 1 / 批 2 已实施，批 3 / F2 推进中）。L0 自动生效打
-`agent.proposal.auto_applied`（只记 kind / docId / 数量），不计入 `agent.proposal.accepted` 签收率。
+（2026-12-15 已确认；批 1 / 批 2 / 批 3 已实施，F2 推进中）。L0 自动生效打
+`agent.proposal.auto_applied`（只记 kind / docId / 数量），计入 `agent.proposal.accepted` 以外的单独事件；
+固定报告自动入库打 `agent.report.auto_filed`（debug，只记 taskId 前 8 位 / kind / docKind / source / docId），
+两者都不进提案签收率分母。
 
 ### 7.3 拒绝与指标
 
 - 拒绝可附一句原因（可选），进 `agent.proposal.rejected` 事件；
 - **签收率 = accepted / (accepted + rejected)**，按 kind 分开统计；
   签收率持续偏低说明任务提示词/工具面要改，而不是用户"不识货"；
+- 自动入库报告（`agent.report.auto_filed`）与 L0 自动生效（`agent.proposal.auto_applied`）不进签收率分母；
 - 提案保留 30 天（可配），stale/superseded 到期清理。
 
 ---
@@ -546,7 +554,8 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 >   ③ **先抢占再应用**：事务内 `updateMany where status=pending`，双击 / 双标签页
 >   抢同一条提案只有一个能落库；目标失效走原子标 stale（并发签收只生效一次）；
 >   批量接受只放开低风险两类（tags / move），new_doc 必须逐条预览（拍板②）；
->   （2026-12-15 更新：低风险扩为 tags / move / links，且 L0 元数据可自动生效，见 §7.2）；
+>   （2026-12-15 更新：低风险扩为 tags / move / links，且 L0 元数据可自动生效，见 §7.2；
+>   批 3 起固定报告默认自动入库为正式文档，受 `AgentPrefs.autoFileReports` 门控，关闭后回到提案）；
 > - 任务台的"最新提案"由 `router.refresh()` 驱动（5s，仅在有 running/queued 时），
 >   不做客户端轮询——提案要拼目标文档标题与目录路径，整页重算才不出现"半新半旧"。
 

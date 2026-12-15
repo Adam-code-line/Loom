@@ -110,18 +110,26 @@ export interface AgentPrefs {
    * 默认开；关掉后一切回到提案模式。
    */
   autoApplyLowRisk: boolean;
+  /**
+   * 简报 / 体检报告自动入库（提案简化方案 §4.5 / 拍板 4）：内置任务
+   * daily_brief / lint_audit 的固定报告（docKind = brief / analysis）直接落成
+   * 正式文档，不再占待签收。默认开；关掉后回到 new_doc 提案模式。
+   * 修复提案（标签 / 移动 / 链接 / 编辑）不受影响。
+   */
+  autoFileReports: boolean;
 }
 
 export function isCompileAutomation(value: unknown): value is CompileAutomation {
   return value === "off" || value === "suggest" || value === "propose";
 }
 
-/** 坏 json / 旧数据：体检回落到关；编译档位回落到产品默认 propose；低风险自动生效默认开。 */
+/** 坏 json / 旧数据：体检关、编译 propose、低风险自动生效与报告自动入库默认开。 */
 export function parseAgentPrefs(json: string | null | undefined): AgentPrefs {
   const fallback: AgentPrefs = {
     autoLintWeekly: false,
     autoCompile: "propose",
     autoApplyLowRisk: true,
+    autoFileReports: true,
   };
   if (!json) return fallback;
   try {
@@ -129,11 +137,13 @@ export function parseAgentPrefs(json: string | null | undefined): AgentPrefs {
       autoLintWeekly?: unknown;
       autoCompile?: unknown;
       autoApplyLowRisk?: unknown;
+      autoFileReports?: unknown;
     };
     return {
       autoLintWeekly: v.autoLintWeekly === true,
       autoCompile: isCompileAutomation(v.autoCompile) ? v.autoCompile : fallback.autoCompile,
       autoApplyLowRisk: v.autoApplyLowRisk !== false,
+      autoFileReports: v.autoFileReports !== false,
     };
   } catch {
     return fallback;

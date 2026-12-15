@@ -53,6 +53,7 @@ import {
   kindGuide,
 } from "../src/lib/agent/prompts";
 import { buildAgentTools, outlineOf } from "../src/lib/agent/tools";
+import { isAutoFileableReport } from "../src/lib/agent/reports";
 import { clusterByTags, uncoveredClusters } from "../src/lib/agent/clusters";
 import { clusterCoverageNote } from "../src/lib/agent/precompute";
 import {
@@ -1218,6 +1219,7 @@ check(
     logEvent("agent.proposal.stale", { proposalId: "p1" });
     logEvent("agent.proposal.accepted", { kind: "move" });
     logEvent("agent.proposal.auto_applied", { kind: "tag_suggestions" });
+    logEvent("agent.report.auto_filed", { kind: "daily_brief" });
     logEvent("agent.proposal.rejected", { kind: "new_doc" });
     logEvent("agent.task.canceled", { taskId: "abcd1234" });
     logEvent("agent.schedule.fired", { kind: "daily_brief" });
@@ -1240,6 +1242,7 @@ check(
       byLevel("agent.proposal.stale", "warn") &&
       byLevel("agent.proposal.accepted", "debug") &&
       byLevel("agent.proposal.auto_applied", "debug") &&
+      byLevel("agent.report.auto_filed", "debug") &&
       byLevel("agent.proposal.rejected", "debug") &&
       byLevel("agent.task.canceled", "debug") &&
       byLevel("agent.schedule.fired", "debug") &&
@@ -1411,6 +1414,50 @@ check(
     const marker = tools.indexOf('logEvent("agent.proposal.auto_applied"');
     const snippet = tools.slice(marker, marker + 260);
     return marker > 0 && snippet.includes("added: outcome.added.length") && !snippet.includes("args.add");
+  })(),
+);
+
+/* ── 8.2 简报 / 体检报告自动入库（提案简化方案 §4.5） ─────────── */
+
+check(
+  "isAutoFileableReport：只放行内置任务的固定报告产物（brief / analysis）",
+  isAutoFileableReport("daily_brief", "brief") &&
+    isAutoFileableReport("lint_audit", "analysis") &&
+    !isAutoFileableReport("daily_brief", "note") &&
+    !isAutoFileableReport("lint_audit", "brief") &&
+    !isAutoFileableReport("custom", "analysis") &&
+    !isAutoFileableReport("wiki_compile", "synthesis") &&
+    !isAutoFileableReport("inbox_triage", "brief") &&
+    !isAutoFileableReport("daily_brief", undefined) &&
+    !isAutoFileableReport("daily_brief", ""),
+);
+
+check(
+  "报告自动入库复用 finalizeNewDoc 写路径；工具与确定性流水线都受 autoFileReports 门控",
+  (() => {
+    const finalize = readFileSync("src/lib/agent/finalize.ts", "utf8");
+    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    const runner = readFileSync("src/lib/agent/runner.ts", "utf8");
+    const panel = readFileSync("src/components/settings/WikiAutomationPanel.tsx", "utf8");
+    const page = readFileSync("src/app/settings/page.tsx", "utf8");
+    return (
+      finalize.includes("export async function finalizeNewDoc") &&
+      finalize.includes("export async function autoFinalizeReport") &&
+      finalize.includes("autoFileReports") &&
+      finalize.includes('logEvent("agent.report.auto_filed"') &&
+      finalize.includes("documentRevision") &&
+      finalize.includes("scheduleSemantics") &&
+      finalize.includes("syncDocumentLinks") &&
+      finalize.includes("recordDocumentCreated") &&
+      finalize.includes("normalizeTag") &&
+      tools.includes("autoFinalizeReport") &&
+      tools.includes("autoFiled: true") &&
+      runner.includes("autoFinalizeReport") &&
+      runner.includes("source: \"deterministic\"") &&
+      panel.includes("autoFileReports") &&
+      panel.includes("简报与体检报告自动入库") &&
+      page.includes("initialAutoFileReports")
+    );
   })(),
 );
 

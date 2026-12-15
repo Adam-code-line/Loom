@@ -22,6 +22,7 @@ import {
   filterLinkSuggestions,
 } from "./proposals";
 import { applyMove, applyTagChange } from "./metadata-apply";
+import { autoFinalizeReport } from "./finalize";
 import { FINISH_TOOL, TOOLS_BY_KIND, type TaskKind } from "./types";
 
 /**
@@ -341,8 +342,9 @@ function proposeNewDocTool(task: TaskRef): ToolSpec<{
   return {
     name: "propose_new_doc",
     description:
-      "建议新建一篇文档（用户签收后才真正创建）。用于把多篇零散草稿归并成一篇有价值的新文档，" +
-      "或把口述结论整理成文。content 是完整 markdown；sourceDocIds 填内容引用的真实 docId。",
+      "建议新建一篇文档（用户签收后才真正创建；daily_brief / lint_audit 的固定报告产物按设置自动入库，无需签收）。" +
+      "用于把多篇零散草稿归并成一篇有价值的新文档，或把口述结论整理成文。" +
+      "content 是完整 markdown；sourceDocIds 填内容引用的真实 docId。",
     parameters: z.object({
       title: z.string().trim().min(1).max(60).describe("文档标题"),
       content: z.string().min(1).max(MAX_NEW_DOC_CONTENT).describe("完整 markdown 正文"),
@@ -367,6 +369,32 @@ function proposeNewDocTool(task: TaskRef): ToolSpec<{
     execute: async (args) => {
       // 引用的源文档先过一遍可见性：编造的 id 不进 payload（体检会误报"引用失效"）。
       const sourceIds = await filterVisibleSourceIds(task.ownerId, args.sourceDocIds);
+      const filed = await autoFinalizeReport({
+        ownerId: task.ownerId,
+        taskId: task.id,
+        taskKind: task.kind,
+        source: "tool",
+        draft: {
+          title: args.title,
+          content: args.content,
+          tags: args.tags,
+          docKind: args.docKind ?? "",
+          sourceDocIds: sourceIds,
+        },
+      });
+      if (filed.status === "created") {
+        return {
+          text:
+            `已自动入库为正式文档《${args.title}》（${filed.docId}），无需签收；` +
+            "不要把它写进 finish_task 的 proposalIds。",
+          meta: {
+            autoFiled: true,
+            kind: "new_doc",
+            docKind: args.docKind,
+            docId: filed.docId,
+          },
+        };
+      }
       const proposal = await createAgentProposal({
         taskId: task.id,
         ownerId: task.ownerId,

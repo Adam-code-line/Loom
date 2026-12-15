@@ -9,9 +9,21 @@ import type { TopicStatus } from "@/lib/wiki/topics";
 import type { WikiUpdateEntry } from "@/lib/wiki/updates-pure";
 
 /**
- * 知识回流（F1）的更新条目展示件：右栏行、分区门户索引提示、文档级折叠行、
- * 更新页完整行。纯展示，数据全部由 RSC 从更新流读模型传入。
+ * 知识回流（F1）的更新条目展示件：右栏行、统一更新面板（索引提示 / 主题行 /
+ * 文档级折叠行）、更新页完整行。纯展示，数据全部由 RSC 从更新流读模型传入。
  */
+
+/** 「自你上次来」之后的新条目标记（统一更新面板内使用）。 */
+export function WikiNewBadge() {
+  return (
+    <span
+      data-wiki-new="true"
+      className="shrink-0 rounded bg-brand/10 px-1 text-3xs font-medium text-brand"
+    >
+      新
+    </span>
+  );
+}
 
 /** 更新条目的目标地址；已删除 / 不可见的文档返回 null（不渲染死链）。 */
 export function updateHref(
@@ -56,8 +68,14 @@ export function RailUpdateRow({ update }: { update: WikiRecentUpdate }) {
   );
 }
 
-/** 紧凑更新行（摘要带 / 门户文档折叠 / 索引提示展开项共用），按层级给图标。 */
-export function CompactUpdateRow({ entry }: { entry: WikiUpdateEntry }) {
+/** 紧凑更新行（统一更新面板的索引提示展开项 / 文档折叠 / 更新页共用），按层级给图标。 */
+export function CompactUpdateRow({
+  entry,
+  isNew = false,
+}: {
+  entry: WikiUpdateEntry;
+  isNew?: boolean;
+}) {
   const href = entry.available ? `/docs/${entry.documentId}` : null;
   const meta = [
     entry.kindLabel,
@@ -85,6 +103,7 @@ export function CompactUpdateRow({ entry }: { entry: WikiUpdateEntry }) {
       <span className="min-w-0 flex-1 truncate text-2xs text-foreground transition group-hover:text-brand">
         {entry.title}
       </span>
+      {isNew ? <WikiNewBadge /> : null}
       <span
         className="hidden shrink-0 truncate text-3xs text-muted-foreground sm:inline"
         title={meta}
@@ -108,20 +127,23 @@ export function CompactUpdateRow({ entry }: { entry: WikiUpdateEntry }) {
   );
 }
 
-/** 分区门户顶部索引级短提示：1 条单行、多条可折叠；默认展开前不占版面。 */
+/** 统一更新面板的索引级分组：1 条单行、多条可折叠；默认展开前不占版面。 */
 export function WikiIndexUpdateHint({
   entries,
   total,
   truncated = false,
+  newIds,
 }: {
   entries: WikiUpdateEntry[];
   total: number;
   truncated?: boolean;
+  newIds?: ReadonlySet<string>;
 }) {
   if (entries.length === 0) return null;
   const count = `${total}${truncated ? "+" : ""}`;
   const describe = (entry: WikiUpdateEntry) =>
     `${entry.kindLabel}${entry.summary ? ` · ${entry.summary}` : ""}`;
+  const isNew = (entry: WikiUpdateEntry) => newIds?.has(entry.id) ?? false;
 
   if (entries.length === 1) {
     const entry = entries[0];
@@ -132,18 +154,19 @@ export function WikiIndexUpdateHint({
         <span className="min-w-0 flex-1 truncate" title={text}>
           {text}
         </span>
+        {isNew(entry) ? <WikiNewBadge /> : null}
         <span className="shrink-0 text-3xs">{formatRelativeTime(entry.createdAt)}</span>
       </>
     );
     return entry.available ? (
       <Link
         href={`/docs/${entry.documentId}`}
-        className="flex min-w-0 items-center gap-2 rounded-xl border border-foreground/10 bg-card/60 px-3 py-2 text-2xs text-muted-foreground transition hover:border-brand/35 hover:text-foreground"
+        className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1.5 text-2xs text-muted-foreground transition hover:bg-secondary/40 hover:text-foreground"
       >
         {content}
       </Link>
     ) : (
-      <p className="flex min-w-0 items-center gap-2 rounded-xl border border-foreground/10 bg-card/60 px-3 py-2 text-2xs text-muted-foreground">
+      <p className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1.5 text-2xs text-muted-foreground">
         {content}
       </p>
     );
@@ -151,18 +174,19 @@ export function WikiIndexUpdateHint({
 
   const first = entries[0];
   return (
-    <details className="group rounded-xl border border-foreground/10 bg-card/60 open:bg-card">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-2xs text-muted-foreground">
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-1.5 py-1.5 text-2xs text-muted-foreground transition hover:bg-secondary/40">
         <BookOpen className="size-3.5 shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate">
           索引有变动 {count} 项：{first.title} · {describe(first)}
         </span>
+        {entries.some(isNew) ? <WikiNewBadge /> : null}
         <ChevronDown className="size-3.5 shrink-0 transition group-open:rotate-180" aria-hidden />
       </summary>
-      <ul className="space-y-0.5 border-t border-foreground/10 px-3 py-1">
+      <ul className="space-y-0.5 border-t border-foreground/10 py-1">
         {entries.map((entry) => (
           <li key={entry.id}>
-            <CompactUpdateRow entry={entry} />
+            <CompactUpdateRow entry={entry} isNew={isNew(entry)} />
           </li>
         ))}
       </ul>

@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * 未归档折叠条（方案 §4.4）：默认只占一行，展开后 2 列最多 6 条。
+ * 嵌入统一更新面板底栏（外框由面板提供），首行由 `first:` 自动去掉分隔线。
  *
  * 用 `grid-template-rows 0fr → 1fr` 做高度动画，不推倒整页布局；
  * 折叠内容加 `inert`，避免键盘 Tab 进入看不见的链接。
@@ -45,7 +46,7 @@ export function UnfiledDisclosure({ docs, total }: { docs: UnfiledDoc[]; total: 
     <section
       id="wiki-unfiled"
       ref={sectionRef}
-      className="scroll-mt-24 rounded-xl border border-foreground/10 bg-card/60"
+      className="scroll-mt-24 border-t border-foreground/10 first:border-t-0"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
         <button

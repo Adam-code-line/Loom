@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * 知识库「自你上次来」摘要带（F1 批 3）展示守卫：
- *   - 有摘要才渲染锚点 #since-last-visit；无摘要（首次访问）也静默推进游标；
- *   - 主题页级默认只显示 5 条，其余折叠；文档级默认折叠在 <details> 里；
- *   - 扫描截断时如实显示「至少」。
+ * 知识库统一更新面板的「自你上次来」摘要行（F1 批 3 / 批 5 收口）展示守卫：
+ *   - 有摘要才渲染锚点 #since-last-visit 与计数文案；无摘要（首次访问）不渲染内容，
+ *     但仍静默推进游标并刷新通知缓存；
+ *   - 文案复用 describeWikiUpdateCounts；扫描截断时如实显示「至少」。
  */
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -26,7 +26,7 @@ vi.mock("next/link", async () => {
   };
 });
 
-import { WikiSinceLastVisitBand } from "../src/components/wiki/WikiSinceLastVisit";
+import { WikiSinceLastVisitTracker } from "../src/components/wiki/WikiSinceLastVisit";
 import { groupSinceLastVisit, type WikiUpdateEntry } from "../src/lib/wiki/updates-pure";
 
 function entry(overrides: Partial<WikiUpdateEntry> & { id: string }): WikiUpdateEntry {
@@ -58,7 +58,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 let queryClient: QueryClient;
 let invalidateSpy: ReturnType<typeof vi.spyOn>;
 
-function renderBand(node: ReactNode) {
+function renderTracker(node: ReactNode) {
   return root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>);
 }
 
@@ -80,10 +80,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("WikiSinceLastVisitBand", () => {
+describe("WikiSinceLastVisitTracker", () => {
   test("首次访问（无摘要）：不渲染任何内容，但仍调用 POST 建立游标并刷新通知", async () => {
     await act(async () => {
-      renderBand(<WikiSinceLastVisitBand summary={null} />);
+      renderTracker(<WikiSinceLastVisitTracker summary={null} />);
     });
     await act(async () => {
       await Promise.resolve();
@@ -96,7 +96,7 @@ describe("WikiSinceLastVisitBand", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["notifications"] });
   });
 
-  test("按三级分组渲染：索引可见、主题预览 5 条其余折叠、文档默认折叠", async () => {
+  test("有摘要：渲染锚点 #since-last-visit 与复用计数口径的一行摘要", async () => {
     const entries: WikiUpdateEntry[] = [
       entry({ id: "i1", level: "index", kind: "index_created", kindLabel: "新建索引", title: "产品索引" }),
       ...Array.from({ length: 7 }, (_, i) => entry({ id: `t${i}`, createdAt: 900 - i })),
@@ -106,31 +106,16 @@ describe("WikiSinceLastVisitBand", () => {
     const summary = groupSinceLastVisit(entries);
 
     await act(async () => {
-      renderBand(<WikiSinceLastVisitBand summary={summary} />);
+      renderTracker(<WikiSinceLastVisitTracker summary={summary} />);
     });
 
-    const section = container.querySelector("#since-last-visit");
-    expect(section).not.toBeNull();
-    expect(section?.textContent).toContain("自你上次来");
-    expect(section?.textContent).toContain("10 项更新");
-    expect(section?.textContent).toMatch(/索引变动\s*1 项/);
-    expect(section?.textContent).toContain("产品索引");
-    expect(section?.textContent).toMatch(/主题页更新\s*7 个/);
-    expect(section?.textContent).toContain("展开其余 2 条");
-    expect(section?.textContent).toContain("文档更新 2 篇");
-
-    // 主题页 7 条：前 5 条直接可见，后 2 条在 <details> 里（DOM 里存在但默认折叠）
-    const docDetails = Array.from(section?.querySelectorAll("details") ?? []).find((node) =>
-      node.textContent?.includes("文档更新 2 篇"),
-    );
-    expect(docDetails).toBeTruthy();
-    expect(docDetails?.hasAttribute("open")).toBe(false);
-
-    const topicDetails = Array.from(section?.querySelectorAll("details") ?? []).find((node) =>
-      node.textContent?.includes("展开其余 2 条"),
-    );
-    expect(topicDetails).toBeTruthy();
-    expect(topicDetails?.querySelectorAll("li")).toHaveLength(2);
+    const strip = container.querySelector("#since-last-visit");
+    expect(strip).not.toBeNull();
+    expect(strip?.textContent).toContain("自你上次来");
+    expect(strip?.textContent).toContain("1 项索引变动、7 个主题页更新、2 篇文档更新");
+    expect(strip?.textContent).toContain("最近");
+    // 摘要行本身不再重复展开三层列表（明细统一在面板下方的分组里）
+    expect(strip?.querySelector("details")).toBeNull();
   });
 
   test("扫描截断时计数带「至少」", async () => {
@@ -143,7 +128,7 @@ describe("WikiSinceLastVisitBand", () => {
       },
     };
     await act(async () => {
-      renderBand(<WikiSinceLastVisitBand summary={summary} />);
+      renderTracker(<WikiSinceLastVisitTracker summary={summary} />);
     });
     expect(container.textContent).toContain("至少");
   });

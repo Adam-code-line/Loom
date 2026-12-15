@@ -27,10 +27,11 @@ import type { PendingTopic, TopicCard, TopicIndex } from "@/lib/wiki/topics";
 
 /**
  * Wiki 右信息栏（docs/04-知识区与Wiki/Wiki主界面重构方案.md §6.4）：
- * 知识库概况 → 最新主题更新 → 待处理 → 维护。
+ * 知识库概况 → 最新主题更新（可选）→ 待处理 → 维护。
  *
- * 与中栏「最近更新」同源但用途不同：中栏给浏览，右栏给"刚刚发生了什么"，
- * 因此限制条数、只保留标题/分类/时间/状态点。≥1024px 吸顶。
+ * 中栏统一更新面板（`WikiUpdatePanel`）已承载更新流：知识库首页关掉右栏
+ * 「最新主题更新」避免同一信息两处出现（§6.1 第 3 条），其他页保留。
+ * ≥1024px 吸顶。
  */
 export function WikiRail({
   stats,
@@ -42,6 +43,7 @@ export function WikiRail({
   staleCount,
   indexPages,
   inFlightCompileTags = [],
+  showRecentUpdates = true,
 }: {
   stats: TopicIndex["stats"];
   recentUpdates: WikiRecentUpdate[];
@@ -55,6 +57,8 @@ export function WikiRail({
   indexPages: WikiCatalogPage[];
   /** 在途 wiki_compile 的 tag：对应按钮显示「处理中…」并禁用。 */
   inFlightCompileTags?: string[];
+  /** 首页中栏已有统一更新面板时传 false，右栏不再重复时间线。 */
+  showRecentUpdates?: boolean;
 }) {
   return (
     <KnowledgeRail>
@@ -71,7 +75,7 @@ export function WikiRail({
           </p>
         </KnowledgeRailSection>
 
-        {recentUpdates.length > 0 ? (
+        {showRecentUpdates && recentUpdates.length > 0 ? (
           <KnowledgeRailSection title="最新主题更新" icon={<Clock className="size-3.5 text-brand" />}>
             <ol className="relative space-y-1 border-l border-foreground/10 pl-3">
               {recentUpdates.slice(0, 8).map((update) => (

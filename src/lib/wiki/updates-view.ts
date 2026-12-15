@@ -8,7 +8,11 @@
 
 import type { WikiRecentUpdate } from "@/lib/wiki/navigation";
 import type { TopicStatus } from "@/lib/wiki/topics";
-import type { WikiUpdateEntry, WikiUpdateLevel } from "@/lib/wiki/updates-pure";
+import type {
+  WikiSinceLastVisit,
+  WikiUpdateEntry,
+  WikiUpdateLevel,
+} from "@/lib/wiki/updates-pure";
 
 /** 分区门户 / 右栏默认条数：索引短提示 3 条、主题级 8 条、文档级折叠 8 条。 */
 export const WIKI_SECTION_UPDATE_LIMITS = {
@@ -105,6 +109,14 @@ export function topicStatusMapOf(
   topics: ReadonlyArray<{ id: string; status: TopicStatus }>,
 ): Map<string, TopicStatus> {
   return new Map(topics.map((topic) => [topic.id, topic.status]));
+}
+
+/** 「自你上次来」摘要覆盖的条目 id：统一更新面板据此给对应行标「新」。 */
+export function newUpdateIdsOf(summary: WikiSinceLastVisit | null): ReadonlySet<string> {
+  if (!summary) return new Set();
+  const ids = new Set<string>();
+  for (const entry of [...summary.index, ...summary.topics, ...summary.docs]) ids.add(entry.id);
+  return ids;
 }
 
 /** 更新流条目 → 现有列表行模型；主题状态按当前 TopicIndex 查，不存在则不带状态点。 */

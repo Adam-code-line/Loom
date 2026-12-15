@@ -7,7 +7,6 @@ import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { DedupBriefButton } from "@/components/tasks/DedupBriefButton";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TopicWall } from "@/components/wiki/TopicWall";
-import { UnfiledDisclosure } from "@/components/wiki/UnfiledDisclosure";
 import { WikiHero } from "@/components/wiki/WikiHero";
 import { WikiIndexDirectory } from "@/components/wiki/WikiIndexDirectory";
 import { WikiIndexTreeNav } from "@/components/wiki/WikiIndexTreeNav";
@@ -15,17 +14,15 @@ import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import {
   WikiCategoryPortals,
   WikiFeaturedTopics,
-  WikiRecentUpdates,
 } from "@/components/wiki/WikiHomeSections";
 import { WikiRail } from "@/components/wiki/WikiRail";
-import { WikiSinceLastVisitBand } from "@/components/wiki/WikiSinceLastVisit";
-import { WikiIndexUpdateHint } from "@/components/wiki/WikiUpdateParts";
 import {
   WikiSectionIntro,
   WikiSectionTiles,
   WikiTutorials,
   WikiUnplacedHint,
 } from "@/components/wiki/WikiSectionPortal";
+import { WikiUpdatePanel } from "@/components/wiki/WikiUpdatePanel";
 import type { WikiBriefView, WikiCatalogPage } from "@/components/wiki/types";
 import { formatRelativeTime } from "@/lib/format";
 import type { WikiIndexNav } from "@/lib/wiki/index-nav";
@@ -57,7 +54,7 @@ import type { WikiSinceLastVisit } from "@/lib/wiki/updates-pure";
  * Wiki 首页主体（docs/04-知识区与Wiki/索引即分区方案.md §五）。
  *
  * 分区 Tab（宽屏）/ 分区下拉（窄屏）+ 常驻左栏 + 中栏
- * （分区门户 / 精选主题 / 最近更新）+ 右栏（概况 / 更新流 / 待处理 / 维护）。
+ * （分区门户 / 精选主题 / 统一更新面板 `WikiUpdatePanel`）+ 右栏（概况 / 待处理 / 维护）。
  * `?idx=` 是分区筛选，`?cat=` 是分区内分类筛选，`?view=all` 展示当前分区全部主题墙。
  *
  * 有根索引 = 分区门户（简介卡 / 瓦片组 / 教程行 / 精选 / 更新）；
@@ -121,21 +118,20 @@ export function WikiHome({
   const recentUpdates =
     typedTopicUpdates.length > 0 ? typedTopicUpdates : buildRecentUpdates(sectionTopics, 8);
   const staleCount = countTopicsByStatus(sectionTopics, "stale" satisfies TopicStatus);
-  const indexHint =
-    sectionUpdates && sectionUpdates.index.entries.length > 0 ? (
-      <WikiIndexUpdateHint
-        entries={sectionUpdates.index.entries}
-        total={sectionUpdates.index.total}
-        truncated={sectionUpdates.index.truncated}
-      />
-    ) : null;
-  const recentUpdateProps = {
+  const updatePanelProps = {
     updates: recentUpdates,
+    indexEntries: sectionUpdates?.index.entries ?? [],
+    indexTotal: sectionUpdates?.index.total ?? 0,
+    indexTruncated: sectionUpdates?.index.truncated ?? false,
     docUpdates: sectionUpdates?.docs.entries ?? [],
     docTotal: sectionUpdates?.docs.total ?? 0,
     docTruncated: sectionUpdates?.docs.truncated ?? false,
     docUpdatesHref: updatesHref({ section: section.key, level: "doc" }),
     allUpdatesHref: updatesHref({ section: section.key }),
+    sinceLastVisit: trackWikiSeen ? (sinceLastVisit ?? null) : null,
+    trackWikiSeen,
+    unfiledDocs: index.unfiled,
+    unfiledTotal: stats.unfiledCount,
   };
   const catalogPages = indexPages ?? [];
 
@@ -195,12 +191,12 @@ export function WikiHome({
             staleCount={staleCount}
             indexPages={catalogPages}
             inFlightCompileTags={inFlightCompileTags}
+            showRecentUpdates={false}
           />
         }
       >
         <div className="space-y-5">
           <WikiSectionTabs sections={sections} activeKey={section.key} />
-          {trackWikiSeen ? <WikiSinceLastVisitBand summary={sinceLastVisit ?? null} /> : null}
           {truncated &&
           (truncated.docs || truncated.syntheses || truncated.indexes || truncated.topicLinks) ? (
             <p className="rounded-lg border border-foreground/10 bg-muted/30 px-3 py-2 text-3xs leading-relaxed text-muted-foreground">
@@ -247,7 +243,6 @@ export function WikiHome({
             />
           ) : hasRoots ? (
             <>
-              {indexHint}
               {section.rootIndexId ? (
                 <WikiSectionIntro
                   section={section}
@@ -260,21 +255,18 @@ export function WikiHome({
               <WikiSectionTiles section={section} view={tiles} />
               <WikiTutorials tutorials={tutorials} />
               <WikiFeaturedTopics topics={featured} section={section.key} />
-              <WikiRecentUpdates {...recentUpdateProps} />
+              <WikiUpdatePanel {...updatePanelProps} />
             </>
           ) : (
             <>
-              {indexHint}
               <WikiFeaturedTopics topics={featured} section={section.key} />
               <WikiIndexDirectory nav={indexNav} />
               <WikiCategoryPortals portals={portals} section={section.key} />
-              <WikiRecentUpdates {...recentUpdateProps} />
+              <WikiUpdatePanel {...updatePanelProps} />
             </>
           )}
 
           {index.draftTopics.length > 0 ? <DraftStrip drafts={index.draftTopics} /> : null}
-
-          <UnfiledDisclosure docs={index.unfiled} total={stats.unfiledCount} />
 
           {emptyLibrary ? <EmptyState /> : null}
         </div>

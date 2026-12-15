@@ -36,6 +36,7 @@ import {
 import {
   WIKI_SECTION_UPDATE_LIMITS,
   buildWikiSectionUpdates,
+  newUpdateIdsOf,
   selectUpdateFeed,
   toRecentUpdateItem,
   topicStatusMapOf,
@@ -576,5 +577,16 @@ describe("更新流展示投影（updates-view）", () => {
     expect(untyped.categoryName).toBe("");
     expect(untyped.status).toBeUndefined();
     expect(untyped.available).toBe(false);
+  });
+
+  it("「自你上次来」摘要 → 新条目标记集合：取三层条目 id，空摘要为空集", () => {
+    const summary = groupSinceLastVisit([
+      makeEntry({ id: "i1", level: "index", kind: "index_created", createdAt: 300 }),
+      makeEntry({ id: "t1", createdAt: 200 }),
+      makeEntry({ id: "d1", level: "doc", kind: "doc_added", createdAt: 100 }),
+    ]);
+    const ids = newUpdateIdsOf(summary);
+    expect([...ids].sort()).toEqual(["d1", "i1", "t1"]);
+    expect(newUpdateIdsOf(null).size).toBe(0);
   });
 });

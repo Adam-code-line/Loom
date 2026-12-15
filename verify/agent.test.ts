@@ -36,6 +36,7 @@ import {
   MAX_EDIT_CONTENT,
   MAX_NEW_DOC_CONTENT,
   RELATED_HEADING,
+  filterLinkSuggestions,
   mergeRelatedSection,
   mergeTags,
   normalizeTag,
@@ -234,11 +235,15 @@ check(
 );
 
 check(
-  "批量签收只放开低风险两类（new_doc 必须逐条预览，拍板②）",
-  LOW_RISK_PROPOSAL_KINDS.length === 2 &&
+  "批量签收只放开低风险三类（标签 / 移动 / 相关主题；正文类必须逐条预览）",
+  LOW_RISK_PROPOSAL_KINDS.length === 3 &&
     LOW_RISK_PROPOSAL_KINDS.includes("tag_suggestions") &&
     LOW_RISK_PROPOSAL_KINDS.includes("move") &&
-    !LOW_RISK_PROPOSAL_KINDS.includes("new_doc"),
+    LOW_RISK_PROPOSAL_KINDS.includes("link_suggestions") &&
+    !LOW_RISK_PROPOSAL_KINDS.includes("new_doc") &&
+    !LOW_RISK_PROPOSAL_KINDS.includes("edit_doc") &&
+    !LOW_RISK_PROPOSAL_KINDS.includes("merge") &&
+    !LOW_RISK_PROPOSAL_KINDS.includes("wiki_structure"),
   JSON.stringify(LOW_RISK_PROPOSAL_KINDS),
 );
 
@@ -824,6 +829,43 @@ check(
       merged.includes("尾部")
     );
   })(),
+);
+
+check(
+  "filterLinkSuggestions：只留可见文档标题，不存在的丢弃进 missing，已链 / 自身 / 重复跳过",
+  (() => {
+    const doc = { title: "甲", content: "# 甲\n\n提到 [[乙]]" };
+    const { fresh, missing } = filterLinkSuggestions(
+      doc,
+      [
+        { targetTitle: "乙", reason: "已链" },
+        { targetTitle: "甲", reason: "自身" },
+        { targetTitle: "丙", reason: " 同主题 " },
+        { targetTitle: "丙", reason: "重复" },
+        { targetTitle: " 不存在 ", reason: "编的" },
+        { targetTitle: "丁", reason: "" },
+      ],
+      new Set(["甲", "丙"]),
+    );
+    return (
+      fresh.length === 1 &&
+      fresh[0]?.targetTitle === "丙" &&
+      fresh[0]?.reason === "同主题" &&
+      missing.length === 2 &&
+      missing.includes("不存在") &&
+      missing.includes("丁")
+    );
+  })(),
+  JSON.stringify(
+    filterLinkSuggestions(
+      { title: "甲", content: "" },
+      [
+        { targetTitle: "丙", reason: "r" },
+        { targetTitle: "丁", reason: "r" },
+      ],
+      new Set(["丙"]),
+    ),
+  ),
 );
 
 /* ── 6. 提示词：注入防护与收尾纪律 ─────────────────────────── */

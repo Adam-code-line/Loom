@@ -5,7 +5,7 @@ import { batchAcceptProposals, ReviewError } from "@/lib/agent/review";
 /**
  * /api/agent/proposals/batch-accept
  *
- * 批量接受（只限低风险：标签 / 移动，方案 §7.2）。逐条返回结果，
+ * 批量接受（只限低风险：标签 / 移动 / 相关主题，方案 §7.2）。逐条返回结果，
  * 单条失败不影响其它条（stale 是合法结局）。
  */
 export const runtime = "nodejs";

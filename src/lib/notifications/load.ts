@@ -10,6 +10,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import { parseProposalPayload, type WikiStructurePayload } from "@/lib/agent/proposals";
 import { summarizeProposal } from "@/lib/agent/work-overview";
 import { ACTIVE_TASK_STATUSES } from "@/lib/agent/task-status";
 import { LOW_RISK_PROPOSAL_KINDS, type ProposalKind } from "@/lib/agent/types";
@@ -92,10 +93,25 @@ export async function loadNotificationFeed(userId: string): Promise<BuiltFeed> {
     }),
   ]);
 
-  // 提案目标文档标题（summarizeProposal 需要）。
-  const proposalDocIds = [
-    ...new Set(proposalRows.map((p) => p.targetDocId).filter((x): x is string => !!x)),
-  ];
+  // 提案目标文档标题（summarizeProposal 需要）；wiki_structure 另收移动节点的标题。
+  const structurePayloadByProposal = new Map<string, WikiStructurePayload>();
+  const referencedDocIds = new Set<string>();
+  for (const p of proposalRows) {
+    if (p.targetDocId) referencedDocIds.add(p.targetDocId);
+    if (p.kind !== "wiki_structure") continue;
+    const payload = parseProposalPayload(p.kind, p.payload);
+    if (!payload) continue;
+    const structure = payload as WikiStructurePayload;
+    structurePayloadByProposal.set(p.id, structure);
+    for (const move of structure.moves) {
+      referencedDocIds.add(move.documentId);
+      if (move.parentId) referencedDocIds.add(move.parentId);
+    }
+    for (const create of structure.creates) {
+      if (create.parentId) referencedDocIds.add(create.parentId);
+    }
+  }
+  const proposalDocIds = [...referencedDocIds];
   const proposalDocs = proposalDocIds.length
     ? await prisma.document.findMany({
         where: { id: { in: proposalDocIds } },
@@ -112,6 +128,20 @@ export async function loadNotificationFeed(userId: string): Promise<BuiltFeed> {
 
   const feedProposals: FeedProposal[] = proposalRows.map((p) => {
     const s = summarizeProposal(p, docTitleOf);
+    const structure = structurePayloadByProposal.get(p.id);
+    const details = structure
+      ? [
+          ...structure.moves.map((move) => {
+            const moving = docTitleOf(move.documentId) ?? move.documentId;
+            const parent = move.parentId ? (docTitleOf(move.parentId) ?? move.parentId) : "根目录";
+            return `移动《${moving}》→ ${parent === "根目录" ? parent : `《${parent}》`}`;
+          }),
+          ...structure.creates.map((create) => {
+            const parent = create.parentId ? (docTitleOf(create.parentId) ?? create.parentId) : null;
+            return `新建索引《${create.title}》${parent ? `（挂在《${parent}》下）` : "（放到根目录）"}`;
+          }),
+        ]
+      : undefined;
     return {
       id: p.id,
       taskId: p.taskId,
@@ -122,6 +152,7 @@ export async function loadNotificationFeed(userId: string): Promise<BuiltFeed> {
       rationale: p.rationale,
       createdAt: p.createdAt.getTime(),
       lowRisk: LOW_RISK_PROPOSAL_KINDS.includes(p.kind as ProposalKind),
+      ...(details && details.length > 0 ? { details } : {}),
     };
   });
 

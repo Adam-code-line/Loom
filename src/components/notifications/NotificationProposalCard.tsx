@@ -19,12 +19,15 @@ import {
 import type { NotificationItem } from "@/lib/notifications/feed";
 
 /**
- * 铃铛里的紧凑提案卡：一键接受 / 拒绝，不必跳任务台。
+ * 铃铛里的紧凑提案卡（提案简化方案 §4.2）：
+ *   - 低风险（标签 / 移动 / 相关主题）：一键接受 / 拒绝，不必跳任务台；
+ *   - wiki_structure：整条提案，摘要 + 可展开明细，单条接受 / 拒绝，不批量；
+ *   - 内容类（new_doc / edit_doc / merge）：铃铛里只留「详情 →」，必须去 /today 逐条预览，
+ *     避免在窄面板里对正文盲签。
  *
  * 复用既有签收端点（/api/agent/proposals/[id]/accept|reject），与 /today 的
  * ProposalReview 同口径；签收后 invalidate notifications + router.refresh，
- * 两边缓存一起刷新。需要编辑正文（new_doc / edit_doc / merge）的走「详情」
- * 跳到 /today 全量审阅——简单提案在铃铛里快签，复杂的才去任务台。
+ * 两边缓存一起刷新。
  */
 
 const KIND_ICON: Record<string, typeof Lightbulb> = {
@@ -45,6 +48,8 @@ export function NotificationProposalCard({ proposal }: { proposal: ProposalItem 
   const [busy, setBusy] = useState<null | "accept" | "reject">(null);
 
   const Icon = KIND_ICON[proposal.kind] ?? Lightbulb;
+  const isStructure = proposal.kind === "wiki_structure";
+  const canQuickAct = proposal.lowRisk || isStructure;
 
   async function act(action: "accept" | "reject") {
     setBusy(action);
@@ -89,32 +94,48 @@ export function NotificationProposalCard({ proposal }: { proposal: ProposalItem 
               {proposal.detail}
             </p>
           ) : null}
+          {isStructure && proposal.details && proposal.details.length > 0 ? (
+            <details className="mt-1.5 rounded-lg border border-foreground/10 bg-background/40 px-2 py-1.5">
+              <summary className="cursor-pointer text-3xs text-muted-foreground transition hover:text-foreground">
+                查看调整明细（{proposal.details.length} 项）
+              </summary>
+              <ul className="mt-1 space-y-0.5 text-3xs leading-relaxed text-muted-foreground">
+                {proposal.details.map((line, index) => (
+                  <li key={index}>{line}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
         </div>
       </div>
 
       <div className="mt-2 flex items-center gap-1.5">
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => void act("accept")}
-          className="inline-flex items-center justify-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
-        >
-          {busy === "accept" ? <Loader2 className="size-3 animate-spin" /> : null}
-          接受
-        </button>
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => void act("reject")}
-          className="rounded-lg border border-foreground/12 px-2.5 py-1 text-2xs text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
-        >
-          {busy === "reject" ? <Loader2 className="size-3 animate-spin" /> : null}
-          拒绝
-        </button>
+        {canQuickAct ? (
+          <>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void act("accept")}
+              className="inline-flex items-center justify-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+            >
+              {busy === "accept" ? <Loader2 className="size-3 animate-spin" /> : null}
+              接受
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void act("reject")}
+              className="rounded-lg border border-foreground/12 px-2.5 py-1 text-2xs text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
+            >
+              {busy === "reject" ? <Loader2 className="size-3 animate-spin" /> : null}
+              拒绝
+            </button>
+          </>
+        ) : null}
         <button
           type="button"
           onClick={() => router.push("/today?view=all#review")}
-          className="ml-auto text-3xs text-muted-foreground transition hover:text-foreground"
+          className={`${canQuickAct ? "ml-auto " : ""}text-3xs text-muted-foreground transition hover:text-foreground`}
         >
           详情 →
         </button>

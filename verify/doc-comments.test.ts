@@ -195,6 +195,24 @@ check(
     !readFileSync("src/app/docs/all/page.tsx", "utf8").includes("ActivityBell") &&
     !readFileSync("src/app/docs/[id]/page.tsx", "utf8").includes("ActivityBell"),
 );
+check(
+  "铃铛只对低风险给批量 / 一键，内容类只留详情入口（提案简化方案 §4.2）",
+  bellSrc.includes("/api/agent/proposals/batch-accept") &&
+    bellSrc.includes("lowRiskProposals") &&
+    bellSrc.includes("LOW_RISK_BATCH_LIMIT") &&
+    (() => {
+      const cardSrc = readFileSync(
+        "src/components/notifications/NotificationProposalCard.tsx",
+        "utf8",
+      );
+      return (
+        cardSrc.includes("const canQuickAct = proposal.lowRisk || isStructure") &&
+        cardSrc.includes('proposal.kind === "wiki_structure"') &&
+        cardSrc.includes("proposal.details") &&
+        cardSrc.includes("/today?view=all#review")
+      );
+    })(),
+);
 const notifApiSrc = readFileSync("src/app/api/notifications/route.ts", "utf8");
 check(
   "/api/notifications：GET 合并 feed（loadNotificationFeed）+ POST 接受 markSeen 标已见",

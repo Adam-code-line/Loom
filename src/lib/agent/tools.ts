@@ -17,6 +17,7 @@ import {
   MAX_NEW_DOC_CONTENT,
   MAX_TAG_LENGTH,
   createAgentProposal,
+  filterLinkSuggestions,
 } from "./proposals";
 import { FINISH_TOOL, TOOLS_BY_KIND, type TaskKind } from "./types";
 
@@ -661,8 +662,8 @@ function proposeLinksTool(task: TaskRef): ToolSpec<{
     name: "propose_links",
     description:
       "建议在文档末尾的「## 相关主题」段落里补充 [[双链]]（用户签收后追加，不会删除既有内容）。" +
-      "targetTitle 必须与目标文档的**标题原文**一致（用 list_docs 里的标题），reason 一句话说明为什么相关；" +
-      "正文里已经链接过的会被自动跳过。",
+      "targetTitle 必须与**当前可见文档的标题原文**一致（用 list_docs 里的标题），reason 一句话说明为什么相关；" +
+      "不存在的标题会被丢弃，正文里已经链接过的会被自动跳过。",
     parameters: z.object({
       docId: z.string().min(1).max(64).describe("目标文档 id（真实出现过的）"),
       links: z
@@ -683,20 +684,35 @@ function proposeLinksTool(task: TaskRef): ToolSpec<{
           text: `找不到文档或你没有写权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,
         };
       }
-      const seen = new Set<string>();
-      const fresh: Array<{ targetTitle: string; reason: string }> = [];
-      for (const link of args.links) {
-        const title = link.targetTitle.replace(/\s+/g, " ").trim();
-        if (!title || seen.has(title) || title === doc.title) continue;
-        seen.add(title);
-        if (doc.content.includes(`[[${title}]]`)) continue;
-        fresh.push({ targetTitle: title, reason: link.reason.trim() });
-      }
+      const visibility = await loadVisibility(task.ownerId);
+      const candidateTitles = [
+        ...new Set(
+          args.links
+            .map((link) => link.targetTitle.replace(/\s+/g, " ").trim())
+            .filter((title) => title && title !== doc.title),
+        ),
+      ];
+      const visibleRows =
+        candidateTitles.length > 0
+          ? await prisma.document.findMany({
+              where: {
+                AND: [
+                  docVisibleWhere(visibility, "view"),
+                  { title: { in: candidateTitles } },
+                ],
+              },
+              select: { title: true },
+            })
+          : [];
+      const visibleTitles = new Set(visibleRows.map((row) => row.title));
+      const { fresh, missing } = filterLinkSuggestions(doc, args.links, visibleTitles);
       if (fresh.length === 0) {
         return {
           text:
-            "这些链接要么就是文档自己，要么正文里已经链过了——没有可补的就不该调用 propose_links。" +
-            "换别的相关文档，或只写进总结。",
+            (missing.length > 0
+              ? `这些标题找不到可见文档：${missing.join("、")}。`
+              : "这些链接要么就是文档自己，要么正文里已经链过了——没有可补的就不该调用 propose_links。") +
+            "换别的可见文档（用真实标题原文），或只写进总结。",
         };
       }
       const proposal = await createAgentProposal({
@@ -707,9 +723,11 @@ function proposeLinksTool(task: TaskRef): ToolSpec<{
         payload: { links: fresh },
         rationale: args.rationale,
       });
+      const missingNote =
+        missing.length > 0 ? `；已丢弃找不到可见文档的标题：${missing.join("、")}` : "";
       return {
         text:
-          `已创建提案 ${proposal.id}（给《${doc.title}》补 ${fresh.length} 个相关主题链接）。` +
+          `已创建提案 ${proposal.id}（给《${doc.title}》补 ${fresh.length} 个相关主题链接${missingNote}）。` +
           "finish_task 的 proposalIds 里要包含这个 id。",
         meta: { proposalId: proposal.id, kind: "link_suggestions" },
       };

@@ -37,6 +37,8 @@ export type NotificationItem =
       timeLabel: string;
       createdAt: number;
       lowRisk: boolean;
+      /** 可选展开明细（目前 wiki_structure 的逐项移动 / 新建；留空不渲染）。 */
+      details?: string[];
     }
   | {
       id: string;
@@ -83,6 +85,8 @@ export interface FeedProposal {
   rationale: string;
   createdAt: number;
   lowRisk: boolean;
+  /** 可选展开明细（wiki_structure 的移动 / 新建逐项文案）。 */
+  details?: string[];
 }
 
 /** 调用方传进来的最近完成/失败任务。 */
@@ -177,6 +181,7 @@ export function buildNotificationFeed(input: BuildFeedInput): BuiltFeed {
     timeLabel: formatRelativeTime(p.createdAt),
     createdAt: p.createdAt,
     lowRisk: p.lowRisk,
+    ...(p.details && p.details.length > 0 ? { details: p.details } : {}),
   }));
 
   const taskItems: NotificationItem[] = newTasks.map((t) => ({

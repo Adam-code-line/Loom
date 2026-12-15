@@ -499,7 +499,7 @@ export interface BatchResult {
   error?: string;
 }
 
-/** 批量接受：只允许低风险类型（tags / move），其余一律 422。 */
+/** 批量接受：只允许低风险类型（tags / move / links），其余一律 422。 */
 export async function batchAcceptProposals(
   ids: string[],
   ownerId: string,
@@ -520,7 +520,7 @@ export async function batchAcceptProposals(
   if (risky.length > 0) {
     throw new ReviewError(
       422,
-      "只有标签与移动提案支持批量接受；新建与编辑类提案必须逐条预览",
+      "只有标签、移动与相关主题提案支持批量接受；新建与编辑类提案必须逐条预览",
     );
   }
 

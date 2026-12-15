@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertCircle, Bell, BookOpen, CheckCircle2, MessageSquare } from "lucide-react";
+import { AlertCircle, Bell, BookOpen, CheckCircle2, Loader2, MessageSquare } from "lucide-react";
 
 import {
   Popover,
@@ -37,11 +37,13 @@ import {
 
 const POLL_IDLE_MS = 60_000;
 const POLL_ACTIVE_MS = 15_000;
+const LOW_RISK_BATCH_LIMIT = 50;
 
 export function NotificationBell() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [batching, setBatching] = useState(false);
 
   const { data } = useQuery<BuiltFeed>({
     queryKey: ["notifications"],
@@ -114,6 +116,46 @@ export function NotificationBell() {
   const unread = data?.unreadCount ?? 0;
   const actionable = items.filter(isActionable);
   const informational = items.filter(isInformational);
+  // 低风险批量：只含 tag / move / links（feed 的 lowRisk 来自同一 LOW_RISK_PROPOSAL_KINDS）。
+  const lowRiskProposals = actionable.filter(
+    (item): item is Extract<NotificationItem, { type: "proposal" }> =>
+      item.type === "proposal" && item.lowRisk,
+  );
+  const batchIds = lowRiskProposals
+    .slice(0, LOW_RISK_BATCH_LIMIT)
+    .map((item) => item.proposalId);
+
+  async function batchAcceptLowRisk() {
+    if (batchIds.length === 0) return;
+    setBatching(true);
+    try {
+      const res = await fetch("/api/agent/proposals/batch-accept", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: batchIds }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        results?: Array<{ id: string; status: string }>;
+      };
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      const results = data.results ?? [];
+      const ok = results.filter((r) => r.status === "accepted").length;
+      const stale = results.filter((r) => r.status === "stale").length;
+      const failed = results.length - ok - stale;
+      const message = `批量签收完成：接受 ${ok} 条${stale ? `，失效 ${stale} 条` : ""}${
+        failed ? `，失败 ${failed} 条` : ""
+      }。`;
+      if (failed > 0) toast.warning(message);
+      else toast.success(message);
+      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      router.refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "批量签收失败");
+    } finally {
+      setBatching(false);
+    }
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -145,6 +187,22 @@ export function NotificationBell() {
                 <p className="px-1 pt-1 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
                   待处理
                 </p>
+                {lowRiskProposals.length >= 2 ? (
+                  <button
+                    type="button"
+                    disabled={batching}
+                    onClick={() => void batchAcceptLowRisk()}
+                    title={
+                      lowRiskProposals.length > LOW_RISK_BATCH_LIMIT
+                        ? `单次最多批量接受 ${LOW_RISK_BATCH_LIMIT} 条，其余会在刷新后继续列出`
+                        : undefined
+                    }
+                    className="flex w-full items-center justify-center gap-1 rounded-lg border border-foreground/12 px-2 py-1 text-2xs text-foreground transition hover:border-foreground/25 hover:bg-foreground/[0.04] disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {batching ? <Loader2 className="size-3 animate-spin" /> : null}
+                    接受 {batchIds.length} 条低风险建议
+                  </button>
+                ) : null}
                 <ul className="space-y-1.5">
                   {actionable.map((item) =>
                     item.type === "proposal" ? (

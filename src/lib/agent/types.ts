@@ -331,10 +331,15 @@ export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
   wiki_structure: "调整索引结构",
 };
 
-/** 低风险提案（支持批量接受，方案 §7.2：new_doc / edit_doc 必须逐条预览）。 */
+/**
+ * 低风险提案（支持批量接受与铃铛一键，提案简化方案 §4.1）：
+ * 标签 / 移动 / 相关主题。正文类（new_doc / edit_doc / merge）与 wiki_structure
+ * 必须逐条预览，不进此名单。
+ */
 export const LOW_RISK_PROPOSAL_KINDS: readonly ProposalKind[] = [
   "tag_suggestions",
   "move",
+  "link_suggestions",
 ];
 
 /** 收尾工具名：所有 kind 都必须有（没有它的任务不算完成）。 */

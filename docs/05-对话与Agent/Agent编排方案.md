@@ -362,11 +362,13 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 | new_doc | `createDoc` 建**正式**文档（审阅即转正）+ 版本「AI 提案转正」 | `updateMany where status=pending` 抢占，防双击双建 |
 | edit_doc | 复验 `updatedAt === baseUpdatedAt` → `docWriteData` → 更新 + `syncDocumentLinks` + 版本 | 不一致 → 提案标 stale（409 语义同 PATCH） |
 | tag_suggestions | 并入 `tags`（小写去重） | 低风险，支持批量接受 |
-| link_suggestions | `appendSection` 追加「## 相关主题」 | 生成 edit 同款版本快照 |
+| link_suggestions | 追加「## 相关主题」（目标标题须命中可见文档） | 低风险，支持批量接受；生成 edit 同款版本快照 |
 | move | `canMoveFolder` 校验 → 改 folderId | 低风险，支持批量接受 |
 
-**批量接受只允许低风险类型**（tags / move）；new_doc 与 edit_doc 必须逐条预览——
-这是"审阅即转正"成立的代价，不能让人闭眼点"全部接受"把幻觉批量入库。
+**批量接受只允许低风险类型**（tags / move / links）；new_doc / edit_doc / merge 与 wiki_structure
+必须逐条预览——这是"审阅即转正"成立的代价，不能让人闭眼点"全部接受"把幻觉批量入库。
+分档细则（L0 免确认 / L1 轻确认 / L2 逐条预览）见 `docs/05-对话与Agent/提案简化与免确认方案.md`
+（2026-12-15 已确认；批 1 已实施，批 2 / 批 3 推进中）。
 
 ### 7.3 拒绝与指标
 

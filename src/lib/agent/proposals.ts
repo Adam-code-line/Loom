@@ -271,6 +271,33 @@ export function mergeRelatedSection(
   return [...lines.slice(0, insertAt), bullets, ...tail].join("\n");
 }
 
+/**
+ * propose_links 的候选筛选（纯逻辑，verify 直测）：去重 / 去自身 / 去正文已链，
+ * 并校验目标标题必须命中当前用户可见文档标题——没命中的丢弃并记入 missing
+ * （不进 payload，避免批量/快签时造出幽灵双链）。
+ */
+export function filterLinkSuggestions(
+  doc: { title: string; content: string },
+  links: readonly { targetTitle: string; reason: string }[],
+  visibleTitles: ReadonlySet<string>,
+): { fresh: Array<{ targetTitle: string; reason: string }>; missing: string[] } {
+  const seen = new Set<string>();
+  const fresh: Array<{ targetTitle: string; reason: string }> = [];
+  const missing: string[] = [];
+  for (const link of links) {
+    const title = link.targetTitle.replace(/\s+/g, " ").trim();
+    if (!title || seen.has(title) || title === doc.title) continue;
+    seen.add(title);
+    if (doc.content.includes(`[[${title}]]`)) continue;
+    if (!visibleTitles.has(title)) {
+      missing.push(title);
+      continue;
+    }
+    fresh.push({ targetTitle: title, reason: link.reason.trim() });
+  }
+  return { fresh, missing };
+}
+
 export interface CreateProposalInput {
   taskId: string;
   ownerId: string;

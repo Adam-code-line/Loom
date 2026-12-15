@@ -6,6 +6,7 @@ import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { DedupBriefButton } from "@/components/tasks/DedupBriefButton";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
+import { AdjudicationHintBand } from "@/components/wiki/AdjudicationEntry";
 import { TopicWall } from "@/components/wiki/TopicWall";
 import { WikiHero } from "@/components/wiki/WikiHero";
 import { WikiIndexDirectory } from "@/components/wiki/WikiIndexDirectory";
@@ -76,6 +77,7 @@ export function WikiHome({
   sectionUpdates,
   sinceLastVisit,
   trackWikiSeen = false,
+  adjudicationSummary,
 }: {
   index: TopicIndex;
   /** 统一索引树投影：左栏知识目录与中栏索引门户的主结构。 */
@@ -99,6 +101,8 @@ export function WikiHome({
   sinceLastVisit?: WikiSinceLastVisit | null;
   /** 为 true 时挂载游标追踪（首次访问也会静默建立 wikiSeenAt）。 */
   trackWikiSeen?: boolean;
+  /** 待裁决入口提示（F2）：总数 + 扫描是否触顶；为 0 时不渲染。 */
+  adjudicationSummary?: { total: number; scanTruncated: boolean };
 }) {
   const { stats } = index;
   const section = findWikiSection(sections, query.section);
@@ -209,6 +213,12 @@ export function WikiHome({
               </Link>
               。
             </p>
+          ) : null}
+          {adjudicationSummary && adjudicationSummary.total > 0 ? (
+            <AdjudicationHintBand
+              total={adjudicationSummary.total}
+              scanTruncated={adjudicationSummary.scanTruncated}
+            />
           ) : null}
           {brief.state !== "empty" ? <WikiHero brief={brief} pending={[]} /> : null}
 

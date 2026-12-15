@@ -226,6 +226,8 @@ describe("疑似矛盾（P0-3）", () => {
     const suspects = findConflictSuspects([a, b]);
     expect(suspects).toHaveLength(1);
     expect(suspects[0].detail).toContain("100");
+    expect(suspects[0].aExcerpt).toContain("100");
+    expect(suspects[0].bExcerpt).toContain("200");
 
     const report = lintWiki([a, b], new Set(["a", "b"]));
     expect(report.issues.filter((i) => i.kind === "conflict_suspect")).toHaveLength(2);
@@ -239,6 +241,78 @@ describe("疑似矛盾（P0-3）", () => {
 
     const same = healthy({ id: "c", title: "丙", tags: ["营收"], content: "营收 100 万。" });
     expect(findConflictSuspects([a, same])).toHaveLength(0);
+  });
+
+  it("标题 / 外部剪藏元信息 / 日期标题 / 围栏代码不制造假矛盾", () => {
+    const headingPair = findConflictSuspects([
+      healthy({ id: "a", tags: ["上下文"], content: "# 上下文系统\n\n定价采用分层方案。" }),
+      healthy({ id: "b", tags: ["上下文"], content: "# 上下文系统\n\n本系统不使用上下文快照。" }),
+    ]);
+    expect(headingPair).toHaveLength(0);
+
+    const clipPair = findConflictSuspects([
+      healthy({
+        id: "a",
+        tags: ["剪藏"],
+        content:
+          "> 外部剪藏 · [原文](https://example.com/post/769001) · 2026-12-05\n\n正文甲。",
+      }),
+      healthy({
+        id: "b",
+        tags: ["剪藏"],
+        content:
+          "> 外部剪藏 · [原文](https://example.com/post/769002) · 2026-12-04\n\n正文乙。",
+      }),
+    ]);
+    expect(clipPair).toHaveLength(0);
+
+    const reportPair = findConflictSuspects([
+      healthy({ id: "a", tags: ["体检"], content: "# 体检报告 2026-12-06\n\n正文一。" }),
+      healthy({ id: "b", tags: ["体检"], content: "# 体检报告 2026-12-03\n\n正文二。" }),
+    ]);
+    expect(reportPair).toHaveLength(0);
+
+    const fencePair = findConflictSuspects([
+      healthy({ id: "a", tags: ["代码"], content: "```\n营收 100 万\n```" }),
+      healthy({ id: "b", tags: ["代码"], content: "```\n营收 200 万\n```" }),
+    ]);
+    expect(fencePair).toHaveLength(0);
+  });
+
+  it("主题页与自身来源文档、简报文档不参与矛盾比对", () => {
+    const source = healthy({
+      id: "src",
+      title: "源文档",
+      tags: ["定价"],
+      content: "2024 年团队营收是 100 万。",
+    });
+    const topic = healthy({
+      id: "topic",
+      title: "定价主题",
+      tags: ["定价"],
+      docKind: "synthesis",
+      sourceDocIds: ["src"],
+      content: "2024 年团队营收是 200 万。",
+    });
+    expect(findConflictSuspects([source, topic])).toHaveLength(0);
+
+    const brief = healthy({
+      id: "brief_1",
+      title: "今日上下文 2026-12-06",
+      tags: ["定价", "简报"],
+      content: "2024 年团队营收是 200 万。",
+    });
+    expect(findConflictSuspects([source, brief])).toHaveLength(0);
+  });
+
+  it("正文里的真实数值矛盾在带标题时仍能命中", () => {
+    const suspects = findConflictSuspects([
+      healthy({ id: "a", tags: ["营收"], content: "# 报告\n\n2024 年团队营收是 100 万。" }),
+      healthy({ id: "b", tags: ["营收"], content: "# 报告\n\n2024 年团队营收是 200 万。" }),
+    ]);
+    expect(suspects).toHaveLength(1);
+    expect(suspects[0].aExcerpt).toContain("100");
+    expect(suspects[0].bExcerpt).toContain("200");
   });
 });
 

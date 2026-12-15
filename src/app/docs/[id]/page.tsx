@@ -19,6 +19,8 @@ import { Backlinks } from "@/components/docs/Backlinks";
 import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
 import { WikiIndexChildren } from "@/components/wiki/WikiIndexChildren";
 import { TopicSources } from "@/components/wiki/TopicContext";
+import { DocAdjudicationStrip } from "@/components/wiki/AdjudicationEntry";
+import { loadDocPendingAdjudications } from "@/lib/wiki/adjudication-load";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
 import { loadBacklinks } from "@/lib/documents/backlinks";
@@ -124,6 +126,15 @@ export default async function DocPage({
     take: 10,
     select: { id: true, kind: true, rationale: true },
   });
+
+  // 本页自身的待确认 / 行内矛盾标记（F2 入口）：草稿不进待裁决队列。
+  const docAdjudications = doc.inbox
+    ? []
+    : await loadDocPendingAdjudications(user.id, {
+        id: doc.id,
+        title: doc.title,
+        content: doc.content,
+      });
 
   // 元信息带的内容（标题下方一次给全）：状态、类型、来源、标签与所属主题。
   // 「草稿」属于**状态**而不是类型，由 DocMetaCard 单独一行展示；这里只描述内容形态。
@@ -237,6 +248,14 @@ export default async function DocPage({
 
         {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
         {canEdit ? <DocAgentActions docId={doc.id} /> : null}
+
+        {/* 待裁决入口（F2）：本页有「待确认」/ 行内矛盾标记时提示，不自动改正文。 */}
+        {docAdjudications.length > 0 ? (
+          <DocAdjudicationStrip
+            count={docAdjudications.length}
+            href={`/docs/wiki/adjudications?item=${encodeURIComponent(docAdjudications[0].key)}`}
+          />
+        ) : null}
 
         {/* 索引页正文外目录（§八）：直接子索引 / 直属主题来自统一树，
             不解析正文、不覆盖正文；非索引页不渲染。

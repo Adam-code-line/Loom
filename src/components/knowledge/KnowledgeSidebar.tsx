@@ -9,6 +9,7 @@ import {
   Inbox,
   ListTodo,
   Network,
+  Scale,
   Search,
   Star,
   Wrench,
@@ -29,7 +30,8 @@ export type KnowledgeView =
   | "graph"
   | "search"
   | "updates"
-  | "unfiled";
+  | "unfiled"
+  | "adjudications";
 
 /**
  * 知识区统一左栏（知识库 / 全部文档 / 图谱共用）。
@@ -202,6 +204,13 @@ export function KnowledgeSidebar({
               title="可视化维护索引 → 主题的归属与顺序"
             />
             <SidebarLink
+              href="/docs/wiki/adjudications"
+              icon={<Scale className="size-3.5" />}
+              label="待裁决"
+              active={view === "adjudications"}
+              title="矛盾与「待确认」汇总在这里，由你判断；不会自动改文档"
+            />
+            <SidebarLink
               href="/today"
               icon={<ListTodo className="size-3.5" />}
               label="任务台"
@@ -274,6 +283,12 @@ export function KnowledgeSidebar({
               href="/docs/wiki/structure"
               label="索引结构"
               icon={<FolderTree className="size-3" />}
+            />
+            <MobileLink
+              href="/docs/wiki/adjudications"
+              label="待裁决"
+              active={view === "adjudications"}
+              icon={<Scale className="size-3" />}
             />
           </div>
 

@@ -10,7 +10,12 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { conflictMarker, detectConflict, extractNumbers } from "../src/lib/wiki/conflict";
+import {
+  conflictMarker,
+  detectConflict,
+  extractNumbers,
+  splitConflictParagraphs,
+} from "../src/lib/wiki/conflict";
 import { filterDuplicateParagraphs } from "../src/lib/wiki/upsert";
 import { splitParagraphs } from "../src/lib/wiki/text-similarity";
 
@@ -42,6 +47,35 @@ describe("detectConflict", () => {
 
   it("extractNumbers：百分比、小数、日期", () => {
     expect(extractNumbers("增长 12.5%，截止 2026-12-09")).toEqual(["12.5%", "2026-12-09"]);
+  });
+
+  it("splitConflictParagraphs 剔除标题、整段引用、围栏与链接/id 清单", () => {
+    const content = [
+      "# 体检报告 2026-12-06",
+      "",
+      "> 外部剪藏 · [原文](https://example.com/post/769001) · 2026-12-05",
+      "",
+      "正文一则。",
+      "",
+      "```",
+      "代码里的 100 万",
+      "```",
+      "",
+      "- [[定价策略]]",
+      "- doc_abc123",
+      "",
+      "- 列表里的结论仍然保留。",
+    ].join("\n");
+    expect(splitConflictParagraphs(content)).toEqual(["正文一则。", "列表里的结论仍然保留。"]);
+  });
+
+  it("extractNumbers 不抓标识符里的数字；「未来 / 不断」不算否定", () => {
+    expect(extractNumbers("对比 doc_nckhqp53 与 P0/P1 版本，营收 100 万。")).toEqual(["100"]);
+    expect(detectConflict("未来采用分层定价策略。", "我们采用分层定价策略。")).toBeNull();
+    expect(detectConflict("不断优化分层定价策略。", "我们采用分层定价策略。")).toBeNull();
+    expect(detectConflict("未来采用分层定价策略。", "我们不采用分层定价策略。")?.kind).toBe(
+      "polarity",
+    );
   });
 });
 

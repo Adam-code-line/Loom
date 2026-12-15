@@ -112,6 +112,8 @@ export type LoomEvent =
   | "wiki.update.prune_failed"
   | "wiki.cursor_read_failed"
   | "wiki.cursor_write_failed"
+  /** 待裁决（F2）：只记结构（裁决项类型 / 选项 / 是否有说明 / 是否派发提案任务），不记说明与摘录。 */
+  | "wiki.adjudication"
   /**
    * 整理归档（智库实施方案 P1）：wiki_upsert 的落点结果。
    * outcome：created / merged / noop——noop（重复整理被去重挡下）是正常路径，
@@ -474,6 +476,9 @@ function defaultLevel(
     case "wiki.cursor_write_failed":
       // 更新流是旁路：失败不挡主写入，但静默不得——必须在日志里看见。
       return "warn";
+    case "wiki.adjudication":
+      // 正常记录 / 派发起草任务低频留痕即可；派发任务失败才 warn。
+      return outcome === "error" ? "warn" : "debug";
     case "agent.step":
       // 正常步骤量大，debug；工具执行异常值得看见。
       return outcome === "error" ? "warn" : "debug";

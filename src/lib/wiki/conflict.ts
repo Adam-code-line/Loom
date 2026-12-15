@@ -32,8 +32,85 @@ export interface ParagraphConflict extends ConflictSignal {
 /** 词面重合门槛：低于它不可能是"同一句话的两种说法"，直接不判。 */
 export const CONFLICT_OVERLAP_MIN = 0.55;
 
-/** 否定词：出现任一即视为否定极性。 */
-const NEGATION_RE = /(不|无|未|没有|禁止|避免|拒绝|无需|不必|不能|不要)/;
+/** 数值/极性冲突还要求整体词集接近（防长段落只共享主题词就误报）。 */
+const CONFLICT_JACCARD_MIN = 0.45;
+
+const FENCE_LINE_RE = /^\s*(?:```|~~~)/;
+const HEADING_LINE_RE = /^\s{0,3}#{1,6}\s+/;
+const LIST_MARKER_RE = /^\s*(?:[-*+]|\d+[.)、])\s+/;
+const WIKI_LINK_RE = /\[\[[^\]]+\]\]/g;
+const MD_LINK_RE = /\[[^\]]*\]\([^)]*\)/g;
+const URL_RE = /https?:\/\/\S+/g;
+const ID_ONLY_RE =
+  /^(?:(?:doc|topic|conv|msg|task|user|share|file)_[A-Za-z0-9]+|[a-z0-9]{20,})$/;
+const LINK_ONLY_LINE_RE =
+  /^(?:\[\[[^\]]+\]\][\s,，、;；。.]*|\[[^\]]*\]\([^)]*\)[\s,，、;；。.]*|<?https?:\/\/\S+>?)$/;
+
+/** 只有链接 / id / 标点的行：双链列表、来源清单，不参与矛盾比对。 */
+function isMetadataLine(line: string): boolean {
+  const body = line.trim().replace(LIST_MARKER_RE, "").trim();
+  if (!body) return true;
+  if (ID_ONLY_RE.test(body)) return true;
+  if (LINK_ONLY_LINE_RE.test(body)) return true;
+  const remaining = body
+    .replace(WIKI_LINK_RE, " ")
+    .replace(MD_LINK_RE, " ")
+    .replace(URL_RE, " ")
+    .trim();
+  return !/[A-Za-z\u4e00-\u9fa5]{2,}/.test(remaining);
+}
+
+/**
+ * 可用于矛盾比对的正文块：按空行切段，剔除围栏代码、标题、整段引用
+ * （外部剪藏元信息 / 行内标记）、表格行与链接/id 清单。
+ *
+ * 标题或元信息块很短，`tokenOverlap` 会把它们覆盖进任意长段而误判
+ * 「极性相反 / 数值不一致」；这里在候选提取阶段就把结构性噪声挡掉，
+ * `detectConflict` 的语义保持不变。
+ */
+export function splitConflictParagraphs(content: string): string[] {
+  const out: string[] = [];
+  let block: string[] = [];
+  let inFence = false;
+
+  const flush = (): void => {
+    if (block.length === 0) return;
+    const prose: string[] = [];
+    for (const raw of block) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (HEADING_LINE_RE.test(line)) continue;
+      if (/^(?:=+|-+|\*+|_+)$/.test(line)) continue;
+      if (line.startsWith(">")) continue;
+      if (line.startsWith("|")) continue;
+      const body = line.replace(LIST_MARKER_RE, "").trim();
+      if (!body || isMetadataLine(body)) continue;
+      if (/^\[doc_[A-Za-z0-9]+\]/.test(body)) continue;
+      prose.push(body);
+    }
+    block = [];
+    if (prose.length > 0) out.push(prose.join("\n"));
+  };
+
+  for (const line of content.split(/\r?\n/)) {
+    if (FENCE_LINE_RE.test(line)) {
+      flush();
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (!line.trim()) {
+      flush();
+      continue;
+    }
+    block.push(line);
+  }
+  flush();
+  return out;
+}
+
+/** 否定词：出现任一即视为否定极性（排除「未来 / 不断 / 不仅 / 无论」等词内假命中）。 */
+const NEGATION_RE = /(?:不(?!断|仅|只|过|同|少|光)|无(?!论|线)|未(?!来)|没有|禁止|避免|拒绝)/;
 
 /** 反义动作对：两边各命中不同一侧才判反义冲突。 */
 const ANTONYM_PAIRS: ReadonlyArray<readonly [RegExp, RegExp]> = [
@@ -43,10 +120,12 @@ const ANTONYM_PAIRS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/集中式|统一管理/, /分布式|去中心化/],
 ];
 
-/** 提取数字（含百分比与小数）；日期按 2026-12-09 整体保留。 */
+/** 提取数字（含百分比与小数）；日期按 2026-12-09 整体保留。纯 ASCII 标识符里的数字不算。 */
 export function extractNumbers(text: string): string[] {
   const out = new Set<string>();
-  for (const match of text.match(/\d{4}-\d{1,2}-\d{1,2}|\d+(?:[.,]\d+)?%?/g) ?? []) {
+  for (const match of text.match(
+    /(?<![A-Za-z0-9_])(?:\d{4}-\d{1,2}-\d{1,2}|\d+(?:[.,]\d+)?%?)(?![A-Za-z0-9_])/g,
+  ) ?? []) {
     out.add(match.replace(/,/g, ""));
   }
   return [...out];
@@ -82,12 +161,22 @@ export function detectConflict(
   incoming: string,
   overlapMin: number = CONFLICT_OVERLAP_MIN,
 ): ConflictSignal | null {
-  const overlap = tokenOverlap(tokenSet(existing), tokenSet(incoming));
+  const tokensA = tokenSet(existing);
+  const tokensB = tokenSet(incoming);
+  const overlap = tokenOverlap(tokensA, tokensB);
   if (overlap < overlapMin) return null;
+  const inter = overlap * Math.min(tokensA.size, tokensB.size);
+  const union = tokensA.size + tokensB.size - inter;
+  const jaccard = union > 0 ? inter / union : 0;
 
   const numbersA = extractNumbers(existing);
   const numbersB = extractNumbers(incoming);
-  if (numbersA.length > 0 && numbersB.length > 0 && !sameNumberSet(numbersA, numbersB)) {
+  if (
+    jaccard >= CONFLICT_JACCARD_MIN &&
+    numbersA.length > 0 &&
+    numbersB.length > 0 &&
+    !sameNumberSet(numbersA, numbersB)
+  ) {
     return {
       kind: "numeric",
       detail: `数值不一致：${numbersA.join(" / ")} ≠ ${numbersB.join(" / ")}`,
@@ -96,7 +185,7 @@ export function detectConflict(
 
   const negA = hasNegation(existing);
   const negB = hasNegation(incoming);
-  if (negA !== negB) {
+  if (jaccard >= CONFLICT_JACCARD_MIN && negA !== negB) {
     return {
       kind: "polarity",
       detail: `结论极性相反：${negA ? "否定" : "肯定"} ≠ ${negB ? "否定" : "肯定"}`,

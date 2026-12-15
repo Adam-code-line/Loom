@@ -486,6 +486,23 @@ model WikiUpdate {
   @@index([ownerId, documentId, kind, createdAt])
 }
 
+/// 待裁决记录（F2）：只保存"这条已裁决"的去重事实，不复制检测数据。
+/// key 由检测结果（docId + 段落摘录）确定性哈希，检测原文仍是唯一事实源。
+model WikiAdjudication {
+  id        String   @id @default(cuid())
+  ownerId   String
+  key       String
+  /// 见 src/lib/wiki/adjudication.ts 的 AdjudicationKind / AdjudicationDecision
+  itemKind  String
+  decision  String
+  note      String   @default("")
+  actorId   String
+  decidedAt DateTime @default(now())
+
+  @@unique([ownerId, key])
+  @@index([ownerId, decidedAt])
+}
+
 /// 文档的公开分享快照：发布瞬间把 content 冻结一份。
 ///
 /// 为什么不复用 `Snapshot`：那张表的 `artifactId` 是非空外键，还带 `themeId`

@@ -1,8 +1,7 @@
 import { contentHash } from "./content-hash";
-import { detectConflict } from "./conflict";
-import { splitParagraphs } from "./text-similarity";
+import { detectConflict, splitConflictParagraphs } from "./conflict";
 import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
-import { isIndexDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { isBriefDoc, isIndexDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
 export { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD };
 
@@ -317,6 +316,9 @@ export interface ConflictSuspect {
   bId: string;
   bTitle: string;
   detail: string;
+  /** 触发矛盾的两段原文（F2 待裁决队列展示用，避免再扫一次）。 */
+  aExcerpt: string;
+  bExcerpt: string;
 }
 
 /**
@@ -325,7 +327,10 @@ export interface ConflictSuspect {
  */
 export function findConflictSuspects(inputs: readonly LintDocInput[]): ConflictSuspect[] {
   const docs = inputs
-    .filter((doc) => !doc.inbox && !isIndexDoc(doc) && doc.content.trim().length > 0)
+    .filter(
+      (doc) =>
+        !doc.inbox && !isIndexDoc(doc) && !isBriefDoc(doc) && doc.content.trim().length > 0,
+    )
     .slice(0, MAX_RELATION_DOCS);
   const out: ConflictSuspect[] = [];
   for (let i = 0; i < docs.length; i += 1) {
@@ -333,23 +338,36 @@ export function findConflictSuspects(inputs: readonly LintDocInput[]): ConflictS
       const a = docs[i];
       const b = docs[j];
       if (a.id === b.id) continue;
+      // 主题页与它声明的来源文档是派生关系，复述差异不算独立矛盾。
+      const derivedFromEachOther =
+        (a.docKind === TOPIC_DOC_KIND && a.sourceDocIds.includes(b.id)) ||
+        (b.docKind === TOPIC_DOC_KIND && b.sourceDocIds.includes(a.id));
+      if (derivedFromEachOther) continue;
       const tagsA = new Set(documentTags(a));
       if (!documentTags(b).some((tag) => tagsA.has(tag))) continue;
-      const parasA = splitParagraphs(a.content).slice(0, MAX_CONFLICT_PARAGRAPHS);
-      const parasB = splitParagraphs(b.content).slice(0, MAX_CONFLICT_PARAGRAPHS);
-      let found: string | null = null;
+      const parasA = splitConflictParagraphs(a.content).slice(0, MAX_CONFLICT_PARAGRAPHS);
+      const parasB = splitConflictParagraphs(b.content).slice(0, MAX_CONFLICT_PARAGRAPHS);
+      let found: { detail: string; aExcerpt: string; bExcerpt: string } | null = null;
       for (const pa of parasA) {
         for (const pb of parasB) {
           const signal = detectConflict(pa, pb);
           if (signal) {
-            found = signal.detail;
+            found = { detail: signal.detail, aExcerpt: pa, bExcerpt: pb };
             break;
           }
         }
         if (found) break;
       }
       if (found) {
-        out.push({ aId: a.id, aTitle: a.title, bId: b.id, bTitle: b.title, detail: found });
+        out.push({
+          aId: a.id,
+          aTitle: a.title,
+          bId: b.id,
+          bTitle: b.title,
+          detail: found.detail,
+          aExcerpt: found.aExcerpt,
+          bExcerpt: found.bExcerpt,
+        });
       }
     }
   }

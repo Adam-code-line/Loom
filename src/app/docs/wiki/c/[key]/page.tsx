@@ -25,6 +25,8 @@ import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
 import { decodeRouteSegment } from "@/lib/wiki/route-param";
+import { listWikiUpdates } from "@/lib/wiki/updates";
+import { toRecentUpdateItem, topicStatusMapOf } from "@/lib/wiki/updates-view";
 import type { TopicStatus } from "@/lib/wiki/topics";
 
 /**
@@ -94,7 +96,18 @@ export default async function WikiCategoryPage({
     ? Math.max(...categoryTopics.map((card) => card.updatedAt))
     : null;
   const commonPages = pickCommonPages(sectionTopics, 5);
-  const recentUpdates = buildRecentUpdates(categoryTopics, 6);
+  const statusByTopic = topicStatusMapOf(index.topics);
+  const categoryFeed = await listWikiUpdates(user.id, {
+    sectionKey: section.key,
+    categoryKey: category.key,
+    level: "topic",
+    limit: 6,
+    context: { navigation, topics: index.topics },
+  });
+  const typedUpdates = categoryFeed.entries.map((entry) =>
+    toRecentUpdateItem(entry, statusByTopic),
+  );
+  const recentUpdates = typedUpdates.length > 0 ? typedUpdates : buildRecentUpdates(categoryTopics, 6);
   const siblings = categories.filter((item) => item.key !== category.key);
   const indexPages = bundle.indexPages;
 

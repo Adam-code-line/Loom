@@ -33,6 +33,13 @@ import {
   summarizeWikiUpdate,
   type WikiUpdateEntry,
 } from "../src/lib/wiki/updates-pure";
+import {
+  WIKI_SECTION_UPDATE_LIMITS,
+  buildWikiSectionUpdates,
+  selectUpdateFeed,
+  toRecentUpdateItem,
+  topicStatusMapOf,
+} from "../src/lib/wiki/updates-view";
 
 describe("更新流枚举穷尽映射", () => {
   it("层级顺序是 索引 → 主题页 → 文档", () => {
@@ -400,5 +407,143 @@ describe("计数与「自你上次来」分组", () => {
     expect(groups.index).toEqual([]);
     expect(groups.topics).toEqual([]);
     expect(groups.docs).toEqual([]);
+  });
+});
+
+describe("更新流展示投影（updates-view）", () => {
+  function makeEntry(overrides: Partial<WikiUpdateEntry> & { id: string }): WikiUpdateEntry {
+    return {
+      level: "topic",
+      kind: "topic_compiled",
+      kindLabel: "编译更新",
+      documentId: `doc_${overrides.id}`,
+      title: `条目 ${overrides.id}`,
+      topicId: null,
+      topicTitle: null,
+      sectionId: null,
+      sectionTitle: null,
+      categoryKey: "folder:p",
+      categoryName: "产品",
+      detail: {},
+      summary: "结论 有改动",
+      actorId: null,
+      createdAt: 1000,
+      available: true,
+      sourceStale: false,
+      ...overrides,
+    };
+  }
+
+  it("按三层切片：各自限量、total 为命中总数、超限标 truncated", () => {
+    const entries = [
+      ...Array.from({ length: 5 }, (_, i) =>
+        makeEntry({ id: `i${i}`, level: "index", kind: "index_edited", createdAt: 500 - i }),
+      ),
+      ...Array.from({ length: 9 }, (_, i) =>
+        makeEntry({ id: `t${i}`, createdAt: 400 - i }),
+      ),
+      makeEntry({ id: "d1", level: "doc", kind: "doc_edited", createdAt: 100 }),
+      makeEntry({ id: "d2", level: "doc", kind: "doc_added", createdAt: 90 }),
+    ];
+    const view = buildWikiSectionUpdates(entries);
+    expect(WIKI_SECTION_UPDATE_LIMITS).toEqual({ index: 3, topics: 8, docs: 8 });
+    expect(view.index.entries).toHaveLength(3);
+    expect(view.index.total).toBe(5);
+    expect(view.index.truncated).toBe(true);
+    expect(view.topics.entries).toHaveLength(8);
+    expect(view.topics.total).toBe(9);
+    expect(view.topics.truncated).toBe(true);
+    expect(view.docs.entries.map((e) => e.id)).toEqual(["d1", "d2"]);
+    expect(view.docs.total).toBe(2);
+    expect(view.docs.truncated).toBe(false);
+    expect(view.scanTruncated).toBe(false);
+  });
+
+  it("自定义限量与扫描截断：scanTruncated 让所有切片都标截断", () => {
+    const view = buildWikiSectionUpdates([makeEntry({ id: "t1" })], {
+      limits: { topics: 0 },
+      scanTruncated: true,
+    });
+    expect(view.topics.entries).toEqual([]);
+    expect(view.topics.total).toBe(1);
+    expect(view.topics.truncated).toBe(true);
+    expect(view.index.truncated).toBe(true);
+    expect(view.docs.truncated).toBe(true);
+    expect(view.scanTruncated).toBe(true);
+  });
+
+  it("更新页合并：全部层级按时间倒序（同时间按 id）、按 limit 截断并给出 matched", () => {
+    const view = buildWikiSectionUpdates(
+      [
+        makeEntry({ id: "a", level: "index", kind: "index_created", createdAt: 300 }),
+        makeEntry({ id: "b", createdAt: 200 }),
+        makeEntry({ id: "c", createdAt: 200 }),
+        makeEntry({ id: "d", level: "doc", kind: "doc_added", createdAt: 100 }),
+      ],
+      { limits: { index: 10, topics: 10, docs: 10 } },
+    );
+    const all = selectUpdateFeed(view, { limit: 3 });
+    expect(all.entries.map((e) => e.id)).toEqual(["a", "b", "c"]);
+    expect(all.matched).toBe(4);
+    expect(all.truncated).toBe(true);
+
+    const onlyDocs = selectUpdateFeed(view, { level: "doc", limit: 3 });
+    expect(onlyDocs.entries.map((e) => e.id)).toEqual(["d"]);
+    expect(onlyDocs.matched).toBe(1);
+    expect(onlyDocs.truncated).toBe(false);
+
+    expect(selectUpdateFeed(view, { level: "topic", limit: 1 })).toMatchObject({
+      matched: 2,
+      truncated: true,
+    });
+    expect(
+      selectUpdateFeed(view, { level: "topic", limit: 1 }).entries.map((e) => e.id),
+    ).toEqual(["b"]);
+  });
+
+  it("空视图：全部层级 merged 为空且未截断", () => {
+    const view = buildWikiSectionUpdates([]);
+    expect(selectUpdateFeed(view, { limit: 100 })).toEqual({
+      entries: [],
+      matched: 0,
+      truncated: false,
+    });
+  });
+
+  it("条目映射到列表行模型：状态按当前主题查、缺分类回落空串", () => {
+    const statuses = topicStatusMapOf([
+      { id: "doc_t1", status: "stale" },
+      { id: "doc_t2", status: "ok" },
+    ]);
+    expect(statuses.get("doc_t1")).toBe("stale");
+    const item = toRecentUpdateItem(
+      makeEntry({ id: "t1", documentId: "doc_t1", createdAt: 1234 }),
+      statuses,
+    );
+    expect(item).toEqual({
+      id: "t1",
+      documentId: "doc_t1",
+      title: "条目 t1",
+      categoryKey: "folder:p",
+      categoryName: "产品",
+      status: "stale",
+      updatedAt: 1234,
+      kindLabel: "编译更新",
+      summary: "结论 有改动",
+      available: true,
+    });
+    const untyped = toRecentUpdateItem(
+      makeEntry({
+        id: "x",
+        documentId: "gone",
+        categoryKey: null,
+        categoryName: null,
+        available: false,
+      }),
+    );
+    expect(untyped.categoryKey).toBe("");
+    expect(untyped.categoryName).toBe("");
+    expect(untyped.status).toBeUndefined();
+    expect(untyped.available).toBe(false);
   });
 });

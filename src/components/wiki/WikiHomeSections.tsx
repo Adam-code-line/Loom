@@ -1,12 +1,14 @@
 import Link from "next/link";
-import { ArrowRight, Clock, Star } from "lucide-react";
+import { ArrowRight, ChevronDown, Clock, Star } from "lucide-react";
 
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
+import { DocUpdateRow, updateHref, updateMeta } from "@/components/wiki/WikiUpdateParts";
 import { formatRelativeTime } from "@/lib/format";
 import { categoryHref, wikiHref, type WikiPortal, type WikiRecentUpdate } from "@/lib/wiki/navigation";
 import { categoryAccentVar } from "@/lib/wiki/style";
 import type { TopicCard } from "@/lib/wiki/topics";
+import type { WikiUpdateEntry } from "@/lib/wiki/updates-pure";
 
 /**
  * Wiki 首页中栏的三块门户内容（docs/04-知识区与Wiki/Wiki主界面重构方案.md §6.4）：
@@ -188,44 +190,111 @@ export function WikiCategoryPortals({
   );
 }
 
-export function WikiRecentUpdates({ updates }: { updates: WikiRecentUpdate[] }) {
-  if (updates.length === 0) return null;
+export function WikiRecentUpdates({
+  updates,
+  docUpdates = [],
+  docTotal,
+  docTruncated = false,
+  docUpdatesHref,
+  allUpdatesHref = "/docs/wiki/updates",
+}: {
+  updates: WikiRecentUpdate[];
+  /** 更新流文档级条目：默认折叠在展开项里（F1 拍板 #4）。 */
+  docUpdates?: WikiUpdateEntry[];
+  /** 文档级命中总数（未截断时精确；截断时是下限）。 */
+  docTotal?: number;
+  docTruncated?: boolean;
+  docUpdatesHref?: string;
+  allUpdatesHref?: string;
+}) {
+  if (updates.length === 0 && docUpdates.length === 0) return null;
+  const typed = updates.some((update) => Boolean(update.kindLabel));
+  const docsCount = docTotal ?? docUpdates.length;
 
   return (
     <section id="wiki-updates">
       <SectionHeading
         title="最近更新"
-        hint="按更新时间倒序"
-        action={{ href: "/docs/wiki/updates", label: "全部更新" }}
+        hint={typed ? "主题页 · 最近变化" : "按更新时间倒序"}
+        action={{ href: allUpdatesHref, label: "全部更新" }}
       />
-      <ol className="mt-2 space-y-0.5">
-        {updates.map((update) => (
-          <li key={update.id}>
+      {updates.length > 0 ? (
+        <ol className="mt-2 space-y-0.5">
+          {updates.map((update) => (
+            <li key={update.id}>
+              <RecentUpdateRow update={update} />
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-2 text-2xs text-muted-foreground">最近还没有主题页更新。</p>
+      )}
+      {docUpdates.length > 0 ? (
+        <details className="group mt-2 rounded-lg border border-foreground/10 bg-card/50">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 text-2xs text-muted-foreground">
+            <ChevronDown className="size-3 shrink-0 transition group-open:rotate-180" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">
+              来源文档更新 {docsCount} 条
+              <span className="ml-1 text-3xs">（新增 / 编辑，默认折叠）</span>
+            </span>
+          </summary>
+          <ul className="space-y-0.5 border-t border-foreground/10 p-1.5">
+            {docUpdates.map((entry) => (
+              <li key={entry.id}>
+                <DocUpdateRow entry={entry} />
+              </li>
+            ))}
+          </ul>
+          {docTruncated && docUpdatesHref ? (
             <Link
-              href={`/docs/${update.id}`}
-              className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1.5 transition hover:bg-secondary/40"
+              href={docUpdatesHref}
+              className="block border-t border-foreground/10 px-2.5 py-1.5 text-2xs text-muted-foreground transition hover:text-foreground"
             >
-              <span
-                aria-hidden
-                className="size-1.5 shrink-0 rounded-full"
-                style={{ background: `hsl(var(${categoryAccentVar(update.categoryKey)}))` }}
-              />
-              <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-                {update.title}
-              </span>
-              <span className="hidden shrink-0 text-3xs text-muted-foreground sm:inline">
-                {update.categoryName}
-              </span>
-              <span className="flex shrink-0 items-center gap-1 text-3xs text-muted-foreground">
-                <Clock className="size-3" aria-hidden />
-                {formatRelativeTime(update.updatedAt)}
-              </span>
-              <StatusDot status={update.status} />
+              查看全部文档更新 →
             </Link>
-          </li>
-        ))}
-      </ol>
+          ) : null}
+        </details>
+      ) : null}
     </section>
+  );
+}
+
+function RecentUpdateRow({ update }: { update: WikiRecentUpdate }) {
+  const href = updateHref(update);
+  const meta = updateMeta(update);
+  const content = (
+    <>
+      <span
+        aria-hidden
+        className="size-1.5 shrink-0 rounded-full"
+        style={{ background: `hsl(var(${categoryAccentVar(update.categoryKey)}))` }}
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-xs text-foreground transition group-hover:text-brand">
+          {update.title}
+        </span>
+        {meta ? (
+          <span className="mt-0.5 block truncate text-3xs text-muted-foreground" title={meta}>
+            {meta}
+          </span>
+        ) : null}
+      </span>
+      <span className="flex shrink-0 items-center gap-1 text-3xs text-muted-foreground">
+        <Clock className="size-3" aria-hidden />
+        {formatRelativeTime(update.updatedAt)}
+      </span>
+      {update.status ? <StatusDot status={update.status} /> : null}
+    </>
+  );
+  return href ? (
+    <Link
+      href={href}
+      className="group flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1.5 transition hover:bg-secondary/40"
+    >
+      {content}
+    </Link>
+  ) : (
+    <div className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1.5">{content}</div>
   );
 }
 

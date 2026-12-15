@@ -4,7 +4,7 @@ import { BookOpen, Boxes, Clock, FolderTree, Wrench } from "lucide-react";
 import { KnowledgeFact, KnowledgeRail, KnowledgeRailSection } from "@/components/knowledge/KnowledgeRail";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { IndexRebuildButton } from "@/components/wiki/IndexRebuildButton";
-import { StatusDot } from "@/components/wiki/TopicStatusMark";
+import { RailUpdateRow } from "@/components/wiki/WikiUpdateParts";
 import { TopicWall } from "@/components/wiki/TopicWall";
 import type { WikiCatalogPage } from "@/components/wiki/types";
 import { formatRelativeTime } from "@/lib/format";
@@ -166,17 +166,7 @@ export function WikiCategoryRail({
                     aria-hidden
                     className="absolute -left-[15px] top-2 size-1.5 rounded-full bg-brand/60"
                   />
-                  <Link href={`/docs/${update.id}`} className="group block min-w-0">
-                    <span className="flex items-center gap-1.5">
-                      <span className="min-w-0 flex-1 truncate text-xs text-foreground transition group-hover:text-brand">
-                        {update.title}
-                      </span>
-                      <StatusDot status={update.status} />
-                    </span>
-                    <span className="mt-0.5 block text-3xs text-muted-foreground">
-                      {formatRelativeTime(update.updatedAt)}
-                    </span>
-                  </Link>
+                  <RailUpdateRow update={update} />
                 </li>
               ))}
             </ol>

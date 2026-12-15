@@ -18,6 +18,7 @@ import {
   WikiRecentUpdates,
 } from "@/components/wiki/WikiHomeSections";
 import { WikiRail } from "@/components/wiki/WikiRail";
+import { WikiIndexUpdateHint } from "@/components/wiki/WikiUpdateParts";
 import {
   WikiSectionIntro,
   WikiSectionTiles,
@@ -41,9 +42,11 @@ import {
   SECTION_ALL_KEY,
   SECTION_UNPLACED_KEY,
   topicsInSection,
+  updatesHref,
   type WikiQuery,
   type WikiSection,
 } from "@/lib/wiki/navigation";
+import { toRecentUpdateItem, topicStatusMapOf, type WikiSectionUpdates } from "@/lib/wiki/updates-view";
 import type { KnowledgeBadges } from "@/lib/wiki/load";
 import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "@/lib/wiki/limits";
 import type { TopicCard, TopicDocInput, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
@@ -71,6 +74,7 @@ export function WikiHome({
   badges,
   inFlightCompileTags = [],
   truncated,
+  sectionUpdates,
 }: {
   index: TopicIndex;
   /** 统一索引树投影：左栏知识目录与中栏索引门户的主结构。 */
@@ -88,6 +92,8 @@ export function WikiHome({
   inFlightCompileTags?: string[];
   /** 列表上限截断标记：为 true 时首页明确提示「仅统计最近 N 篇」。 */
   truncated?: WikiIndexTruncated;
+  /** 当前分区三层更新流（F1）：无日志时整体降级回 updatedAt 排序。 */
+  sectionUpdates?: WikiSectionUpdates;
 }) {
   const { stats } = index;
   const section = findWikiSection(sections, query.section);
@@ -100,8 +106,29 @@ export function WikiHome({
     ? sectionTopics.filter((card) => card.categoryKey === activeCategory.key)
     : [];
   const commonPages = pickCommonPages(sectionTopics, 5);
-  const recentUpdates = buildRecentUpdates(sectionTopics, 8);
+  const statusByTopic = topicStatusMapOf(index.topics);
+  const typedTopicUpdates = sectionUpdates
+    ? sectionUpdates.topics.entries.map((entry) => toRecentUpdateItem(entry, statusByTopic))
+    : [];
+  const recentUpdates =
+    typedTopicUpdates.length > 0 ? typedTopicUpdates : buildRecentUpdates(sectionTopics, 8);
   const staleCount = countTopicsByStatus(sectionTopics, "stale" satisfies TopicStatus);
+  const indexHint =
+    sectionUpdates && sectionUpdates.index.entries.length > 0 ? (
+      <WikiIndexUpdateHint
+        entries={sectionUpdates.index.entries}
+        total={sectionUpdates.index.total}
+        truncated={sectionUpdates.index.truncated}
+      />
+    ) : null;
+  const recentUpdateProps = {
+    updates: recentUpdates,
+    docUpdates: sectionUpdates?.docs.entries ?? [],
+    docTotal: sectionUpdates?.docs.total ?? 0,
+    docTruncated: sectionUpdates?.docs.truncated ?? false,
+    docUpdatesHref: updatesHref({ section: section.key, level: "doc" }),
+    allUpdatesHref: updatesHref({ section: section.key }),
+  };
   const catalogPages = indexPages ?? [];
 
   const hasRoots = indexNav.roots.length > 0;
@@ -211,6 +238,7 @@ export function WikiHome({
             />
           ) : hasRoots ? (
             <>
+              {indexHint}
               {section.rootIndexId ? (
                 <WikiSectionIntro
                   section={section}
@@ -223,14 +251,15 @@ export function WikiHome({
               <WikiSectionTiles section={section} view={tiles} />
               <WikiTutorials tutorials={tutorials} />
               <WikiFeaturedTopics topics={featured} section={section.key} />
-              <WikiRecentUpdates updates={recentUpdates} />
+              <WikiRecentUpdates {...recentUpdateProps} />
             </>
           ) : (
             <>
+              {indexHint}
               <WikiFeaturedTopics topics={featured} section={section.key} />
               <WikiIndexDirectory nav={indexNav} />
               <WikiCategoryPortals portals={portals} section={section.key} />
-              <WikiRecentUpdates updates={recentUpdates} />
+              <WikiRecentUpdates {...recentUpdateProps} />
             </>
           )}
 

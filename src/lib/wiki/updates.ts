@@ -38,6 +38,11 @@ import {
   type WikiUpdateLevel,
   type WikiUpdateVia,
 } from "@/lib/wiki/updates-pure";
+import {
+  buildWikiSectionUpdates,
+  type WikiSectionUpdateLimits,
+  type WikiSectionUpdates,
+} from "@/lib/wiki/updates-view";
 
 export * from "@/lib/wiki/updates-pure";
 
@@ -80,6 +85,8 @@ export interface WikiUpdateFeed {
   truncated: boolean;
   /** 原始数据源超过扫描上限。 */
   scanTruncated: boolean;
+  /** 各层级命中数（应用 level 过滤之前；扫描上限内计数，供层级筛选条用）。 */
+  byLevel: Record<WikiUpdateLevel, number>;
 }
 
 interface RawUpdateRow {
@@ -297,18 +304,21 @@ function matchesSection(entry: WikiUpdateEntry, sectionKey: string | undefined):
   return entry.sectionId === sectionKey;
 }
 
-/**
- * 更新流读模型：归并两路数据源 + 当前树解析，按分区 / 分类 / 层级 / 游标过滤，
- * 返回带诚实截断标记的结果。没有任何更新时零额外查询。
- */
-export async function listWikiUpdates(
+interface ScopedUpdateEntries {
+  entries: WikiUpdateEntry[];
+  byLevel: Record<WikiUpdateLevel, number>;
+  scanTruncated: boolean;
+}
+
+/** 归并两路数据源 + 当前树解析，按分区 / 分类 / 游标过滤（不按层级筛、不限量）。 */
+async function collectScopedUpdateEntries(
   ownerId: string,
-  options: ListWikiUpdatesOptions = {},
-): Promise<WikiUpdateFeed> {
-  const limit = Math.max(1, Math.min(options.limit ?? WIKI_UPDATE_FEED_LIMIT, WIKI_UPDATE_SCAN_CAP));
+  options: Pick<ListWikiUpdatesOptions, "sectionKey" | "categoryKey" | "since" | "context">,
+): Promise<ScopedUpdateEntries> {
   const { rows, truncated: scanTruncated } = await loadRawUpdateRows(ownerId, options.since);
+  const byLevel: Record<WikiUpdateLevel, number> = { index: 0, topic: 0, doc: 0 };
   if (rows.length === 0) {
-    return { entries: [], matched: 0, truncated: false, scanTruncated };
+    return { entries: [], byLevel, scanTruncated };
   }
   const context = options.context ?? (await loadWikiUpdateContext(ownerId));
   const topicsById = new Map(context.topics.map((topic) => [topic.id, topic]));
@@ -328,22 +338,59 @@ export async function listWikiUpdates(
     : [];
   const extraById = new Map(extraDocs.map((doc) => [doc.id, doc]));
 
-  const entries = rows.map((row) =>
-    buildEntry(row, context.navigation, topicsById, extraById),
-  );
-  const filtered = entries.filter((entry) => {
-    if (options.level && entry.level !== options.level) return false;
-    if (!matchesSection(entry, options.sectionKey)) return false;
-    if (options.categoryKey && entry.categoryKey !== options.categoryKey) return false;
-    return true;
-  });
+  const entries = rows
+    .map((row) => buildEntry(row, context.navigation, topicsById, extraById))
+    .filter((entry) => {
+      if (!matchesSection(entry, options.sectionKey)) return false;
+      if (options.categoryKey && entry.categoryKey !== options.categoryKey) return false;
+      return true;
+    });
+  for (const entry of entries) byLevel[entry.level] += 1;
+  return { entries, byLevel, scanTruncated };
+}
+
+/**
+ * 更新流读模型：归并两路数据源 + 当前树解析，按分区 / 分类 / 层级 / 游标过滤，
+ * 返回带诚实截断标记的结果。没有任何更新时零额外查询。
+ */
+export async function listWikiUpdates(
+  ownerId: string,
+  options: ListWikiUpdatesOptions = {},
+): Promise<WikiUpdateFeed> {
+  const limit = Math.max(1, Math.min(options.limit ?? WIKI_UPDATE_FEED_LIMIT, WIKI_UPDATE_SCAN_CAP));
+  const { entries, byLevel, scanTruncated } = await collectScopedUpdateEntries(ownerId, options);
+  const filtered = options.level
+    ? entries.filter((entry) => entry.level === options.level)
+    : entries;
   const sliced = filtered.slice(0, limit);
   return {
     entries: sliced,
     matched: filtered.length,
     truncated: scanTruncated || filtered.length > sliced.length,
     scanTruncated,
+    byLevel,
   };
+}
+
+/**
+ * 分区门户 / 右栏 / 更新页的分层视图：同一份归并结果切成索引 / 主题页 / 文档三片，
+ * 每片独立限量并带诚实 truncated；只查一次库。
+ */
+export async function loadWikiSectionUpdates(
+  ownerId: string,
+  options: {
+    sectionKey?: string;
+    categoryKey?: string;
+    context?: WikiUpdateContext;
+    limits?: Partial<WikiSectionUpdateLimits>;
+  } = {},
+): Promise<WikiSectionUpdates> {
+  const { entries, scanTruncated } = await collectScopedUpdateEntries(ownerId, {
+    sectionKey: options.sectionKey,
+    categoryKey: options.categoryKey,
+    context: options.context,
+  });
+  return buildWikiSectionUpdates(entries, { limits: options.limits, scanTruncated });
 }
 
 /**

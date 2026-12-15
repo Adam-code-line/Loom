@@ -18,6 +18,7 @@ import {
   type TopicIndex,
   type TopicStatus,
 } from "./topics";
+import type { WikiUpdateLevel } from "./updates-pure";
 
 /** 虚拟分区：全部主题（不筛子树）。 */
 export const SECTION_ALL_KEY = "all";
@@ -56,8 +57,17 @@ export interface WikiRecentUpdate {
   title: string;
   categoryKey: string;
   categoryName: string;
-  status: TopicStatus;
+  /** 主题状态点；更新流条目指向已删除 / 非主题对象时缺省（不显示状态点）。 */
+  status?: TopicStatus;
   updatedAt: number;
+  /** 更新流（F1）：目标文档 id（条目 key 与文档 id 不同）；缺省用 id。 */
+  documentId?: string;
+  /** 更新流（F1）：更新类型标签（如「编译更新」）；旧 updatedAt 降级行缺省。 */
+  kindLabel?: string;
+  /** 更新流（F1）：要点摘要（如「结论、依据 有改动」）。 */
+  summary?: string;
+  /** 更新流（F1）：false = 目标已删除 / 不可见，不渲染链接。 */
+  available?: boolean;
 }
 
 export interface WikiPortal {
@@ -402,10 +412,13 @@ export function unfiledHref(params: { q?: string; page?: number; section?: strin
 }
 
 /** 最近更改独立页地址：分区与分类筛选。 */
-export function updatesHref(params: { section?: string; category?: string } = {}): string {
+export function updatesHref(
+  params: { section?: string; category?: string; level?: WikiUpdateLevel } = {},
+): string {
   const search = new URLSearchParams();
   if (params.section && params.section !== SECTION_ALL_KEY) search.set("idx", params.section);
   if (params.category) search.set("cat", params.category);
+  if (params.level) search.set("level", params.level);
   const query = search.toString();
   return query ? `/docs/wiki/updates?${query}` : "/docs/wiki/updates";
 }

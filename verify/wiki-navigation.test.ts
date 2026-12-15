@@ -349,6 +349,9 @@ describe("站内链接", () => {
     expect(updatesHref({ section: "idx-tech", category: "folder:p" })).toBe(
       "/docs/wiki/updates?idx=idx-tech&cat=folder%3Ap",
     );
+    expect(updatesHref({ section: "idx-tech", category: "folder:p", level: "doc" })).toBe(
+      "/docs/wiki/updates?idx=idx-tech&cat=folder%3Ap&level=doc",
+    );
     expect(unfiledHref()).toBe("/docs/wiki/unfiled");
     expect(unfiledHref({ page: 1 })).toBe("/docs/wiki/unfiled");
     expect(unfiledHref({ q: "前端", page: 2, section: "idx-tech" })).toBe(

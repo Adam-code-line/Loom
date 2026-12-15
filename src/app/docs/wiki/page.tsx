@@ -19,6 +19,7 @@ import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
+import { loadWikiSectionUpdates } from "@/lib/wiki/updates";
 
 /**
  * 知识库首页 /docs/wiki（docs/04-知识区与Wiki/Wiki主界面重构方案.md）。
@@ -133,6 +134,10 @@ export default async function WikiPage({
   const query = parseWikiQuery(params, sections, index.categories);
   logWikiQueryFallback("home", query);
   const section = findWikiSection(sections, query.section);
+  const sectionUpdates = await loadWikiSectionUpdates(user.id, {
+    sectionKey: section.key,
+    context: { navigation, topics: index.topics },
+  });
   const currentCategory = query.category
     ? index.categories.find((category) => category.key === query.category)?.name
     : undefined;
@@ -178,6 +183,7 @@ export default async function WikiPage({
         badges={badges}
         inFlightCompileTags={bundle.inFlightCompileTags ?? []}
         truncated={bundle.truncated}
+        sectionUpdates={sectionUpdates}
       />
     </AppShell>
   );

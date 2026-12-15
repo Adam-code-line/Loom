@@ -13,6 +13,7 @@ import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
 import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
+import { WikiUpdateEntryRow } from "@/components/wiki/WikiUpdateParts";
 import { formatRelativeTime } from "@/lib/format";
 import { sessionUser } from "@/lib/session";
 import {
@@ -32,13 +33,30 @@ import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { WIKI_INDEX_LIMITS } from "@/lib/wiki/limits";
 import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
+import {
+  WIKI_UPDATE_LEVELS,
+  WIKI_UPDATE_LEVEL_LABELS,
+  isWikiUpdateLevel,
+  type WikiUpdateLevel,
+} from "@/lib/wiki/updates-pure";
+import {
+  listWikiUpdates,
+  loadWikiSectionUpdates,
+  WIKI_UPDATE_SCAN_CAP,
+} from "@/lib/wiki/updates";
+import {
+  selectUpdateFeed,
+  toRecentUpdateItem,
+  topicStatusMapOf,
+} from "@/lib/wiki/updates-view";
 import { cn } from "@/lib/utils";
 
 /**
- * 全部更新 /docs/wiki/updates（docs/04-知识区与Wiki/索引即分区方案.md）。
+ * 全部更新 /docs/wiki/updates（docs/04-知识区与Wiki/索引即分区方案.md +
+ * 第二大脑能力补全方案 F1）：时间维度的完整更新视图，按分区 / 分类 / 层级收窄。
  *
- * 首页「最近更新」只给 8 条；这里按分区/分类展开到 100 条，
- * 是时间维度的索引页。数据仍来自同一份 TopicIndex，不额外建表。
+ * 数据来自知识回流更新流读模型（WikiUpdate + WikiIndexChange 审计 + 当前树）；
+ * 更新日志为空（老数据）时自动降级回原 updatedAt 排序列表，不假装有类型。
  */
 export const dynamic = "force-dynamic";
 
@@ -47,7 +65,7 @@ const UPDATE_LIMIT = 100;
 export default async function WikiUpdatesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ idx?: string; space?: string; cat?: string }>;
+  searchParams: Promise<{ idx?: string; space?: string; cat?: string; level?: string }>;
 }) {
   const params = await searchParams;
   const user = await sessionUser();
@@ -72,10 +90,39 @@ export default async function WikiUpdatesPage({
   const scopedTopics = activeCategory
     ? sectionTopics.filter((card) => card.categoryKey === activeCategory.key)
     : sectionTopics;
-  const updates = buildRecentUpdates(scopedTopics, UPDATE_LIMIT);
-  const commonPages = pickCommonPages(sectionTopics, 5);
-  const recentForRail = buildRecentUpdates(sectionTopics, 8);
+  const level = isWikiUpdateLevel(params.level) ? params.level : undefined;
+  const context = { navigation, topics: index.topics };
+
+  const [sectionUpdates, railFeed] = await Promise.all([
+    loadWikiSectionUpdates(user.id, {
+      sectionKey: section.key,
+      categoryKey: activeCategory?.key,
+      context,
+      limits: { index: UPDATE_LIMIT, topics: UPDATE_LIMIT, docs: UPDATE_LIMIT },
+    }),
+    listWikiUpdates(user.id, { sectionKey: section.key, level: "topic", limit: 8, context }),
+  ]);
+  const selected = selectUpdateFeed(sectionUpdates, { level, limit: UPDATE_LIMIT });
+  const levelCounts: Record<WikiUpdateLevel, number> = {
+    index: sectionUpdates.index.total,
+    topic: sectionUpdates.topics.total,
+    doc: sectionUpdates.docs.total,
+  };
+  const totalAll = levelCounts.index + levelCounts.topic + levelCounts.doc;
+  // 更新日志为空（老数据 / 迁移前）时降级回原 updatedAt 排序列表。
+  const legacyMode = !level && totalAll === 0;
+  const legacyUpdates = legacyMode ? buildRecentUpdates(scopedTopics, UPDATE_LIMIT) : [];
+  const statusByTopic = topicStatusMapOf(index.topics);
+  const railTyped = railFeed.entries.map((entry) => toRecentUpdateItem(entry, statusByTopic));
+  const recentForRail = railTyped.length > 0 ? railTyped : buildRecentUpdates(sectionTopics, 8);
   const indexPages = bundle.indexPages;
+  const metaLabel = legacyMode
+    ? legacyUpdates.length >= UPDATE_LIMIT
+      ? `最近 ${UPDATE_LIMIT} 条`
+      : `${legacyUpdates.length} 条`
+    : selected.truncated
+      ? `最近 ${selected.entries.length} 条（${sectionUpdates.scanTruncated ? "至少" : "共"} ${selected.matched} 条）`
+      : `${selected.entries.length} 条`;
 
   return (
     <AppShell>
@@ -85,12 +132,7 @@ export default async function WikiUpdatesPage({
           ...(section.key !== SECTION_ALL_KEY ? [{ label: section.title }] : []),
           { label: "最近更改" },
         ]}
-        meta={
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {/* 列表上限只表达展示条数，不能写成"一共只有这么多"。 */}
-            {updates.length >= UPDATE_LIMIT ? `最近 ${UPDATE_LIMIT} 条` : `${updates.length} 条`}
-          </span>
-        }
+        meta={<span className="shrink-0 text-xs text-muted-foreground">{metaLabel}</span>}
         actions={
           <>
             <WikiImportButton />
@@ -106,7 +148,7 @@ export default async function WikiUpdatesPage({
             view="updates"
             categories={categories}
             activeCategory={activeCategory?.key}
-            commonPages={commonPages}
+            commonPages={pickCommonPages(sectionTopics, 5)}
             unfiledCount={index.stats.unfiledCount}
             badges={badges}
           />
@@ -129,7 +171,7 @@ export default async function WikiUpdatesPage({
           <WikiSectionTabs sections={sections} activeKey={section.key} />
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 print:hidden">
             <ScopeChip
-              href={updatesHref({ section: section.key })}
+              href={updatesHref({ section: section.key, level })}
               label="全部"
               count={sectionTopics.length}
               active={!activeCategory}
@@ -137,13 +179,37 @@ export default async function WikiUpdatesPage({
             {categories.map((category) => (
               <ScopeChip
                 key={category.key}
-                href={updatesHref({ section: section.key, category: category.key })}
+                href={updatesHref({ section: section.key, category: category.key, level })}
                 label={category.name}
                 count={category.docCount}
                 active={activeCategory?.key === category.key}
               />
             ))}
           </div>
+          {!legacyMode ? (
+            <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 print:hidden">
+              <span className="shrink-0 pl-1 text-3xs text-muted-foreground">层级</span>
+              <ScopeChip
+                href={updatesHref({ section: section.key, category: activeCategory?.key })}
+                label="全部层级"
+                count={totalAll}
+                active={!level}
+              />
+              {WIKI_UPDATE_LEVELS.map((item) => (
+                <ScopeChip
+                  key={item}
+                  href={updatesHref({
+                    section: section.key,
+                    category: activeCategory?.key,
+                    level: item,
+                  })}
+                  label={WIKI_UPDATE_LEVEL_LABELS[item]}
+                  count={levelCounts[item]}
+                  active={level === item}
+                />
+              ))}
+            </div>
+          ) : null}
 
           {bundle.truncated.syntheses ? (
             <p className="text-3xs leading-relaxed text-amber-700 dark:text-amber-300">
@@ -151,38 +217,66 @@ export default async function WikiUpdatesPage({
               更早的更新可能不在列表中。
             </p>
           ) : null}
+          {sectionUpdates.scanTruncated ? (
+            <p className="text-3xs leading-relaxed text-amber-700 dark:text-amber-300">
+              更新记录超过单次扫描上限，只统计了最近 {WIKI_UPDATE_SCAN_CAP} 条，
+              更早的更新未全部计入。
+            </p>
+          ) : null}
 
-          {updates.length === 0 ? (
+          {legacyMode ? (
+            legacyUpdates.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center text-xs text-muted-foreground">
+                这个范围内还没有主题更新。
+              </p>
+            ) : (
+              <ol className="space-y-0.5">
+                {legacyUpdates.map((update) => (
+                  <li key={update.id}>
+                    <Link
+                      href={`/docs/${update.id}`}
+                      className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 transition hover:bg-secondary/40"
+                    >
+                      <CategoryMark
+                        categoryKey={update.categoryKey}
+                        categoryName={update.categoryName}
+                        className="size-6 rounded"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-medium text-foreground">
+                          {update.title}
+                        </span>
+                        <span className="mt-0.5 block text-3xs text-muted-foreground">
+                          {update.categoryName}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 text-3xs text-muted-foreground">
+                        <Clock className="size-3" aria-hidden />
+                        {formatRelativeTime(update.updatedAt)}
+                      </span>
+                      {update.status ? <StatusDot status={update.status} /> : null}
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            )
+          ) : selected.entries.length === 0 ? (
             <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center text-xs text-muted-foreground">
-              这个范围内还没有主题更新。
+              这个范围内还没有{level ? `${WIKI_UPDATE_LEVEL_LABELS[level]}级` : ""}更新。
+              {level ? (
+                <Link
+                  href={updatesHref({ section: section.key, category: activeCategory?.key })}
+                  className="ml-1 text-brand underline-offset-2 hover:underline"
+                >
+                  查看全部层级
+                </Link>
+              ) : null}
             </p>
           ) : (
             <ol className="space-y-0.5">
-              {updates.map((update) => (
-                <li key={update.id}>
-                  <Link
-                    href={`/docs/${update.id}`}
-                    className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 transition hover:bg-secondary/40"
-                  >
-                    <CategoryMark
-                      categoryKey={update.categoryKey}
-                      categoryName={update.categoryName}
-                      className="size-6 rounded"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-medium text-foreground">
-                        {update.title}
-                      </span>
-                      <span className="mt-0.5 block text-3xs text-muted-foreground">
-                        {update.categoryName}
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1 text-3xs text-muted-foreground">
-                      <Clock className="size-3" aria-hidden />
-                      {formatRelativeTime(update.updatedAt)}
-                    </span>
-                    <StatusDot status={update.status} />
-                  </Link>
+              {selected.entries.map((entry) => (
+                <li key={entry.id}>
+                  <WikiUpdateEntryRow entry={entry} status={statusByTopic.get(entry.documentId)} />
                 </li>
               ))}
             </ol>

@@ -183,9 +183,11 @@ check(
     bellSrc.includes('body: JSON.stringify({ markSeen: true })'),
 );
 check(
-  "铃铛面板项可跳任务详情与文档页",
-  bellSrc.includes("router.push(`/tasks/${item.taskId}`)") &&
-    bellSrc.includes("router.push(`/docs/${item.documentId}`)"),
+  "铃铛面板项可跳任务详情 / 文档页 / 知识库摘要带",
+  bellSrc.includes("onNavigate(`/tasks/${item.taskId}`)") &&
+    bellSrc.includes("onNavigate(`/docs/${item.documentId}`)") &&
+    bellSrc.includes('case "knowledge":') &&
+    bellSrc.includes("onNavigate(item.href)"),
 );
 check(
   "铃铛全局挂在 AppShell（不再分散挂各文档页头）",

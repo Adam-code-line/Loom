@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ChevronDown, History, LayoutGrid, PanelsTopLeft } from "lucide-react";
 
 import { CompactUpdateRow } from "@/components/wiki/WikiUpdateParts";
@@ -16,7 +17,8 @@ const INDEX_PREVIEW = 3;
  * 知识库首页「全部」顶部的「自你上次来」摘要带（F1 方案 §三·展示 2，拍板 #1/#2/#4）。
  *
  * 服务端用**旧游标**算好 summary 传入，本次访问仍可见；客户端挂载后调用
- * `/api/wiki/updates/seen` 推进游标（首次无游标时 summary 为 null，只静默建立游标）。
+ * `/api/wiki/updates/seen` 推进游标（首次无游标时 summary 为 null，只静默建立游标），
+ * 成功后刷新铃铛通知缓存，`knowledge` 聚合未读随之消失。
  * 三级渐进披露：索引级 → 主题页级（默认 5 条，其余折叠）→ 文档级（默认折叠）。
  */
 export function WikiSinceLastVisitBand({
@@ -24,11 +26,22 @@ export function WikiSinceLastVisitBand({
 }: {
   summary: WikiSinceLastVisit | null;
 }) {
+  const queryClient = useQueryClient();
   useEffect(() => {
-    void fetch("/api/wiki/updates/seen", { method: "POST", keepalive: true }).catch(() => {
-      /* 推进游标失败不打扰浏览；下次打开「全部」会再次推进 */
-    });
-  }, []);
+    void (async () => {
+      try {
+        const res = await fetch("/api/wiki/updates/seen", {
+          method: "POST",
+          keepalive: true,
+        });
+        if (res.ok) {
+          void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+        }
+      } catch {
+        /* 推进游标失败不打扰浏览；下次打开「全部」会再次推进 */
+      }
+    })();
+  }, [queryClient]);
 
   if (!summary || summary.total === 0) return null;
 

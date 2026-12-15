@@ -1,11 +1,13 @@
 /**
  * 通知中心合并口径守卫（对应 .trae/documents/通知中心与任务台轻量化_plan.md）。
  *
- * 锁住三件会随时间漂移的口径：
- *   1. 未读数 = 待签收提案 + 游标后新完成任务 + 未读协作（封顶 99）；
+ * 锁住四件会随时间漂移的口径：
+ *   1. 未读数 = 待签收提案 + 游标后新完成任务 + 未读协作 + 知识库聚合项（封顶 99）；
  *   2. 任务完成用「已见游标 + 7 天回看窗口」双重过滤，首次接入不涌历史；
- *   3. 分段：待处理 = 提案 + 失败任务，最近动态 = 完成任务 + 协作。
+ *   3. 分段：待处理 = 提案 + 失败任务，最近动态 = 完成任务 + 协作 + 知识库更新聚合项；
+ *   4. 知识库更新只 1 条聚合项，与「自你上次来」共用 wikiSeenAt（铃铛标已见不推进它）。
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -18,6 +20,10 @@ import {
   type FeedProposal,
   type FeedTask,
 } from "../src/lib/notifications/feed";
+import {
+  emptyWikiUpdateCounts,
+  type WikiUpdateCounts,
+} from "../src/lib/wiki/updates-pure";
 
 const NOW = 1_767_225_600_000; // 2026-01-01 UTC（现实量级，避免减窗口后变负）
 const DAY = 24 * 60 * 60 * 1000;
@@ -69,6 +75,7 @@ describe("未读数口径", () => {
       tasks: [task()],
       collabs: [collab()],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -81,6 +88,7 @@ describe("未读数口径", () => {
       tasks: [],
       collabs: [collab({ read: true }), collab({ id: "a2", read: false })],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -96,6 +104,7 @@ describe("未读数口径", () => {
       tasks: [],
       collabs: many,
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -110,6 +119,7 @@ describe("游标与回看窗口过滤", () => {
       tasks: [task({ id: "old", finishedAt: NOW - 5000 }), task({ id: "new", finishedAt: NOW - 500 })],
       collabs: [],
       tasksSeenAt: NOW - 1000,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -125,6 +135,7 @@ describe("游标与回看窗口过滤", () => {
       tasks: [task({ id: "ancient", finishedAt: NOW - NOTIFICATION_TASK_WINDOW_MS - 1 })],
       collabs: [],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -138,6 +149,7 @@ describe("游标与回看窗口过滤", () => {
       tasks: [task({ id: "edge", finishedAt: NOW - NOTIFICATION_TASK_WINDOW_MS })],
       collabs: [],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -153,6 +165,7 @@ describe("游标与回看窗口过滤", () => {
       ],
       collabs: [],
       tasksSeenAt: null,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -172,6 +185,7 @@ describe("分段与排序", () => {
       ],
       collabs: [collab({ id: "c1" })],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -187,6 +201,7 @@ describe("分段与排序", () => {
       tasks: [task({ id: "t", finishedAt: NOW - 1000 })],
       collabs: [collab({ id: "c", createdAt: NOW - 2000 })],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -200,6 +215,7 @@ describe("分段与排序", () => {
       tasks: [],
       collabs: [],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 3,
     });
@@ -218,6 +234,7 @@ describe("文案与空态", () => {
       ],
       collabs: [],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -237,6 +254,7 @@ describe("文案与空态", () => {
       tasks: [],
       collabs: [],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
@@ -250,11 +268,123 @@ describe("文案与空态", () => {
       tasks: [task()],
       collabs: [collab()],
       tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
       now: NOW,
       inFlight: 0,
     });
     for (const item of feed.items) {
       expect(item.timeLabel.length).toBeGreaterThan(0);
     }
+  });
+});
+
+function wikiCounts(overrides: Partial<WikiUpdateCounts> = {}): WikiUpdateCounts {
+  return {
+    index: 2,
+    topic: 5,
+    doc: 3,
+    total: 10,
+    truncated: false,
+    latestAt: NOW - 500,
+    ...overrides,
+  };
+}
+
+describe("知识回流聚合项（knowledge）", () => {
+  it("有未读更新时生成恰 1 条聚合项：带三层计数文案、跳摘要带、计 1 未读、属信息性", () => {
+    const feed = buildNotificationFeed({
+      proposals: [],
+      tasks: [],
+      collabs: [],
+      tasksSeenAt: 0,
+      wikiCounts: wikiCounts(),
+      now: NOW,
+      inFlight: 0,
+    });
+    const knowledge = feed.items.filter((i) => i.type === "knowledge");
+    expect(knowledge).toHaveLength(1);
+    const item = knowledge[0];
+    if (item.type !== "knowledge") throw new Error("应为 knowledge 项");
+    expect(item.id).toBe("knowledge");
+    expect(item.text).toBe("知识库有更新：2 项索引变动、5 个主题页更新、3 篇文档更新");
+    expect(item.href).toBe("/docs/wiki#since-last-visit");
+    expect(item.createdAt).toBe(NOW - 500);
+    expect(feed.unreadCount).toBe(1);
+    expect(isActionable(item)).toBe(false);
+    expect(isInformational(item)).toBe(true);
+  });
+
+  it("全 0（无游标或已看过）不生成条目、不计未读", () => {
+    const feed = buildNotificationFeed({
+      proposals: [],
+      tasks: [],
+      collabs: [],
+      tasksSeenAt: 0,
+      wikiCounts: emptyWikiUpdateCounts(),
+      now: NOW,
+      inFlight: 0,
+    });
+    expect(feed.items.filter((i) => i.type === "knowledge")).toHaveLength(0);
+    expect(feed.unreadCount).toBe(0);
+  });
+
+  it("只报某单一层时其余层省略；扫描截断文案带「至少」", () => {
+    const feed = buildNotificationFeed({
+      proposals: [],
+      tasks: [],
+      collabs: [],
+      tasksSeenAt: 0,
+      wikiCounts: wikiCounts({
+        index: 0,
+        topic: 0,
+        doc: 4,
+        total: 4,
+        truncated: true,
+      }),
+      now: NOW,
+      inFlight: 0,
+    });
+    const item = feed.items.find((i) => i.type === "knowledge");
+    if (!item || item.type !== "knowledge") throw new Error("缺少 knowledge 项");
+    expect(item.text).toBe("知识库有更新：至少 4 篇文档更新");
+  });
+
+  it("与其他三路相加后仍封顶 99", () => {
+    const many = Array.from({ length: 120 }, (_, i) =>
+      collab({ id: `a${i}`, read: false, createdAt: NOW - i }),
+    );
+    const feed = buildNotificationFeed({
+      proposals: [],
+      tasks: [],
+      collabs: many,
+      tasksSeenAt: 0,
+      wikiCounts: wikiCounts(),
+      now: NOW,
+      inFlight: 0,
+    });
+    expect(feed.unreadCount).toBe(NOTIFICATION_BADGE_CAP);
+  });
+
+  it("按最新更新时间参与整体倒序", () => {
+    const feed = buildNotificationFeed({
+      proposals: [],
+      tasks: [],
+      collabs: [collab({ id: "c", createdAt: NOW - 2000 })],
+      tasksSeenAt: 0,
+      wikiCounts: wikiCounts({ latestAt: NOW - 1000 }),
+      now: NOW,
+      inFlight: 0,
+    });
+    expect(feed.items.map((i) => i.id)).toEqual(["knowledge", "collab:c"]);
+  });
+
+  it("加载层消费共享游标；铃铛标已见不推进 wikiSeenAt", () => {
+    const src = readFileSync("src/lib/notifications/load.ts", "utf8");
+    expect(src).toContain("getNotificationCursors");
+    expect(src).toContain("loadWikiUpdateCounts(userId, cursors.wikiSeenAt)");
+    expect(src).toContain("wikiCounts,");
+    const markPart = src.slice(src.indexOf("export async function markNotificationsSeen"));
+    expect(markPart).not.toContain("setWikiSeenAt");
+    expect(markPart).not.toContain("wikiSeenAt");
   });
 });

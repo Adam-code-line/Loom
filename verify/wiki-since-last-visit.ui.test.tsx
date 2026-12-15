@@ -5,8 +5,9 @@
  *   - 主题页级默认只显示 5 条，其余折叠；文档级默认折叠在 <details> 里；
  *   - 扫描截断时如实显示「至少」。
  */
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,6 +55,12 @@ function entry(overrides: Partial<WikiUpdateEntry> & { id: string }): WikiUpdate
 let container: HTMLDivElement;
 let root: Root;
 let fetchMock: ReturnType<typeof vi.fn>;
+let queryClient: QueryClient;
+let invalidateSpy: ReturnType<typeof vi.spyOn>;
+
+function renderBand(node: ReactNode) {
+  return root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>);
+}
 
 beforeEach(() => {
   container = document.createElement("div");
@@ -61,6 +68,8 @@ beforeEach(() => {
   root = createRoot(container);
   fetchMock = vi.fn(async () => ({ ok: true }));
   vi.stubGlobal("fetch", fetchMock);
+  queryClient = new QueryClient();
+  invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 });
 
 afterEach(async () => {
@@ -72,15 +81,19 @@ afterEach(async () => {
 });
 
 describe("WikiSinceLastVisitBand", () => {
-  test("首次访问（无摘要）：不渲染任何内容，但仍调用 POST 建立游标", async () => {
+  test("首次访问（无摘要）：不渲染任何内容，但仍调用 POST 建立游标并刷新通知", async () => {
     await act(async () => {
-      root.render(<WikiSinceLastVisitBand summary={null} />);
+      renderBand(<WikiSinceLastVisitBand summary={null} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
     });
     expect(container.innerHTML).toBe("");
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/wiki/updates/seen",
       expect.objectContaining({ method: "POST", keepalive: true }),
     );
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["notifications"] });
   });
 
   test("按三级分组渲染：索引可见、主题预览 5 条其余折叠、文档默认折叠", async () => {
@@ -93,7 +106,7 @@ describe("WikiSinceLastVisitBand", () => {
     const summary = groupSinceLastVisit(entries);
 
     await act(async () => {
-      root.render(<WikiSinceLastVisitBand summary={summary} />);
+      renderBand(<WikiSinceLastVisitBand summary={summary} />);
     });
 
     const section = container.querySelector("#since-last-visit");
@@ -130,7 +143,7 @@ describe("WikiSinceLastVisitBand", () => {
       },
     };
     await act(async () => {
-      root.render(<WikiSinceLastVisitBand summary={summary} />);
+      renderBand(<WikiSinceLastVisitBand summary={summary} />);
     });
     expect(container.textContent).toContain("至少");
   });

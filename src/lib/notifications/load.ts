@@ -1,11 +1,12 @@
 /**
- * 通知中心的服务端加载层：把三路数据（待签收提案 / 最近完成任务 / 协作动态）
- * 查出来，喂给 feed.ts 的纯函数合并。不写库，只读。
+ * 通知中心的服务端加载层：把四路数据（待签收提案 / 最近完成任务 / 协作动态 /
+ * 知识库更新计数）查出来，喂给 feed.ts 的纯函数合并。不写库，只读。
  *
  * 复用既有查询口径：
  *   - 提案 summarizeProposal 来自 work-overview（同 /today 待签收，不产生第二份）；
  *   - 协作 actor 名 / 文档标题解析同 /api/activities；
- *   - 文案 buildActivityText 收敛到 documents/activity。
+ *   - 文案 buildActivityText 收敛到 documents/activity；
+ *   - 知识库更新计数 loadWikiUpdateCounts 来自 wiki/updates（与「自你上次来」同源）。
  */
 
 import { prisma } from "@/lib/db";
@@ -13,6 +14,7 @@ import { summarizeProposal } from "@/lib/agent/work-overview";
 import { ACTIVE_TASK_STATUSES } from "@/lib/agent/task-status";
 import { LOW_RISK_PROPOSAL_KINDS, type ProposalKind } from "@/lib/agent/types";
 import { buildActivityText } from "@/lib/documents/activity";
+import { loadWikiUpdateCounts } from "@/lib/wiki/updates";
 
 import {
   buildNotificationFeed,
@@ -22,7 +24,7 @@ import {
   type FeedProposal,
   type FeedTask,
 } from "./feed";
-import { getNotificationsCursor, setNotificationsCursor } from "./cursor";
+import { getNotificationCursors, setNotificationsCursor } from "./cursor";
 
 const ACTOR_MISSING = "（用户已注销）";
 const PROPOSAL_TAKE = 100;
@@ -53,8 +55,8 @@ export async function loadNotificationFeed(userId: string): Promise<BuiltFeed> {
   const now = Date.now();
   const windowStart = new Date(now - NOTIFICATION_TASK_WINDOW_MS);
 
-  const [cursor, proposalRows, taskRows, inFlight, activityRows] = await Promise.all([
-    getNotificationsCursor(userId),
+  const [cursors, proposalRows, taskRows, inFlight, activityRows] = await Promise.all([
+    getNotificationCursors(userId),
     prisma.agentProposal.findMany({
       where: { ownerId: userId, status: "pending" },
       orderBy: { createdAt: "asc" },
@@ -177,11 +179,14 @@ export async function loadNotificationFeed(userId: string): Promise<BuiltFeed> {
     };
   });
 
+  const wikiCounts = await loadWikiUpdateCounts(userId, cursors.wikiSeenAt);
+
   return buildNotificationFeed({
     proposals: feedProposals,
     tasks: feedTasks,
     collabs: feedCollabs,
-    tasksSeenAt: cursor,
+    tasksSeenAt: cursors.tasksSeenAt,
+    wikiCounts,
     now,
     inFlight,
   });
@@ -191,7 +196,9 @@ export async function loadNotificationFeed(userId: string): Promise<BuiltFeed> {
  * 打开/关闭铃铛时统一标已见：
  *   - 推进任务完成游标（窗口内的 done/failed 不再算"新"）；
  *   - 协作动态标已读（同 /api/activities 的 markAllRead 语义）。
- * 待签收提案不在此处清——它是 actionable，要留到被签收。
+ * 待签收提案不在此处清——它是 actionable，要留到被签收；
+ * 知识库 `knowledge` 聚合项也不在此处清——与「自你上次来」共用 `wikiSeenAt`，
+ * 看过「全部」摘要带即视为已读（拍板 #1/#2）。
  */
 export async function markNotificationsSeen(userId: string): Promise<void> {
   await Promise.all([

@@ -64,13 +64,22 @@ async function writePref(
   }
 }
 
-export async function getNotificationsCursor(userId: string): Promise<number | null> {
+export interface NotificationCursors {
+  tasksSeenAt: number | null;
+  wikiSeenAt: number | null;
+}
+
+/** 一次读取两个游标（铃铛 feed 同时需要任务完成与知识回流游标）。 */
+export async function getNotificationCursors(userId: string): Promise<NotificationCursors> {
   try {
     const pref = await readPref(userId);
-    return validTimestamp(pref?.tasksSeenAt);
+    return {
+      tasksSeenAt: validTimestamp(pref?.tasksSeenAt),
+      wikiSeenAt: validTimestamp(pref?.wikiSeenAt),
+    };
   } catch (e) {
     logEvent("notifications.cursor_read_failed", { reason: failReason(e) });
-    return null;
+    return { tasksSeenAt: null, wikiSeenAt: null };
   }
 }
 

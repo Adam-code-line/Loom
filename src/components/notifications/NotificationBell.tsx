@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertCircle, Bell, CheckCircle2, MessageSquare } from "lucide-react";
+import { AlertCircle, Bell, BookOpen, CheckCircle2, MessageSquare } from "lucide-react";
 
 import {
   Popover,
@@ -14,37 +14,29 @@ import {
 } from "@/components/ui/popover";
 import { NotificationProposalCard } from "./NotificationProposalCard";
 
-import type { BuiltFeed, NotificationItem } from "@/lib/notifications/feed";
+import {
+  isActionable,
+  isInformational,
+  type BuiltFeed,
+  type InformationalNotificationItem,
+  type NotificationItem,
+} from "@/lib/notifications/feed";
 
 /**
  * 全局通知中心（.trae/documents/通知中心与任务台轻量化_plan.md）。
  *
- * 合并三路：待签收提案（内联快签）/ 最近任务完成与失败 / 协作动态。
+ * 合并四路：待签收提案（内联快签）/ 最近任务完成与失败 / 协作动态 / 知识库更新聚合项。
  * 挂在 AppShell 右上角 fixed 定位，覆盖所有应用页。轮询 /api/notifications：
  *   - 空闲 60s，有在途任务时 15s（完成更快被发现）；
  *   - 后台标签页不打 API（refetchIntervalInBackground:false）。
  *
  * 关闭面板才标已见（对齐原 ActivityBell 的"关面板算看过"语义）；待签收
- * 提案是 actionable，不在标已见里清——留到被签收。
+ * 提案是 actionable，不在标已见里清——留到被签收；知识库聚合项同样不在
+ * 此处清——与「自你上次来」共用 wikiSeenAt，看过「全部」摘要带即已读。
  */
 
 const POLL_IDLE_MS = 60_000;
 const POLL_ACTIVE_MS = 15_000;
-
-type TaskItem = Extract<NotificationItem, { type: "task" }>;
-type ActionableItem =
-  | Extract<NotificationItem, { type: "proposal" }>
-  | (TaskItem & { outcome: "failed" });
-type InformationalItem =
-  | (TaskItem & { outcome: "done" })
-  | Extract<NotificationItem, { type: "collab" }>;
-
-function isActionable(item: NotificationItem): item is ActionableItem {
-  return item.type === "proposal" || (item.type === "task" && item.outcome === "failed");
-}
-function isInformational(item: NotificationItem): item is InformationalItem {
-  return !isActionable(item);
-}
 
 export function NotificationBell() {
   const router = useRouter();
@@ -178,27 +170,16 @@ export function NotificationBell() {
                   最近动态
                 </p>
                 <ul>
-                  {informational.map((item) =>
-                    item.type === "task" ? (
-                      <TaskRow
-                        key={item.id}
-                        item={item}
-                        onOpen={() => {
-                          setOpen(false);
-                          router.push(`/tasks/${item.taskId}`);
-                        }}
-                      />
-                    ) : (
-                      <CollabRow
-                        key={item.id}
-                        item={item}
-                        onOpen={() => {
-                          setOpen(false);
-                          router.push(`/docs/${item.documentId}`);
-                        }}
-                      />
-                    ),
-                  )}
+                  {informational.map((item) => (
+                    <InformationalRow
+                      key={item.id}
+                      item={item}
+                      onNavigate={(href) => {
+                        setOpen(false);
+                        router.push(href);
+                      }}
+                    />
+                  ))}
                 </ul>
               </section>
             ) : null}
@@ -248,6 +229,54 @@ function TaskRow({
         <span className="shrink-0 pt-0.5 text-3xs text-muted-foreground/70">
           {item.timeLabel}
         </span>
+      </button>
+    </li>
+  );
+}
+
+function InformationalRow({
+  item,
+  onNavigate,
+}: {
+  item: InformationalNotificationItem;
+  onNavigate: (href: string) => void;
+}) {
+  switch (item.type) {
+    case "task":
+      return <TaskRow item={item} onOpen={() => onNavigate(`/tasks/${item.taskId}`)} />;
+    case "collab":
+      return <CollabRow item={item} onOpen={() => onNavigate(`/docs/${item.documentId}`)} />;
+    case "knowledge":
+      return <KnowledgeRow item={item} onOpen={() => onNavigate(item.href)} />;
+    default: {
+      const exhaustive: never = item;
+      return exhaustive;
+    }
+  }
+}
+
+function KnowledgeRow({
+  item,
+  onOpen,
+}: {
+  item: Extract<NotificationItem, { type: "knowledge" }>;
+  onOpen: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex w-full items-start gap-2 rounded-lg px-1.5 py-1.5 text-left transition hover:bg-foreground/[0.04]"
+      >
+        <BookOpen className="mt-0.5 size-3.5 shrink-0 text-brand" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs text-foreground">{item.text}</span>
+          <span className="mt-0.5 block text-3xs text-muted-foreground/70">
+            {item.timeLabel}
+          </span>
+        </span>
+        <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
       </button>
     </li>
   );

@@ -15,9 +15,9 @@ import { cn } from "@/lib/utils";
 /** 本次页面加载的展示标记：挂在 window 上，完整刷新后自然清空，站内导航不重置。 */
 const SHOWN_FLAG = "__loomWikiSinceLastVisitShown";
 const ENTER_MS = 20;
-const EXIT_MS = 180;
+const EXIT_MS = 280;
 const UPDATES_VISIBLE_MS = 6000;
-const BRIEF_VISIBLE_MS = 3200;
+const BRIEF_VISIBLE_MS = 4000;
 
 type ToastWindow = Window & { [SHOWN_FLAG]?: boolean };
 type Phase = "hidden" | "entering" | "open" | "closing";
@@ -100,7 +100,7 @@ export function WikiSinceLastVisitToast({
   const counts = hasUpdates && summary ? describeWikiUpdateCounts(summary.counts) : "";
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-16 z-40 flex justify-center px-4 print:hidden">
+    <div className="pointer-events-none fixed inset-x-0 top-[72px] z-40 flex justify-center px-4 print:hidden">
       <div
         role="status"
         aria-live="polite"
@@ -118,51 +118,56 @@ export function WikiSinceLastVisitToast({
           }
         }}
         className={cn(
-          "pointer-events-auto flex w-full max-w-[440px] items-start gap-2.5 rounded-xl border border-brand/25 bg-card px-3 py-2.5 shadow-panel-lg",
-          "transition duration-base ease-weave motion-reduce:transition-none",
-          phase === "open" ? "translate-y-0 opacity-100" : "-translate-y-1.5 opacity-0",
+          "pointer-events-auto flex w-full max-w-[520px] items-center gap-3 rounded-2xl border border-brand/35 bg-card px-4 py-3.5 shadow-panel-lg ring-1 ring-foreground/5",
+          "transition duration-slow ease-weave motion-reduce:transition-none",
+          phase === "open" ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0",
         )}
       >
-        <History className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand/10 text-brand ring-1 ring-brand/20">
+          <History className="size-4" aria-hidden />
+        </span>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <span className="text-xs font-medium text-foreground">自你上次来</span>
-            {hasUpdates ? (
-              <>
-                <span className="text-2xs text-muted-foreground">{counts}</span>
-                {summary?.latestAt ? (
-                  <span className="text-3xs text-muted-foreground">
-                    最近 {formatRelativeTime(summary.latestAt)}
-                  </span>
-                ) : null}
-              </>
-            ) : lastSeenAt === null ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+            <span className="text-2xs font-medium text-brand">自你上次来</span>
+            {hasUpdates && summary?.latestAt ? (
               <span className="text-2xs text-muted-foreground">
-                已开始记录，下次来会告诉你变化
+                最近 {formatRelativeTime(summary.latestAt)}
               </span>
-            ) : (
-              <span className="text-2xs text-muted-foreground">
-                没有新更新 · 上次来过 {formatRelativeTime(lastSeenAt)}
-              </span>
-            )}
+            ) : null}
           </div>
           {hasUpdates ? (
-            <Link
-              href="/docs/wiki/updates"
-              className="mt-0.5 inline-block text-2xs text-brand underline-offset-2 transition hover:underline"
-            >
-              查看全部更新 →
-            </Link>
-          ) : null}
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+              <span className="min-w-0 text-sm font-medium leading-5 text-foreground">
+                {counts}
+              </span>
+              <Link
+                href="/docs/wiki/updates"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-2xs font-medium text-primary-foreground shadow-panel transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 focus-visible:ring-offset-card"
+              >
+                查看全部更新 →
+              </Link>
+            </div>
+          ) : lastSeenAt === null ? (
+            <p className="mt-1 text-sm font-medium leading-5 text-foreground">
+              已开始记录，下次来会告诉你变化
+            </p>
+          ) : (
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm font-medium leading-5 text-foreground">
+              没有新更新
+              <span className="text-2xs font-normal text-muted-foreground">
+                上次来过 {formatRelativeTime(lastSeenAt)}
+              </span>
+            </p>
+          )}
         </div>
         <button
           type="button"
           aria-label="关闭提示"
           title="关闭"
           onClick={() => setPhase("closing")}
-          className="-mr-1 -mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-secondary/60 hover:text-foreground"
+          className="-mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
-          <X className="size-3" aria-hidden />
+          <X className="size-3.5" aria-hidden />
         </button>
       </div>
     </div>

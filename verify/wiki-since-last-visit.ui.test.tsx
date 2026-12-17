@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * 知识库首页「自你上次来」顶部一次性弹层展示守卫（F1 批 3 → 2026-12-17 改为顶部居中弹层）：
- *   - 有更新：顶部居中 `role="status"` 弹层显示三层计数、最近时间与「查看全部更新 → /docs/wiki/updates」；
+ *   - 有更新：顶部居中 `role="status"` 浮层（520px 强化卡片）显示三层计数、最近时间与
+ *     「查看全部更新 → /docs/wiki/updates」实心主按钮；
  *   - 零更新：显示「没有新更新 · 上次来过 <相对时间>」；首次访问（无旧游标）：显示「已开始记录」；
  *   - 扫描截断时复用 describeWikiUpdateCounts 的「至少」口径；
  *   - 每次完整刷新只弹一次（window 标记）：同一窗口会话内重新挂载不再显示，
@@ -115,13 +116,19 @@ describe("WikiSinceLastVisitToast", () => {
     // 顶部居中固定定位（与右上角铃铛区分）
     const wrapper = toast?.parentElement;
     expect(wrapper?.className).toContain("fixed");
-    expect(wrapper?.className).toContain("top-16");
+    expect(wrapper?.className).toContain("top-[72px]");
     expect(wrapper?.className).toContain("justify-center");
+    // 强化浮层：加宽卡片、图标品牌圆徽、主文案前景色、实心主按钮、更实边框阴影
+    expect(toast?.className).toContain("max-w-[520px]");
+    expect(toast?.className).toContain("border-brand/35");
+    expect(toast?.className).toContain("shadow-panel-lg");
+    expect(toast?.querySelector(".bg-brand\\/10")).not.toBeNull();
     expect(toast?.textContent).toContain("自你上次来");
     expect(toast?.textContent).toContain("1 项索引变动、7 个主题页更新、2 篇文档更新");
     expect(toast?.textContent).toContain("最近");
     const link = toast?.querySelector('a[href="/docs/wiki/updates"]');
     expect(link?.textContent).toContain("查看全部更新");
+    expect(link?.className).toContain("bg-primary");
     expect(toast?.querySelector("details")).toBeNull();
     expect(toast?.querySelector('button[aria-label="关闭提示"]')).not.toBeNull();
 
@@ -211,11 +218,11 @@ describe("WikiSinceLastVisitToast", () => {
     });
     expect(toastEl()?.className).toContain("opacity-0");
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(250);
+      await vi.advanceTimersByTimeAsync(320);
     });
     expect(toastEl()).toBeNull();
 
-    // 重新完整加载（清 window 标记 + 重新挂载）后验证自动收起：3200ms（无更新）+ 收起 180ms
+    // 重新完整加载（清 window 标记 + 重新挂载）后验证自动收起：4000ms（无更新）+ 收起 280ms
     await act(async () => {
       root.unmount();
     });
@@ -225,17 +232,17 @@ describe("WikiSinceLastVisitToast", () => {
       renderToast(<WikiSinceLastVisitToast summary={null} lastSeenAt={null} />);
     });
     expect(toastEl()).not.toBeNull();
-    // 进态 20ms → open 后挂自动收起计时（3200ms）→ closing 后 180ms 卸载；
+    // 进态 20ms → open 后挂自动收起计时（4000ms）→ closing 后 280ms 卸载；
     // 假时钟跨 act 分段推进，让每个 phase 的 effect 先提交并挂上下一个计时器。
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30);
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3200);
+      await vi.advanceTimersByTimeAsync(4000);
     });
     expect(toastEl()?.className).toContain("opacity-0");
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(250);
+      await vi.advanceTimersByTimeAsync(320);
     });
     expect(toastEl()).toBeNull();
   });

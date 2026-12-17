@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   ArrowRight,
   Check,
   FileText,
@@ -155,17 +156,30 @@ export function AdjudicationQueue({
           <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
             还有 {items.length} 条留在清单里，想处理时再回来，不用一次清空。
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setIndex(0);
-              setNotice(null);
-            }}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 px-3 py-1.5 text-2xs text-foreground transition hover:border-brand/35"
-          >
-            从头再看
-            <ArrowRight className="size-3" aria-hidden />
-          </button>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIndex(items.length - 1);
+                setNotice(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 px-3 py-1.5 text-2xs text-foreground transition hover:border-brand/35"
+            >
+              <ArrowLeft className="size-3" aria-hidden />
+              回到上一条
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIndex(0);
+                setNotice(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 px-3 py-1.5 text-2xs text-foreground transition hover:border-brand/35"
+            >
+              从头再看
+              <ArrowRight className="size-3" aria-hidden />
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -184,19 +198,33 @@ export function AdjudicationQueue({
           第 <span className="tabular-nums text-foreground">{index + 1}</span> /{" "}
           <span className="tabular-nums">{total}</span> 条 · 一次只看一条
         </p>
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => {
-            setNotice(null);
-            setIndex((value) => value + 1);
-          }}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground disabled:opacity-50"
-        >
-          <SkipForward className="size-3" aria-hidden />
-          先跳过
-        </button>
-      </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={busy !== null || index === 0}
+              onClick={() => {
+                setNotice(null);
+                setIndex((value) => Math.max(0, value - 1));
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground disabled:opacity-50"
+            >
+              <ArrowLeft className="size-3" aria-hidden />
+              上一条
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => {
+                setNotice(null);
+                setIndex((value) => value + 1);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground disabled:opacity-50"
+            >
+              <SkipForward className="size-3" aria-hidden />
+              先跳过
+            </button>
+          </div>
+        </div>
 
       <article className="rounded-xl border border-foreground/10 bg-card/60 p-4">
         <div className="flex flex-wrap items-center gap-2">

@@ -132,6 +132,7 @@ describe("AdjudicationQueue", () => {
     expect(text).toContain("保留双方，注明适用条件");
     expect(button("记录裁决").disabled).toBe(true);
     expect(button("让 AI 按我的裁决起草提案").disabled).toBe(true);
+    expect(button("上一条").disabled).toBe(true);
   });
 
   test("记录裁决只提交决定；保留双方必填说明，AI 按钮带 draft=true", async () => {
@@ -184,6 +185,31 @@ describe("AdjudicationQueue", () => {
       String(((fetchMock.mock.calls[0] as unknown[])[1] as RequestInit).body),
     );
     expect(body).toEqual({ key: "pending:2", decision: "resolved", note: "", draft: false });
+  });
+
+  test("可回退到上一条并清空未提交判断；看完一轮可回到上一条", async () => {
+    await act(async () => render(<AdjudicationQueue items={items} />));
+    await click("先跳过");
+    expect(container.textContent).toContain("第 2 / 2 条");
+    expect(button("上一条").disabled).toBe(false);
+
+    // 在第二条上选了判断但不提交，回退后再回来应恢复未选状态。
+    await click("已核实，保留现状");
+    expect(button("记录裁决").disabled).toBe(false);
+    await click("上一条");
+    expect(container.textContent).toContain("第 1 / 2 条");
+    expect(container.textContent).toContain("2024 年团队营收是 100 万。");
+    expect(button("上一条").disabled).toBe(true);
+
+    await click("先跳过");
+    expect(container.textContent).toContain("第 2 / 2 条");
+    expect(button("记录裁决").disabled).toBe(true);
+
+    await click("先跳过");
+    expect(container.textContent).toContain("这一轮看完了");
+    await click("回到上一条");
+    expect(container.textContent).toContain("第 2 / 2 条");
+    expect(container.textContent).toContain("8 人上限来自多种转述。");
   });
 
   test("跳到最后显示「这一轮看完了」并可从头再看；空队列给平静空态", async () => {

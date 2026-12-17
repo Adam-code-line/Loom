@@ -345,9 +345,11 @@ describe("F2 守卫：权限 / 上限 / Agent 红线 / 数据最小化", () => {
     expect(observability).toMatch(/case "wiki\.adjudication":/);
   });
 
-  it("队列一次只看一条、可跳过，默认不派 AI；两处入口与侧栏可达", () => {
+  it("队列一次只看一条、可跳过可回退，默认不派 AI；两处入口与侧栏可达", () => {
     expect(queue).toContain("一次只看一条");
     expect(queue).toContain("先跳过");
+    expect(queue).toContain("上一条");
+    expect(queue).toContain("回到上一条");
     expect(queue).toContain("记录裁决");
     expect(queue).toContain("让 AI 按我的裁决起草提案");
     expect(queue).toContain('fetch("/api/wiki/adjudications"');

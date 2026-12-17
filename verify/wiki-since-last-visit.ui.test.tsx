@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 /**
- * 知识库统一更新面板的「自你上次来」摘要行（F1 批 3 / 批 5 收口）展示守卫：
- *   - 有摘要才渲染锚点 #since-last-visit 与计数文案；无摘要（首次访问）不渲染内容，
- *     但仍静默推进游标并刷新通知缓存；
- *   - 文案复用 describeWikiUpdateCounts；扫描截断时如实显示「至少」。
+ * 知识库首页「自你上次来」顶部一次性弹层展示守卫（F1 批 3 → 2026-12-17 改为顶部居中弹层）：
+ *   - 有更新：顶部居中 `role="status"` 弹层显示三层计数、最近时间与「查看全部更新 → /docs/wiki/updates」；
+ *   - 零更新：显示「没有新更新 · 上次来过 <相对时间>」；首次访问（无旧游标）：显示「已开始记录」；
+ *   - 扫描截断时复用 describeWikiUpdateCounts 的「至少」口径；
+ *   - 每次完整刷新只弹一次（window 标记）：同一窗口会话内重新挂载不再显示，
+ *     但 POST `/api/wiki/updates/seen` 推进游标与刷新通知缓存照常执行；
+ *   - 可手动关闭，也会自动收起（收起动画播完再卸载）。
  */
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -26,7 +29,7 @@ vi.mock("next/link", async () => {
   };
 });
 
-import { WikiSinceLastVisitTracker } from "../src/components/wiki/WikiSinceLastVisit";
+import { WikiSinceLastVisitToast } from "../src/components/wiki/WikiSinceLastVisit";
 import { groupSinceLastVisit, type WikiUpdateEntry } from "../src/lib/wiki/updates-pure";
 
 function entry(overrides: Partial<WikiUpdateEntry> & { id: string }): WikiUpdateEntry {
@@ -52,17 +55,24 @@ function entry(overrides: Partial<WikiUpdateEntry> & { id: string }): WikiUpdate
   };
 }
 
+const SHOWN_FLAG = "__loomWikiSinceLastVisitShown";
+
+function toastEl() {
+  return container.querySelector("[data-wiki-since-toast]");
+}
+
 let container: HTMLDivElement;
 let root: Root;
 let fetchMock: ReturnType<typeof vi.fn>;
 let queryClient: QueryClient;
 let invalidateSpy: ReturnType<typeof vi.spyOn>;
 
-function renderTracker(node: ReactNode) {
+function renderToast(node: ReactNode) {
   return root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>);
 }
 
 beforeEach(() => {
+  delete (window as Window & { [SHOWN_FLAG]?: boolean })[SHOWN_FLAG];
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -78,25 +88,12 @@ afterEach(async () => {
   });
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  delete (window as Window & { [SHOWN_FLAG]?: boolean })[SHOWN_FLAG];
 });
 
-describe("WikiSinceLastVisitTracker", () => {
-  test("首次访问（无摘要）：不渲染任何内容，但仍调用 POST 建立游标并刷新通知", async () => {
-    await act(async () => {
-      renderTracker(<WikiSinceLastVisitTracker summary={null} />);
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(container.innerHTML).toBe("");
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/wiki/updates/seen",
-      expect.objectContaining({ method: "POST", keepalive: true }),
-    );
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["notifications"] });
-  });
-
-  test("有摘要：渲染锚点 #since-last-visit 与复用计数口径的一行摘要", async () => {
+describe("WikiSinceLastVisitToast", () => {
+  test("有更新：顶部居中弹层显示计数、最近时间与「查看全部更新」，并推进游标刷新通知", async () => {
     const entries: WikiUpdateEntry[] = [
       entry({ id: "i1", level: "index", kind: "index_created", kindLabel: "新建索引", title: "产品索引" }),
       ...Array.from({ length: 7 }, (_, i) => entry({ id: `t${i}`, createdAt: 900 - i })),
@@ -106,30 +103,140 @@ describe("WikiSinceLastVisitTracker", () => {
     const summary = groupSinceLastVisit(entries);
 
     await act(async () => {
-      renderTracker(<WikiSinceLastVisitTracker summary={summary} />);
+      renderToast(<WikiSinceLastVisitToast summary={summary} lastSeenAt={1000} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
     });
 
-    const strip = container.querySelector("#since-last-visit");
-    expect(strip).not.toBeNull();
-    expect(strip?.textContent).toContain("自你上次来");
-    expect(strip?.textContent).toContain("1 项索引变动、7 个主题页更新、2 篇文档更新");
-    expect(strip?.textContent).toContain("最近");
-    // 摘要行本身不再重复展开三层列表（明细统一在面板下方的分组里）
-    expect(strip?.querySelector("details")).toBeNull();
+    const toast = toastEl();
+    expect(toast).not.toBeNull();
+    expect(toast?.getAttribute("role")).toBe("status");
+    // 顶部居中固定定位（与右上角铃铛区分）
+    const wrapper = toast?.parentElement;
+    expect(wrapper?.className).toContain("fixed");
+    expect(wrapper?.className).toContain("top-16");
+    expect(wrapper?.className).toContain("justify-center");
+    expect(toast?.textContent).toContain("自你上次来");
+    expect(toast?.textContent).toContain("1 项索引变动、7 个主题页更新、2 篇文档更新");
+    expect(toast?.textContent).toContain("最近");
+    const link = toast?.querySelector('a[href="/docs/wiki/updates"]');
+    expect(link?.textContent).toContain("查看全部更新");
+    expect(toast?.querySelector("details")).toBeNull();
+    expect(toast?.querySelector('button[aria-label="关闭提示"]')).not.toBeNull();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/wiki/updates/seen",
+      expect.objectContaining({ method: "POST", keepalive: true }),
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["notifications"] });
+  });
+
+  test("零更新：显示「没有新更新」与上次来过时间，不渲染更新链接", async () => {
+    const lastSeen = Date.now() - 3 * 60 * 60 * 1000;
+    await act(async () => {
+      renderToast(<WikiSinceLastVisitToast summary={null} lastSeenAt={lastSeen} />);
+    });
+    const toast = toastEl();
+    expect(toast?.textContent).toContain("自你上次来");
+    expect(toast?.textContent).toContain("没有新更新");
+    expect(toast?.textContent).toContain("上次来过 3 小时前");
+    expect(toast?.querySelector("a")).toBeNull();
+  });
+
+  test("首次访问（无旧游标）：显示「已开始记录」，仍静默 POST 建立游标并刷新通知", async () => {
+    await act(async () => {
+      renderToast(<WikiSinceLastVisitToast summary={null} lastSeenAt={null} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const toast = toastEl();
+    expect(toast?.textContent).toContain("自你上次来");
+    expect(toast?.textContent).toContain("已开始记录");
+    expect(toast?.querySelector("a")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/wiki/updates/seen",
+      expect.objectContaining({ method: "POST", keepalive: true }),
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["notifications"] });
   });
 
   test("扫描截断时计数带「至少」", async () => {
+    const base = groupSinceLastVisit([entry({ id: "t1" })]);
     const summary = {
-      ...groupSinceLastVisit([entry({ id: "t1" })]),
+      ...base,
       truncated: true,
-      counts: {
-        ...groupSinceLastVisit([entry({ id: "t1" })]).counts,
-        truncated: true,
-      },
+      counts: { ...base.counts, truncated: true },
     };
     await act(async () => {
-      renderTracker(<WikiSinceLastVisitTracker summary={summary} />);
+      renderToast(<WikiSinceLastVisitToast summary={summary} lastSeenAt={1000} />);
     });
-    expect(container.textContent).toContain("至少");
+    expect(toastEl()?.textContent).toContain("至少");
+  });
+
+  test("同一页面加载只弹一次：重新挂载不再显示，但游标推进照常执行", async () => {
+    await act(async () => {
+      renderToast(<WikiSinceLastVisitToast summary={null} lastSeenAt={null} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toastEl()).not.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    await act(async () => {
+      renderToast(<WikiSinceLastVisitToast summary={null} lastSeenAt={null} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toastEl()).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("手动关闭：先淡出再卸载；自动收起也会在时长后消失", async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      renderToast(<WikiSinceLastVisitToast summary={null} lastSeenAt={null} />);
+    });
+    const button = toastEl()?.querySelector('button[aria-label="关闭提示"]') as HTMLButtonElement;
+    expect(button).toBeTruthy();
+    await act(async () => {
+      button.click();
+    });
+    expect(toastEl()?.className).toContain("opacity-0");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(toastEl()).toBeNull();
+
+    // 重新完整加载（清 window 标记 + 重新挂载）后验证自动收起：3200ms（无更新）+ 收起 180ms
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    delete (window as Window & { [SHOWN_FLAG]?: boolean })[SHOWN_FLAG];
+    await act(async () => {
+      renderToast(<WikiSinceLastVisitToast summary={null} lastSeenAt={null} />);
+    });
+    expect(toastEl()).not.toBeNull();
+    // 进态 20ms → open 后挂自动收起计时（3200ms）→ closing 后 180ms 卸载；
+    // 假时钟跨 act 分段推进，让每个 phase 的 effect 先提交并挂上下一个计时器。
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3200);
+    });
+    expect(toastEl()?.className).toContain("opacity-0");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(toastEl()).toBeNull();
   });
 });

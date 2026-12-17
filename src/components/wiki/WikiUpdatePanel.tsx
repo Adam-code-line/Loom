@@ -4,7 +4,6 @@ import { ChevronDown, Clock } from "lucide-react";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { UnfiledDisclosure } from "@/components/wiki/UnfiledDisclosure";
 import { SectionHeading } from "@/components/wiki/WikiHomeSections";
-import { WikiSinceLastVisitTracker } from "@/components/wiki/WikiSinceLastVisit";
 import {
   CompactUpdateRow,
   WikiIndexUpdateHint,
@@ -22,11 +21,12 @@ import { cn } from "@/lib/utils";
 
 /**
  * 知识库首页统一更新面板（docs/04-知识区与Wiki/索引即分区方案.md §5.2）：
- * 一张卡收拢「自你上次来」摘要行、索引变动、主题页更新、来源文档更新（默认折叠）
- * 与未归档底栏（§6.1 同一信息只出现一次）。
+ * 一张卡收拢索引变动、主题页更新、来源文档更新（默认折叠）与未归档底栏
+ * （§6.1 同一信息只出现一次）。
  *
  * 数据全部由 RSC 传入（`loadWikiSectionUpdates` / `loadWikiSinceLastVisit` / TopicIndex），
- * 组件不查库、不造数；「新」标记来自旧游标算出的「自你上次来」摘要 id 集合。
+ * 组件不查库、不造数；「新」标记来自旧游标算出的「自你上次来」摘要 id 集合
+ * （摘要展示已移到首页顶部一次性弹层 `WikiSinceLastVisitToast`，不在卡内）。
  * 标题与「精选主题」「分区目录」同款提到卡外；卡片按内容自适应高度，不硬撑空白
  * （首页中栏在 `WikiHome` 里保证至少撑到视口底部，滚动条从首屏就在，展开/收起不抖动）。
  */
@@ -41,7 +41,6 @@ export function WikiUpdatePanel({
   docUpdatesHref,
   allUpdatesHref = "/docs/wiki/updates",
   sinceLastVisit = null,
-  trackWikiSeen = false,
   unfiledDocs = [],
   unfiledTotal = 0,
 }: {
@@ -57,10 +56,8 @@ export function WikiUpdatePanel({
   docTruncated?: boolean;
   docUpdatesHref?: string;
   allUpdatesHref?: string;
-  /** 「自你上次来」摘要（仅「全部」默认门户视图非空）。 */
+  /** 「自你上次来」摘要（仅「全部」默认门户视图非空）：只用于给对应行标「新」。 */
   sinceLastVisit?: WikiSinceLastVisit | null;
-  /** 为 true 时挂载游标追踪（首次访问也会静默建立 wikiSeenAt）。 */
-  trackWikiSeen?: boolean;
   unfiledDocs?: UnfiledDoc[];
   unfiledTotal?: number;
 }) {
@@ -93,7 +90,6 @@ export function WikiUpdatePanel({
       >
         {hasUpdates ? (
           <>
-            {trackWikiSeen ? <WikiSinceLastVisitTracker summary={sinceLastVisit} /> : null}
             <div className="px-2.5 pb-2 pt-2">
               {indexEntries.length > 0 ? (
                 <WikiIndexUpdateHint

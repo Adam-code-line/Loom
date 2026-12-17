@@ -11,7 +11,7 @@
  *   同时加一个回看窗口，避免首次接入时把历史完成全涌进来。
  * - 协作动态沿用既有 readAt 语义：readAt 为 null 算未读。
  * - 知识库更新是信息性**聚合项**（F1）：`wikiSeenAt` 之后有更新才出现恰 1 条，
- *   与「自你上次来」摘要带共用游标（看过摘要带即视为已读，不靠铃铛关闭推进）。
+ *   与「自你上次来」顶部弹层共用游标（打开「全部」推进游标即视为已读，不靠铃铛关闭推进）。
  */
 
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
@@ -218,7 +218,7 @@ export function buildNotificationFeed(input: BuildFeedInput): BuiltFeed {
             type: "knowledge",
             text: `知识库有更新：${describeWikiUpdateCounts(wikiCounts)}`,
             counts: wikiCounts,
-            href: "/docs/wiki#since-last-visit",
+            href: "/docs/wiki#wiki-updates",
             timeLabel: formatRelativeTime(wikiCounts.latestAt),
             createdAt: wikiCounts.latestAt,
           },

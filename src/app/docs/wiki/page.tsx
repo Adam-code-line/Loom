@@ -148,7 +148,7 @@ export default async function WikiPage({
   const query = parseWikiQuery(params, sections, index.categories);
   logWikiQueryFallback("home", query);
   const section = findWikiSection(sections, query.section);
-  // 「自你上次来」只在「全部」默认门户视图：服务端按旧游标算摘要，客户端挂载后推进游标。
+  // 「自你上次来」只在「全部」默认门户视图：服务端按旧游标算摘要供顶部一次性弹层，客户端挂载后推进游标。
   const trackWikiSeen =
     section.key === SECTION_ALL_KEY && !query.category && query.view !== "all";
   const context = { navigation, topics: index.topics };
@@ -206,6 +206,7 @@ export default async function WikiPage({
         sectionUpdates={sectionUpdates}
         sinceLastVisit={sinceLastVisit}
         trackWikiSeen={trackWikiSeen}
+        lastSeenAt={trackWikiSeen ? wikiSeenAt : null}
         adjudicationSummary={{
           total: adjudications.total,
           scanTruncated: adjudications.scanTruncated,

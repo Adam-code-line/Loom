@@ -291,7 +291,7 @@ function wikiCounts(overrides: Partial<WikiUpdateCounts> = {}): WikiUpdateCounts
 }
 
 describe("知识回流聚合项（knowledge）", () => {
-  it("有未读更新时生成恰 1 条聚合项：带三层计数文案、跳摘要带、计 1 未读、属信息性", () => {
+  it("有未读更新时生成恰 1 条聚合项：带三层计数文案、跳更新面板锚点、计 1 未读、属信息性", () => {
     const feed = buildNotificationFeed({
       proposals: [],
       tasks: [],
@@ -307,7 +307,7 @@ describe("知识回流聚合项（knowledge）", () => {
     if (item.type !== "knowledge") throw new Error("应为 knowledge 项");
     expect(item.id).toBe("knowledge");
     expect(item.text).toBe("知识库有更新：2 项索引变动、5 个主题页更新、3 篇文档更新");
-    expect(item.href).toBe("/docs/wiki#since-last-visit");
+    expect(item.href).toBe("/docs/wiki#wiki-updates");
     expect(item.createdAt).toBe(NOW - 500);
     expect(feed.unreadCount).toBe(1);
     expect(isActionable(item)).toBe(false);

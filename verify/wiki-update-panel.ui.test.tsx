@@ -3,9 +3,9 @@
  * 知识库首页统一更新面板（`WikiUpdatePanel`，2026-12-15 收口）展示守卫：
  *   - 索引变动（多条折叠）、主题页更新、来源文档更新（默认折叠）与未归档底栏都在同一张卡；
  *   - 「最近更新」标题在卡外（与其他分区一致）；卡片不硬撑空白高度（滚动条由中栏撑满视口保证）；
- *   - 「自你上次来」摘要中的条目在对应行标「新」；
+ *   - 「自你上次来」摘要中的条目在对应行标「新」；摘要本身只在首页顶部弹层展示，不在卡内；
  *   - 只有未归档时卡片照常渲染（无「最近更新」标题）；全空时不渲染；
- *   - 锚点 #since-last-visit / #wiki-unfiled 保留（铃铛与旧链接可达）。
+ *   - 锚点 #wiki-unfiled 保留（旧链接可达）。
  */
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -209,7 +209,7 @@ describe("WikiUpdatePanel", () => {
     expect(unfiledSection?.textContent).toContain("去全部文档");
   });
 
-  test("trackWikiSeen 时在同一张卡内渲染「自你上次来」摘要行（#since-last-visit）", async () => {
+  test("摘要只用于给对应行标「新」，不再在卡内渲染「自你上次来」摘要行", async () => {
     const topic = entry({ id: "t1", title: "前端" });
     const summary = groupSinceLastVisit([topic]);
     await act(async () => {
@@ -217,16 +217,14 @@ describe("WikiUpdatePanel", () => {
         <WikiUpdatePanel
           updates={[toRecentUpdateItem(topic)]}
           sinceLastVisit={summary}
-          trackWikiSeen
           allUpdatesHref="/docs/wiki/updates"
         />,
       );
     });
     const card = container.querySelector("#wiki-updates");
-    const strip = card?.querySelector("#since-last-visit");
-    expect(strip).not.toBeNull();
-    expect(strip?.textContent).toContain("自你上次来");
-    expect(strip?.textContent).toContain("1 个主题页更新");
+    expect(card?.querySelector("#since-last-visit")).toBeNull();
+    expect(card?.textContent).not.toContain("自你上次来");
+    expect(card?.querySelector("ol li [data-wiki-new]")).not.toBeNull();
   });
 
   test("只有未归档时照常渲染卡片但不造「最近更新」标题；全空时不渲染", async () => {

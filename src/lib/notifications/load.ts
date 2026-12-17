@@ -229,7 +229,7 @@ export async function loadNotificationFeed(userId: string): Promise<BuiltFeed> {
  *   - 协作动态标已读（同 /api/activities 的 markAllRead 语义）。
  * 待签收提案不在此处清——它是 actionable，要留到被签收；
  * 知识库 `knowledge` 聚合项也不在此处清——与「自你上次来」共用 `wikiSeenAt`，
- * 看过「全部」摘要带即视为已读（拍板 #1/#2）。
+ * 打开「全部」推进游标即视为已读（拍板 #1/#2）。
  */
 export async function markNotificationsSeen(userId: string): Promise<void> {
   await Promise.all([

@@ -17,6 +17,7 @@ import {
   WikiFeaturedTopics,
 } from "@/components/wiki/WikiHomeSections";
 import { WikiRail } from "@/components/wiki/WikiRail";
+import { WikiSinceLastVisitToast } from "@/components/wiki/WikiSinceLastVisit";
 import {
   WikiSectionIntro,
   WikiSectionTiles,
@@ -77,6 +78,7 @@ export function WikiHome({
   sectionUpdates,
   sinceLastVisit,
   trackWikiSeen = false,
+  lastSeenAt = null,
   adjudicationSummary,
 }: {
   index: TopicIndex;
@@ -99,8 +101,10 @@ export function WikiHome({
   sectionUpdates?: WikiSectionUpdates;
   /** 「自你上次来」摘要数据（F1）：仅「全部」默认门户视图由页面按旧游标算出。 */
   sinceLastVisit?: WikiSinceLastVisit | null;
-  /** 为 true 时挂载游标追踪（首次访问也会静默建立 wikiSeenAt）。 */
+  /** 为 true 时挂载顶部「自你上次来」一次性弹层与游标推进（仅「全部」默认门户视图）。 */
   trackWikiSeen?: boolean;
+  /** 进入本次页面前的旧游标（wikiSeenAt）；弹层据此区分首次访问 / 零更新的上次来过时间。 */
+  lastSeenAt?: number | null;
   /** 待裁决入口提示（F2）：总数 + 扫描是否触顶；为 0 时不渲染。 */
   adjudicationSummary?: { total: number; scanTruncated: boolean };
 }) {
@@ -133,7 +137,6 @@ export function WikiHome({
     docUpdatesHref: updatesHref({ section: section.key, level: "doc" }),
     allUpdatesHref: updatesHref({ section: section.key }),
     sinceLastVisit: trackWikiSeen ? (sinceLastVisit ?? null) : null,
-    trackWikiSeen,
     unfiledDocs: index.unfiled,
     unfiledTotal: stats.unfiledCount,
   };
@@ -169,6 +172,9 @@ export function WikiHome({
 
   return (
     <>
+      {trackWikiSeen ? (
+        <WikiSinceLastVisitToast summary={sinceLastVisit ?? null} lastSeenAt={lastSeenAt} />
+      ) : null}
       <TaskAutoRefresh active={brief.state === "active"} />
       <KnowledgeShell
         sidebar={

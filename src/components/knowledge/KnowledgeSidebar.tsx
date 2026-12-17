@@ -208,7 +208,7 @@ export function KnowledgeSidebar({
               icon={<Scale className="size-3.5" />}
               label="待裁决"
               active={view === "adjudications"}
-              title="矛盾与「待确认」汇总在这里，由你判断；不会自动改文档"
+              title="文档里的「待确认」与行内标记汇总在这里，由你判断；不会自动改文档"
             />
             <SidebarLink
               href="/today"

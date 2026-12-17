@@ -316,9 +316,6 @@ export interface ConflictSuspect {
   bId: string;
   bTitle: string;
   detail: string;
-  /** 触发矛盾的两段原文（F2 待裁决队列展示用，避免再扫一次）。 */
-  aExcerpt: string;
-  bExcerpt: string;
 }
 
 /**
@@ -347,12 +344,12 @@ export function findConflictSuspects(inputs: readonly LintDocInput[]): ConflictS
       if (!documentTags(b).some((tag) => tagsA.has(tag))) continue;
       const parasA = splitConflictParagraphs(a.content).slice(0, MAX_CONFLICT_PARAGRAPHS);
       const parasB = splitConflictParagraphs(b.content).slice(0, MAX_CONFLICT_PARAGRAPHS);
-      let found: { detail: string; aExcerpt: string; bExcerpt: string } | null = null;
+      let found: { detail: string } | null = null;
       for (const pa of parasA) {
         for (const pb of parasB) {
           const signal = detectConflict(pa, pb);
           if (signal) {
-            found = { detail: signal.detail, aExcerpt: pa, bExcerpt: pb };
+            found = { detail: signal.detail };
             break;
           }
         }
@@ -365,8 +362,6 @@ export function findConflictSuspects(inputs: readonly LintDocInput[]): ConflictS
           bId: b.id,
           bTitle: b.title,
           detail: found.detail,
-          aExcerpt: found.aExcerpt,
-          bExcerpt: found.bExcerpt,
         });
       }
     }

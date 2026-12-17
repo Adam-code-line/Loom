@@ -18,7 +18,6 @@ import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals"
 import { parseWikiQuery, buildIndexSections, findWikiSection, SECTION_ALL_KEY } from "@/lib/wiki/navigation";
 import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
-import { loadAdjudications } from "@/lib/wiki/adjudication-load";
 import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { loadWikiSectionUpdates, loadWikiSinceLastVisit } from "@/lib/wiki/updates";
@@ -60,7 +59,6 @@ export default async function WikiPage({
     badges,
     navigation,
     wikiSeenAt,
-    adjudications,
   ] =
     await Promise.all([
       loadTopicIndex(user.id, { withInFlight: true }),
@@ -92,8 +90,6 @@ export default async function WikiPage({
       // 主目录与阅读左栏共用同一棵树：首页不再从分类另建一套层级。
       loadWikiIndexTree(user.id),
       getWikiSeenAt(user.id),
-      // 只取待裁决总数做入口提示带（itemLimit=0 不拉条目与可编辑集）。
-      loadAdjudications(user.id, { itemLimit: 0 }),
     ]);
   const index = bundle.index;
   const indexNav = buildWikiIndexNav(navigation);
@@ -207,10 +203,6 @@ export default async function WikiPage({
         sinceLastVisit={sinceLastVisit}
         trackWikiSeen={trackWikiSeen}
         lastSeenAt={trackWikiSeen ? wikiSeenAt : null}
-        adjudicationSummary={{
-          total: adjudications.total,
-          scanTruncated: adjudications.scanTruncated,
-        }}
       />
     </AppShell>
   );

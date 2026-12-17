@@ -226,8 +226,6 @@ describe("疑似矛盾（P0-3）", () => {
     const suspects = findConflictSuspects([a, b]);
     expect(suspects).toHaveLength(1);
     expect(suspects[0].detail).toContain("100");
-    expect(suspects[0].aExcerpt).toContain("100");
-    expect(suspects[0].bExcerpt).toContain("200");
 
     const report = lintWiki([a, b], new Set(["a", "b"]));
     expect(report.issues.filter((i) => i.kind === "conflict_suspect")).toHaveLength(2);
@@ -311,8 +309,7 @@ describe("疑似矛盾（P0-3）", () => {
       healthy({ id: "b", tags: ["营收"], content: "# 报告\n\n2024 年团队营收是 200 万。" }),
     ]);
     expect(suspects).toHaveLength(1);
-    expect(suspects[0].aExcerpt).toContain("100");
-    expect(suspects[0].bExcerpt).toContain("200");
+    expect(suspects[0].detail).toContain("100");
   });
 });
 

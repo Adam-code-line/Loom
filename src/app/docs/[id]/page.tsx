@@ -127,7 +127,7 @@ export default async function DocPage({
     select: { id: true, kind: true, rationale: true },
   });
 
-  // 本页自身的待确认 / 行内矛盾标记（F2 入口）：草稿不进待裁决队列。
+  // 本页自身的「待确认」/ 行内待确认标记（F2 入口）：草稿不进待裁决清单。
   const docAdjudications = doc.inbox
     ? []
     : await loadDocPendingAdjudications(user.id, {
@@ -249,11 +249,11 @@ export default async function DocPage({
         {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
         {canEdit ? <DocAgentActions docId={doc.id} /> : null}
 
-        {/* 待裁决入口（F2）：本页有「待确认」/ 行内矛盾标记时提示，不自动改正文。 */}
+        {/* 待裁决入口（F2）：本页有「待确认」/ 行内待确认标记时提示，不自动改正文。 */}
         {docAdjudications.length > 0 ? (
           <DocAdjudicationStrip
             count={docAdjudications.length}
-            href={`/docs/wiki/adjudications?item=${encodeURIComponent(docAdjudications[0].key)}`}
+            href={`/docs/wiki/adjudications?doc=${encodeURIComponent(doc.id)}`}
           />
         ) : null}
 

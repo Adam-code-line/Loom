@@ -1,37 +1,27 @@
 /**
- * F2 待裁决队列（docs/00-总览与理念/第二大脑能力补全方案.md F2）。
+ * F2 待裁决（docs/00-总览与理念/第二大脑能力补全方案.md F2；2026-12-17 按方案 A 简化）。
  *
- * 纯函数层：解析「## 待确认」与正文行内标记、稳定去重 key、裁决校验、
- * 按裁决生成 custom 任务目标。检测复用 `lint.ts` 的 `findConflictSuspects`
- * 与 `conflict.ts` 的标记格式，不建第二套矛盾检测器。
+ * 只收作者显式留下的两类未决：「## 待确认」小节条目与正文行内 `> ⚠ … 待确认` 标记；
+ * 疑似矛盾不进入队列，只留在体检报告（lint.ts）。
+ * 一篇文档聚合成一张卡片，整篇一次记录（每篇最多展示 ADJUDICATION_SHOWN_PER_DOC 条原文）。
  *
- * 这里不 import Prisma / node:crypto，客户端与测试可直接使用。
+ * 纯函数层：不 import Prisma / node:crypto，客户端与测试可直接使用。
  */
 
-export const ADJUDICATION_KINDS = ["conflict", "pending", "marker"] as const;
+export const ADJUDICATION_KINDS = ["pending", "marker"] as const;
 export type AdjudicationKind = (typeof ADJUDICATION_KINDS)[number];
 
 export const ADJUDICATION_KIND_LABELS: Record<AdjudicationKind, string> = {
-  conflict: "疑似矛盾",
   pending: "待确认条目",
   marker: "正文待确认标记",
 };
 
-export const ADJUDICATION_DECISIONS = [
-  "adopt_a",
-  "adopt_b",
-  "keep_both",
-  "neither",
-  "resolved",
-] as const;
+export const ADJUDICATION_DECISIONS = ["resolved", "neither"] as const;
 export type AdjudicationDecision = (typeof ADJUDICATION_DECISIONS)[number];
 
 export const ADJUDICATION_DECISION_LABELS: Record<AdjudicationDecision, string> = {
-  adopt_a: "采纳 A 说法",
-  adopt_b: "采纳 B 说法",
-  keep_both: "保留双方，注明适用条件",
-  neither: "写一句正确说法",
-  resolved: "已核实，保留现状",
+  resolved: "都已核实，保留现状",
+  neither: "需更正，写一句正确说法",
 };
 
 export const ADJUDICATION_NOTE_MAX = 500;
@@ -40,12 +30,20 @@ export const ADJUDICATION_GOAL_MAX = 2000;
 
 /** 每篇文档最多解析的条目数（防超长页面拖垮扫描）。 */
 export const MAX_ITEMS_PER_DOC = 30;
-const KEY_TEXT_CAP = 1000;
+/** 待裁决卡片每篇最多展示的原文条数；整篇未决条目仍一次记录。 */
+export const ADJUDICATION_SHOWN_PER_DOC = 3;
+/** 超过这些天没有更新的文档收进「更早」折叠区。 */
+export const ADJUDICATION_RECENT_DAYS = 30;
 
-export interface AdjudicationClaim {
-  docId: string;
-  docTitle: string;
+const KEY_TEXT_CAP = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface AdjudicationEntry {
+  /** 单条去重 key；裁决时整篇的未决条目各自落一条记录。 */
+  key: string;
+  kind: AdjudicationKind;
   excerpt: string;
+  detail: string;
 }
 
 export interface AdjudicationTopicRef {
@@ -53,17 +51,19 @@ export interface AdjudicationTopicRef {
   title: string;
 }
 
-export interface AdjudicationItem {
-  key: string;
-  kind: AdjudicationKind;
-  detail: string;
-  claims: AdjudicationClaim[];
+export interface AdjudicationDoc {
+  docId: string;
+  docTitle: string;
+  /** 该文档全部未决条目（解析上限内）；展示时只取前 ADJUDICATION_SHOWN_PER_DOC 条。 */
+  entries: AdjudicationEntry[];
   topics: AdjudicationTopicRef[];
 }
 
-export interface LoadedAdjudicationItem extends AdjudicationItem {
-  editableDocIds: string[];
-  draftable: boolean;
+export interface LoadedAdjudicationDoc extends AdjudicationDoc {
+  /** 当前用户对来源文档有编辑权限：可显示「让 AI 起草提案」与直接编辑入口。 */
+  editable: boolean;
+  /** 文档最近一次更新早于 ADJUDICATION_RECENT_DAYS，页面折叠到「更早」。 */
+  older: boolean;
 }
 
 export interface ParsedPendingNote {
@@ -81,13 +81,6 @@ export type AdjudicationValidation =
   | { ok: true; decision: AdjudicationDecision; note: string }
   | { ok: false; error: string };
 
-export function isAdjudicationKind(value: unknown): value is AdjudicationKind {
-  return (
-    typeof value === "string" &&
-    (ADJUDICATION_KINDS as readonly string[]).includes(value)
-  );
-}
-
 export function isAdjudicationDecision(value: unknown): value is AdjudicationDecision {
   return (
     typeof value === "string" &&
@@ -95,37 +88,16 @@ export function isAdjudicationDecision(value: unknown): value is AdjudicationDec
   );
 }
 
-/** 两种说法可以二选一；单项「待确认」只保留现状或更正。 */
-export function decisionsForKind(kind: AdjudicationKind): readonly AdjudicationDecision[] {
-  return kind === "conflict"
-    ? ["adopt_a", "adopt_b", "keep_both", "neither"]
-    : ["resolved", "neither"];
-}
-
-export function decisionLabel(kind: AdjudicationKind, decision: AdjudicationDecision): string {
-  if (decision === "neither") {
-    return kind === "conflict" ? "都不对，写一句正确说法" : "需更正，写一句正确说法";
-  }
+export function decisionLabel(decision: AdjudicationDecision): string {
   return ADJUDICATION_DECISION_LABELS[decision];
 }
 
-export function decisionHint(
-  kind: AdjudicationKind,
-  decision: AdjudicationDecision,
-): string {
+export function decisionHint(decision: AdjudicationDecision): string {
   switch (decision) {
-    case "adopt_a":
-      return "以 A 为准，另一侧据此修订";
-    case "adopt_b":
-      return "以 B 为准，另一侧据此修订";
-    case "keep_both":
-      return "两种说法都保留，必须写清各自适用条件";
-    case "neither":
-      return kind === "conflict"
-        ? "两种说法都不准确，写一句正确结论"
-        : "这条待确认不准确，写一句正确说法";
     case "resolved":
-      return "已经核实无误，保留现状，不再追问";
+      return "本篇待确认都已核实无误，保留现状，不再追问";
+    case "neither":
+      return "这篇有待确认内容不准确，写一句正确说法";
     default: {
       const exhaustive: never = decision;
       return exhaustive;
@@ -133,11 +105,12 @@ export function decisionHint(
   }
 }
 
-export function decisionNeedsNote(
-  _kind: AdjudicationKind,
-  decision: AdjudicationDecision,
-): boolean {
-  return decision === "keep_both" || decision === "neither";
+export function decisionNeedsNote(decision: AdjudicationDecision): boolean {
+  return decision === "neither";
+}
+
+export function isOlderAdjudicationDoc(updatedAt: number, now: number): boolean {
+  return now - updatedAt > ADJUDICATION_RECENT_DAYS * DAY_MS;
 }
 
 function normalizeText(input: string, cap = KEY_TEXT_CAP): string {
@@ -162,18 +135,6 @@ function stableHash(input: string): string {
   h1 >>>= 0;
   h2 >>>= 0;
   return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
-}
-
-export function conflictAdjudicationKey(
-  aDocId: string,
-  aExcerpt: string,
-  bDocId: string,
-  bExcerpt: string,
-): string {
-  const left = `${aDocId}\u0000${normalizeText(aExcerpt)}`;
-  const right = `${bDocId}\u0000${normalizeText(bExcerpt)}`;
-  const ordered = left <= right ? [left, right] : [right, left];
-  return `conflict:${stableHash(ordered.join("\u0001"))}`;
 }
 
 export function pendingAdjudicationKey(docId: string, line: string): string {
@@ -316,15 +277,11 @@ export function parseConflictMarkers(
 }
 
 export function validateAdjudicationDecision(
-  kind: AdjudicationKind,
   decision: unknown,
   note: unknown,
 ): AdjudicationValidation {
   if (!isAdjudicationDecision(decision)) {
     return { ok: false, error: "裁决选项无效" };
-  }
-  if (!decisionsForKind(kind).includes(decision)) {
-    return { ok: false, error: "这条待裁决不支持这个裁决选项" };
   }
   if (note !== undefined && note !== null && typeof note !== "string") {
     return { ok: false, error: "补充说明必须是文本" };
@@ -333,11 +290,8 @@ export function validateAdjudicationDecision(
   if (trimmed.length > ADJUDICATION_NOTE_MAX) {
     return { ok: false, error: `补充说明最多 ${ADJUDICATION_NOTE_MAX} 字` };
   }
-  if (decisionNeedsNote(kind, decision) && !trimmed) {
-    return {
-      ok: false,
-      error: decision === "keep_both" ? "保留双方时必须写明适用条件" : "请写一句正确说法",
-    };
+  if (decisionNeedsNote(decision) && !trimmed) {
+    return { ok: false, error: "请写一句正确说法" };
   }
   return { ok: true, decision, note: trimmed };
 }
@@ -356,83 +310,50 @@ function docRef(docId: string, title: string): string {
  * 目标 ≤ 2000 字，避免 createAgentTask 校验失败。
  */
 export function buildAdjudicationDraftGoal(
-  item: AdjudicationItem,
+  doc: AdjudicationDoc,
   decision: AdjudicationDecision,
   note: string,
 ): string {
   const safeNote = short(note, ADJUDICATION_NOTE_MAX);
-  const claims = item.claims;
-  const a = claims[0];
-  const b = claims[1];
   const lines: string[] = [
-    "用户在「待裁决」清单中给出一条裁决，请按这个裁决起草文档修改提案。",
+    "用户在「待裁决」清单中给出一篇文档的待确认条目作出裁决，请按这个裁决起草文档修改提案。",
     "硬性要求：只能调用 propose_edit 产出待签收提案，绝对不能直接修改文档（签收前任何正文都不得变化）。修改前先用 read_doc mode=full 读完整正文，newContent 必须是修改后的完整正文；至少提出一条能落实裁决的提案，并在 finish_task 中列出 proposalIds。",
+    `来源文档：${docRef(doc.docId, doc.docTitle)}。`,
   ];
 
-  if (item.kind === "conflict" && a && b) {
-    lines.push(
-      `裁决类型：疑似矛盾。${docRef(a.docId, a.docTitle)} 的说法 A：${short(a.excerpt, 140)}；${docRef(b.docId, b.docTitle)} 的说法 B：${short(b.excerpt, 140)}。`,
-    );
-    switch (decision) {
-      case "adopt_a":
-        lines.push(
-          `用户裁决：${decisionLabel(item.kind, decision)}——以说法 A 为准。请修订 ${docRef(b.docId, b.docTitle)} 中与之矛盾的表述，使其与 A 一致或明确标注不采用；不要删掉 A 的正确结论。`,
-        );
-        break;
-      case "adopt_b":
-        lines.push(
-          `用户裁决：${decisionLabel(item.kind, decision)}——以说法 B 为准。请修订 ${docRef(a.docId, a.docTitle)} 中与之矛盾的表述，使其与 B 一致或明确标注不采用；不要删掉 B 的正确结论。`,
-        );
-        break;
-      case "keep_both":
-        lines.push(
-          `用户裁决：${decisionLabel(item.kind, decision)}。适用条件：${safeNote}。请修订相关文档，保留两种说法但明确写出各自适用条件，并移除已解决的「待确认」标记。`,
-        );
-        break;
-      case "neither":
-        lines.push(
-          `用户裁决：${decisionLabel(item.kind, decision)}。正确说法：${safeNote}。请据此修订相关文档，使正文与正确说法一致，并移除已解决的「待确认」标记。`,
-        );
-        break;
-      case "resolved":
-        lines.push("用户裁决：已核实，保留现状。无需修改正文。");
-        break;
-      default: {
-        const exhaustive: never = decision;
-        void exhaustive;
-      }
+  const shown = doc.entries.slice(0, 5);
+  if (shown.length > 0) {
+    lines.push("待确认内容：");
+    for (const entry of shown) {
+      const label = ADJUDICATION_KIND_LABELS[entry.kind];
+      const detail =
+        entry.kind === "marker" && entry.detail
+          ? `（标记：${short(entry.detail, 80)}）`
+          : "";
+      lines.push(`- [${label}] ${short(entry.excerpt, 120)}${detail}`);
     }
-  } else if (a) {
-    const label = item.kind === "marker" ? "正文待确认标记" : "主题页/文档「## 待确认」条目";
-    lines.push(
-      `裁决类型：${label}。来源 ${docRef(a.docId, a.docTitle)}，原文：${short(a.excerpt, 160)}${item.detail ? `（说明：${short(item.detail, 120)}）` : ""}。`,
-    );
-    switch (decision) {
-      case "resolved":
-        lines.push("用户裁决：已核实，保留现状。无需修改正文。");
-        break;
-      case "neither":
-        lines.push(
-          `用户裁决：${decisionLabel(item.kind, decision)}。正确说法：${safeNote}。请修订 ${docRef(a.docId, a.docTitle)} 的对应段落，使其与正确说法一致，并移除已解决的「待确认」标记。`,
-        );
-        break;
-      default:
-        lines.push(
-          `用户裁决：${decisionLabel(item.kind, decision)}${safeNote ? `；说明：${safeNote}` : ""}。`,
-        );
-        break;
+    if (doc.entries.length > shown.length) {
+      lines.push(`（另有 ${doc.entries.length - shown.length} 条同篇待确认，请一并处理。）`);
     }
   } else {
-    lines.push("这条待裁决没有可引用的原文摘录，请以用户说明为准。");
+    lines.push("这篇没有可引用的原文摘录，请以用户说明为准。");
   }
 
-  if (item.topics.length > 0) {
-    const refs = item.topics
+  if (decision === "resolved") {
+    lines.push("用户裁决：都已核实，保留现状。无需修改正文。");
+  } else {
+    lines.push(
+      `用户裁决：需更正，写一句正确说法。正确说法：${safeNote}。请修订 ${docRef(doc.docId, doc.docTitle)} 的对应段落，使其与正确说法一致，并移除已解决的「待确认」小节条目或 ⚠ 待确认标记。`,
+    );
+  }
+
+  if (doc.topics.length > 0) {
+    const refs = doc.topics
       .slice(0, 5)
       .map((t) => docRef(t.id, t.title))
       .join("、");
     lines.push(
-      `如果同一分歧也出现在所属主题页 ${refs} 的「## 待确认」或正文中，请一并按裁决修订（同样走 propose_edit）。`,
+      `如果同一待确认也出现在所属主题页 ${refs} 的「## 待确认」或正文中，请一并按裁决修订（同样走 propose_edit）。`,
     );
   }
   lines.push("保留原有 [[双链]] 与代码/围栏块；只改与裁决相关的部分，不要重排全文。");
@@ -443,13 +364,10 @@ export function buildAdjudicationDraftGoal(
     : goal;
 }
 
-/** custom 任务的 scope.docIds：两份说法来源 + 所属主题页，去重并限制上限。 */
-export function scopeDocIdsForAdjudication(item: AdjudicationItem): string[] {
-  const ids: string[] = [];
-  for (const claim of item.claims) {
-    if (!ids.includes(claim.docId)) ids.push(claim.docId);
-  }
-  for (const topic of item.topics) {
+/** custom 任务的 scope.docIds：来源文档 + 所属主题页，去重并限制上限。 */
+export function scopeDocIdsForAdjudication(doc: AdjudicationDoc): string[] {
+  const ids: string[] = [doc.docId];
+  for (const topic of doc.topics) {
     if (!ids.includes(topic.id)) ids.push(topic.id);
   }
   return ids.slice(0, 20);

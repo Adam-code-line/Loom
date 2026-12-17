@@ -112,7 +112,7 @@ export type LoomEvent =
   | "wiki.update.prune_failed"
   | "wiki.cursor_read_failed"
   | "wiki.cursor_write_failed"
-  /** 待裁决（F2）：只记结构（裁决项类型 / 选项 / 是否有说明 / 是否派发提案任务），不记说明与摘录。 */
+  /** 待裁决（F2）：只记结构（结果 / 选项 / 是否有说明 / 同篇条目数 / 是否派发提案任务），不记说明与摘录。 */
   | "wiki.adjudication"
   /**
    * 整理归档（智库实施方案 P1）：wiki_upsert 的落点结果。

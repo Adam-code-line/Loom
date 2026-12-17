@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -15,40 +15,107 @@ import {
 } from "lucide-react";
 
 import {
+  ADJUDICATION_DECISIONS,
   ADJUDICATION_KIND_LABELS,
   ADJUDICATION_NOTE_MAX,
+  ADJUDICATION_RECENT_DAYS,
+  ADJUDICATION_SHOWN_PER_DOC,
   decisionHint,
   decisionLabel,
   decisionNeedsNote,
-  decisionsForKind,
   type AdjudicationDecision,
-  type AdjudicationKind,
-  type LoadedAdjudicationItem,
+  type LoadedAdjudicationDoc,
 } from "@/lib/wiki/adjudication";
 import { cn } from "@/lib/utils";
 
 /**
- * 待裁决队列（F2）：一次只看一条，先跳过也不施压。
+ * 待裁决（F2；2026-12-17 简化）：只收显式「## 待确认」与行内 ⚠ 标记，一篇文档一张卡片。
  *
- * 两种提交都先记录裁决（决定 + 人 + 时间），让这条不再出现：
+ * 两种提交都先记录裁决（决定 + 人 + 时间），让这篇的未决条目不再出现：
  *   - 「记录裁决」只写判断，不碰文档；
  *   - 「让 AI 按我的裁决起草提案」额外派发 custom 任务，由 Agent 走
  *     propose_edit 产出待签收提案——签收前正文不变（Agent 红线）。
+ * 最近 30 天没有更新的文档收进「更早」折叠区，默认不打扰。
  */
 
 type Notice = { tone: "ok" | "error"; text: string };
 
 export function AdjudicationQueue({
   items,
-  initialKey,
+  initialDocId,
 }: {
-  items: LoadedAdjudicationItem[];
-  initialKey?: string;
+  items: LoadedAdjudicationDoc[];
+  initialDocId?: string;
+}) {
+  const current = items.filter((item) => !item.older);
+  const older = items.filter((item) => item.older);
+  const initialIsOlder = Boolean(
+    initialDocId && older.some((item) => item.docId === initialDocId),
+  );
+  const [showOlder, setShowOlder] = useState(initialIsOlder);
+
+  if (items.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center">
+        <Scale className="mx-auto size-5 text-muted-foreground" aria-hidden />
+        <p className="mt-2 text-sm font-medium text-foreground">当前没有待确认的条目</p>
+        <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+          文档里的「## 待确认」小节与行内 ⚠ 标记会汇总到这里；处理过的不会再出现。
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {current.length > 0 ? (
+        <QueueBody
+          items={current}
+          initialDocId={initialIsOlder ? undefined : initialDocId}
+        />
+      ) : (
+        <p className="text-2xs text-muted-foreground">
+          最近 {ADJUDICATION_RECENT_DAYS} 天更新的文档里没有待确认的条目。
+        </p>
+      )}
+
+      {older.length > 0 ? (
+        <div className="rounded-xl border border-dashed border-foreground/12 px-3 py-2">
+          <button
+            type="button"
+            aria-expanded={showOlder}
+            onClick={() => setShowOlder((value) => !value)}
+            className="text-2xs text-muted-foreground transition hover:text-foreground"
+          >
+            {showOlder
+              ? "收起更早的待确认"
+              : `展开更早的待确认（${ADJUDICATION_RECENT_DAYS} 天前更新）`}
+          </button>
+          {showOlder ? (
+            <div className="mt-3">
+              <QueueBody
+                items={older}
+                initialDocId={initialIsOlder ? initialDocId : undefined}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function QueueBody({
+  items,
+  initialDocId,
+}: {
+  items: LoadedAdjudicationDoc[];
+  initialDocId?: string;
 }) {
   const router = useRouter();
   const [index, setIndex] = useState(() => {
-    if (!initialKey) return 0;
-    const found = items.findIndex((item) => item.key === initialKey);
+    if (!initialDocId) return 0;
+    const found = items.findIndex((item) => item.docId === initialDocId);
     return found >= 0 ? found : 0;
   });
   const [decision, setDecision] = useState<AdjudicationDecision | null>(null);
@@ -61,36 +128,20 @@ export function AdjudicationQueue({
   useEffect(() => {
     setDecision(null);
     setNote("");
-  }, [current?.key]);
+  }, [current?.docId]);
 
-  const options = useMemo(() => {
-    if (!current) return [];
-    return decisionsForKind(current.kind).map((value) => ({
-      value,
-      label: decisionLabel(current.kind, value),
-      hint: decisionHint(current.kind, value),
-    }));
-  }, [current]);
-
-  const needsNote = current && decision ? decisionNeedsNote(current.kind, decision) : false;
+  const needsNote = current && decision ? decisionNeedsNote(decision) : false;
   const canSubmit =
     Boolean(current) &&
     Boolean(decision) &&
     busy === null &&
     (!needsNote || note.trim().length > 0);
 
-  const noteLabel =
-    decision === "keep_both"
-      ? "适用条件（必填）"
-      : decision === "neither"
-        ? "正确说法（必填）"
-        : "补充说明（可选）";
+  const noteLabel = decision === "neither" ? "正确说法（必填）" : "补充说明（可选）";
   const notePlaceholder =
-    decision === "keep_both"
-      ? "例如：A 适用于默认配置，B 适用于开启压缩后的场景。"
-      : decision === "neither"
-        ? "用一句话写下你确认的正确说法，AI 会据此起草修改提案。"
-        : "有需要补充的背景可以写在这里（可选）。";
+    decision === "neither"
+      ? "用一句话写下你确认的正确说法，AI 会据此起草修改提案。"
+      : "有需要补充的背景可以写在这里（可选）。";
 
   async function submit(draft: boolean): Promise<void> {
     if (!current || !decision || !canSubmit) return;
@@ -101,7 +152,7 @@ export function AdjudicationQueue({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          key: current.key,
+          docId: current.docId,
           decision,
           note,
           draft,
@@ -119,7 +170,7 @@ export function AdjudicationQueue({
         tone: "ok",
         text: draft
           ? "已记录裁决，并派发 AI 起草任务。完成后到任务台签收修改提案；签收前正文不会变化。"
-          : "已记录裁决，这条不会再出现在待裁决清单里。",
+          : "已记录裁决，这篇文档的待确认不会再出现在待裁决清单里。",
       });
       router.refresh();
     } catch (error) {
@@ -132,21 +183,6 @@ export function AdjudicationQueue({
     }
   }
 
-  if (items.length === 0) {
-    return (
-      <div className="space-y-3">
-        {notice ? <NoticeBar notice={notice} /> : null}
-        <div className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center">
-          <Scale className="mx-auto size-5 text-muted-foreground" aria-hidden />
-          <p className="mt-2 text-sm font-medium text-foreground">当前没有待裁决的分歧</p>
-          <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
-            主题页的「待确认」与体检发现的疑似矛盾会汇总到这里；处理过的不会再出现。
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   if (!current) {
     return (
       <div className="space-y-3">
@@ -154,7 +190,7 @@ export function AdjudicationQueue({
         <div className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center">
           <p className="text-sm font-medium text-foreground">这一轮看完了</p>
           <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
-            还有 {items.length} 条留在清单里，想处理时再回来，不用一次清空。
+            未处理的还留在清单里，想处理时再回来，不用一次清空。
           </p>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             <button
@@ -186,8 +222,8 @@ export function AdjudicationQueue({
   }
 
   const total = items.length;
-  const kindLabel = ADJUDICATION_KIND_LABELS[current.kind];
-  const isConflict = current.kind === "conflict";
+  const shownEntries = current.entries.slice(0, ADJUDICATION_SHOWN_PER_DOC);
+  const hiddenCount = current.entries.length - shownEntries.length;
 
   return (
     <div className="space-y-3">
@@ -196,102 +232,80 @@ export function AdjudicationQueue({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-2xs text-muted-foreground">
           第 <span className="tabular-nums text-foreground">{index + 1}</span> /{" "}
-          <span className="tabular-nums">{total}</span> 条 · 一次只看一条
+          <span className="tabular-nums">{total}</span> 篇 · 一次只看一篇
         </p>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={busy !== null || index === 0}
-              onClick={() => {
-                setNotice(null);
-                setIndex((value) => Math.max(0, value - 1));
-              }}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground disabled:opacity-50"
-            >
-              <ArrowLeft className="size-3" aria-hidden />
-              上一条
-            </button>
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => {
-                setNotice(null);
-                setIndex((value) => value + 1);
-              }}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground disabled:opacity-50"
-            >
-              <SkipForward className="size-3" aria-hidden />
-              先跳过
-            </button>
-          </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={busy !== null || index === 0}
+            onClick={() => {
+              setNotice(null);
+              setIndex((value) => Math.max(0, value - 1));
+            }}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground disabled:opacity-50"
+          >
+            <ArrowLeft className="size-3" aria-hidden />
+            上一条
+          </button>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => {
+              setNotice(null);
+              setIndex((value) => value + 1);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-2xs text-muted-foreground transition hover:bg-secondary/50 hover:text-foreground disabled:opacity-50"
+          >
+            <SkipForward className="size-3" aria-hidden />
+            先跳过
+          </button>
         </div>
+      </div>
 
       <article className="rounded-xl border border-foreground/10 bg-card/60 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded-md border border-foreground/12 bg-background/50 px-2 py-0.5 text-3xs font-medium text-muted-foreground">
-            <Scale className="size-3" aria-hidden />
-            {kindLabel}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link
+            href={`/docs/${current.docId}`}
+            title="打开文档"
+            className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground transition hover:text-brand"
+          >
+            <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="truncate">{current.docTitle}</span>
+          </Link>
+          <span className="text-3xs text-muted-foreground">
+            {current.editable ? "本篇待确认" : "只读文档"}
           </span>
-          {isConflict ? (
-            <span className="text-2xs text-muted-foreground">{current.detail}</span>
-          ) : null}
         </div>
 
-        {isConflict ? (
-          <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-            {current.claims.slice(0, 2).map((claim, claimIndex) => (
-              <div
-                key={`${claim.docId}:${claimIndex}`}
-                className="min-w-0 rounded-lg border border-foreground/10 bg-background/40 p-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-3xs font-medium tracking-wide text-muted-foreground">
-                    说法 {claimIndex === 0 ? "A" : "B"}
-                  </span>
-                  <Link
-                    href={`/docs/${claim.docId}`}
-                    className="inline-flex min-w-0 items-center gap-1 text-3xs text-muted-foreground transition hover:text-foreground"
-                  >
-                    <FileText className="size-3 shrink-0" aria-hidden />
-                    <span className="truncate">{claim.docTitle}</span>
-                  </Link>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-foreground">{claim.excerpt}</p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          current.claims.slice(0, 1).map((claim) => (
+        <div className="mt-3 space-y-2">
+          {shownEntries.map((entry) => (
             <div
-              key={claim.docId}
-              className="mt-3 rounded-lg border border-foreground/10 bg-background/40 p-3"
+              key={entry.key}
+              className="rounded-lg border border-foreground/10 bg-background/40 p-3"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-3xs font-medium tracking-wide text-muted-foreground">
-                  待确认原文
-                </span>
-                <Link
-                  href={`/docs/${claim.docId}`}
-                  className="inline-flex min-w-0 items-center gap-1 text-3xs text-muted-foreground transition hover:text-foreground"
-                >
-                  <FileText className="size-3 shrink-0" aria-hidden />
-                  <span className="truncate">{claim.docTitle}</span>
-                </Link>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-foreground">{claim.excerpt}</p>
-              {current.detail && current.detail !== "来自「## 待确认」小节" ? (
+              <span className="inline-flex items-center gap-1 text-3xs font-medium tracking-wide text-muted-foreground">
+                <Scale className="size-3" aria-hidden />
+                {ADJUDICATION_KIND_LABELS[entry.kind]}
+              </span>
+              <p className="mt-1.5 text-xs leading-relaxed text-foreground">{entry.excerpt}</p>
+              {entry.kind === "marker" && entry.detail ? (
                 <p className="mt-2 border-t border-foreground/[0.06] pt-2 text-2xs leading-relaxed text-muted-foreground">
-                  {current.detail}
+                  {entry.detail}
                 </p>
               ) : null}
             </div>
-          ))
-        )}
+          ))}
+        </div>
+        {hiddenCount > 0 ? (
+          <p className="mt-2 text-3xs text-muted-foreground">
+            另有 {hiddenCount} 条同篇待确认未展开，记录时一并处理。
+          </p>
+        ) : null}
 
         {current.topics.length > 0 ? (
           <div className="mt-3 flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
             <span className="shrink-0">所属主题页</span>
-            {current.topics.map((topic) => (
+            {current.topics.slice(0, 5).map((topic) => (
               <Link
                 key={topic.id}
                 href={`/docs/${topic.id}`}
@@ -304,17 +318,17 @@ export function AdjudicationQueue({
         ) : null}
 
         <div className="mt-4 border-t border-foreground/[0.06] pt-3">
-          <p className="text-xs font-medium text-foreground">这条你怎么判断？</p>
+          <p className="text-xs font-medium text-foreground">这篇怎么处理？</p>
           <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-            {options.map((option) => {
-              const active = decision === option.value;
+            {ADJUDICATION_DECISIONS.map((value) => {
+              const active = decision === value;
               return (
                 <button
-                  key={option.value}
+                  key={value}
                   type="button"
                   disabled={busy !== null}
                   aria-pressed={active}
-                  onClick={() => setDecision(option.value)}
+                  onClick={() => setDecision(value)}
                   className={cn(
                     "rounded-lg border px-3 py-2 text-left transition disabled:opacity-50",
                     active
@@ -328,10 +342,10 @@ export function AdjudicationQueue({
                       active ? "text-brand" : "text-foreground",
                     )}
                   >
-                    {option.label}
+                    {decisionLabel(value)}
                   </span>
                   <span className="mt-0.5 block text-3xs leading-snug text-muted-foreground">
-                    {option.hint}
+                    {decisionHint(value)}
                   </span>
                 </button>
               );
@@ -341,13 +355,13 @@ export function AdjudicationQueue({
           {decision ? (
             <div className="mt-3">
               <label
-                htmlFor={`adjudication-note-${current.key}`}
+                htmlFor={`adjudication-note-${current.docId}`}
                 className="text-2xs text-muted-foreground"
               >
                 {noteLabel}
               </label>
               <textarea
-                id={`adjudication-note-${current.key}`}
+                id={`adjudication-note-${current.docId}`}
                 value={note}
                 maxLength={ADJUDICATION_NOTE_MAX}
                 rows={3}
@@ -376,7 +390,7 @@ export function AdjudicationQueue({
               )}
               记录裁决
             </button>
-            {current.draftable && decision !== "resolved" ? (
+            {current.editable && decision !== "resolved" ? (
               <button
                 type="button"
                 disabled={!canSubmit}
@@ -402,28 +416,23 @@ export function AdjudicationQueue({
           </div>
 
           <p className="mt-3 text-3xs leading-relaxed text-muted-foreground">
-            「记录裁决」只记住你的判断（决定 + 你 + 时间），让这条不再出现，不会改文档。
-            {current.draftable
+            「记录裁决」只记住你的判断（决定 + 你 + 时间），让这篇的待确认不再出现，不会改文档。
+            {current.editable
               ? " 「让 AI 按我的裁决起草提案」会同时派发一个 Agent 任务，产出待签收的修改提案；你签收前正文不会变化。"
-              : " 你在相关文档上没有编辑权限，只能记录裁决；要改内容请让文档所有者处理。"}
+              : " 你在这篇文档上没有编辑权限，只能记录裁决；要改内容请让文档所有者处理。"}
             {decision === "resolved"
               ? " 「保留现状」只记录核实结果，不需要 AI 起草。"
               : ""}
           </p>
-          {current.draftable ? (
+          {current.editable ? (
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-3xs text-muted-foreground">
               <span>也可以直接去改文档：</span>
-              {current.claims.map((claim) =>
-                current.editableDocIds.includes(claim.docId) ? (
-                  <Link
-                    key={claim.docId}
-                    href={`/docs/${claim.docId}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-foreground/10 px-1.5 py-0.5 text-3xs text-foreground transition hover:border-brand/35"
-                  >
-                    打开《{claim.docTitle}》
-                  </Link>
-                ) : null,
-              )}
+              <Link
+                href={`/docs/${current.docId}`}
+                className="inline-flex items-center gap-1 rounded-md border border-foreground/10 px-1.5 py-0.5 text-3xs text-foreground transition hover:border-brand/35"
+              >
+                打开《{current.docTitle}》
+              </Link>
             </div>
           ) : null}
         </div>

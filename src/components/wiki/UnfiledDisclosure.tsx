@@ -70,7 +70,7 @@ export function UnfiledDisclosure({ docs, total }: { docs: UnfiledDoc[]; total: 
           />
         </button>
         <Link
-          href="/docs/all"
+          href="/docs/all?coverage=unfiled"
           className="ml-auto shrink-0 text-2xs text-muted-foreground transition hover:text-foreground"
         >
           去全部文档 →

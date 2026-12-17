@@ -1,19 +1,29 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { FileText, Star } from "lucide-react";
+import { FileText, Folder, Star } from "lucide-react";
 
 import { DocList } from "@/components/docs/DocList";
 import { formatRelativeTime } from "@/lib/format";
 import { groupDocsByDay } from "@/lib/documents/group-days";
+import { groupDocsByKind } from "@/lib/documents/group-kind";
 import type { DocSummary } from "@/lib/documents/types";
 
 /**
  * 文档列表的两种版式（docs/04-知识区与Wiki/知识视图布局优化方案.md §3.2/§4.6）。
  *
- * 网格：按天分组、`auto-fill minmax(250px,1fr)` 铺开，卡片 2 行标题 + 1 行摘要；
- * 列表：同样按天分组，组标题 sticky，行样式复用 `DocList`。
- * 检索按相关度排序时传 `groupByDay={false}`，不打乱排序。
+ * 网格：分组后 `auto-fill minmax(250px,1fr)` 铺开，卡片 2 行标题 + 1 行摘要；
+ * 列表：同样分组，组标题 sticky，行样式复用 `DocList`。
+ * 分组维度由调用方决定：`day`（默认）/ `kind`（裸库按类型）/ `none`
+ * （检索按相关度排序时不打乱排序）。分组只覆盖传入的当页数据。
  */
+
+export type DocGroupBy = "day" | "kind" | "none";
+
+function groupDocs(docs: DocSummary[], groupBy: DocGroupBy) {
+  if (groupBy === "kind") return groupDocsByKind(docs);
+  if (groupBy === "day") return groupDocsByDay(docs);
+  return [{ key: 0, label: "", docs }];
+}
 
 function titleFor(doc: DocSummary, chunks?: Record<string, Array<{ text: string }>>): string {
   return chunks?.[doc.id]?.[0]?.text?.trim() || doc.excerpt || "（空白文档）";
@@ -29,14 +39,20 @@ export function DocCardGrid({
   docs,
   actions,
   chunks,
-  groupByDay = true,
+  groupBy = "day",
+  folderNames,
+  unfiledIds,
 }: {
   docs: DocSummary[];
   actions?: (doc: DocSummary) => ReactNode;
   chunks?: Record<string, Array<{ text: string }>>;
-  groupByDay?: boolean;
+  groupBy?: DocGroupBy;
+  /** 目录 id → 名字：传了才在卡片上显示所在文件夹（全部文档视图用）。 */
+  folderNames?: Map<string, string>;
+  /** 知识轴未归档 id 集合（TopicIndex 派生）：命中才打「未归档」徽标。 */
+  unfiledIds?: Set<string>;
 }) {
-  const groups = groupByDay ? groupDocsByDay(docs) : [{ key: 0, label: "", docs }];
+  const groups = groupDocs(docs, groupBy);
   return (
     <div className="space-y-7">
       {groups.map((group) => (
@@ -49,7 +65,7 @@ export function DocCardGrid({
           ) : null}
           <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2.5">
             {group.docs.map((doc) => (
-              <DocCard key={doc.id} doc={doc} actions={actions} chunks={chunks} />
+              <DocCard key={doc.id} doc={doc} actions={actions} chunks={chunks} folderNames={folderNames} unfiledIds={unfiledIds} />
             ))}
           </div>
         </section>
@@ -62,13 +78,22 @@ function DocCard({
   doc,
   actions,
   chunks,
+  folderNames,
+  unfiledIds,
 }: {
   doc: DocSummary;
   actions?: (doc: DocSummary) => ReactNode;
   chunks?: Record<string, Array<{ text: string }>>;
+  folderNames?: Map<string, string>;
+  unfiledIds?: Set<string>;
 }) {
   const extraTags = Math.max(0, doc.tags.length - 3);
   const type = typeLabel(doc);
+  const location = folderNames
+    ? doc.folderId
+      ? folderNames.get(doc.folderId)
+      : "无文件夹"
+    : undefined;
   return (
     <article className="group relative flex min-h-28 flex-col rounded-xl border border-foreground/10 bg-card p-3.5 pr-9 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-panel-lg focus-within:border-brand/35 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
       <Link
@@ -82,6 +107,11 @@ function DocCard({
           {doc.title}
         </h4>
         {doc.pinned ? <Star className="mt-0.5 size-3 shrink-0 fill-brand/20 text-brand" aria-label="置顶" /> : null}
+        {unfiledIds?.has(doc.id) ? (
+          <span className="mt-0.5 shrink-0 rounded border border-foreground/15 px-1 text-3xs font-normal text-muted-foreground">
+            未归档
+          </span>
+        ) : null}
       </div>
       <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{titleFor(doc, chunks)}</p>
       <div className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-1 pt-2 text-3xs text-muted-foreground">
@@ -96,6 +126,12 @@ function DocCard({
           </span>
         ))}
         {extraTags > 0 ? <span>+{extraTags}</span> : null}
+        {location ? (
+          <span className="inline-flex min-w-0 items-center gap-0.5">
+            <Folder className="size-2.5 shrink-0 opacity-70" aria-hidden />
+            <span className="truncate">{location}</span>
+          </span>
+        ) : null}
         <span className="ml-auto shrink-0">{formatRelativeTime(doc.updatedAt)}</span>
       </div>
       {actions ? (
@@ -112,15 +148,19 @@ export function DocListGroups({
   sourceTitles,
   actions,
   chunks,
-  groupByDay = true,
+  groupBy = "day",
+  folderNames,
+  unfiledIds,
 }: {
   docs: DocSummary[];
   sourceTitles: Map<string, string>;
   actions?: (doc: DocSummary) => ReactNode;
   chunks?: Record<string, Array<{ text: string }>>;
-  groupByDay?: boolean;
+  groupBy?: DocGroupBy;
+  folderNames?: Map<string, string>;
+  unfiledIds?: Set<string>;
 }) {
-  const groups = groupByDay ? groupDocsByDay(docs) : [{ key: 0, label: "", docs }];
+  const groups = groupDocs(docs, groupBy);
   return (
     <div className="space-y-6">
       {groups.map((group) => (
@@ -131,7 +171,7 @@ export function DocListGroups({
               <span className="text-3xs tabular-nums text-muted-foreground">{group.docs.length} 篇</span>
             </div>
           ) : null}
-          <DocList docs={group.docs} sourceTitles={sourceTitles} actions={actions} chunks={chunks} />
+          <DocList docs={group.docs} sourceTitles={sourceTitles} actions={actions} chunks={chunks} folderNames={folderNames} unfiledIds={unfiledIds} />
         </section>
       ))}
     </div>

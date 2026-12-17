@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { FileText } from "lucide-react";
+import { FileText, Folder } from "lucide-react";
 
 import { formatRelativeTime } from "@/lib/format";
 import type { DocSummary } from "@/lib/documents/types";
@@ -18,6 +18,8 @@ export function DocList({
   sourceTitles,
   actions,
   chunks,
+  folderNames,
+  unfiledIds,
 }: {
   docs: DocSummary[];
   /** 来源会话标题（查不到就退化成"来源对话"）。 */
@@ -34,6 +36,10 @@ export function DocList({
    * 有片段时替换正文摘要行——"为什么搜到它"比"它大概是什么"更相关。
    */
   chunks?: Record<string, Array<{ text: string }>>;
+  /** 目录 id → 名字：传了才在行上显示所在文件夹（全部文档视图用）。 */
+  folderNames?: Map<string, string>;
+  /** 知识轴未归档 id 集合（TopicIndex 派生）：命中才打「未归档」标记。 */
+  unfiledIds?: Set<string>;
 }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-foreground/10 bg-card shadow-panel">
@@ -51,6 +57,9 @@ export function DocList({
                   {doc.pinned ? (
                     <span className="ml-1.5 text-3xs font-normal text-brand">置顶</span>
                   ) : null}
+                  {unfiledIds?.has(doc.id) ? (
+                    <span className="ml-1.5 text-3xs font-normal text-muted-foreground">未归档</span>
+                  ) : null}
                   {doc.sourceType ? (
                     <span className="ml-1.5 text-3xs font-normal text-muted-foreground">
                       {doc.sourceType === "rss" ? "RSS" : "剪藏"}
@@ -61,6 +70,12 @@ export function DocList({
                       #{tag}
                     </span>
                   ))}
+                  {folderNames ? (
+                    <span className="ml-1.5 inline-flex items-center gap-0.5 align-baseline text-3xs font-normal text-muted-foreground">
+                      <Folder className="size-2.5 opacity-70" aria-hidden />
+                      {doc.folderId ? folderNames.get(doc.folderId) : "无文件夹"}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="mt-0.5 truncate text-xs text-muted-foreground">
                   {chunks?.[doc.id]?.[0]?.text?.trim() || doc.excerpt || "（空白文档）"}

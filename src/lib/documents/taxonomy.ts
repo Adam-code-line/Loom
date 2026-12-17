@@ -43,6 +43,25 @@ export const DOC_KINDS = [
 ] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
 
+/** 类型展示文案（"" = 未分类）。穷尽映射：新增类型必须补文案（§7.2-16）。 */
+export const DOC_KIND_LABELS: Record<DocKind | "", string> = {
+  "": "未分类",
+  note: "随手记",
+  plan: "计划",
+  analysis: "分析",
+  reference: "资料",
+  session: "会话整理",
+  index: "索引页",
+  synthesis: "主题页",
+  brief: "简报",
+};
+
+/** 任意类型值的展示文案：空值「未分类」，未知值退回原值（集中一处降级，§7.2-16）。 */
+export function docKindLabel(kind: string | null | undefined): string {
+  if (!kind) return DOC_KIND_LABELS[""];
+  return (DOC_KIND_LABELS as Record<string, string>)[kind] ?? kind;
+}
+
 /** 语义生成可自动判定的类型（人工 / 流程设定的专门类型不在此列）。 */
 export const AUTO_DOC_KINDS = ["note", "plan", "analysis", "reference", "session"] as const;
 

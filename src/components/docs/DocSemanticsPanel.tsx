@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { isDerivedDocKind, MANUAL_DOC_KINDS } from "@/lib/documents/taxonomy";
+import { docKindLabel, isDerivedDocKind, MANUAL_DOC_KINDS } from "@/lib/documents/taxonomy";
 import type { DocSemantics } from "@/lib/documents/types";
 
 /**
@@ -32,18 +32,6 @@ import type { DocSemantics } from "@/lib/documents/types";
  * 也可点 × 手动关掉；"重试"按钮与它的 title 提示保留——失败这个事实
  * 要让用户知道（静默地空不行），但不需要每次打开文档都再被提醒一遍。
  */
-
-const KIND_LABELS: Record<string, string> = {
-  "": "未分类",
-  note: "随手记",
-  plan: "计划",
-  analysis: "分析",
-  reference: "资料",
-  session: "会话整理",
-  index: "索引页",
-  synthesis: "主题页",
-  brief: "简报",
-};
 
 /** 人工可选 = 语义五类 + 未分类；生成物类型不进下拉（主流程审查 M3）。 */
 const KIND_OPTIONS = ["", ...MANUAL_DOC_KINDS] as const;
@@ -176,14 +164,14 @@ export function DocSemanticsPanel({
               <SelectContent>
                 {KIND_OPTIONS.map((kind) => (
                   <SelectItem key={kind || "__none"} value={kind || "__none"}>
-                    {KIND_LABELS[kind] ?? kind}
+                    {docKindLabel(kind)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           ) : (
             <span title={isOwner ? "该类型由流程生成，不可手工修改" : undefined}>
-              {KIND_LABELS[semantics.docKind] ?? (semantics.docKind || "未分类")}
+              {docKindLabel(semantics.docKind)}
             </span>
           )}
           {semantics.summaryManual || semantics.docKindManual ? (

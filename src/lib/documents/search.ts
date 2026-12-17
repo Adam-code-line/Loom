@@ -34,6 +34,10 @@ export interface DocSearchFilters {
   inbox?: boolean;
   /** 已展开成"自己 + 子目录"的 id 列表；空数组表示不限。 */
   folderIds?: string[];
+  /** 只搜无文件夹（folderId 为空）；与 folderIds 互斥，调用方保证。 */
+  unfiled?: boolean;
+  /** 限定 id 集合（派生覆盖集合）；空数组 = 命中 0 篇，不是不限。 */
+  docIds?: string[];
   tag?: string;
   /** 文档类型过滤（智库实施方案 任务 0.1b）：精确等于，不合法值由调用方挡。 */
   docKind?: string;
@@ -125,13 +129,15 @@ async function vectorDocRanking(
   return { docIds, hits };
 }
 
-export async function searchDocumentIds(
+/** 检索 where 的唯一拼装点：null = 无意义查询或空 id 集合（命中 0 篇）。 */
+function searchWhereSql(
   query: string,
   filters: DocSearchFilters,
-  options: DocSearchOptions,
-): Promise<DocSearchResult> {
+): { where: Prisma.Sql; tokens: string } | null {
   const tokens = searchTokens(query);
-  if (!tokens) return { ids: [], total: 0 };
+  if (!tokens) return null;
+  // 空 id 集合 = 命中 0 篇：不能退化成"不限"，也不能拼出 IN () 坏 SQL。
+  if (filters.docIds && filters.docIds.length === 0) return null;
 
   const conditions: Prisma.Sql[] = [
     Prisma.sql`to_tsvector('simple'::regconfig, "searchText") @@ plainto_tsquery('simple'::regconfig, ${tokens})`,
@@ -146,8 +152,13 @@ export async function searchDocumentIds(
   if (typeof filters.inbox === "boolean") {
     conditions.push(Prisma.sql`"inbox" = ${filters.inbox}`);
   }
-  if (filters.folderIds && filters.folderIds.length > 0) {
+  if (filters.unfiled) {
+    conditions.push(Prisma.sql`"folderId" IS NULL`);
+  } else if (filters.folderIds && filters.folderIds.length > 0) {
     conditions.push(Prisma.sql`"folderId" IN (${Prisma.join(filters.folderIds)})`);
+  }
+  if (filters.docIds && filters.docIds.length > 0) {
+    conditions.push(Prisma.sql`"id" IN (${Prisma.join(filters.docIds)})`);
   }
   if (filters.tag) {
     // 与列表页同一条规则：带引号匹配置，避免 `a` 命中 `ab`。
@@ -164,7 +175,30 @@ export async function searchDocumentIds(
     conditions.push(Prisma.sql`"updatedAt" >= ${filters.updatedAfter}`);
   }
 
-  const where = Prisma.join(conditions, " AND ");
+  return { where: Prisma.join(conditions, " AND "), tokens };
+}
+
+/** faceted 计数用的全量命中 id：与 searchDocumentIds 同一 where，不分页、不走向量路。 */
+export async function searchAllDocumentIds(
+  query: string,
+  filters: DocSearchFilters,
+): Promise<string[]> {
+  const built = searchWhereSql(query, filters);
+  if (!built) return [];
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`SELECT "id" FROM "Document" WHERE ${built.where}`,
+  );
+  return rows.map((row) => row.id);
+}
+
+export async function searchDocumentIds(
+  query: string,
+  filters: DocSearchFilters,
+  options: DocSearchOptions,
+): Promise<DocSearchResult> {
+  const built = searchWhereSql(query, filters);
+  if (!built) return { ids: [], total: 0 };
+  const { where, tokens } = built;
   const order =
     options.sort === "relevance"
       ? Prisma.sql`ts_rank(to_tsvector('simple'::regconfig, "searchText"), plainto_tsquery('simple'::regconfig, ${tokens})) DESC, "updatedAt" DESC`

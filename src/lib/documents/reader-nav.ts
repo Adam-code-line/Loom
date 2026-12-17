@@ -80,7 +80,7 @@ export async function loadFolderReaderNav(
   return {
     group: {
       key: folderId ?? "unfiled",
-      name: folder?.name ?? "未归档",
+      name: folder?.name ?? "无文件夹",
     },
     ...withNeighbors(items, docId),
   };

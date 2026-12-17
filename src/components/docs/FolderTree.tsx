@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Folder, FolderPlus, Loader2, Pencil, Trash2 } from "lucide-react";
+import { ChevronRight, Folder, FolderOpen, FolderPlus, Loader2, Pencil, Trash2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
@@ -28,6 +28,7 @@ export function FolderTree({
   counts,
   totals,
   total,
+  unfiledCount,
   activeId,
   q,
 }: {
@@ -38,6 +39,9 @@ export function FolderTree({
   totals: Record<string, number>;
   /** 全部文档数（不含草稿）。 */
   total: number;
+  /** 无文件夹数（folderId 为空的已转正文档）；0 时不显示入口。 */
+  unfiledCount: number;
+  /** 当前选中的目录 id；"none" = 无文件夹虚拟目录。 */
   activeId?: string;
   /** 当前搜索词：切目录时保留，否则"在结果里换个目录"就得重打一遍。 */
   q?: string;
@@ -155,6 +159,25 @@ export function FolderTree({
           <span className="truncate">全部文档</span>
           <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">{total}</span>
         </Link>
+
+        {/* 无文件夹虚拟目录（参考 Zotero 的 Unfiled Items）：不在任何文件夹里的
+            已转正文档，`folder=none` 进共享读模型，不是真实目录。 */}
+        {unfiledCount > 0 ? (
+          <Link
+            href={hrefFor("none")}
+            className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs transition ${
+              activeId === "none"
+                ? "bg-foreground/[0.06] font-medium text-foreground"
+                : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-1">
+              <FolderOpen className="size-3 shrink-0 opacity-70" />
+              <span className="truncate">无文件夹</span>
+            </span>
+            <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">{unfiledCount}</span>
+          </Link>
+        ) : null}
 
         {folders.map((folder) => (
           <div key={folder.id} className="group/folder relative">

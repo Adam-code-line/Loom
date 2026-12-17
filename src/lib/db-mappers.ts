@@ -225,6 +225,7 @@ export function toDocSummary(row: DocumentRow): DocSummary {
     pinned: row.pinned,
     tags: parseStringArray(row.tags),
     folderId: row.folderId ?? undefined,
+    docKind: row.docKind,
     sourceConversationId: row.sourceConversationId ?? undefined,
     sourceType: row.sourceType ?? undefined,
     sourceUrl: row.sourceUrl ?? undefined,

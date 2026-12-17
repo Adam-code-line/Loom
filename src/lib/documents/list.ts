@@ -4,7 +4,7 @@ import type { ChunkHit } from "@/lib/context/vector-store";
 import { toDocSummary } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { sharedWithMeWhere, type Visibility } from "@/lib/documents/access";
-import { searchDocumentIds } from "@/lib/documents/search";
+import { searchAllDocumentIds, searchDocumentIds } from "@/lib/documents/search";
 import {
   COMPILED_DOC_KINDS,
   docTagList,
@@ -26,6 +26,10 @@ export interface DocListScope {
   ownerId: string;
   /** 已展开成"自己 + 子目录"的目录 id 列表；null / 空数组 = 不限目录。 */
   folderIds?: string[] | null;
+  /** 只看无文件夹（folderId 为空）；与 folderIds 互斥，调用方保证不同时传。 */
+  unfiled?: boolean;
+  /** 限定 id 集合（知识轴覆盖筛选等派生集合）；传空数组 = 命中 0 篇，不是不限。 */
+  docIds?: string[];
   tag?: string;
   /** 文档类型（已由调用方校验过枚举），空 = 不限。 */
   docKind?: string;
@@ -39,11 +43,14 @@ export interface DocListScope {
 function scopeWhere(scope: DocListScope): Prisma.DocumentWhereInput {
   return {
     ownerId: scope.ownerId,
-    ...(scope.folderIds && scope.folderIds.length > 0
-      ? { folderId: { in: scope.folderIds } }
-      : {}),
+    ...(scope.unfiled
+      ? { folderId: null }
+      : scope.folderIds && scope.folderIds.length > 0
+        ? { folderId: { in: scope.folderIds } }
+        : {}),
     ...(scope.tag ? { tags: { contains: `"${scope.tag}"` } } : {}),
     ...(scope.docKind ? { docKind: scope.docKind } : {}),
+    ...(scope.docIds ? { id: { in: scope.docIds } } : {}),
   };
 }
 
@@ -97,6 +104,8 @@ export async function loadDocListPage(
         ownerId: scope.ownerId,
         inbox: inbox === "all" ? undefined : false,
         folderIds: scope.folderIds ?? undefined,
+        unfiled: scope.unfiled,
+        docIds: scope.docIds,
         tag: scope.tag || undefined,
         docKind: scope.docKind || undefined,
       },
@@ -203,22 +212,26 @@ export async function loadTagFacets(
 }
 
 /**
- * 目录角标：与主列表同一口径（只数已转正）。
+ * 目录角标 + 无文件夹数：与主列表同一口径（只数已转正）。
  *
  * 收窄到 `inbox: false` 是为了和左栏合计、右栏「N 篇」对得上；
- * 草稿本来就不归目录管。
+ * 草稿本来就不归目录管。groupBy 的 null 桶就是无文件夹数，不多发一次 count。
  */
-export async function loadFolderDocCounts(ownerId: string): Promise<Record<string, number>> {
+export async function loadFolderDocCounts(
+  ownerId: string,
+): Promise<{ byFolder: Record<string, number>; unfiled: number }> {
   const grouped = await prisma.document.groupBy({
     by: ["folderId"],
     where: { ownerId, ...publishedDocWhere() },
     _count: { _all: true },
   });
-  const counts: Record<string, number> = {};
+  const byFolder: Record<string, number> = {};
+  let unfiled = 0;
   for (const item of grouped) {
-    if (item.folderId) counts[item.folderId] = item._count._all;
+    if (item.folderId) byFolder[item.folderId] = item._count._all;
+    else unfiled += item._count._all;
   }
-  return counts;
+  return { byFolder, unfiled };
 }
 
 /** 编译知识两类的数量（索引页 / 主题页快捷筛选的角标）。 */
@@ -233,6 +246,57 @@ export async function loadCompiledKindCounts(ownerId: string): Promise<Map<strin
     _count: { _all: true },
   });
   return new Map(rows.map((row) => [row.docKind, row._count._all]));
+}
+
+/**
+ * 检索命中集与派生 id 集合求交（纯函数，便于单测）。
+ * null = 无检索词（不限）；空数组 = 命中 0 篇，不得退化成"不限"。
+ */
+export function narrowDocIds(
+  docIds: string[] | undefined,
+  hitIds: string[] | null,
+): string[] | undefined {
+  if (!hitIds) return docIds;
+  if (!docIds) return hitIds;
+  const hits = new Set(hitIds);
+  return docIds.filter((id) => hits.has(id));
+}
+
+export interface QuickFilterCounts {
+  /** 类型行：忽略类型自身选择、吃其它全部筛选（faceted 语义）。 */
+  byKind: Map<string, number>;
+  /** 覆盖行：派生 id 集合 ∩ 其它筛选（含类型）。 */
+  unfiled: number;
+}
+
+/**
+ * 快捷筛选的 faceted 计数：角标必须等于"点进去能拿到几篇"，
+ * 全局计数会在空组合下承诺有文档（看起来像加载失败）。
+ * 检索词先走与主列表同一 where 拿全量命中集，再与两个计数口径求交。
+ */
+export async function loadQuickFilterCounts(
+  scope: DocListScope,
+  q: string,
+  unfiledIds: string[],
+): Promise<QuickFilterCounts> {
+  const hitIds = q
+    ? await searchAllDocumentIds(q, { ownerId: scope.ownerId, inbox: false })
+    : null;
+  const kindScope: DocListScope = {
+    ...scope,
+    docKind: undefined,
+    docIds: narrowDocIds(scope.docIds, hitIds),
+  };
+  const unfiledScope: DocListScope = { ...scope, docIds: narrowDocIds(unfiledIds, hitIds) };
+  const [kindRows, unfiled] = await Promise.all([
+    prisma.document.groupBy({
+      by: ["docKind"],
+      where: { ...publishedListWhere(kindScope), docKind: { in: [...COMPILED_DOC_KINDS] } },
+      _count: { _all: true },
+    }),
+    prisma.document.count({ where: publishedListWhere(unfiledScope) }),
+  ]);
+  return { byKind: new Map(kindRows.map((row) => [row.docKind, row._count._all])), unfiled };
 }
 
 export interface RecentTopicRow {

@@ -84,6 +84,8 @@ export interface DocSummary {
   pinned: boolean;
   tags: string[];
   folderId?: string;
+  /** 文档类型（"" = 未分类）：列表按类型分组用。 */
+  docKind: string;
   sourceConversationId?: string;
   /** 外部来源徽标用（剪藏/RSS）；自有文档为 undefined。 */
   sourceType?: string;

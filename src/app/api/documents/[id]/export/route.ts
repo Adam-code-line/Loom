@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { jsonError, route } from "@/lib/api";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { safeExportName } from "@/lib/documents/export-plan";
 import { requireUser } from "@/lib/session";
 
 /**
@@ -18,12 +19,6 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** 文件名里不能出现路径分隔符与 Windows 保留字符。 */
-function safeName(title: string): string {
-  const cleaned = title.replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\s+/g, " ").trim();
-  return (cleaned || "document").slice(0, 80);
-}
-
 export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
@@ -38,7 +33,7 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   });
   if (!doc) return jsonError(`文档不存在：${id}`, 404);
 
-  const filename = `${safeName(doc.title)}.md`;
+  const filename = `${safeExportName(doc.title)}.md`;
 
   return new Response(doc.content, {
     headers: {

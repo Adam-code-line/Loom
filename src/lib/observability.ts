@@ -90,6 +90,12 @@ export type LoomEvent =
    */
   | "doc.merge.reorder_fallback"
   /**
+   * 全量导出（第二大脑能力补全方案 F4）：范围 / 篇数 / 附件数 / 缺失数 / 字节 / 耗时，
+   * 不记内容。attachment_missing = 磁盘缺附件文件（不挡导出，manifest 标注，必须留痕）。
+   */
+  | "docs.export"
+  | "docs.export.attachment_missing"
+  /**
    * 协作活动流写失败（团队协作方案 §5.2）：活动是旁路，写失败不阻塞
    * 主写入点但必须留痕——排查"通知没到"从这里进。
    */

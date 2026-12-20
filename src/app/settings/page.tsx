@@ -6,6 +6,7 @@ import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { AppearancePanel } from "@/components/settings/AppearancePanel";
 import { BlockPrefsPanel } from "@/components/settings/BlockPrefsPanel";
+import { DataExportPanel } from "@/components/settings/DataExportPanel";
 import { MascotPanel } from "@/components/settings/MascotPanel";
 import { WikiAutomationPanel } from "@/components/settings/WikiAutomationPanel";
 import { getAgentPrefs } from "@/lib/preferences/server";
@@ -98,6 +99,11 @@ export default async function SettingsPage() {
             initialAutoFileReports={agentPrefs.autoFileReports}
             deployEnabled={process.env.LOOM_AGENT_AUTO === "1"}
           />
+        </div>
+
+        {/* 数据导出：全量 ZIP（F4，知识资产的出口）。 */}
+        <div className="mt-4">
+          <DataExportPanel />
         </div>
 
         <div className="mt-4 space-y-3">

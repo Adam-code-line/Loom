@@ -1,6 +1,7 @@
 # 阿里云 ECS 部署与运维记录
 
-> 状态：**服务已上线，魔法链接经 QQ 邮箱 SMTP 发信已打通**（`POST /api/auth/magic-link` 200，2026-12-21 23:22），待浏览器人工登录/聊天验证与备份 cron。
+> 状态：**服务已上线，魔法链接经 QQ 邮箱 SMTP 发信已打通**（`POST /api/auth/magic-link` 200，2026-12-21 23:22），
+> 反代后登录跳转指向 localhost 已修（`87956a2`，2026-12-21 23:48），待浏览器人工登录/聊天验证与备份 cron。
 > 本页是部署状态的唯一快照——每完成一步更新 §3 清单；
 > 恢复任务时先读 §6「续作指南」。部署形态的取舍理由见
 > [`自托管与SaaS部署方案.md`](./自托管与SaaS部署方案.md)，安全底线见
@@ -39,7 +40,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 
 | 组件 | 位置 / 说明 |
 | --- | --- |
-| 代码 | `/opt/loom`，commit `bd657cb`（2026-12-21 23:15 由 `3b9acc6` 更新）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5）。运行构建 `STAGE5` 对应 `3b9acc6`（含 SMTP 发信）；`bd657cb` 只改 Prisma schema + 迁移，服务器 `migrate deploy` + `prisma generate` 生效，**未重新构建** |
+| 代码 | `/opt/loom`，commit `87956a2`（2026-12-21 23:48 由 `bd657cb` 更新，`STAGE6` 构建 991s）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
 | 数据库 | 仓库 `docker-compose.yml` + 服务器本地 `docker-compose.override.yml`（强随机密码、端口改绑 `127.0.0.1:5433`，override 用 `!override` 替换端口）；数据在 named volume `loom-pgdata` |
 | 环境变量 | `/opt/loom/.env`（chmod 600），清单见 §4 |
 | 进程常驻 | systemd `loom-web`（`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active（2026-12-21 18:58 起） |
@@ -49,7 +50,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 选 nginx 而非 Caddy 的原因：apt 源走阿里云内网镜像稳定；无域名阶段 Caddy 的自动证书优势用不上，
 域名就绪后 certbot（apt）同样自动续期。
 
-## 3. 状态清单（2026-12-21 23:23 更新）
+## 3. 状态清单（2026-12-21 23:50 更新）
 
 **已完成**
 
@@ -81,6 +82,11 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       + 迁移 `20261221153000_verification_value_drop_unique`（`bd657cb`）→ 服务器 `prisma migrate deploy`
       （25 个迁移 up to date）+ `prisma generate` + 清过期 Verification 行；重测 `POST /api/auth/magic-link`
       → **200 `{"status":true}`**，新 Verification 行入库、日志无错（QQ SMTP 已受理发信）
+- [x] 修复反代后跳转指向内网地址（2026-12-21 23:48，commit `87956a2`，`STAGE6` 991s）：
+      middleware 与 RSC `redirect()` / `permanentRedirect()` 改按请求头推导对外 origin（§7）；
+      公网冒烟：`/c/new` 无 cookie → `http://39.106.61.71/login?next=%2Fc%2Fnew`，
+      `/tasks`（失效 cookie）→ `http://39.106.61.71/today?view=all`，`/docs` → `http://39.106.61.71/docs/wiki`，
+      `/` 与 `/login` 200；`/c/new` 补真实会话校验（与 `/c/[id]` 一致）
 
 **待做（按序）**
 

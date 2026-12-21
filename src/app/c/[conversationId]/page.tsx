@@ -1,9 +1,9 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { prisma } from "@/lib/db";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import { makeQueryClient } from "@/lib/query-client";
 import { conversationKey } from "@/lib/queries/conversation";
 import { loadConversation } from "@/lib/queries/conversation.server";
@@ -40,7 +40,7 @@ export default async function ConversationPage({
   const user = await sessionUser();
   if (!user) {
     const next = isNew ? "/c/new" : `/c/${conversationId}`;
-    redirect(`/login?next=${encodeURIComponent(next)}`);
+    return redirectToLogin(next);
   }
 
   // 消息不在这里取了：改由客户端 useQuery 拿（服务端预取 + hydrate，见下）。

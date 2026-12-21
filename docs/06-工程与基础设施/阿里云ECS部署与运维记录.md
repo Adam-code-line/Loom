@@ -233,3 +233,10 @@ Linux 兼容性已在 ECS（Ubuntu / Node 22）实测：`verify` 全量 117 文�
   `20261221153000_verification_value_drop_unique`（`DROP INDEX "Verification_value_key"`）。
   **只改 schema/迁移不碰运行代码时：bundle + `git reset --hard` + `prisma migrate deploy`
   + `prisma generate` + 重启即可，不用等 14 分钟重建。**
+- 反代后点「对话」跳到 `http://localhost:3000/login?next=%2Fc%2Fnew`：`next start -H 127.0.0.1 -p 3000`
+  时 Next 用绑定地址当请求 initURL（不看 Host 头），middleware 的 `req.nextUrl` 和 RSC 的
+  `redirect("/...")` / `permanentRedirect("/...")` 相对路径都会被补成 `http://localhost:3000/...`
+  或 `http://127.0.0.1:3000/...`。修复：`src/lib/request-origin.ts` 按 `X-Forwarded-Host`/`Host`
+  + `X-Forwarded-Proto` 推导对外 origin；middleware 与全部登录跳转改走 `redirectToLogin` / `publicOrigin`
+  （守卫 `verify/request-origin.test.ts` 禁相对路径 redirect）。**nginx 必须保留 `Host` 与
+  `X-Forwarded-Proto` 头**（当前站点配置已有）。better-auth 的魔法链接与回跳走 `BETTER_AUTH_URL`，不受影响。

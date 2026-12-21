@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { FileSearch, Search } from "lucide-react";
 
@@ -20,7 +19,7 @@ import { searchDocumentIds } from "@/lib/documents/search";
 import { isIndexDoc, isTopicDoc } from "@/lib/documents/taxonomy";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { buildSearchSnippet } from "@/lib/search/snippet";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import {
   buildIndexSections,
   buildRecentUpdates,
@@ -57,7 +56,7 @@ export default async function WikiSearchPage({
   const q = (params.q ?? "").trim();
   const user = await sessionUser();
   if (!user) {
-    redirect(`/login?next=${encodeURIComponent(`/docs/wiki/search?q=${encodeURIComponent(q)}`)}`);
+    return redirectToLogin(`/docs/wiki/search?q=${encodeURIComponent(q)}`);
   }
 
   const [bundle, badges, navigation] = await Promise.all([

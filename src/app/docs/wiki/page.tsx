@@ -1,4 +1,3 @@
-import { redirect } from "next/navigation";
 import { Search } from "lucide-react";
 
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
@@ -9,7 +8,7 @@ import type { WikiBriefView } from "@/components/wiki/types";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { prisma } from "@/lib/db";
 import { getWikiSeenAt } from "@/lib/notifications/cursor";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { briefDocWhere } from "@/lib/documents/taxonomy";
 import { isBriefPayload } from "@/lib/agent/brief";
@@ -44,7 +43,7 @@ export default async function WikiPage({
   searchParams: Promise<{ idx?: string; cat?: string; space?: string; view?: string; q?: string }>;
 }) {
   const user = await sessionUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki")}`);
+  if (!user) return redirectToLogin("/docs/wiki");
 
   const params = await searchParams;
   const now = Date.now();

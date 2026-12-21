@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ArrowRight, CalendarClock, Inbox } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
@@ -7,7 +6,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { SuggestionBar, type TaskSuggestion } from "@/components/tasks/SuggestionBar";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
 import { loadVisibility, loadVisibleDocTitles } from "@/lib/documents/access";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import { reconcileStuckTasks } from "@/lib/agent/cleanup";
 import { deriveSignals, lintAgeDays } from "@/lib/agent/signals";
 import { loadWorkOverview, summarizeProposal } from "@/lib/agent/work-overview";
@@ -43,7 +42,7 @@ export default async function TodayPage({
   searchParams: Promise<{ view?: string }>;
 }) {
   const user = await sessionUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent("/today")}`);
+  if (!user) return redirectToLogin("/today");
 
   const params = await searchParams;
   const view = params?.view === "all" ? "all" : "today";

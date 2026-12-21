@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiIndexStructure } from "@/components/wiki/WikiIndexStructure";
 import { loadWikiStructure } from "@/lib/wiki/load-index-structure";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 
 /**
  * 目录结构工作台 /docs/wiki/structure
@@ -27,7 +26,7 @@ export default async function WikiStructurePage({
 }) {
   const user = await sessionUser();
   if (!user) {
-    redirect(`/login?next=${encodeURIComponent("/docs/wiki/structure")}`);
+    return redirectToLogin("/docs/wiki/structure");
   }
 
   const [{ view, audit }, params] = await Promise.all([

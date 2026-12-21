@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
@@ -9,7 +9,7 @@ import { WikiCategoryPortal, WikiCategoryRail } from "@/components/wiki/WikiCate
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import {
   buildIndexSections,
   buildRecentUpdates,
@@ -54,7 +54,7 @@ export default async function WikiCategoryPage({
   const key = decodeRouteSegment(rawKey);
   const user = await sessionUser();
   if (!user) {
-    redirect(`/login?next=${encodeURIComponent(`/docs/wiki/c/${encodeURIComponent(key)}`)}`);
+    return redirectToLogin(`/docs/wiki/c/${encodeURIComponent(key)}`);
   }
 
   const search = await searchParams;

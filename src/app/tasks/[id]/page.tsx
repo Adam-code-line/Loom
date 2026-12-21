@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
@@ -14,7 +14,7 @@ import { prisma } from "@/lib/db";
 import { loadVisibility, loadVisibleDocSnippets } from "@/lib/documents/access";
 import { folderPath } from "@/lib/documents/folders";
 import { formatRelativeTime } from "@/lib/format";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import {
   KIND_LABELS,
   PROPOSAL_KIND_LABELS,
@@ -51,7 +51,7 @@ export default async function TaskDetailPage({
 }) {
   const { id } = await params;
   const user = await sessionUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(`/tasks/${id}`)}`);
+  if (!user) return redirectToLogin(`/tasks/${id}`);
 
   const task = await prisma.agentTask.findFirst({ where: { id, ownerId: user.id } });
   if (!task) notFound();

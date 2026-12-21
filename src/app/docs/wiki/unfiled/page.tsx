@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, Inbox, Search } from "lucide-react";
 
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
@@ -14,7 +13,7 @@ import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import { prisma } from "@/lib/db";
 import { folderPath } from "@/lib/documents/folders";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import {
   buildIndexSections,
   buildRecentUpdates,
@@ -51,7 +50,7 @@ export default async function WikiUnfiledPage({
 }) {
   const params = await searchParams;
   const user = await sessionUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki/unfiled")}`);
+  if (!user) return redirectToLogin("/docs/wiki/unfiled");
 
   const [bundle, folderRows, badges, navigation] = await Promise.all([
     loadTopicIndex(user.id, { withInFlight: true }),

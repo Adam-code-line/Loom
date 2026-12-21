@@ -1,10 +1,8 @@
-import { redirect } from "next/navigation";
-
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
 import { DeliveryPanel } from "@/components/settings/DeliveryPanel";
 import { McpTokensPanel } from "@/components/settings/McpTokensPanel";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 
 /**
  * /settings/tokens —— MCP 个人访问令牌（docs/05-对话与Agent/外部使用与集成优化方案.md §3.3.2）。
@@ -16,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export default async function McpTokensPage() {
   const user = await sessionUser();
-  if (!user) redirect("/login");
+  if (!user) return redirectToLogin();
 
   return (
     <AppShell>

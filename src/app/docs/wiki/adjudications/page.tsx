@@ -1,5 +1,3 @@
-import { redirect } from "next/navigation";
-
 import { AppShell } from "@/components/layout/AppShell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
@@ -8,7 +6,7 @@ import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { AdjudicationQueue } from "@/components/wiki/AdjudicationQueue";
 import { WikiIndexTreeNav } from "@/components/wiki/WikiIndexTreeNav";
 import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
 import {
   ADJUDICATION_SCAN_CAP,
@@ -40,7 +38,7 @@ export default async function WikiAdjudicationsPage({
 }) {
   const params = await searchParams;
   const user = await sessionUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki/adjudications")}`);
+  if (!user) return redirectToLogin("/docs/wiki/adjudications");
 
   const [bundle, adjudications, badges, navigation] = await Promise.all([
     loadTopicIndex(user.id),

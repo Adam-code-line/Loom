@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ArrowLeft, KeyRound, Puzzle, User } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
@@ -10,7 +9,7 @@ import { DataExportPanel } from "@/components/settings/DataExportPanel";
 import { MascotPanel } from "@/components/settings/MascotPanel";
 import { WikiAutomationPanel } from "@/components/settings/WikiAutomationPanel";
 import { getAgentPrefs } from "@/lib/preferences/server";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 
 /**
  * 设置总页（块个性化方案 §12.2 期①骨架）：账号 / 外观 / 块偏好 / 扩展
@@ -21,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const user = await sessionUser();
-  if (!user) redirect("/login");
+  if (!user) return redirectToLogin();
 
   const agentPrefs = await getAgentPrefs(user.id);
 

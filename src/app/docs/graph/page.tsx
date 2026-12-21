@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiGraph } from "@/components/wiki/WikiGraph";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 
 /**
  * 知识图谱 /docs/graph（智库可感知方案 阶段二）。
@@ -26,7 +25,7 @@ export default async function WikiGraphPage({
 }) {
   const user = await sessionUser();
   if (!user) {
-    redirect("/login?next=" + encodeURIComponent("/docs/graph"));
+    return redirectToLogin("/docs/graph");
   }
 
   const params = await searchParams;

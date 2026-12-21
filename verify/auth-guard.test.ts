@@ -89,13 +89,12 @@ check(
 );
 
 // ── 2. 受保护页面过闸 ────────────────────────────────────────────────
-// 公开页面：落地页 / 登录页 / 公开分享页 / c/new（无会话也渲染空白对话，
-// middleware 已把无 cookie 的访客送去 /login）。
+// 公开页面：落地页 / 登录页 / 公开分享页（/c/new 页内也校验真实会话——
+// cookie 失效时跳登录，不能只靠 middleware 探 cookie 存在性）。
 const PUBLIC_PAGES = new Set([
   "src/app/page.tsx",
   "src/app/login/page.tsx",
   "src/app/p/[shareId]/page.tsx",
-  "src/app/c/new/page.tsx",
   "src/app/settings/extensions/page.tsx", // 纯客户端页，数据走 /api/extensions
   // 纯重定向页（B5：/tasks → /today?view=all），不读数据、不渲染内容。
   "src/app/tasks/page.tsx",

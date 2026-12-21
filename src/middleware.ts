@@ -16,6 +16,8 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 
+import { originFromHeaders } from "@/lib/request-origin";
+
 /** better-auth 的会话 cookie（https 下自动加 __Secure- 前缀）。 */
 const SESSION_COOKIES = ["better-auth.session_token", "__Secure-better-auth.session_token"];
 
@@ -73,9 +75,10 @@ export function middleware(req: NextRequest) {
 
   // 2. 页面保护（API 不在这里拦——路由自己返回 401 JSON，前端好处理）
   if (!isApi && !isPublicPath(pathname) && !hasSessionCookie(req)) {
-    const url = req.nextUrl.clone();
-    url.pathname = "/login";
-    url.search = `?next=${encodeURIComponent(pathname + search)}`;
+    // 不能直接用 req.nextUrl 拼登录地址：next start 绑定 127.0.0.1 时它的 origin
+    // 是内网地址，反代后会把浏览器重定向到 localhost:3000（见 request-origin.ts）。
+    const origin = originFromHeaders((name) => req.headers.get(name), req.nextUrl.origin);
+    const url = new URL(`/login?next=${encodeURIComponent(pathname + search)}`, origin);
     return NextResponse.redirect(url);
   }
 

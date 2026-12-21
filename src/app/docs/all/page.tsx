@@ -1,6 +1,5 @@
 ﻿import type { ReactNode } from "react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ChevronLeft, ChevronRight, FileText, MessageSquare, Search, Sparkles, X } from "lucide-react";
 import { DocCardGrid, DocListGroups } from "@/components/docs/DocCardGrid";
 import { DocList } from "@/components/docs/DocList";
@@ -25,7 +24,7 @@ import {
   loadTagFacets,
 } from "@/lib/documents/list";
 import { DOC_KINDS, docKindLabel, INDEX_DOC_KIND, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import { AppShell } from "@/components/layout/AppShell";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
@@ -100,7 +99,7 @@ export default async function DocsPage({
     if (coverageUnfiled) next.set("coverage", "unfiled");
     if (page > 1) next.set("page", String(page));
     const nextQuery = next.toString();
-    redirect(`/login?next=${encodeURIComponent(`/docs/all${nextQuery ? `?${nextQuery}` : ""}`)}`);
+    return redirectToLogin(`/docs/all${nextQuery ? `?${nextQuery}` : ""}`);
   }
 
   const [folderRows, badges, vis, topicBundle] = await Promise.all([

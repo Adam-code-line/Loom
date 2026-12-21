@@ -1,4 +1,5 @@
 import { ChatPanel } from "@/components/chat/ChatPanel";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 
 /**
  * 新对话页 `/c/new`。
@@ -12,6 +13,12 @@ export default async function NewConversationPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const { q } = await searchParams;
+  // middleware 只探 cookie 存在性；cookie 过期/失效时在这里补一道真实会话校验，
+  // 与 /c/[conversationId] 一致——否则会渲染一个发不出请求的空白对话。
+  const user = await sessionUser();
+  if (!user) {
+    return redirectToLogin(q ? `/c/new?q=${encodeURIComponent(q)}` : "/c/new");
+  }
   const initialPrompt = typeof q === "string" ? q.trim() : undefined;
 
   return <ChatPanel title="新对话" initialPrompt={initialPrompt} />;

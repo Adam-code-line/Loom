@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
@@ -31,7 +30,7 @@ import {
   type ReaderNav,
 } from "@/lib/documents/reader-nav";
 import { buildDocBreadcrumb } from "@/lib/documents/breadcrumb";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
 import { isIndexSnapshotDoc } from "@/lib/wiki/index-tree";
 
@@ -58,7 +57,7 @@ export default async function DocPage({
   // 可见性过滤（团队协作 §四）：别人的文档按"不存在"处理——共享给我的可见。
   // 会话失效（cookie 过期 / 换库后的旧 cookie）→ 送登录页而非 404，保证可恢复。
   const user = await sessionUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(`/docs/${id}`)}`);
+  if (!user) return redirectToLogin(`/docs/${id}`);
   const vis = await loadVisibility(user.id);
   const row = await prisma.document.findFirst({
     where: { id, ...docVisibleWhere(vis) },

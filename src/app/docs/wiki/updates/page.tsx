@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Clock } from "lucide-react";
 
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
@@ -15,7 +14,7 @@ import { WikiRail } from "@/components/wiki/WikiRail";
 import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import { WikiUpdateEntryRow } from "@/components/wiki/WikiUpdateParts";
 import { formatRelativeTime } from "@/lib/format";
-import { sessionUser } from "@/lib/session";
+import { redirectToLogin, sessionUser } from "@/lib/session";
 import {
   buildIndexSections,
   buildRecentUpdates,
@@ -69,7 +68,7 @@ export default async function WikiUpdatesPage({
 }) {
   const params = await searchParams;
   const user = await sessionUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent("/docs/wiki/updates")}`);
+  if (!user) return redirectToLogin("/docs/wiki/updates");
 
   const [bundle, badges, navigation] = await Promise.all([
     loadTopicIndex(user.id, { withInFlight: true }),

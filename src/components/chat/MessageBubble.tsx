@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { MessageSquareText, Pencil, User2, X } from "lucide-react";
+import { MessageSquareText, Pencil, X } from "lucide-react";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import { editableProps } from "@/lib/chat/block-patch";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
@@ -57,9 +57,9 @@ export const MessageBubble = memo(function MessageBubble({
     const images = message.images ?? [];
     return (
       // group/msg：复制钮悬浮气泡区域才浮现（含气泡与复制钮本体）。
+      // 去掉头像后，气泡右缘贴齐内容列右缘，与 AI 气泡左缘对称。
       <div className="group/msg flex justify-end" data-chat-turn={message.id}>
-        <div className="flex max-w-[85%] items-start gap-2">
-          <MessageCopyButton text={message.content} compact />
+        <div className="relative max-w-[85%]">
           <div className="max-w-full rounded-2xl rounded-br-md border border-foreground/[0.06] bg-secondary px-4 py-2.5 text-sm leading-relaxed text-foreground shadow-panel">
             {/* 随消息附带的图片（画板「发给 AI」/ 贴图）：缩略网格在文字上方，
                 点击放大到原图（浏览器默认行为即可，P0 不做灯箱）。 */}
@@ -79,9 +79,10 @@ export const MessageBubble = memo(function MessageBubble({
             )}
             {message.content && <p className="whitespace-pre-wrap">{message.content}</p>}
           </div>
-          <span className="mt-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] text-foreground/60">
-            <User2 className="size-3.5" />
-          </span>
+          {/* 复制钮绝对定位在气泡左侧：不占流内空间，也不挤偏气泡右缘。 */}
+          <div className="absolute right-full top-0.5 mr-1.5">
+            <MessageCopyButton text={message.content} compact />
+          </div>
         </div>
       </div>
     );
@@ -89,11 +90,13 @@ export const MessageBubble = memo(function MessageBubble({
 
   return (
     <div className="group/msg flex justify-start">
-      {/* 侧板并排布局：编辑/追问面板打开时（后代 `.block-aside`，见 ChatBlock
+      {/* 宽度撑满内容列：AI 气泡左缘贴齐内容列左缘、右缘贴齐右缘，
+          与右对齐的用户气泡共用同一条右边界（不再被 85% 上限收窄）。
+          侧板并排布局：编辑/追问面板打开时（后代 `.block-aside`，见 ChatBlock
           与下方动作行），气泡整体左移 42%（约等于让出"自身宽度的一半多一点"，
           与右侧同宽面板合起来大致居中对称）；面板本身锚在块/动作行旁侧。
           2xl 起才生效——更窄的视口放不下"气泡+等宽面板"两栏，维持覆盖式回退。 */}
-      <div className="max-w-[85%] transition-transform duration-300 ease-out motion-reduce:transition-none has-[.block-aside]:2xl:-translate-x-[42%]">
+      <div className="w-full transition-transform duration-300 ease-out motion-reduce:transition-none has-[.block-aside]:2xl:-translate-x-[42%]">
         <AssistantBody
           message={message}
           userQuestion={userQuestion}

@@ -74,7 +74,9 @@ export function ChatDocSidebar({
           // 之外的绝对定位后代（CSS 规范行为），1px 的 sr-only 都能把页面撑出
           // 几百px 的横向滚动。relative 让这些元素的包含块落回 aside 自身，
           // 被自己的 overflow-hidden 正常裁掉。
-          "relative hidden shrink-0 overflow-hidden bg-card transition-[width] duration-300 ease-out lg:flex lg:flex-col",
+          // 背景透明：底色由外层统一的圆角主卡片提供（与对话区合为一体），
+          // 展开时用一条内部细线分隔左右两区，便于区分文档栏与对话区。
+          "relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out lg:flex lg:flex-col",
           "motion-reduce:transition-none",
           open
             ? "w-80 border-l border-foreground/[0.08] xl:w-96"

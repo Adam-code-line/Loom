@@ -6,6 +6,7 @@ import { PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-rea
 import { useQuery } from "@tanstack/react-query";
 
 import { RailMenuButton } from "@/components/layout/RailMenuButton";
+import { useShellTopInset } from "@/components/layout/shell-inset-context";
 import { cn } from "@/lib/utils";
 import {
   conversationKey,
@@ -239,21 +240,38 @@ function ChatStream({
   const mainRef = useRef<HTMLElement | null>(null);
 
   /**
-   * 对话阶段点（Qoder 式）：一轮用户提问 = 一个可跳转节点。
+   * 对话阶段轨道（Qoder 式）：一轮问答 = 一个可跳转节点（提问 + 回答片段）。
    *
-   * 按消息条数记忆而不是按 messages 引用：流式期间 messages 每来一个 delta
-   * 就是新数组，重算会让整列圆点跟着每帧重渲染；用户提问本身不会被就地编辑，
-   * 条数变化（新提问 / 新回答落位）才需要刷新。
+   * 按消息条数 + 末条回答是否收尾来记忆，而不是按 messages 引用：流式期间
+   * messages 每来一个 delta 就是新数组，重算会让整列横条跟着每帧重渲染；
+   * 用户提问本身不会被就地编辑，条数变化（新提问 / 新回答落位）或流式收尾
+   * （AI 回答片段落定）才需要刷新。
    */
+  const lastAssistantDone = stream.messages[stream.messages.length - 1]?.done !== false;
   const turns = useMemo<ChatTurn[]>(() => {
     const out: ChatTurn[] = [];
-    for (const m of stream.messages) {
+    for (let i = 0; i < stream.messages.length; i += 1) {
+      const m = stream.messages[i];
       if (m.role !== "user") continue;
-      out.push({ id: m.id, text: m.content.trim(), round: out.length + 1 });
+      // 该轮 AI 回答：紧随提问之后、下一条用户提问之前的全部 assistant 消息。
+      const answers: string[] = [];
+      for (let j = i + 1; j < stream.messages.length; j += 1) {
+        const next = stream.messages[j];
+        if (next.role === "user") break;
+        if (next.role === "assistant" && next.content.trim()) {
+          answers.push(next.content.trim());
+        }
+      }
+      out.push({
+        id: m.id,
+        text: m.content.trim(),
+        answer: answers.join("\n\n"),
+        round: out.length + 1,
+      });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 理由见上
-  }, [stream.messages.length]);
+  }, [stream.messages.length, lastAssistantDone]);
 
   /** 当前视口读到的那一轮：圆点里加深的那一颗。 */
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
@@ -337,7 +355,7 @@ function ChatStream({
     };
   }, [stream.messages.length]);
 
-  // 阶段点要有地方站：正文列（max-w-3xl = 768）两侧得各留 ~40px 的圆点槽位。
+  // 阶段轨道要有地方站：正文列（max-w-3xl = 768）两侧得各留 ~40px 的横条槽位。
   // 侧栏/文档栏展开后聊天区可能不够宽，逐帧 CSS 判断不了，这里实测滚动区宽度；
   // 放不下就不渲染，避免圆点压正文或溢到侧栏上。
   const [railRoom, setRailRoom] = useState(false);
@@ -387,7 +405,7 @@ function ChatStream({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      {/* 阶段点浮层与滚动区同域：外层不滚，圆点/预览才能钉在视口中线。 */}
+      {/* 阶段轨道浮层与滚动区同域：外层不滚，横条/预览才能钉在视口中线。 */}
       <div className="relative flex min-h-0 flex-1">
         {/* 中部对话流（可滚动）。ref 交给 MessageList：跟随滚动需要读
             scrollHeight / clientHeight，而滚动容器是这里，不是列表本身。
@@ -434,9 +452,9 @@ function ChatStream({
 
             {/* 输入栏吸在滚动容器底边（sticky）：它在内容流末尾，滚到底时正好
                 落在最后一条消息下面，不会盖住内容；上滚时钉在视口底边，
-                bg-background 让经过它背后的消息不透出来。
+                bg-card 与对话圆角卡片同底，让经过它背后的消息不透出来。
                 -mx-4：抵消 <main> 的左右内边距，保持原先的整行宽度。 */}
-            <div className="sticky bottom-0 z-20 -mx-4 mt-auto shrink-0 bg-background">
+            <div className="sticky bottom-0 z-20 -mx-4 mt-auto shrink-0 bg-card">
               <InputBar
                 isStreaming={stream.isStreaming}
                 onSend={stream.sendMessage}
@@ -449,8 +467,8 @@ function ChatStream({
           </div>
         </main>
 
-        {/* 对话阶段点：长对话时的跳转轨道。直接吸附在聊天区左缘
-            （历史侧栏右边），与 Trae 的位置一致；不参与滚动。 */}
+        {/* 对话阶段轨道：长对话时的跳转横条。直接吸附在聊天区左缘
+            （历史侧栏右边）；不参与滚动。 */}
         {turns.length >= 3 && railRoom ? (
           <ChatTurnRail
             turns={turns}
@@ -509,6 +527,30 @@ function ChatPanelInner({
 
   // 中间内容区是否已可渲染消息流（加载 / 出错时不挂 ChatStream）。
   const conversationReady = !conversationLoading && !conversationError;
+
+  // 顶栏嵌在四周留边的圆角卡片里，通知铃铛（AppShell 固定浮层）要跟着顶栏
+  // 垂直居中对齐，而不是停在贴顶页面的位置。实测顶栏位置后回报给壳层。
+  const headerRef = useRef<HTMLElement>(null);
+  const setBellTop = useShellTopInset();
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      // 铃铛按钮 size-8（32px），在 header 内垂直居中。
+      setBellTop(Math.round(rect.top + (rect.height - 32) / 2));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => {
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+      setBellTop(10);
+    };
+  }, [setBellTop]);
 
   // 消息流上报上来的值（标题 / 保存状态 / 用量）。
   const [meta, setMeta] = useState<StreamMeta>(EMPTY_META);
@@ -614,11 +656,13 @@ function ChatPanelInner({
   }, [conversationId, conversationReady]);
 
   return (
-    <div className="flex h-full flex-col bg-transparent">
+    // 圆角主卡片由外层 ChatWorkspace 统一包裹（与右侧文档栏合为一体），
+    // 这里只负责卡片左半边的纵排：顶栏 + 消息流 + 输入栏。
+    <div className="flex h-full min-h-0 flex-col">
       {/* 顶部 navbar：会话名 + 模型切换器 + 用量徽标。
           品牌 Logo 已在左轨常驻，这里不再重复，把宽度留给会话名。
           底栏是透明的一体化输入框（InputBar）。账号/主题入口在左轨底部。 */}
-      <header className="bar-surface sticky top-0 z-30 shrink-0 border-b border-foreground/[0.08]">
+      <header ref={headerRef} className="sticky top-0 z-30 shrink-0 bg-card">
         {/* pr-16：给右上角固定通知铃铛让出右缘空间，避免模型切换器被铃铛遮挡/拦截点击。 */}
         <div className="flex h-14 w-full items-center gap-2 px-3 pr-16">
           {/* 移动端左轨入口（<lg 才显示）。 */}

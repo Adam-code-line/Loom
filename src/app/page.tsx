@@ -50,7 +50,7 @@ export default function HomePage() {
 function Header() {
   const { nav, cta } = landing.header;
   return (
-    <header className="bar-surface sticky top-0 z-40 border-b border-foreground/[0.07]">
+    <header className="sticky top-0 z-40 bg-transparent backdrop-blur-md">
       <div className="container mx-auto flex h-16 items-center justify-between">
         <div className="flex items-center gap-2">
           <LogoMark size={30} />

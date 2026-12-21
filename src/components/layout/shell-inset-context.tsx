@@ -17,3 +17,18 @@ export function useShellRightInset(): (px: number) => void {
   const setter = useContext(ShellRightInsetContext);
   return setter ?? (() => {});
 }
+
+/**
+ * 壳层顶缘对齐：AppShell 持有的通知铃铛固定的 `top` 像素值。
+ * 对话页的头部收在四周留边的圆角卡片里，比其它页面的贴顶头部低一截，
+ * 由 ChatPanel 实测头部位置后回报，铃铛才能与卡片顶栏垂直居中对齐；
+ * 离开对话页时回落到默认值。不含 Provider 时返回空函数。
+ */
+export const ShellTopInsetContext = createContext<
+  ((px: number) => void) | null
+>(null);
+
+export function useShellTopInset(): (px: number) => void {
+  const setter = useContext(ShellTopInsetContext);
+  return setter ?? (() => {});
+}

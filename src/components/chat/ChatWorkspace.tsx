@@ -109,14 +109,20 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
           onCloseMobile={closeMobileSidebar}
         />
 
-        <div className="relative flex min-w-0 flex-1 flex-col">{children}</div>
+        {/* Qoder 式圆角主面板：中间对话区与右侧文档栏共用一张圆角卡片，
+            四周留出少量画布边距，两区之间只用卡片内部细线分隔。 */}
+        <div className="flex min-w-0 flex-1 p-1.5 sm:p-2">
+          <div className="flex min-w-0 flex-1 overflow-hidden rounded-2xl border border-foreground/[0.08] bg-card shadow-panel">
+            <div className="relative flex min-w-0 flex-1 flex-col">{children}</div>
 
-        <ChatDocSidebar
-          open={docSidebarOpen}
-          mobileOpen={mobileDocSidebarOpen}
-          onCloseMobile={closeMobileDocSidebar}
-          onCollapse={closeDocSidebar}
-        />
+            <ChatDocSidebar
+              open={docSidebarOpen}
+              mobileOpen={mobileDocSidebarOpen}
+              onCloseMobile={closeMobileDocSidebar}
+              onCollapse={closeDocSidebar}
+            />
+          </div>
+        </div>
       </div>
     </ChatWorkspaceContext.Provider>
   );

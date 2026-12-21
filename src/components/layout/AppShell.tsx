@@ -9,7 +9,7 @@ import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { PageTransition } from "./PageTransition";
 import { Rail } from "./Rail";
 import { RailContext } from "./rail-context";
-import { ShellRightInsetContext } from "./shell-inset-context";
+import { ShellRightInsetContext, ShellTopInsetContext } from "./shell-inset-context";
 
 /**
  * 织机壳（P4）：全站应用页的统一外框——左侧一列常驻机架（Rail），
@@ -31,6 +31,11 @@ export function AppShell({ children }: { children: ReactNode }) {
    * 而不是叠在右栏头上；其它页面无人回报，保持 0。
    */
   const [rightInset, setRightInset] = useState(0);
+  /**
+   * 通知铃铛的 top：默认贴顶页头（h-14 内垂直居中）的 10px；
+   * 对话页头部嵌在留边卡片里，由 ChatPanel 实测后回报（见 shell-inset-context）。
+   */
+  const [topInset, setTopInset] = useState(10);
   const pathname = usePathname();
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -86,8 +91,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <RailContext.Provider value={{ open, setOpen }}>
       <ShellRightInsetContext.Provider value={setRightInset}>
+        <ShellTopInsetContext.Provider value={setTopInset}>
         <div className="flex h-dvh overflow-hidden bg-transparent">
-          <aside className="hidden w-14 shrink-0 flex-col border-r border-foreground/[0.08] bg-card/50 lg:flex print:hidden">
+          {/* 与对话历史侧栏一致：透明底 + 无竖分隔线，直接融入画布渐变，避免割裂。 */}
+          <aside className="hidden w-14 shrink-0 flex-col lg:flex print:hidden">
             <Rail onOpenCommand={() => setCmdOpen(true)} />
           </aside>
           <div
@@ -101,8 +108,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 文档右栏回报，铃铛与右栏收展（300ms ease-out）同步左移，始终
                 浮在对话主列顶栏让出的 pr-16 区域里。 */}
             <div
-              className="pointer-events-none fixed top-2.5 z-40 transition-[right] duration-300 ease-out motion-reduce:transition-none print:hidden"
-              style={{ right: 24 + rightInset }}
+              className="pointer-events-none fixed z-40 transition-[right,top] duration-300 ease-out motion-reduce:transition-none print:hidden"
+              style={{ top: topInset, right: 24 + rightInset }}
             >
               <div className="pointer-events-auto">
                 <NotificationBell />
@@ -110,6 +117,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
         </div>
+        </ShellTopInsetContext.Provider>
       </ShellRightInsetContext.Provider>
 
       <Dialog open={open} onOpenChange={setOpen}>

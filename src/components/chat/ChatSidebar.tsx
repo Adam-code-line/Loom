@@ -50,11 +50,11 @@ export function ChatSidebar({
         className={cn(
           // relative 必须有（理由同 ChatDocSidebar）：收起时防内部绝对定位
           // 元素的包含块穿透到上层，被 overflow-hidden 漏出页面。
-          "relative hidden shrink-0 overflow-hidden bg-card transition-[width] duration-300 ease-out lg:flex lg:flex-col",
+          // 透明底：直接露出 body 的顶部高光渐变（surface-highlight → background 360px），
+          // 与画布完全同底；写死 bg-background 会盖住渐变，顶部出现色差块。
+          "relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out lg:flex lg:flex-col",
           "motion-reduce:transition-none",
-          open
-            ? "w-72 border-r border-foreground/[0.08]"
-            : "w-0 border-r-0",
+          open ? "w-72" : "w-0",
         )}
       >
         <div className="flex w-72 min-h-0 flex-1 flex-col">

@@ -41,7 +41,7 @@ export function AppHeader({
   maxWidth?: string;
 }) {
   return (
-    <header className="bar-surface sticky top-0 z-30 border-b border-foreground/[0.08] print:hidden">
+    <header className="sticky top-0 z-30 bg-transparent backdrop-blur-md print:hidden">
       {/* pr-16：给右上角固定通知铃铛（fixed right-6 + size-8 ≈ 占右缘 56px）让出空间，
           避免窄屏下右槽动作被铃铛遮挡/拦截点击。宽屏下 header 居中不触右缘，此留白无害。 */}
       <div className={`mx-auto flex h-14 ${maxWidth} items-center justify-between gap-3 px-4 pr-16`}>

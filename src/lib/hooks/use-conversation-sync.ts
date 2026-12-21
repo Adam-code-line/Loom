@@ -22,7 +22,11 @@ import {
  * 2. **地址栏用 history.replaceState 而不是 router.replace**。
  *    /c/new → /c/<id> 是同一个页面的参数变化；走 Next 的路由跳转会让 RSC 重新渲染，
  *    ChatPanel 拿到新的 initialMessages 后整体重挂，正在流式输出的内容会被清掉。
- *    replaceState 只改 URL，不动 React 树，用户按刷新时又能正确落到真实会话上。
+ *    replaceState 不改 React 的页面树（props 仍是 /c/new 那份），用户按刷新时又能
+ *    正确落到真实会话上。
+ *    注意：Next 15 会给 replaceState 打补丁并同步更新 `usePathname()`（会立刻变成
+ *    `/c/<id>`），所以任何"以 pathname 为 key 重挂"的组件（如 PageTransition）必须
+ *    把 `/c/*` 视为同一张页面，否则会在这里把刚输出完的对话重挂成空对话。
  *
  * 3. **流式过程中不落库**。只在"这一轮结束了"（isStreaming 变 false）之后同步一次，
  *    并且用签名去重，避免无关的重渲染又发一遍请求。

@@ -59,8 +59,10 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
     window.localStorage.setItem(DOC_SIDEBAR_STORAGE_KEY, docSidebarOpen ? "1" : "0");
   }, [docSidebarOpen, prefsLoaded]);
 
-  // 路由里的会话 id 优先；`/c/new` 首条消息落库后 URL 只 replaceState，
-  // 由页面回报的 id 补上（此时 pathname 仍是 /c/new）。
+  // 路由里的会话 id 优先。`/c/new` 首条消息落库后 replaceState 会被 Next 15
+  // 同步进 usePathname（pathname 变成 /c/<id>），这里的 pathId 直接命中真实
+  // 会话；页面组件本身仍是 /c/new 那棵（React props 不变），所以还需要页面
+  // 通过 setActiveConversationId 回报的 id 作为兜底。
   const pathId =
     pathname === "/c/new"
       ? null

@@ -1,0 +1,174 @@
+# 阿里云 ECS 部署与运维记录
+
+> 状态：**服务已上线**（`http://39.106.61.71` 冒烟 200），待浏览器登录/聊天人工验证与备份 cron。
+> 本页是部署状态的唯一快照——每完成一步更新 §3 清单；
+> 恢复任务时先读 §6「续作指南」。部署形态的取舍理由见
+> [`自托管与SaaS部署方案.md`](./自托管与SaaS部署方案.md)，安全底线见
+> [`上线前准备方案.md`](./上线前准备方案.md)。
+>
+> 记录日期：2026-12-21。
+
+---
+
+## 1. 服务器与访问
+
+| 项 | 值 |
+| --- | --- |
+| 实例 | `i-2zecqbfm8aohqm9creu8Z`（控制台名 `iZ2zecqbfm8aohqm9creu8Z`），华北2（北京） |
+| 规格 | 经济型 e `ecs.e-c1m1.large`：2 vCPU / 2 GiB / 3M 固定带宽 / 40G ESSD Entry |
+| 系统 | Ubuntu 24.04.5 LTS |
+| 公网 IP | `39.106.61.71`（主私网 `172.26.188.2`） |
+| 计费 | 99 元/年（2026-12-21 购），到期 **2027-12-21**；续费同价锁至 2029-03-31，手动续费 |
+| SSH | `root` + 密钥 `C:\Users\Lenovo\.ssh\loom_ecs`（ed25519；控制台密钥对名 `loom-ecs`，已绑定）；密码登录已禁用 |
+| 安全组 | `sg-2ze53jt6fur3l89fa21c`：保留 22 / 80 / 443 / ICMP；宝塔遗留规则（5000、3000、16500、6379、8888、39000/40000、3389）**已删部分，剩余待确认清完** |
+| swap | `/swapfile` 4G（已写 fstab，开机自启）——2G 内存跑构建的兜底 |
+
+连接命令（本机 Git Bash）：
+
+```bash
+ssh -i ~/.ssh/loom_ecs root@39.106.61.71
+```
+
+## 2. 部署布局
+
+```
+公网:80 → nginx（反代，SSE 关缓冲）→ 127.0.0.1:3000  next start（loom-web.service）
+                                      agent worker（loom-worker.service，独立进程）
+                                      Docker: pgvector/pgvector:pg18（loom-db，仅 127.0.0.1:5433）
+```
+
+| 组件 | 位置 / 说明 |
+| --- | --- |
+| 代码 | `/opt/loom`，commit `4977eb3`。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
+| 数据库 | 仓库 `docker-compose.yml` + 服务器本地 `docker-compose.override.yml`（强随机密码、端口改绑 `127.0.0.1:5433`，override 用 `!override` 替换端口）；数据在 named volume `loom-pgdata` |
+| 环境变量 | `/opt/loom/.env`（chmod 600），清单见 §4 |
+| 进程常驻 | systemd `loom-web`（`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active（2026-12-21 18:58 起） |
+| 反代 | nginx 1.24（apt 版），站点 `/etc/nginx/sites-available/loom`（软链到 sites-enabled，default 已删）：80 → 127.0.0.1:3000，SSE 关缓冲、WebSocket Upgrade、读/写超时 300s、`client_max_body_size 64m`。无域名暂只 HTTP:80，域名备案后加 certbot HTTPS |
+| 工具链 | Node v22.24.0（npmmirror tarball 装到 /usr/local）、pnpm 9.10.0（corepack，registry=npmmirror）、Docker 29.1.3 + Compose 2.40.3（apt 版）、Prisma 引擎走 npmmirror 镜像 |
+
+选 nginx 而非 Caddy 的原因：apt 源走阿里云内网镜像稳定；无域名阶段 Caddy 的自动证书优势用不上，
+域名就绪后 certbot（apt）同样自动续期。
+
+## 3. 状态清单（2026-12-21 19:05 更新）
+
+**已完成**
+
+- [x] 购机（99 元 e 实例）、密钥对导入绑定、实例重启
+- [x] 安全组放行 22/80/443（遗留危险规则删除**待确认清完**）
+- [x] 4G swap、Docker、nginx、git、Node 22、pnpm 9
+- [x] 代码上服务器（bundle 方式，commit 4977eb3）
+- [x] `pnpm install`（4m10s）+ pgvector 容器 healthy + `prisma migrate deploy`
+      （Docker Hub 直连 ETIMEDOUT → daemon.json 加内地镜像源后拉取成功）
+- [x] `pnpm build` 成功（2026-12-21 18:58；`NODE_OPTIONS=--max-old-space-size=1536 taskset -c 0`
+      + setsid 脱离会话，共 839s：编译 11.6min + 类型检查；前两次失败原因见 §7）
+- [x] 百炼 key 写入 `.env`（4 个 `CUSTOM_OPENAI_*` 变量齐全，key 不回显）
+- [x] systemd 单元 `loom-web` / `loom-worker`（enabled + active，开机自启）
+- [x] nginx 站点配置生效（`nginx -t` ok；80 → 127.0.0.1:3000；3000/5433 仅 127.0.0.1 监听）
+- [x] 冒烟：`127.0.0.1:3000/` 200、`http://39.106.61.71/` 200（公网 curl 200）、`/login` 200；
+      DB 容器 healthy
+- [x] 数据库 schema 补齐：`migrate deploy` 后仍缺 5 列（`AgentTask.attempts/priority/leaseOwner`、
+      `AgentProposal.editedAtReview/rejectReason`，B2/B4 改 schema 漏迁移）→ 空库 `prisma db push`
+      + 仓库补迁移 `20261221120000_agent_task_retry_and_proposal_review`，服务器
+      `migrate resolve --applied` 标记（`migrate status` = up to date）；worker 重启后正常 listening
+
+**待做（按序）**
+
+- [ ] 浏览器人工验证：打开 `http://39.106.61.71` → 输邮箱 → 服务器捞魔法链接（§4 / §5）
+      → 登录 → 聊天选「自定义 OpenAI-兼容」模型（qwen-flash / qwen-plus）发一条 → 存文档
+- [ ] 安全组遗留规则清完确认（3000/6379/8888/16500/39000-40000/3389/5000）
+- [ ] 数据库备份 cron（pg_dump）+ 恢复演练一次
+
+**长期项（不阻塞当前部署）**
+
+- [ ] 买域名 + ICP 备案（1~3 周，ECS 带备案服务码）
+- [ ] Resend 注册 + 域名验证 → 配 `RESEND_API_KEY` / `MAGIC_LINK_FROM` → **删掉 `MAGIC_LINK_LOG`**
+- [ ] 域名解析 + certbot HTTPS → `BETTER_AUTH_URL` 改 `https://域名`
+- [ ] 同学开放注册（依赖上一项）
+
+**已拍板的决定**
+
+- 本机数据**不迁移**（2026-12-21），服务器从空库起步。
+- 学生 300 元券 → 百炼推理额度（不叠 99 元购机款）。
+- `MAGIC_LINK_LOG=1` 为知情临时降级（部署方案 §3.1 演示模式），域名+Resend 就绪即移除。
+
+## 4. 环境变量现状（/opt/loom/.env）
+
+| 变量 | 现状 | 说明 |
+| --- | --- | --- |
+| `DATABASE_URL` | ✅ 已配 | `postgresql://postgres:<随机>@127.0.0.1:5433/loom?schema=public` |
+| `BETTER_AUTH_SECRET` | ✅ 已配 | 服务器生成一次，**永不更换**（换=全员掉线） |
+| `BETTER_AUTH_URL` | ✅ `http://39.106.61.71` | 域名上线后改 `https://域名`，否则登录被当跨站拦 |
+| `MAGIC_LINK_LOG` | ⚠️ `=1` 临时 | 魔法链接打日志；捞链接：`journalctl -u loom-web --no-pager \| grep 魔法链接 \| tail -5` |
+| `RESEND_API_KEY` / `MAGIC_LINK_FROM` | ❌ 未配 | 配齐并验证域名后删除 MAGIC_LINK_LOG |
+| `CUSTOM_OPENAI_*` | ✅ 已配 4 项 | `API_KEY` / `BASE_URL` / `MODELS=qwen-flash,qwen-plus` / `SUPPORTS_TOOLS=1`；接法见 §4.1，已执行完毕 |
+
+### 4.1 百炼接入（key 不进聊天/不进仓库）
+
+1. 本机建临时文件（如 `D:\keys\bailian.env`），内容**仅一行**：
+   `CUSTOM_OPENAI_API_KEY=sk-你的key`
+2. 由 Agent 以 stdin 追加进服务器 `.env`（key 不回显），并补三行：
+   ```
+   CUSTOM_OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+   CUSTOM_OPENAI_MODELS=qwen-flash,qwen-plus
+   CUSTOM_OPENAI_SUPPORTS_TOOLS=1
+   ```
+   （模型列表逗号分隔，见 `src/lib/llm/providers/openai-compatible.ts`；qwen 兼容模式支持
+   tool calling，故声明 =1，网关不认时 tool-gate 会自动去工具重试。）
+3. `systemctl restart loom-web loom-worker`，浏览器选「自定义 OpenAI-兼容」模型聊天验证。
+4. 删除本机临时文件。百炼控制台开「免费额度用完即停」防误扣；300 元券抵推理费。
+
+## 5. 日常运维
+
+```bash
+# 状态与日志
+systemctl status loom-web loom-worker --no-pager
+docker ps                                   # loom-db 应 healthy
+journalctl -u loom-web -f                   # 应用日志（[loom] 事件）
+journalctl -u loom-worker -f                # worker 日志
+
+# 重启
+systemctl restart loom-web loom-worker
+
+# 更新代码（服务器连不上 GitHub，走 bundle；.env/override 是 untracked 不受影响）
+# 本机：
+git bundle create /tmp/loom-deploy.bundle main
+scp -i ~/.ssh/loom_ecs /tmp/loom-deploy.bundle root@39.106.61.71:/tmp/
+# 服务器：
+cd /opt/loom && git fetch /tmp/loom-deploy.bundle main && git reset --hard FETCH_HEAD
+# 2G 构建用受限配方（约 14 分钟；建议 setsid 脱离会话跑，日志落文件）
+pnpm install && NODE_OPTIONS=--max-old-space-size=1536 taskset -c 0 pnpm build && systemctl restart loom-web loom-worker
+
+# 数据库备份（cron 待配；先手动演练一次恢复）
+docker exec loom-db pg_dump -U postgres -Fc loom > /root/backups/loom-$(date +%F).dump
+```
+
+## 6. 续作指南（恢复任务先读这节）
+
+1. 读 §3 清单定位断点；`systemctl status loom-web loom-worker` + `docker ps` 核对实际状态
+   （清单可能落后于现实，以机器为准）。
+2. 按「待做」顺序继续；每完成一项回写 §3。
+3. 构建/安装类长任务放后台跑，别占前台会话。
+4. 聊天不可用先查 §4：key 是否写入、`MAGIC_LINK_LOG` 是否还在、`BETTER_AUTH_URL` 与访问地址是否一致。
+5. 对外口径（README/答辩）引用部署状态时以本页为准，别凭记忆。
+
+## 7. 本次踩坑速记
+
+- 服务器直连 GitHub 失败、gitclone.com 502 → **本机 bundle + scp** 是唯一可靠传码路。
+- npmmirror 的 `latest-v22.x` 别名停在 v22.0.0 → 解析 `index.json` 取最新 v22（实装 v22.24.0）。
+- Docker Hub 内地直连不稳：compose 起库失败时写 `/etc/docker/daemon.json`
+  `registry-mirrors` 列表再重试。
+- 2G 内存构建三劫：
+  ① 全速 turbopack → swap 风暴整机卡死（SSH banner 超时）→ 控制台强制停止再启动（无数据风险，
+  DB 在 volume），改限堆单核；② 限堆 1280 + `taskset -c 0` 仍在中途被杀且无 OOM 痕迹、
+  无 `BUILD_RESULT=FAIL`、出现 `/var/run/reboot-required` → **unattended-upgrades** 装完包后
+  自动跑 ~130 个安全更新把构建挤死；等升级完 → `reboot` → 再跑；③ 成功配方：
+  `NODE_OPTIONS=--max-old-space-size=1536 taskset -c 0 pnpm build` + **setsid 脱离 SSH 会话**
+  （日志 `/root/build.log`，结束打 `STAGE3B_DONE` / `BUILD_RESULT=FAIL` 标记），实测 839s。
+  判断 unattended-upgrades 在不在跑别看 `pgrep -f unattended-upgrade`（会匹配常驻的
+  `unattended-upgrade-shutdown --wait-for-signal`），看 `systemctl list-jobs` 或 dpkg 锁。
+- schema 漂移：B2/B4 改 `schema.prisma` 没带 `migration.sql` → 生产 `migrate deploy` 后空库少列，
+  worker 轮询报 `column does not exist`。已补迁移 `20261221120000_agent_task_retry_and_proposal_review`
+  （纯增列），服务器 `db push` 后 `migrate resolve --applied` 标记。**以后改 schema 必须同时写
+  migration.sql**（本机没开 DB 也要手写）。
+- Git Bash 的 MSYS 会改写 ssh **参数**里的 URL → 脚本与含 URL 的文本一律走 stdin heredoc。
+- 控制台「内存优化/宝塔/Docker 一键安装」扩展一律不装，环境全命令行自建。

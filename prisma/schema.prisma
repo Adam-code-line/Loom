@@ -105,10 +105,12 @@ model Account {
 }
 
 /// 魔法链接等一次性验证凭据的存放处（better-auth Verification 表）。
+/// `value` 不能加 @unique：better-auth 存的是载荷 JSON（{"type":"magic-link","email":...}），
+/// 同一邮箱重复请求登录 value 相同，唯一约束会让第二次请求直接 500（P2002）。
 model Verification {
   id         String   @id
   identifier String
-  value      String   @unique
+  value      String
   expiresAt  DateTime
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt

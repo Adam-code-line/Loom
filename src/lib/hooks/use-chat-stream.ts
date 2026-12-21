@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { nid } from "@/lib/utils";
 import { createDeltaBuffer, type DeltaBuffer } from "@/lib/chat/delta-buffer";
 import type { MessageImage } from "@/lib/extensions/types";
+import {
+  DEFAULT_DOC_ONLY_PROMPT,
+  normalizeDocRefs,
+  type ChatDocRef,
+} from "@/lib/chat/doc-refs";
 import type { ChatMessage, ChatStreamStatus, ChatUsage } from "@/lib/chat/types";
 import { taskRefFromStatus } from "@/lib/chat/agent-task";
 
@@ -138,18 +143,21 @@ export function useChatStream(options: {
   }, []);
 
   const sendMessage = useCallback(
-    async (text: string, images?: MessageImage[]) => {
+    async (text: string, images?: MessageImage[], docRefs?: ChatDocRef[]) => {
       const trimmed = text.trim();
       const attached = images && images.length > 0 ? images : undefined;
-      // 纯图片消息（无文字）是合法的：画板「发给 AI」的默认文案在草稿里，
-      // 但用户可能删光文字只发图。
-      if ((!trimmed && !attached) || isStreaming) return;
+      const refs = normalizeDocRefs(docRefs);
+      const hasRefs = refs.length > 0;
+      // 纯图片 / 纯文档引用消息（无文字）是合法的：画板「发给 AI」的默认文案在草稿里，
+      // 但用户可能删光文字只发图或只带文档。
+      if ((!trimmed && !attached && !hasRefs) || isStreaming) return;
 
       const userMsg: ChatMessage = {
         id: nid("msg"),
         role: "user",
-        content: trimmed,
+        content: trimmed || (hasRefs ? DEFAULT_DOC_ONLY_PROMPT : ""),
         images: attached,
+        docRefs: hasRefs ? refs : undefined,
         createdAt: Date.now(),
       };
       const assistantMsg: ChatMessage = {
@@ -194,7 +202,7 @@ export function useChatStream(options: {
         // 系统提示词允许按本轮输入现算（按需注入区块清单）。
         const systemPrompt =
           typeof options.systemPrompt === "function"
-            ? options.systemPrompt(trimmed)
+            ? options.systemPrompt(userMsg.content)
             : options.systemPrompt;
 
         const res = await fetch("/api/chat", {
@@ -221,6 +229,9 @@ export function useChatStream(options: {
                   role: m.role,
                   content: m.content,
                   ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
+                  ...(m.docRefs && m.docRefs.length > 0
+                    ? { docRefs: normalizeDocRefs(m.docRefs) }
+                    : {}),
                 })),
             ],
           }),

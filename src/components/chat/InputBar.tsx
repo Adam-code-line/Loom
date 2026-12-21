@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
+  BookOpen,
   ImageIcon,
   FileText,
   Plus,
+  Quote,
   Square,
   RotateCcw,
   X,
@@ -19,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WhiteboardOverlay } from "./WhiteboardOverlay";
+import { ChatDocPicker } from "./ChatDocPicker";
 import { ConversationToDocButton } from "./BlockActions";
 import { mascotSend } from "@/lib/mascot/store";
 import type { MessageImage } from "@/lib/extensions/types";
@@ -40,6 +43,12 @@ import {
   insertTextInto,
   subscribeInputInject,
 } from "@/lib/chat/input-inject";
+import {
+  DOC_REF_MODE_SHORT_LABELS,
+  MAX_DOC_REFS_PER_MESSAGE,
+  mergeDocRefs,
+  type ChatDocRef,
+} from "@/lib/chat/doc-refs";
 
 /**
  * 底部输入栏：**一体化 composer**（不再套浅灰横条）。
@@ -93,7 +102,7 @@ export function InputBar({
 }: {
   disabled?: boolean;
   isStreaming: boolean;
-  onSend: (text: string, images?: MessageImage[]) => void;
+  onSend: (text: string, images?: MessageImage[], docRefs?: ChatDocRef[]) => void;
   onStop: () => void;
   onReset: () => void;
   /** 块追问注入的草稿；nonce 变化即注入一次（同文案重复点击也能生效）。 */
@@ -106,9 +115,13 @@ export function InputBar({
   const [pendingImages, setPendingImages] = useState<MessageImage[]>([]);
   /** 待发送的文本文件：发送时把内容以围栏块附到消息末尾。 */
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+  /** 待发送的文档引用（整篇带入 / 引用检索）。 */
+  const [pendingDocRefs, setPendingDocRefs] = useState<ChatDocRef[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   /** 手动打开的画板浮层（画板方案 §4.5）。 */
   const [showWhiteboard, setShowWhiteboard] = useState(false);
+  /** 「+ → 引用文档」选择器。 */
+  const [showDocPicker, setShowDocPicker] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
   /** 「+」菜单的两个隐藏文件选择器：图片 / 文本文件。 */
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -159,18 +172,34 @@ export function InputBar({
     taRef.current?.focus();
   }, [draft]);
 
+  /** 把文档引用挂进待发送区：同 id 更新模式，最多 MAX_DOC_REFS_PER_MESSAGE 篇。 */
+  const addDocRefs = useCallback((incoming: ChatDocRef[]) => {
+    if (incoming.length === 0) return;
+    setPendingDocRefs((prev) => {
+      const { refs, overflow } = mergeDocRefs(prev, incoming);
+      if (overflow > 0) {
+        setNotice(`最多引用 ${MAX_DOC_REFS_PER_MESSAGE} 篇文档`);
+      }
+      return refs;
+    });
+    taRef.current?.focus();
+  }, []);
+
   // 文档侧栏等的「引用」注入（不在 ChatStream 子树的组件走事件总线，
-  // 见 input-inject.ts）：填进输入框等用户确认，不自动发送。
+  // 见 input-inject.ts）：文本填进输入框、文档引用挂到待发送区，不自动发送。
   useEffect(() => {
     const unsubscribe = subscribeInputInject((inject) => {
-      setText((prev) => {
-        const base = prev.trim();
-        return base ? `${base}\n\n${inject.text}` : inject.text;
-      });
+      if (inject.docRef) addDocRefs([inject.docRef]);
+      if (inject.text) {
+        setText((prev) => {
+          const base = prev.trim();
+          return base ? `${base}\n\n${inject.text}` : inject.text;
+        });
+      }
       taRef.current?.focus();
     });
     return unsubscribe;
-  }, []);
+  }, [addDocRefs]);
 
   /** 拖放：接收 text/plain（文档侧栏拖拽的块原文），插到光标处。 */
   const onDragOverText = useCallback(
@@ -284,7 +313,10 @@ export function InputBar({
   function submit() {
     const trimmed = text.trim();
     if (
-      (!trimmed && pendingImages.length === 0 && pendingFiles.length === 0) ||
+      (!trimmed &&
+        pendingImages.length === 0 &&
+        pendingFiles.length === 0 &&
+        pendingDocRefs.length === 0) ||
       isStreaming
     ) {
       return;
@@ -292,10 +324,12 @@ export function InputBar({
     onSend(
       appendFilesToMessage(trimmed, pendingFiles),
       pendingImages.length > 0 ? pendingImages : undefined,
+      pendingDocRefs.length > 0 ? pendingDocRefs : undefined,
     );
     setText("");
     setPendingImages([]);
     setPendingFiles([]);
+    setPendingDocRefs([]);
     setNotice(null);
   }
 
@@ -313,8 +347,45 @@ export function InputBar({
         >
           {/* 附件区：只留缩略图，贴在输入区左上角；不再有分隔线与"已附 N 张"文案。
               提示只在异常时出现（超限 / 文件过大），不占正常状态的视觉。 */}
-          {(pendingImages.length > 0 || pendingFiles.length > 0 || notice) && (
+          {(pendingDocRefs.length > 0 ||
+            pendingImages.length > 0 ||
+            pendingFiles.length > 0 ||
+            notice) && (
             <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+              {pendingDocRefs.map((docRef) => (
+                <div
+                  key={docRef.id}
+                  title={`${docRef.title || "未命名文档"} · ${DOC_REF_MODE_SHORT_LABELS[docRef.mode]}`}
+                  className="flex h-11 max-w-[220px] shrink-0 items-center gap-2 rounded-xl border border-foreground/10 bg-muted/60 pl-2 pr-1 shadow-panel"
+                >
+                  {docRef.mode === "full" ? (
+                    <BookOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  ) : (
+                    <Quote className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs text-foreground">
+                      {docRef.title || "未命名文档"}
+                    </p>
+                    <p className="text-2xs text-muted-foreground">
+                      {DOC_REF_MODE_SHORT_LABELS[docRef.mode]}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    title="移除引用的文档"
+                    aria-label={`移除引用文档 ${docRef.title || "未命名文档"}`}
+                    onClick={() =>
+                      setPendingDocRefs((prev) =>
+                        prev.filter((item) => item.id !== docRef.id),
+                      )
+                    }
+                    className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-foreground/[0.06] hover:text-foreground"
+                  >
+                    <X className="size-2.5" />
+                  </button>
+                </div>
+              ))}
               {pendingImages.map((img, i) => (
                 <div key={`${i}:${img.dataUrl.slice(-16)}`} className="relative size-11 shrink-0">
                   <div className="size-full overflow-hidden rounded-xl border border-foreground/10 bg-muted shadow-panel">
@@ -404,7 +475,12 @@ export function InputBar({
                   <Plus className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="top" className="w-48">
+              <DropdownMenuContent align="start" side="top" className="w-52">
+                <DropdownMenuItem onSelect={() => setShowDocPicker(true)}>
+                  <BookOpen className="size-3.5" />
+                  <span className="flex-1">引用文档</span>
+                  <span className="text-2xs text-muted-foreground">整篇 / 检索</span>
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => imageInputRef.current?.click()}>
                   <ImageIcon className="size-3.5" />
                   <span className="flex-1">上传图片</span>
@@ -463,7 +539,8 @@ export function InputBar({
                   disabled={
                     (!text.trim() &&
                       pendingImages.length === 0 &&
-                      pendingFiles.length === 0) ||
+                      pendingFiles.length === 0 &&
+                      pendingDocRefs.length === 0) ||
                     disabled
                   }
                   title="发送"
@@ -502,6 +579,14 @@ export function InputBar({
           />
         </div>
       </div>
+
+      {showDocPicker && (
+        <ChatDocPicker
+          open={showDocPicker}
+          onOpenChange={setShowDocPicker}
+          onPick={(docRef) => addDocRefs([docRef])}
+        />
+      )}
 
       {/* 浮层用 portal 挂到 body：祖先一旦带 transform/filter/backdrop-filter，
           fixed 会被困在那一小条里；挂 body 还能避开被 overflow 裁切。 */}

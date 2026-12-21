@@ -32,6 +32,8 @@ import {
 } from "@/lib/chat/image-context";
 import { decideContextIntent } from "@/lib/chat/context-intent";
 import { buildContextPack } from "@/lib/chat/context-pack";
+import { loadDocRefContext } from "@/lib/chat/doc-ref-context";
+import { normalizeDocRefs, type ChatDocRef } from "@/lib/chat/doc-refs";
 import {
   isGatewayRejection,
   isToolsRejected,
@@ -80,6 +82,19 @@ const MAX_MESSAGES = 40;
 const MAX_MESSAGE_CHARS = 32_000;
 const MAX_TOKENS = 8192;
 const CHAT_LIMIT_PER_MIN = 20;
+
+type ChatRequestMessage = ChatMessage & { docRefs?: ChatDocRef[] };
+
+/** 把一节上下文追加进首条 system 消息；没有 system 就在最前面补一条。 */
+function appendSystemSection(messages: ChatMessage[], section: string): ChatMessage[] {
+  const systemIndex = messages.findIndex((m) => m.role === "system");
+  if (systemIndex >= 0) {
+    return messages.map((m, i) =>
+      i === systemIndex ? { ...m, content: `${m.content}\n\n${section}` } : m,
+    );
+  }
+  return [{ role: "system", content: section }, ...messages];
+}
 
 export const POST = route(async function (req: NextRequest): Promise<Response> {
   // 登录闸门：chat 是唯一花钱的入口，匿名请求在这就停了。
@@ -249,69 +264,124 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
           // 这次请求，存储层（Message.attachments）仍是完整图片。
           const supportsVision =
             models.find((m) => m.id === params.model)?.supportsVision === true;
-          let messages: ChatMessage[] = applyImageContext([...params.messages!], {
+          const requestMessages = params.messages as ChatRequestMessage[];
+          // docRefs 是服务端注入用的附加信息，不随协议消息透传给上游 Provider。
+          const protocolMessages: ChatMessage[] = requestMessages.map(
+            ({ docRefs: _docRefs, ...message }) => message,
+          );
+          let messages: ChatMessage[] = applyImageContext(protocolMessages, {
             supportsVision,
           });
+
+          // 文档引用注入（docs/05-对话与Agent/对话右栏上下文面板方案.md）：
+          // 用户本轮显式引用的文档优先于 L1 自动检索——注入成功后不再自动检索，
+          // 避免无关文档挤占上下文；引用检索模式下由模型自行调用 read_doc。
+          const lastUserRequest = [...requestMessages]
+            .reverse()
+            .find((m) => m.role === "user");
+          const lastUserDocRefs = normalizeDocRefs(lastUserRequest?.docRefs);
+          let docFallbackText: string | null = null;
+          let hasDocRefContext = false;
+          if (lastUserDocRefs.length > 0) {
+            try {
+              const injection = await loadDocRefContext(
+                lastUserDocRefs,
+                user.id,
+                supportsTools,
+              );
+              if (injection?.text) {
+                messages = appendSystemSection(messages, injection.text);
+                docFallbackText = injection.fallbackText;
+                hasDocRefContext = true;
+                logEvent("chat.doc_refs", {
+                  outcome: "injected",
+                  requested: injection.requested,
+                  docs: injection.docIds.length,
+                  docIds: injection.docIds.join(","),
+                  full: injection.injectedFull,
+                  reference: injection.injectedReference,
+                  skipped: injection.skipped,
+                  chars: injection.text.length,
+                  supportsTools,
+                });
+              } else {
+                logEvent("chat.doc_refs", {
+                  outcome: "skipped",
+                  reason: injection ? "no_visible_docs" : "empty_refs",
+                  requested: lastUserDocRefs.length,
+                  skipped: injection?.skipped ?? lastUserDocRefs.length,
+                });
+              }
+            } catch (e) {
+              logEvent(
+                "chat.doc_refs",
+                { outcome: "error", reason: (e as Error).message.slice(0, 160) },
+                "warn",
+              );
+            }
+          }
 
           // P2 上下文注入（docs/03-文档系统与协作/上下文系统设计.md §5.1）：
           // 取末轮用户输入 → L1 意图判定 → 混合检索 → 组包 → 追加进首条 system 消息。
           // 三道闸门都在 buildContextPack / decideContextIntent 内；注入失败绝不打断
           // 对话（上下文是锦上添花，不是回答的前提），失败打 error 事件留痕。
-          try {
-            const lastUser = [...params.messages!]
-              .reverse()
-              .find((m) => m.role === "user" && m.content.trim());
-            const decision = decideContextIntent(lastUser?.content ?? "");
-            if (decision.search) {
-              // 状态帧①：检索开始。检索要等 embedding + 两次 SQL（1~3s），
-              // 先告诉前端"在查文档"，别让用户对着"正在思考"干等。
-              write({ status: { stage: "context_search" } });
-              const pack = await buildContextPack(lastUser!.content, user.id);
-              // 状态帧②：检索完成。docs=0 表示没查到相关文档（L0 闸门拦下），
-              // 前端可以提示"凭已有知识回答"；docs>0 表示已注入，等首 delta
-              // 时该状态被清掉、气泡开始正常渲染正文。
-              write({
-                status: { stage: "context_found", docs: pack.docIds.length },
-              });
-              if (pack.text) {
-                // system prompt 是客户端组装的（块清单按本轮输入裁剪），服务端只做
-                // "追加一节"：设计稿写的"放在块清单之前"落不了地，改成一节带清晰
-                // 标题的追加文本——模型对位置不敏感，对标题敏感。不进客户端缓存
-                // 结构（§八-6），不改 CACHE_BUSTER。
-                const systemIndex = messages.findIndex((m) => m.role === "system");
-                if (systemIndex >= 0) {
-                  const packText = pack.text;
-                  messages = messages.map((m, i) =>
-                    i === systemIndex ? { ...m, content: `${m.content}\n\n${packText}` } : m,
-                  );
+          if (hasDocRefContext) {
+            logEvent("context.inject", {
+              outcome: "skipped",
+              gate: "doc-refs",
+              intent: "explicit_doc_refs",
+            });
+          } else {
+            try {
+              const lastUser = [...protocolMessages]
+                .reverse()
+                .find((m) => m.role === "user" && m.content.trim());
+              const decision = decideContextIntent(lastUser?.content ?? "");
+              if (decision.search) {
+                // 状态帧①：检索开始。检索要等 embedding + 两次 SQL（1~3s），
+                // 先告诉前端"在查文档"，别让用户对着"正在思考"干等。
+                write({ status: { stage: "context_search" } });
+                const pack = await buildContextPack(lastUser!.content, user.id);
+                // 状态帧②：检索完成。docs=0 表示没查到相关文档（L0 闸门拦下），
+                // 前端可以提示"凭已有知识回答"；docs>0 表示已注入，等首 delta
+                // 时该状态被清掉、气泡开始正常渲染正文。
+                write({
+                  status: { stage: "context_found", docs: pack.docIds.length },
+                });
+                if (pack.text) {
+                  // system prompt 是客户端组装的（块清单按本轮输入裁剪），服务端只做
+                  // "追加一节"：设计稿写的"放在块清单之前"落不了地，改成一节带清晰
+                  // 标题的追加文本——模型对位置不敏感，对标题敏感。不进客户端缓存
+                  // 结构（§八-6），不改 CACHE_BUSTER。
+                  messages = appendSystemSection(messages, pack.text);
                 }
+                logEvent("context.inject", {
+                  outcome: pack.text ? "injected" : "skipped",
+                  gate: pack.text ? "l0-passed" : "l0-empty",
+                  intent: decision.reason,
+                  docs: pack.docIds.length,
+                  docIds: pack.docIds.join(","),
+                  chars: pack.chars,
+                  droppedChunks: pack.droppedChunks,
+                  droppedDocs: pack.droppedDocs,
+                });
+              } else {
+                logEvent("context.inject", {
+                  outcome: "skipped",
+                  gate: "l1-blocked",
+                  intent: decision.reason,
+                });
               }
-              logEvent("context.inject", {
-                outcome: pack.text ? "injected" : "skipped",
-                gate: pack.text ? "l0-passed" : "l0-empty",
-                intent: decision.reason,
-                docs: pack.docIds.length,
-                docIds: pack.docIds.join(","),
-                chars: pack.chars,
-                droppedChunks: pack.droppedChunks,
-                droppedDocs: pack.droppedDocs,
-              });
-            } else {
-              logEvent("context.inject", {
-                outcome: "skipped",
-                gate: "l1-blocked",
-                intent: decision.reason,
-              });
+            } catch (e) {
+              // 检索挂了也要把状态帧收尾：否则前端会一直停在"正在检索"，
+              // 而真实原因只是注入失败、回答本身照常进行。
+              write({ status: { stage: "context_found", docs: 0 } });
+              logEvent(
+                "context.inject",
+                { outcome: "error", reason: (e as Error).message.slice(0, 160) },
+                "warn",
+              );
             }
-          } catch (e) {
-            // 检索挂了也要把状态帧收尾：否则前端会一直停在"正在检索"，
-            // 而真实原因只是注入失败、回答本身照常进行。
-            write({ status: { stage: "context_found", docs: 0 } });
-            logEvent(
-              "context.inject",
-              { outcome: "error", reason: (e as Error).message.slice(0, 160) },
-              "warn",
-            );
           }
 
           try {
@@ -349,9 +419,19 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                   remembered: rejection, // 记下了 → 之后的请求不会再白撞一次
                   tools: 0,
                 });
+                const retryMessages = docFallbackText
+                  ? appendSystemSection(msgs, docFallbackText)
+                  : msgs;
+                if (docFallbackText) {
+                  logEvent("chat.doc_refs", {
+                    outcome: "fallback_full",
+                    reason: "gateway_rejected_tools",
+                    chars: docFallbackText.length,
+                  });
+                }
                 return await provider.streamChat({
                   model: params.model!,
-                  messages: msgs,
+                  messages: retryMessages,
                   temperature: params.temperature,
                   maxTokens,
                   signal: req.signal,

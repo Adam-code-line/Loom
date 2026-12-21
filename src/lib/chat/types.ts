@@ -6,8 +6,9 @@
  * 仅 role + content。两者在 /api/chat 边界处互转。
  */
 import type { MessageImage } from "@/lib/extensions/types";
+import type { ChatDocRef, ChatDocRefMode } from "./doc-refs";
 
-export type { MessageImage };
+export type { MessageImage, ChatDocRef, ChatDocRefMode };
 
 export type ChatRole = "user" | "assistant";
 
@@ -73,6 +74,8 @@ export interface ChatMessage {
   createdAt: number;
   /** 随消息附带的图片（画板「发给 AI」/ 输入栏贴图）。 */
   images?: MessageImage[];
+  /** 随消息引用的知识库文档（整篇带入 / 引用检索）；刷新后由 Message.meta 恢复。 */
+  docRefs?: ChatDocRef[];
   /** 仅 assistant 消息在使用流式收尾帧时填充。 */
   usage?: ChatUsage;
   /** 流式收尾标记；用于 UI 区分"还在打字"和"已完成"。 */

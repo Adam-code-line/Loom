@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   Copy,
   ExternalLink,
@@ -28,7 +29,8 @@ import {
 import { scanBlockSpans } from "@/lib/chat/blocks-parser";
 import { Markdown } from "@/lib/chat/markdown";
 import { buildDocCiteDraft } from "@/lib/chat/doc-cite";
-import { emitInputInject } from "@/lib/chat/input-inject";
+import type { ChatDocRefMode } from "@/lib/chat/doc-refs";
+import { emitDocRefAttach, emitInputInject } from "@/lib/chat/input-inject";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import type { DocSummary } from "@/lib/documents/types";
 import { ChatContextPanel } from "./ChatContextPanel";
@@ -124,6 +126,14 @@ export function DocSidebarContent({
   const cite = useCallback((title: string, blockText?: string) => {
     emitInputInject(buildDocCiteDraft(title, blockText));
   }, []);
+
+  /** 把整份文档挂到输入栏待发送区（整篇带入 / 引用检索），不自动发送。 */
+  const attachDoc = useCallback(
+    (id: string, title: string, mode: ChatDocRefMode) => {
+      emitDocRefAttach({ id, title, mode });
+    },
+    [],
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -241,6 +251,9 @@ export function DocSidebarContent({
           copiedKey={copiedKey}
           onCopy={copyText}
           onCite={cite}
+          onAttachDoc={(mode) => {
+            if (doc) attachDoc(doc.id, doc.title, mode);
+          }}
           onBack={() => setSelectedId(null)}
         />
       ) : (
@@ -251,7 +264,7 @@ export function DocSidebarContent({
           keyword={keyword}
           copiedKey={copiedKey}
           onCopy={copyText}
-          onCite={cite}
+          onAttachDoc={(item, mode) => attachDoc(item.id, item.title, mode)}
           onOpen={setSelectedId}
         />
       )}
@@ -268,7 +281,7 @@ function DocList({
   keyword,
   copiedKey,
   onCopy,
-  onCite,
+  onAttachDoc,
   onOpen,
 }: {
   docs: DocSummary[];
@@ -277,7 +290,7 @@ function DocList({
   keyword: string;
   copiedKey: string | null;
   onCopy: (key: string, text: string) => Promise<void>;
-  onCite: (title: string) => void;
+  onAttachDoc: (item: DocSummary, mode: ChatDocRefMode) => void;
   onOpen: (id: string) => void;
 }) {
   return (
@@ -326,7 +339,7 @@ function DocList({
             key={item.id}
             item={item}
             copied={copiedKey === `row:${item.id}`}
-            onCite={() => onCite(item.title)}
+            onAttachDoc={(mode) => onAttachDoc(item, mode)}
             onCopy={() => void onCopy(`row:${item.id}`, item.excerpt)}
             onOpen={() => onOpen(item.id)}
           />
@@ -345,13 +358,13 @@ function DocList({
 function DocRow({
   item,
   copied,
-  onCite,
+  onAttachDoc,
   onCopy,
   onOpen,
 }: {
   item: DocSummary;
   copied: boolean;
-  onCite: () => void;
+  onAttachDoc: (mode: ChatDocRefMode) => void;
   onCopy: () => void;
   onOpen: () => void;
 }) {
@@ -381,15 +394,24 @@ function DocRow({
         </span>
       </button>
 
-      {/* 悬停操作：引用整份（草稿进输入框）/ 复制摘要。 */}
+      {/* 悬停操作：整篇带入 / 引用检索 / 复制摘要。 */}
       <span className="absolute right-1.5 top-1.5 flex items-center gap-0.5 rounded-md border border-foreground/[0.08] bg-card p-0.5 opacity-0 shadow-panel transition-opacity group-hover/item:opacity-100 focus-within:opacity-100">
         <button
           type="button"
-          onClick={onCite}
-          title="引用这份文档提问（填进输入框）"
+          onClick={() => onAttachDoc("full")}
+          title="整篇带入上下文（全文随下一条消息发送）"
           className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
         >
-          <span className="sr-only">引用这份文档提问</span>
+          <span className="sr-only">整篇带入上下文</span>
+          <BookOpen className="size-3" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onAttachDoc("reference")}
+          title="引用给 AI 检索（只给文档信息，由 AI 决定是否读取全文）"
+          className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+        >
+          <span className="sr-only">引用给 AI 检索</span>
           <Quote className="size-3" />
         </button>
         <button
@@ -421,6 +443,7 @@ function DocPreview({
   copiedKey,
   onCopy,
   onCite,
+  onAttachDoc,
   onBack,
 }: {
   doc: {
@@ -435,6 +458,7 @@ function DocPreview({
   copiedKey: string | null;
   onCopy: (key: string, text: string) => Promise<void>;
   onCite: (title: string, blockText?: string) => void;
+  onAttachDoc: (mode: ChatDocRefMode) => void;
   onBack: () => void;
 }) {
   if (loading || (!doc && !error)) {
@@ -489,14 +513,24 @@ function DocPreview({
             <ExternalLink className="size-3.5" />
           </Link>
         </div>
-        <div className="mt-1.5 flex items-center gap-1.5 px-1">
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 px-1">
           <button
             type="button"
-            onClick={() => onCite(doc.title)}
+            onClick={() => onAttachDoc("full")}
+            title="整篇带入上下文（全文随下一条消息发送）"
+            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-2xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+          >
+            <BookOpen className="size-3" />
+            整篇带入
+          </button>
+          <button
+            type="button"
+            onClick={() => onAttachDoc("reference")}
+            title="引用给 AI 检索（只给文档信息，由 AI 决定是否读取全文）"
             className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-2xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
           >
             <Quote className="size-3" />
-            引用提问
+            引用检索
           </button>
           <button
             type="button"

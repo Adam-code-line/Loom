@@ -12,9 +12,13 @@
  * - nonce 递增：同一段草稿连点两次也要各注入一次。
  */
 
+import type { ChatDocRef } from "./doc-refs";
+
 export interface InputInject {
-  /** 要注入的草稿文本（注入端决定追加还是覆盖语义）。 */
+  /** 要注入的草稿文本（注入端决定追加还是覆盖语义）；只挂文档时为空串。 */
   text: string;
+  /** 要追加到待发送区的文档引用（整篇带入 / 引用检索）。 */
+  docRef?: ChatDocRef;
   /** 单调递增：区分两次内容相同的注入。 */
   nonce: number;
 }
@@ -29,6 +33,13 @@ let nonce = 0;
 export function emitInputInject(text: string): void {
   nonce += 1;
   const inject: InputInject = { text, nonce };
+  for (const listener of listeners) listener(inject);
+}
+
+/** 从右栏 / 选择器挂一篇文档到待发送区（不自动发送，等用户补问题或直接发）。 */
+export function emitDocRefAttach(docRef: ChatDocRef): void {
+  nonce += 1;
+  const inject: InputInject = { text: "", docRef, nonce };
   for (const listener of listeners) listener(inject);
 }
 

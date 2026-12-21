@@ -3,7 +3,15 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, FileText, Inbox, Link2, Loader2 } from "lucide-react";
+import {
+  BookOpen,
+  ExternalLink,
+  FileText,
+  Inbox,
+  Link2,
+  Loader2,
+  Quote,
+} from "lucide-react";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { taskStatusDotClass } from "@/components/tasks/task-status-visual";
@@ -11,6 +19,7 @@ import { describeTaskResult, taskHasNoOutput } from "@/lib/agent/results";
 import { isInFlightTaskStatus, taskStatusMeta } from "@/lib/agent/task-status";
 import type { TaskKind } from "@/lib/agent/types";
 import { formatFileSize } from "@/lib/chat/file-attachments";
+import { DOC_REF_MODE_SHORT_LABELS } from "@/lib/chat/doc-refs";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import { formatRelativeTime } from "@/lib/format";
 import {
@@ -38,6 +47,7 @@ const TASK_POLL_MS = 5_000;
 type ImageSource = Extract<ConversationSource, { kind: "image" }>;
 type LinkSource = Extract<ConversationSource, { kind: "link" }>;
 type FileSource = Extract<ConversationSource, { kind: "file" }>;
+type DocSource = Extract<ConversationSource, { kind: "doc" }>;
 
 export function ChatContextPanel({
   conversationId,
@@ -80,7 +90,8 @@ export function ChatContextPanel({
   const images = sources.filter((item): item is ImageSource => item.kind === "image");
   const links = sources.filter((item): item is LinkSource => item.kind === "link");
   const files = sources.filter((item): item is FileSource => item.kind === "file");
-  const sourceCount = images.length + links.length + files.length;
+  const docs = sources.filter((item): item is DocSource => item.kind === "doc");
+  const sourceCount = images.length + links.length + files.length + docs.length;
 
   const activeTasks = board?.active ?? [];
   const actionTasks = activeTasks.filter((task) => {
@@ -259,10 +270,45 @@ export function ChatContextPanel({
 
           {sourceCount === 0 ? (
             <p className="px-1.5 py-2 text-2xs text-muted-foreground">
-              本对话还没有来源。上传图片、添加文件或输入链接后会出现在这里。
+              本对话还没有来源。引用文档、上传图片、添加文件或输入链接后会出现在这里。
             </p>
           ) : (
             <div className="mt-1.5 space-y-3">
+              {docs.length > 0 ? (
+                <div>
+                  <p className="px-1.5 text-2xs text-muted-foreground/70">
+                    文档 · {docs.length}
+                  </p>
+                  <ul className="mt-0.5 space-y-0.5">
+                    {docs.map((doc) => (
+                      <li key={doc.id}>
+                        <Link
+                          href={`/docs/${doc.docId}`}
+                          title={`${doc.title || "未命名文档"} · ${DOC_REF_MODE_SHORT_LABELS[doc.mode]}`}
+                          className="group flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs transition-colors hover:bg-foreground/[0.04]"
+                        >
+                          {doc.mode === "full" ? (
+                            <BookOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                          ) : (
+                            <Quote className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                          )}
+                          <span className="min-w-0 flex-1 truncate text-foreground">
+                            {doc.title || "未命名文档"}
+                          </span>
+                          <span className="shrink-0 rounded-full bg-foreground/[0.05] px-1.5 py-0.5 text-3xs text-muted-foreground">
+                            {DOC_REF_MODE_SHORT_LABELS[doc.mode]}
+                          </span>
+                          <ExternalLink
+                            className="size-3 shrink-0 text-muted-foreground opacity-0 transition group-hover:opacity-100"
+                            aria-hidden
+                          />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
               {images.length > 0 ? (
                 <div>
                   <p className="px-1.5 text-2xs text-muted-foreground/70">

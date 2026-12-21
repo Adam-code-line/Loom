@@ -1,4 +1,5 @@
 import { splitAttachedFiles } from "./file-attachments";
+import { normalizeDocRefs, type ChatDocRefMode } from "./doc-refs";
 import type { ChatMessage } from "./types";
 
 /**
@@ -31,6 +32,15 @@ export type ConversationSource =
       messageId: string;
       url: string;
       host: string;
+      createdAt: number;
+    }
+  | {
+      kind: "doc";
+      id: string;
+      messageId: string;
+      docId: string;
+      title: string;
+      mode: ChatDocRefMode;
       createdAt: number;
     };
 
@@ -81,13 +91,31 @@ function utf8ByteLength(text: string): number {
 
 /** 输入消息数组（任意顺序）→ 按出现顺序去重的来源列表。 */
 export function extractConversationSources(
-  messages: readonly Pick<ChatMessage, "id" | "role" | "content" | "images" | "createdAt">[],
+  messages: readonly Pick<
+    ChatMessage,
+    "id" | "role" | "content" | "images" | "docRefs" | "createdAt"
+  >[],
 ): ConversationSource[] {
   const out: ConversationSource[] = [];
   const seenLinks = new Set<string>();
+  const seenDocs = new Set<string>();
 
   for (const message of messages) {
     if (message.role !== "user") continue;
+
+    for (const ref of normalizeDocRefs(message.docRefs)) {
+      if (seenDocs.has(ref.id)) continue;
+      seenDocs.add(ref.id);
+      out.push({
+        kind: "doc",
+        id: `doc:${ref.id}`,
+        messageId: message.id,
+        docId: ref.id,
+        title: ref.title,
+        mode: ref.mode,
+        createdAt: message.createdAt,
+      });
+    }
 
     (message.images ?? []).forEach((image, index) => {
       out.push({

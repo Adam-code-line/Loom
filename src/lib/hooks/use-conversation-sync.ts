@@ -96,7 +96,11 @@ export function useConversationSync(options: {
       const imageTail = (m.images ?? []).map((img) => img.dataUrl.slice(-64)).join("");
       // 任务卡是附加状态：只派发、没有正文变化时也要触发保存（B2）。
       const taskTail = m.task ? `task:${m.task.id}:${m.task.kind}` : "";
-      return `${m.id}:${m.content.length}:${hashText(m.content)}:${m.images?.length ?? 0}:${hashText(imageTail)}:${taskTail}`;
+      // 文档引用同理：只切换整篇/引用模式也要落库。
+      const docRefTail = (m.docRefs ?? [])
+        .map((ref) => `${ref.id}:${ref.mode}`)
+        .join(",");
+      return `${m.id}:${m.content.length}:${hashText(m.content)}:${m.images?.length ?? 0}:${hashText(imageTail)}:${taskTail}:doc:${docRefTail}`;
     })
     .join("|");
   /** 最新签名的 ref：保存完成后要拿它比对"期间内容是否又变了"，闭包里的已过期。 */

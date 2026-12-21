@@ -1,8 +1,10 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { MessageSquareText, Pencil, X } from "lucide-react";
+import Link from "next/link";
+import { BookOpen, MessageSquareText, Pencil, Quote, X } from "lucide-react";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
+import { DOC_REF_MODE_LABELS } from "@/lib/chat/doc-refs";
 import { editableProps } from "@/lib/chat/block-patch";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
 import { useMascotStore } from "@/lib/mascot/store";
@@ -55,12 +57,36 @@ export const MessageBubble = memo(function MessageBubble({
 }) {
   if (message.role === "user") {
     const images = message.images ?? [];
+    const docRefs = message.docRefs ?? [];
     return (
       // group/msg：复制钮悬浮气泡区域才浮现（含气泡与复制钮本体）。
       // 去掉头像后，气泡右缘贴齐内容列右缘，与 AI 气泡左缘对称。
       <div className="group/msg flex justify-end" data-chat-turn={message.id}>
         <div className="relative max-w-[85%]">
           <div className="max-w-full rounded-2xl rounded-br-md border border-foreground/[0.06] bg-secondary px-4 py-2.5 text-sm leading-relaxed text-foreground shadow-panel">
+            {/* 随消息引用的文档：可点击跳到对应文档页；刷新后由 Message.meta 恢复。 */}
+            {docRefs.length > 0 && (
+              <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
+                {docRefs.map((ref) => (
+                  <Link
+                    key={ref.id}
+                    href={`/docs/${ref.id}`}
+                    title={`${ref.title || "未命名文档"} · ${DOC_REF_MODE_LABELS[ref.mode]} · 打开文档`}
+                    className="inline-flex max-w-[240px] items-center gap-1 rounded-lg border border-foreground/10 bg-card/70 px-2 py-1 text-2xs text-foreground transition hover:border-primary/40"
+                  >
+                    {ref.mode === "full" ? (
+                      <BookOpen className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                    ) : (
+                      <Quote className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                    )}
+                    <span className="min-w-0 truncate">{ref.title || "未命名文档"}</span>
+                    <span className="shrink-0 text-3xs text-muted-foreground">
+                      {DOC_REF_MODE_LABELS[ref.mode]}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
             {/* 随消息附带的图片（画板「发给 AI」/ 贴图）：缩略网格在文字上方，
                 点击放大到原图（浏览器默认行为即可，P0 不做灯箱）。 */}
             {images.length > 0 && (

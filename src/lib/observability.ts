@@ -47,6 +47,11 @@ export type LoomEvent =
   | "chat.retrieval"
   /** describe_component：查了哪些 kind、哪些没注册。 */
   | "component.describe"
+  /**
+   * 对话显式引用文档（对话右栏上下文面板方案）：injected / skipped / error / fallback_full。
+   * 只记数量、模式统计与 docId，不记文档正文（可观测性规矩）。
+   */
+  | "chat.doc_refs"
   /** emit_component：成功产出 / props 校验失败 / blockKind 未注册。 */
   | "component.emit"
   /** 围栏解析失败 → 退化成源码文本（静默降级的计数点）。 */

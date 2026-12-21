@@ -10,6 +10,7 @@
  */
 import { check } from "./_harness";
 import {
+  emitDocRefAttach,
   emitInputInject,
   insertTextInto,
   subscribeInputInject,
@@ -45,6 +46,28 @@ import { buildDocCiteDraft } from "@/lib/chat/doc-cite";
   unsubscribe();
   emitInputInject("退订后");
   check("注入总线：退订后不再收到事件", received.length === 0);
+}
+
+{
+  const received: Array<{ text: string; docRef?: { id: string; title: string; mode: string }; nonce: number }> = [];
+  const unsubscribe = subscribeInputInject((inject) => received.push(inject));
+  emitDocRefAttach({ id: "d1", title: "部署手册", mode: "full" });
+  emitDocRefAttach({ id: "d2", title: "架构说明", mode: "reference" });
+  unsubscribe();
+  check(
+    "注入总线：文档引用事件带 docRef 且文本为空",
+    received.length === 2 &&
+      received[0].text === "" &&
+      received[0].docRef?.id === "d1" &&
+      received[0].docRef.mode === "full" &&
+      received[1].docRef?.mode === "reference",
+    JSON.stringify(received),
+  );
+  check(
+    "注入总线：文档引用事件同样递增 nonce",
+    received[1].nonce > received[0].nonce,
+    `${received[0].nonce} → ${received[1].nonce}`,
+  );
 }
 
 /* ---------- insertTextInto ---------- */

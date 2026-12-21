@@ -1,4 +1,5 @@
 import { parseBlocks } from "@/lib/chat/blocks-parser";
+import { normalizeDocRefs } from "@/lib/chat/doc-refs";
 import type { ChatMessage } from "@/lib/chat/types";
 import type { Doc, DocSemantics, DocSummary } from "@/lib/documents/types";
 import { markdownToPlainText } from "@/lib/format";
@@ -25,7 +26,7 @@ export interface MessageRow {
   content: string;
   /** 图片附件：JSON 字符串数组 [{ mimeType, dataUrl }]，无图时为 null。 */
   attachments: string | null;
-  /** 附加状态（B2）：{ task?: ChatTaskRef }，旧行为 null。 */
+  /** 附加状态：{ task?: ChatTaskRef; docRefs?: ChatDocRef[] }，旧行为 null。 */
   meta?: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
@@ -74,13 +75,32 @@ export function parseTaskMeta(raw: string | null | undefined): ChatMessage["task
   }
 }
 
+/** 解析 meta 列里的文档引用；损坏 / 旧数据退化为 undefined，不抛错。 */
+export function parseDocRefsMeta(
+  raw: string | null | undefined,
+): ChatMessage["docRefs"] {
+  if (!raw) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const docRefs = normalizeDocRefs(
+      (parsed as Record<string, unknown>).docRefs,
+    );
+    return docRefs.length > 0 ? docRefs : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function toChatMessage(row: MessageRow): ChatMessage {
   const hasUsage = row.inputTokens !== null || row.outputTokens !== null;
+  const docRefs = parseDocRefsMeta(row.meta ?? null);
   return {
     id: row.id,
     role: row.role === "assistant" ? "assistant" : "user",
     content: row.content,
     images: parseAttachments(row.attachments ?? null),
+    docRefs,
     createdAt: row.createdAt.getTime(),
     usage: hasUsage
       ? { inputTokens: row.inputTokens ?? 0, outputTokens: row.outputTokens ?? 0 }
@@ -92,6 +112,10 @@ export function toChatMessage(row: MessageRow): ChatMessage {
 }
 
 export function messageWriteData(conversationId: string, message: ChatMessage) {
+  const meta: Record<string, unknown> = {};
+  if (message.task) meta.task = message.task;
+  const docRefs = normalizeDocRefs(message.docRefs);
+  if (docRefs.length > 0) meta.docRefs = docRefs;
   return {
     id: message.id,
     conversationId,
@@ -101,8 +125,8 @@ export function messageWriteData(conversationId: string, message: ChatMessage) {
       message.images && message.images.length > 0
         ? JSON.stringify(message.images)
         : null,
-    // 任务卡是附加状态，与正文分开存：正文照旧是唯一事实来源。
-    meta: message.task ? JSON.stringify({ task: message.task }) : null,
+    // 任务卡 / 文档引用都是附加状态，与正文分开存：正文照旧是唯一事实来源。
+    meta: Object.keys(meta).length > 0 ? JSON.stringify(meta) : null,
     inputTokens: message.usage?.inputTokens ?? null,
     outputTokens: message.usage?.outputTokens ?? null,
     done: message.done ?? true,

@@ -1,6 +1,6 @@
 # 阿里云 ECS 部署与运维记录
 
-> 状态：**服务已上线**（`http://39.106.61.71` 冒烟 200），待浏览器登录/聊天人工验证与备份 cron。
+> 状态：**服务已上线，魔法链接经 QQ 邮箱 SMTP 发信已打通**（`POST /api/auth/magic-link` 200，2026-12-21 23:22），待浏览器人工登录/聊天验证与备份 cron。
 > 本页是部署状态的唯一快照——每完成一步更新 §3 清单；
 > 恢复任务时先读 §6「续作指南」。部署形态的取舍理由见
 > [`自托管与SaaS部署方案.md`](./自托管与SaaS部署方案.md)，安全底线见
@@ -39,7 +39,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 
 | 组件 | 位置 / 说明 |
 | --- | --- |
-| 代码 | `/opt/loom`，commit `99c1619`（2026-12-21 20:00 由 `4977eb3` 更新）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
+| 代码 | `/opt/loom`，commit `bd657cb`（2026-12-21 23:15 由 `3b9acc6` 更新）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5）。运行构建 `STAGE5` 对应 `3b9acc6`（含 SMTP 发信）；`bd657cb` 只改 Prisma schema + 迁移，服务器 `migrate deploy` + `prisma generate` 生效，**未重新构建** |
 | 数据库 | 仓库 `docker-compose.yml` + 服务器本地 `docker-compose.override.yml`（强随机密码、端口改绑 `127.0.0.1:5433`，override 用 `!override` 替换端口）；数据在 named volume `loom-pgdata` |
 | 环境变量 | `/opt/loom/.env`（chmod 600），清单见 §4 |
 | 进程常驻 | systemd `loom-web`（`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active（2026-12-21 18:58 起） |
@@ -49,7 +49,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 选 nginx 而非 Caddy 的原因：apt 源走阿里云内网镜像稳定；无域名阶段 Caddy 的自动证书优势用不上，
 域名就绪后 certbot（apt）同样自动续期。
 
-## 3. 状态清单（2026-12-21 20:00 更新）
+## 3. 状态清单（2026-12-21 23:23 更新）
 
 **已完成**
 
@@ -73,14 +73,19 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 - [x] 二次部署（2026-12-21 20:00，commit `99c1619`）：默认外观色板改**玄墨**
       （`DEFAULT_PALETTE_ID = graphite`，赭金退回恒等基表；匿名/无偏好 SSR+客户端均注入玄墨覆写）——
       受限构建 939s + 重启 + 冒烟 200，SSR 首页 `loom-appearance` 覆写 `--primary:220 35.2% 34.8%`
+- [x] QQ 邮箱 SMTP 发信上线（2026-12-21 23:22）：代码含 `src/lib/mail.ts`（`b3f2179`）随 `3b9acc6`
+      受限构建（`STAGE5`，1002s）生效；授权码从本机临时文件经 stdin 注入 `/opt/loom/.env`
+      （`SMTP_HOST` / `SMTP_USER` / `SMTP_PASS`，key 不回显，改前备份 `/root/loom.env.bak.*`），
+      **`MAGIC_LINK_LOG` 已删**；重启后日志 `[loom] extension registry loaded` 无 env 告警
+- [x] 修复 `Verification.value` 唯一索引导致同邮箱二次请求魔法链接 500（P2002）：schema 去 `@unique`
+      + 迁移 `20261221153000_verification_value_drop_unique`（`bd657cb`）→ 服务器 `prisma migrate deploy`
+      （25 个迁移 up to date）+ `prisma generate` + 清过期 Verification 行；重测 `POST /api/auth/magic-link`
+      → **200 `{"status":true}`**，新 Verification 行入库、日志无错（QQ SMTP 已受理发信）
 
 **待做（按序）**
 
-- [ ] QQ 邮箱 SMTP 接入（§4.2）：QQ 邮箱开 POP3/SMTP 拿授权码 → `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS`
-      写进 `/opt/loom/.env` → **删掉 `MAGIC_LINK_LOG`** → 含 `src/lib/mail.ts` 的代码走 bundle 上线
-      + 受限构建 + 重启 → 用任意邮箱实测收到魔法链接邮件
-- [ ] 浏览器人工验证：打开 `http://39.106.61.71` → 输邮箱 → 邮箱收魔法链接（过渡期也可继续捞日志，§4 / §5）
-      → 登录 → 聊天选「自定义 OpenAI-兼容」模型（qwen-flash / qwen-plus）发一条 → 存文档
+- [ ] 浏览器人工验证：打开 `http://39.106.61.71` → 输邮箱 → QQ 邮箱（含垃圾箱）收「登录 Loom」邮件
+      （5 分钟内有效）→ 点链接登录 → 聊天选「自定义 OpenAI-兼容」模型（qwen-flash / qwen-plus）发一条 → 存文档
 - [ ] 安全组遗留规则清完确认（3000/6379/8888/16500/39000-40000/3389/5000）
 - [ ] 数据库备份 cron（pg_dump）+ 恢复演练一次
 - [ ] CI 首次跑绿 + 分支保护：推送 GitHub 后确认 Actions 的 `CI / check` 通过，
@@ -107,8 +112,8 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 | `DATABASE_URL` | ✅ 已配 | `postgresql://postgres:<随机>@127.0.0.1:5433/loom?schema=public` |
 | `BETTER_AUTH_SECRET` | ✅ 已配 | 服务器生成一次，**永不更换**（换=全员掉线） |
 | `BETTER_AUTH_URL` | ✅ `http://39.106.61.71` | 域名上线后改 `https://域名`，否则登录被当跨站拦 |
-| `MAGIC_LINK_LOG` | ⚠️ `=1` 临时 | 魔法链接打日志；捞链接：`journalctl -u loom-web --no-pager \| grep 魔法链接 \| tail -5`。配好 SMTP 三件套并上线新代码后**删除** |
-| `SMTP_HOST` / `SMTP_USER` / `SMTP_PASS`（`SMTP_PORT` 可省=465） | ⏳ 待配（§4.2） | QQ 邮箱过渡通道（nodemailer）；三件套缺一不可，缺任一按未配置处理；`MAGIC_LINK_FROM` 可省（默认 `Loom <SMTP_USER>`） |
+| `MAGIC_LINK_LOG` | ❌ 已删（2026-12-21 23:00） | SMTP 配好后移除（期间捞链接：`journalctl -u loom-web --no-pager \| grep 魔法链接 \| tail -5`）；重启日志无 env 告警 |
+| `SMTP_HOST` / `SMTP_USER` / `SMTP_PASS`（`SMTP_PORT` 可省=465） | ✅ 已配（2026-12-21 23:00） | QQ 邮箱过渡通道（nodemailer）；`SMTP_HOST=smtp.qq.com`，`SMTP_PASS` 为授权码；`MAGIC_LINK_FROM` 未配（默认 `Loom <SMTP_USER>`，QQ 要求 From 地址 = 登录账号） |
 | `RESEND_API_KEY` / `MAGIC_LINK_FROM` | ❌ 未配 | 正式通道（域名 + Resend）；与 SMTP 同时配时 Resend 优先 |
 | `CUSTOM_OPENAI_*` | ✅ 已配 4 项 | `API_KEY` / `BASE_URL` / `MODELS=qwen-flash,qwen-plus` / `SUPPORTS_TOOLS=1`；接法见 §4.1，已执行完毕 |
 
@@ -149,6 +154,9 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 4. 打开 `http://39.106.61.71` 输任意邮箱 → 查收邮件（垃圾箱也看一眼）→ 点链接登录。
    发不出去先看 `journalctl -u loom-web -n 80 --no-pager`（SMTP 错误带返回码）。
 5. 删除本机临时文件。以后 Resend + 域名就绪，配上 `RESEND_API_KEY` 即自动接管（优先于 SMTP）。
+
+> 实施记录（2026-12-21 23:22）：步骤 1–4 已完成——授权码 stdin 注入、`MAGIC_LINK_LOG` 已删、
+> `loom-web` 重启后 `POST /api/auth/magic-link` 返回 200；待人工确认收信后删本机临时文件。
 
 ## 5. 日常运维
 
@@ -219,3 +227,9 @@ Linux 兼容性已在 ECS（Ubuntu / Node 22）实测：`verify` 全量 117 文�
 - QQ 邮箱 SMTP：`SMTP_PASS` 是授权码不是登录密码；From 地址必须与 `SMTP_USER` 一致；
   465 端口走 SSL（`secure: port === 465`），587 走 STARTTLS。
 - 控制台「内存优化/宝塔/Docker 一键安装」扩展一律不装，环境全命令行自建。
+- 魔法链接二次请求 500（`prisma:error ... Unique constraint failed on the fields: (value)`）：
+  项目 schema 曾把 `Verification.value` 设为 `@unique`，但 better-auth 的 value 存的是载荷 JSON
+  （`{"type":"magic-link","email":...}`），同邮箱重复请求 value 相同 → P2002。已去唯一 + 迁移
+  `20261221153000_verification_value_drop_unique`（`DROP INDEX "Verification_value_key"`）。
+  **只改 schema/迁移不碰运行代码时：bundle + `git reset --hard` + `prisma migrate deploy`
+  + `prisma generate` + 重启即可，不用等 14 分钟重建。**

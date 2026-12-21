@@ -80,6 +80,8 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       → 登录 → 聊天选「自定义 OpenAI-兼容」模型（qwen-flash / qwen-plus）发一条 → 存文档
 - [ ] 安全组遗留规则清完确认（3000/6379/8888/16500/39000-40000/3389/5000）
 - [ ] 数据库备份 cron（pg_dump）+ 恢复演练一次
+- [ ] CI 首次跑绿 + 分支保护：推送 GitHub 后确认 Actions 的 `CI / check` 通过，
+      再到仓库 Settings → Branches 给 `main` 勾 Require status checks = `check`
 
 **长期项（不阻塞当前部署）**
 
@@ -145,6 +147,18 @@ pnpm install && NODE_OPTIONS=--max-old-space-size=1536 taskset -c 0 pnpm build &
 # 数据库备份（cron 待配；先手动演练一次恢复）
 docker exec loom-db pg_dump -U postgres -Fc loom > /root/backups/loom-$(date +%F).dump
 ```
+
+### 5.1 CI（GitHub Actions，2026-12-21 加入）
+
+`.github/workflows/ci.yml`：push `main` 与所有 PR 触发（同一 ref 新推送取消上一轮）。
+ubuntu-latest + Node 22 + pnpm 9.10（读 `package.json` 的 `packageManager`）+ pnpm store 缓存，依次跑：
+`pnpm install --frozen-lockfile`（postinstall 自动 `prisma generate`）→ `pnpm typecheck` → `pnpm verify` → `pnpm build`。
+构建步骤只给占位环境变量（不连库、不含真实密钥——`assertEnv` 只在服务启动时执行）。
+Linux 兼容性已在 ECS（Ubuntu / Node 22）实测：`verify` 全量 117 文件 2008 用例通过（2026-12-21）。
+
+- **分支保护（GitHub 网页一次性）**：仓库 Settings → Branches（或 Rules）→ 给 `main` 勾
+  Require status checks to pass → 选 `check`。之后 PR 必须 CI 全绿才许合并。
+- **CD 暂不接**：push 后自动上服务器要等备份 cron 就绪后再议；服务器更新仍走上面的 bundle 路线。
 
 ## 6. 续作指南（恢复任务先读这节）
 

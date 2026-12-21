@@ -39,7 +39,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 
 | 组件 | 位置 / 说明 |
 | --- | --- |
-| 代码 | `/opt/loom`，commit `4977eb3`。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
+| 代码 | `/opt/loom`，commit `99c1619`（2026-12-21 20:00 由 `4977eb3` 更新）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
 | 数据库 | 仓库 `docker-compose.yml` + 服务器本地 `docker-compose.override.yml`（强随机密码、端口改绑 `127.0.0.1:5433`，override 用 `!override` 替换端口）；数据在 named volume `loom-pgdata` |
 | 环境变量 | `/opt/loom/.env`（chmod 600），清单见 §4 |
 | 进程常驻 | systemd `loom-web`（`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active（2026-12-21 18:58 起） |
@@ -49,7 +49,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 选 nginx 而非 Caddy 的原因：apt 源走阿里云内网镜像稳定；无域名阶段 Caddy 的自动证书优势用不上，
 域名就绪后 certbot（apt）同样自动续期。
 
-## 3. 状态清单（2026-12-21 19:05 更新）
+## 3. 状态清单（2026-12-21 20:00 更新）
 
 **已完成**
 
@@ -70,6 +70,9 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       `AgentProposal.editedAtReview/rejectReason`，B2/B4 改 schema 漏迁移）→ 空库 `prisma db push`
       + 仓库补迁移 `20261221120000_agent_task_retry_and_proposal_review`，服务器
       `migrate resolve --applied` 标记（`migrate status` = up to date）；worker 重启后正常 listening
+- [x] 二次部署（2026-12-21 20:00，commit `99c1619`）：默认外观色板改**玄墨**
+      （`DEFAULT_PALETTE_ID = graphite`，赭金退回恒等基表；匿名/无偏好 SSR+客户端均注入玄墨覆写）——
+      受限构建 939s + 重启 + 冒烟 200，SSR 首页 `loom-appearance` 覆写 `--primary:220 35.2% 34.8%`
 
 **待做（按序）**
 
@@ -90,6 +93,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 - 本机数据**不迁移**（2026-12-21），服务器从空库起步。
 - 学生 300 元券 → 百炼推理额度（不叠 99 元购机款）。
 - `MAGIC_LINK_LOG=1` 为知情临时降级（部署方案 §3.1 演示模式），域名+Resend 就绪即移除。
+- 公网默认外观色板 = **玄墨**（2026-12-21 20:00 上线；代码 `DEFAULT_PALETTE_ID = "graphite"`，赭金是恒等基表色板）。
 
 ## 4. 环境变量现状（/opt/loom/.env）
 

@@ -14,12 +14,15 @@
  *     3. 页面区块的 `--loom-*` 默认值同样来自这里（见 `PREVIEW_TOKEN_DEFAULTS`）。
  *     4. 图表 / 自绘图的灰阶也在这里（见 `NEUTRAL_HEX`），渲染器只引用不写字面量。
  *
- * 为什么是"赭金"（2026-12-03 定案）：
+ * 为什么默认表是"赭金"（2026-12-03 定案；2026-12-21 起无偏好默认外观改玄墨）：
  *   品牌色相 30°（赭金/赭石家族）。织机隐喻里布是素麻（暖亚麻纸）、线是金线，
  *   墨色取与布面同色温的赭金——"金线织进麻布"，整套界面一个暖调。
  *   早期品牌是靛蓝 232°；靛蓝墨压进暖麻布会分裂成两个色温，用户实测反馈
- *   偏好里的赭金与织布配色更贴合，遂把赭**金转正为默认主题色**——靛蓝退回
+ *   偏好里的赭金与织布配色更贴合，遂把赭**金转正为默认表/恒等色板**——靛蓝退回
  *   为可选预设（APPEARANCE_PALETTES / 期③色板体系原样保留）。
+ *   2026-12-21 公网部署后用户拍板**无外观偏好默认玄墨**：赭金仍是默认表/恒等
+ *   色板（BASE_PALETTE_ID，不产生覆写 CSS），匿名页与新用户由 SSR / 客户端注入
+ *   玄墨覆写 CSS（DEFAULT_PALETTE_ID）；显式选赭金 = 清空覆写回落默认表。
  *   背景（素麻布面 / 夜织夜色）刻意比品牌色**安静**：金比蓝亮得多，同样
  *   饱和度的金色大面积铺开会"浓"，所以表面系的饱和度压得比靛蓝时代更低
  *   ——品牌金只留给"有形的那一层"（按钮、聚焦环、线与图表）。
@@ -477,7 +480,7 @@ export function baseCssVars(): Record<string, Record<string, string>> {
 export interface BrandPalette {
   id: string;
   label: string;
-  /** 目标主色相（HSL H）。30 = 赭金（默认，恒等变换）。 */
+  /** 目标主色相（HSL H）。30 = 赭金（恒等基表色板）。 */
   hue: number;
   /** 饱和度倍率（作用：品牌色阶 + 白名单里的结构色）。 */
   satMul: number;
@@ -485,7 +488,18 @@ export interface BrandPalette {
   lMul: number;
 }
 
-export const DEFAULT_PALETTE_ID = "ochre";
+/**
+ * 恒等色板：默认 CSS 表（BRAND_HSL / APP_TOKENS）本身就是赭金手调表，
+ * 它不产生任何覆写 CSS（appearanceCss → null）；显式选它 = 清空覆写回落默认表。
+ */
+export const BASE_PALETTE_ID = "ochre";
+
+/**
+ * 站点默认色板（无外观偏好 / 匿名页 / 偏好值非法时的回落）——玄墨（2026-12-21 拍板）。
+ * 它和其余可选色板一样由 appearanceCss 生成覆写，由 root layout SSR 与
+ * AppearanceSync 客户端按缺省色板注入（两端共用一个口径，见 resolveAppearanceCss）。
+ */
+export const DEFAULT_PALETTE_ID = "graphite";
 
 /** 预设色板（P1 只做预设，自由取色见方案 §10 的"不做"决定）。 */
 export const APPEARANCE_PALETTES: BrandPalette[] = [
@@ -639,11 +653,11 @@ export function logoBrandHsl(): { light: string; dark: string } {
  * 色板覆写 CSS。选择器用 :not(...) 提权，保证**无论注入顺序**都压过
  * Tailwind addBase 的 `:root`/`.dark` 默认表（0-2-0 / 0-3-0 > 0-1-0）；
  * 两块之间靠特异性分胜负（html.dark 块更高），与顺序无关。
- * 默认色板返回 null——不注入任何 CSS，默认表就是最终真相。
+ * 恒等色板（赭金）返回 null——不注入任何 CSS，默认表就是最终真相。
  */
 export function appearanceCss(paletteId: string): string | null {
   const p = APPEARANCE_PALETTES.find((x) => x.id === paletteId);
-  if (!p || p.id === DEFAULT_PALETTE_ID) return null;
+  if (!p || p.id === BASE_PALETTE_ID) return null;
   const t = deriveAppearanceTokens(p);
   const block = (sel: string, vars: Record<string, string>) =>
     `${sel}{${Object.entries(vars)
@@ -653,6 +667,18 @@ export function appearanceCss(paletteId: string): string | null {
     block(":root:not([data-loom-default-palette])", t.light),
     block("html.dark:not([data-loom-default-palette])", t.dark),
   ].join("");
+}
+
+/**
+ * 偏好里的 palette 值 → 生效的覆写 CSS（客户端 AppearanceSync 与服务端
+ * getAppearanceCssFor 共用同一个口径）：
+ *   - 已知色板 → appearanceCss(id)（恒等色板赭金 = null，走默认表）；
+ *   - 缺省 / 非字符串 / 未知色板 → 站点默认色板（玄墨）的覆写。
+ */
+export function resolveAppearanceCss(paletteId: unknown): string | null {
+  const known =
+    typeof paletteId === "string" && APPEARANCE_PALETTES.some((p) => p.id === paletteId);
+  return appearanceCss(known ? (paletteId as string) : DEFAULT_PALETTE_ID);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────

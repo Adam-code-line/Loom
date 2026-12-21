@@ -274,6 +274,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 装饰位置（卡片底 / 徽章 / 图表系列） | 中性灰阶或 `--chart-1..5`，禁止品牌色 |
 | 图表 / 画布 | `--chart-1..5` / `--chart-grid` / `--chart-axis`，必须变量、两套模式不同 |
 | 外观预设换色板 | 按显式名单旋转（`LIGHT_ROTATE_VARS` / `DARK_ROTATE_VARS`），不要写回色相区间推断 |
+| 默认外观色板 | 无偏好默认玄墨（`DEFAULT_PALETTE_ID`）；赭金是恒等基表色板（`BASE_PALETTE_ID`，`appearanceCss` = null 走默认表） |
 | 字号 / 圆角 | `text-3xs`(10) / `text-2xs`(11) / `text-xs`(12) / `text-sm`(14)；圆角 `md` / `xl` / `2xl` / `full` |
 
 硬规矩：改色只改 `tokens.ts`；SVG 用内联 style 引用变量、回退写 HSL 分量；

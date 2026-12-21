@@ -394,3 +394,7 @@ docs 本文档 + AGENTS 硬规矩（新交互件禁止手写浮层；新颜色�
   顺带修一条被旧底色掩盖的测试：voxel AO 断言从"全局最小通道 vs 红通道"改为
   逐通道两档判定（暖金下红不再是最小通道，旧写法误报）。回归 58 文件 / 1172 条
   绿（mascot 断言按新色值改写，数量不变），`pnpm build` + 生产冒烟通过。
+
+> 2026-12-21 追加：公网部署后用户拍板**默认外观改玄墨**——`DEFAULT_PALETTE_ID = "graphite"`，
+> 赭金退回恒等基表（`BASE_PALETTE_ID`，appearanceCss = null）；匿名页与无偏好用户 SSR/客户端
+> 均注入玄墨覆写（`resolveAppearanceCss`），基表手调值与对比度红线不变。

@@ -6,6 +6,7 @@ import { check } from "./_harness";
 
 import {
   APPEARANCE_PALETTES,
+  BASE_PALETTE_ID,
   DEFAULT_PALETTE_ID,
   BRAND_HSL,
   APP_TOKENS,
@@ -14,6 +15,7 @@ import {
   baseCssVars,
   deriveAppearanceTokens,
   deriveBrandHsl,
+  resolveAppearanceCss,
 } from "../src/lib/theme/tokens";
 
 /* ── WCAG 对比度（真计算：色板换装的红线在这里把守） ─────────────── */
@@ -47,45 +49,56 @@ for (const p of APPEARANCE_PALETTES) {
   );
 }
 
-/* ── 恒等变换锁定：默认色板 ≡ 既有手调表（重构不出痕） ───────────── */
-const cosmos = APPEARANCE_PALETTES.find((p) => p.id === DEFAULT_PALETTE_ID)!;
+/* ── 恒等变换锁定：恒等色板 ≡ 既有手调表（重构不出痕） ───────────── */
+const base = APPEARANCE_PALETTES.find((p) => p.id === BASE_PALETTE_ID)!;
 check(
-  "默认色板色阶 ≡ BRAND_HSL（逐档恒等）",
-  (Object.keys(BRAND_HSL) as unknown as Array<keyof typeof BRAND_HSL>).every((k) => deriveBrandHsl(cosmos)[k] === BRAND_HSL[k]),
+  "恒等色板（赭金）色阶 ≡ BRAND_HSL（逐档恒等）",
+  (Object.keys(BRAND_HSL) as unknown as Array<keyof typeof BRAND_HSL>).every((k) => deriveBrandHsl(base)[k] === BRAND_HSL[k]),
 );
 check(
-  "默认色板 token ≡ APP_TOKENS（表面系除外——阻尼对任何色板恒定生效，但默认板不注入、渲染无影响）",
+  "恒等色板 token ≡ APP_TOKENS（表面系除外——阻尼对任何色板恒定生效，但恒等板不注入、渲染无影响）",
   Object.entries(APP_TOKENS.light).every(
     ([k, v]) =>
-      SURFACE_VARS.includes(k) || deriveAppearanceTokens(cosmos).light[k] === v,
+      SURFACE_VARS.includes(k) || deriveAppearanceTokens(base).light[k] === v,
   ) &&
     Object.entries(APP_TOKENS.dark).every(
       ([k, v]) =>
-        SURFACE_VARS.includes(k) || deriveAppearanceTokens(cosmos).dark[k] === v,
+        SURFACE_VARS.includes(k) || deriveAppearanceTokens(base).dark[k] === v,
     ),
 );
 check("功能色不被色相旋转劫持（destructive/success/warning 原样）", deriveAppearanceTokens(APPEARANCE_PALETTES.find((p) => p.id === "violet")!).light["--destructive"] === APP_TOKENS.light["--destructive"]);
 
 /* ── 注入行为 ───────────────────────────────────────────────────── */
-check("默认色板不注入（appearanceCss = null，默认表即真相）", appearanceCss(DEFAULT_PALETTE_ID) === null);
+check(
+  "恒等色板（赭金）不注入（appearanceCss = null，默认表即真相）",
+  BASE_PALETTE_ID === "ochre" && appearanceCss(BASE_PALETTE_ID) === null,
+);
 const css = appearanceCss("violet") ?? "";
 check(
   "覆写 CSS 用 :not(...) 提权（与注入顺序无关地压过默认表）+ 明暗双块",
   css.includes(":root:not([data-loom-default-palette])") && css.includes("html.dark:not([data-loom-default-palette])"),
 );
-check("未知色板 / 坏值降级为 null（客户端回落默认表）", appearanceCss("nope") === null && appearanceCss("") === null);
+check("未知色板 / 坏值降级为 null（appearanceCss 原始层）", appearanceCss("nope") === null && appearanceCss("") === null);
+check(
+  "站点默认色板＝玄墨：缺省 / 非法值回落玄墨覆写，显式赭金回落默认表",
+  DEFAULT_PALETTE_ID === "graphite" &&
+    resolveAppearanceCss(undefined) === appearanceCss("graphite") &&
+    resolveAppearanceCss("nope") === appearanceCss("graphite") &&
+    resolveAppearanceCss("ochre") === null &&
+    (appearanceCss("graphite") ?? "").includes("--primary"),
+);
 check("--loom-accent 跟随色板（工件选区与应用聚焦环不脱钩）", css.includes("--loom-accent"));
 
 /* ── 接线：SSR 首绘注入 + 客户端实时换装 ─────────────────────────── */
 const layoutSrc = readFileSync("src/app/layout.tsx", "utf8");
 check(
-  "root layout async + SSR 注入（首绘无闪变，匿名不注入）",
-  layoutSrc.includes("getAppearanceCssFor(user.id)") && layoutSrc.includes('id="loom-appearance"'),
+  "root layout async + SSR 注入（匿名/无偏好也注入玄墨默认覆写，首绘无闪变）",
+  layoutSrc.includes("getAppearanceCssFor(user?.id ?? null)") && layoutSrc.includes('id="loom-appearance"'),
 );
 const syncSrc = readFileSync("src/components/theme/AppearanceSync.tsx", "utf8");
 check(
-  "AppearanceSync：未 hydrate 不碰标签（不闪回默认）+ 默认色板清空覆写",
-  syncSrc.includes("if (!loaded) return") && syncSrc.includes("appearanceCss(palette)"),
+  "AppearanceSync：未 hydrate 不碰标签（不闪回默认）+ 统一口径 resolveAppearanceCss",
+  syncSrc.includes("if (!loaded) return") && syncSrc.includes("resolveAppearanceCss(appearance?.palette)"),
 );
 const panelSrc = readFileSync("src/components/settings/AppearancePanel.tsx", "utf8");
 check(
@@ -93,7 +106,10 @@ check(
   panelSrc.includes("deriveBrandHex(p)") && panelSrc.includes("setPref(APPEARANCE_SCOPE"),
 );
 const serverSrc = readFileSync("src/lib/preferences/server.ts", "utf8");
-check("服务端助手读 appearance scope + 坏 json 降级 null", serverSrc.includes('scope: "appearance"') && serverSrc.includes("catch"));
+check(
+  "服务端助手读 appearance scope + 坏 json / 无偏好回落玄墨默认覆写",
+  serverSrc.includes('scope: "appearance"') && serverSrc.includes("resolveAppearanceCss") && serverSrc.includes("catch"),
+);
 
 /* ── ③b：next-themes 收编 mode.ts ───────────────────────────────── */
 const providerSrc = readFileSync("src/components/providers/ThemeProvider.tsx", "utf8");

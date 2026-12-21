@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-import { APPEARANCE_CHANGE_EVENT, appearanceCss } from "@/lib/theme/tokens";
+import { APPEARANCE_CHANGE_EVENT, resolveAppearanceCss } from "@/lib/theme/tokens";
 import { usePref, usePrefsStore } from "@/lib/preferences/store";
 
 /**
@@ -13,8 +13,9 @@ import { usePref, usePrefsStore } from "@/lib/preferences/store";
  * 后，本组件把最新 appearanceCss 写进同一个 style 标签。
  *
  * 纪律：appearance scope 还没 hydrate 到时**不碰** style 标签（SSR 注入的
- * 那份是同一来源，覆盖它会闪回默认）；hydrate 到但偏好是默认色板/未知值
- * 时清空覆写，回落到 Tailwind 默认表。
+ * 那份是同一来源，覆盖它会闪回默认）；hydrate 到后按 resolveAppearanceCss
+ * 统一口径换装——无偏好/非法值回落站点默认色板（玄墨），显式选赭金
+ * （恒等色板）清空覆写回落 Tailwind 默认表。
  */
 export function AppearanceSync() {
   const appearance = usePref("appearance");
@@ -22,9 +23,7 @@ export function AppearanceSync() {
 
   useEffect(() => {
     if (!loaded) return;
-    const palette =
-      appearance && typeof appearance.palette === "string" ? appearance.palette : undefined;
-    const css = palette ? appearanceCss(palette) : null;
+    const css = resolveAppearanceCss(appearance?.palette);
     const el =
       (document.getElementById("loom-appearance") as HTMLStyleElement | null) ??
       (() => {

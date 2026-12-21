@@ -238,15 +238,21 @@ check(
 );
 
 /* ── P2：丝线跟随色板换装 ──────────────────────────────────────────────
- * 素材丝线烤在历史品牌蓝（基准色相 222）里；当前品牌已移到赭金 30。
- * 换色板时按 tokens 的派生策略做 hue-rotate + saturate，默认色板也要
- * 补偿 −192°（素材色相 ≠ 当前品牌色相），中性身体不动。 */
+ * 素材丝线烤在历史品牌蓝（基准色相 222）里；基表品牌色是赭金 30，
+ * 站点默认色板是玄墨 220（2026-12-21 拍板）。换色板时按 tokens 的派生
+ * 策略做 hue-rotate + saturate，中性身体不动。 */
 
 check(
-  "默认色板的丝线滤镜把素材色相补偿到当前品牌 600 档",
+  "恒等色板（赭金）的丝线滤镜把素材色相补偿到基表品牌 600 档（30 − 222 = −192°）",
   ART_SILK_HUE === 222 &&
-    mascotSilkFilter(DEFAULT_PALETTE_ID) ===
+    mascotSilkFilter("ochre") ===
       `hue-rotate(${parseInt(BRAND_HSL[600], 10) - ART_SILK_HUE}deg) saturate(1)`,
+);
+
+check(
+  "站点默认色板（玄墨）的丝线滤镜跟着玄墨色相/饱和走（220 − 222 = −2°，×0.55）",
+  DEFAULT_PALETTE_ID === "graphite" &&
+    mascotSilkFilter(DEFAULT_PALETTE_ID) === "hue-rotate(-2deg) saturate(0.55)",
 );
 
 check(

@@ -159,8 +159,8 @@ export function MascotDock() {
     return () => clearTimeout(t);
   }, [pulse, focusMode]);
 
-  // 丝线跟随色板（P2）：偏好 hydrate 前也按默认色板（赭金）换装——
-  // 素材烤的是历史蓝 222，默认外观同样需要 −192° 的补偿，不能留"原生蓝"。
+  // 丝线跟随色板（P2）：偏好 hydrate 前按站点默认色板（玄墨）换装——
+  // 素材烤的是历史蓝 222，玄墨色相 220 → −2° + 压饱和，不能留"原生蓝"。
   const appearance = usePref(APPEARANCE_SCOPE);
   const paletteId =
     appearance && typeof appearance.palette === "string"

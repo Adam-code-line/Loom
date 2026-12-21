@@ -39,12 +39,13 @@ export default async function RootLayout({
    * 用户色板 SSR 注入（块个性化定制方案 §12.3）：登录用户直读偏好，
    * 把覆写 CSS 在首次绘制之前写进 head——和下面明暗 bootstrap 脚本同一
    * 个理由：等客户端 hydrate 再换装，每次刷新都会"默认蓝闪一下"。
-   * 匿名访问（登录页 / 发布页）拿不到偏好 → 不注入 → 默认表。
+   * 匿名访问（登录页 / 发布页）与无偏好用户也注入——站点默认色板是玄墨
+   * （2026-12-21 起，resolveAppearanceCss 缺省回落），不是默认表赭金。
    * 注入的 CSS 用 :not(...) 提权选择器，压过 Tailwind addBase 的默认表，
    * 与注入顺序无关；客户端实时换装由 <AppearanceSync> 接管同一个标签。
    */
   const user = await sessionUser();
-  const userAppearanceCss = user ? await getAppearanceCssFor(user.id) : null;
+  const userAppearanceCss = await getAppearanceCssFor(user?.id ?? null);
 
   return (
     <html lang="en" suppressHydrationWarning>

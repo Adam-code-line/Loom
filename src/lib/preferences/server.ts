@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { appearanceCss } from "@/lib/theme/tokens";
+import { resolveAppearanceCss } from "@/lib/theme/tokens";
 
 /**
  * 用户偏好的服务端读写层（块个性化定制方案 §12.5）。
@@ -66,20 +66,22 @@ export async function deleteUserPref(userId: string, scope: string): Promise<voi
 /**
  * 读出用户的色板并编译成覆写 CSS（root layout SSR 注入用——在首次绘制
  * 之前就带上用户色板，避免"先默认蓝再跳色"的闪变；客户端 AppearanceSync
- * 只负责切换时的实时换装，两者产出同一份 appearanceCss）。
- * 无偏好 / 默认色板 / 坏 json / 未知色板 → null（不注入，走默认表）。
+ * 只负责切换时的实时换装，两者共用 resolveAppearanceCss 同一口径）。
+ * 匿名（userId = null）/ 无偏好 / 坏 json / 未知色板 → 站点默认色板（玄墨）
+ * 的覆写 CSS；显式选恒等色板（赭金）→ null（不注入，走默认表）。
  */
-export async function getAppearanceCssFor(userId: string): Promise<string | null> {
+export async function getAppearanceCssFor(userId: string | null): Promise<string | null> {
+  if (!userId) return resolveAppearanceCss(undefined);
   const row = await prisma.userPref.findUnique({
     where: { userId_scope: { userId, scope: "appearance" } },
     select: { json: true },
   });
-  if (!row) return null;
+  if (!row) return resolveAppearanceCss(undefined);
   try {
     const v = JSON.parse(row.json) as { palette?: unknown };
-    return typeof v.palette === "string" ? appearanceCss(v.palette) : null;
+    return resolveAppearanceCss(v.palette);
   } catch {
-    return null;
+    return resolveAppearanceCss(undefined);
   }
 }
 

@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, RotateCcw } from "lucide-react";
+
+import { taskBoardKey } from "@/lib/queries/tasks";
 
 /** 重跑失败 / 已取消 / 已过期任务（按原 kind / 目标 / 预算再派一条）。 */
 export function TaskRerunButton({
@@ -13,6 +16,7 @@ export function TaskRerunButton({
   label?: string;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,6 +27,7 @@ export function TaskRerunButton({
       const res = await fetch(`/api/agent/tasks/${taskId}/rerun`, { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "重跑失败");

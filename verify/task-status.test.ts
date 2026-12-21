@@ -51,11 +51,13 @@ describe("任务状态元数据穷尽", () => {
 });
 
 describe("任务台读模型守卫", () => {
-  it("任务台不再从 take: 30 推导活跃任务", () => {
+  it("任务台不再从 take: 30 推导活跃任务，并与对话右栏共享卡片读模型", () => {
     const source = readFileSync("src/app/today/TasksWorkbench.tsx", "utf8");
-    expect(source).toContain("loadTaskBoard(");
+    expect(source).toContain("loadTaskBoardCards(");
     expect(source).not.toContain("take: 30");
     expect(source).not.toContain("const ACTIVE_STATUSES");
+    expect(source).not.toContain("const STATUS_DOT");
+    expect(source).toContain("taskStatusDotClass(");
   });
 
   it("对话任务卡不再维护自己的状态文案表", () => {

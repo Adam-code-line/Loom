@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { RailMenuButton } from "@/components/layout/RailMenuButton";
 import { useShellTopInset } from "@/components/layout/shell-inset-context";
@@ -34,6 +34,12 @@ import {
 } from "@/components/render/block-context";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import { patchBlockContent } from "@/lib/chat/block-patch";
+import { invalidateDocCaches } from "@/lib/queries/documents";
+import { taskBoardKey } from "@/lib/queries/tasks";
+import {
+  extractConversationSources,
+  type ConversationSource,
+} from "@/lib/chat/conversation-sources";
 import type {
   ChatMessage,
   ChatUsage,
@@ -63,6 +69,8 @@ type StreamMeta = {
    * 就有值了，而那时列表可能还没刷新完，占位会先消失、留一帧空白。
    */
   pendingPreview: string | null;
+  /** 当前对话来源（用户上传图片 / 文件 / 链接），从实时消息派生，含未落库新对话。 */
+  sources: ConversationSource[];
 };
 
 const EMPTY_META: StreamMeta = {
@@ -71,6 +79,7 @@ const EMPTY_META: StreamMeta = {
   saving: false,
   totalUsage: { inputTokens: 0, outputTokens: 0 },
   pendingPreview: null,
+  sources: [],
 };
 
 /**
@@ -132,6 +141,28 @@ function ChatStream({
   // 鲁姆的状态跟随这一轮流式对话（方案 §3.1 的事件源）。
   useMascotChatBinding(stream);
 
+  const queryClient = useQueryClient();
+  // 派发任务 / 整理落库后刷新共享缓存：右栏上下文面板与通知、文档列表保持同步。
+  const streamStage = stream.streamStatus?.stage ?? null;
+  useEffect(() => {
+    if (streamStage === "task_dispatched") {
+      void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
+    } else if (streamStage === "wiki_upsert_done") {
+      invalidateDocCaches(queryClient);
+    }
+  }, [streamStage, queryClient]);
+
+  // 来源只依赖用户消息（条数变化即新消息 / 清空）：不必跟着流式 delta 每帧重算。
+  const userMessageCount = stream.messages.reduce(
+    (count, message) => count + (message.role === "user" ? 1 : 0),
+    0,
+  );
+  const conversationSources = useMemo(
+    () => extractConversationSources(stream.messages),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 用户消息只增不改，条数变化即重算
+    [userMessageCount],
+  );
+
   // 把对话同步到服务端：首次发送时创建会话，每轮结束后落库（见 hook 内注释）。
   const sync = useConversationSync({
     conversationId,
@@ -174,6 +205,7 @@ function ChatStream({
       saving: sync.saving,
       totalUsage: stream.totalUsage,
       pendingPreview,
+      sources: conversationSources,
     });
   }, [
     onMetaChange,
@@ -182,6 +214,7 @@ function ChatStream({
     sync.saving,
     stream.totalUsage,
     pendingPreview,
+    conversationSources,
   ]);
 
   // 首次进入页面如果带了 initialPrompt（例如从首页表单跳转过来的），
@@ -519,6 +552,7 @@ function ChatPanelInner({
     openMobileDocSidebar,
     setActiveConversationId,
     setPending,
+    setConversationSources,
   } = useChatWorkspace();
 
   const [model, setModel] = useState<ModelOption>(
@@ -602,6 +636,13 @@ function ChatPanelInner({
         : null,
     );
   }, [meta.pendingPreview, meta.saving, setPending]);
+
+  // 把当前对话来源回报给右栏上下文面板；切走时清空，避免残留上一段对话。
+  useEffect(() => {
+    setConversationSources(meta.sources);
+  }, [meta.sources, setConversationSources]);
+
+  useEffect(() => () => setConversationSources([]), [setConversationSources]);
 
   /**
    * 聊天区滚动条占宽：右缘的文档侧栏开关是 `absolute right-0`（按聊天区

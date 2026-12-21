@@ -2,11 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+
+import { taskBoardKey } from "@/lib/queries/tasks";
 
 /** 取消排队中的任务（running 不提供硬杀，见 /api/agent/tasks/[id]/cancel 注释）。 */
 export function TaskCancelButton({ taskId }: { taskId: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,6 +21,7 @@ export function TaskCancelButton({ taskId }: { taskId: string }) {
       const res = await fetch(`/api/agent/tasks/${taskId}/cancel`, { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "取消失败");

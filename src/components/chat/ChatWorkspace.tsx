@@ -9,6 +9,7 @@ import {
   ChatWorkspaceContext,
   type ChatWorkspaceValue,
 } from "./chat-workspace-context";
+import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import type { PendingConversation } from "./SidebarContent";
 
 /** 桌面端侧边栏展开状态的本地存储键。 */
@@ -37,6 +38,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [reportedId, setReportedId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingConversation | null>(null);
+  const [conversationSources, setConversationSources] = useState<ConversationSource[]>([]);
 
   useEffect(() => {
     const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
@@ -86,6 +88,8 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       openMobileDocSidebar,
       setActiveConversationId: setReportedId,
       setPending,
+      conversationSources,
+      setConversationSources,
     }),
     [
       sidebarOpen,
@@ -95,6 +99,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       openDocSidebar,
       closeDocSidebar,
       openMobileDocSidebar,
+      conversationSources,
     ],
   );
 
@@ -118,6 +123,8 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
             <ChatDocSidebar
               open={docSidebarOpen}
               mobileOpen={mobileDocSidebarOpen}
+              conversationId={activeId}
+              sources={conversationSources}
               onCloseMobile={closeMobileDocSidebar}
               onCollapse={closeDocSidebar}
             />

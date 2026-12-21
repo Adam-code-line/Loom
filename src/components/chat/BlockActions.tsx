@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Check, Copy, FilePlus2, FileStack, Loader2, MessageSquareText, Pencil, X } from "lucide-react";
 
 import type { ParsedBlock } from "@/lib/chat/blocks-parser";
 import { mascotSend } from "@/lib/mascot/store";
+import { invalidateDocCaches } from "@/lib/queries/documents";
 import { useBlockContext } from "@/components/render/block-context";
 
 /**
@@ -184,6 +186,8 @@ export function BlockActions({
  */
 function BlockToDocButton({ block, messageId }: { block: ParsedBlock; messageId: string }) {
   const router = useRouter();
+  // 组件也可能被无 Provider 的独立渲染场景挂载；缓存失效是增强，不阻断保存。
+  const queryClient = useContext(QueryClientContext);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -205,6 +209,7 @@ function BlockToDocButton({ block, messageId }: { block: ParsedBlock; messageId:
       if (!data.document?.id) throw new Error("服务端没有返回文档 id");
       // 结茧庆祝：文档是鲁姆"织好的布"（方案 §3.1）。
       mascotSend("DOC_SAVED");
+      if (queryClient) invalidateDocCaches(queryClient);
       router.push(`/docs/${data.document.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");
@@ -252,6 +257,7 @@ function BlockToDocButton({ block, messageId }: { block: ParsedBlock; messageId:
  */
 export function MessageToDocButton({ messageId }: { messageId: string }) {
   const router = useRouter();
+  const queryClient = useContext(QueryClientContext);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -273,6 +279,7 @@ export function MessageToDocButton({ messageId }: { messageId: string }) {
       if (!data.document?.id) throw new Error("服务端没有返回文档 id");
       // 结茧庆祝：文档是鲁姆"织好的布"（方案 §3.1）。
       mascotSend("DOC_SAVED");
+      if (queryClient) invalidateDocCaches(queryClient);
       router.push(`/docs/${data.document.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");
@@ -322,6 +329,7 @@ export function ConversationToDocButton({
   conversationId: string;
 }) {
   const router = useRouter();
+  const queryClient = useContext(QueryClientContext);
   const [busy, setBusy] = useState(false);
 
   async function save() {
@@ -341,6 +349,7 @@ export function ConversationToDocButton({
       if (!data.document?.id) throw new Error("服务端没有返回文档 id");
       // 结茧庆祝：文档是鲁姆"织好的布"（方案 §3.1）。
       mascotSend("DOC_SAVED");
+      if (queryClient) invalidateDocCaches(queryClient);
       router.push(`/docs/${data.document.id}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "保存失败");

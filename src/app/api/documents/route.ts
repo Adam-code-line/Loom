@@ -76,8 +76,14 @@ export const GET = route(async (req: Request): Promise<Response> => {
   // 读路径口径统一走共享读模型（主流程审查 M6）：默认不含草稿；
   // 侧栏 / 命令面板这类「含草稿」的消费方必须显式传 inbox=all（逐行标草稿）。
   const inbox = url.searchParams.get("inbox") === "all" ? ("all" as const) : ("exclude" as const);
+  // 来源对话过滤：对话右栏「当前对话产出」只取本对话沉淀的文档；
+  // 权限仍由共享读模型的 ownerId 收口，参数只收窄范围，不扩权。
+  const sourceConversationId = (url.searchParams.get("sourceConversationId") ?? "").trim();
   const result = await loadDocListPage(
-    { ownerId: user.id },
+    {
+      ownerId: user.id,
+      ...(sourceConversationId ? { sourceConversationId } : {}),
+    },
     keyword,
     {
       skip,

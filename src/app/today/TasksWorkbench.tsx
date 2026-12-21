@@ -6,19 +6,15 @@ import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
 import { TaskComposer } from "@/components/tasks/TaskComposer";
 import { TaskRerunButton } from "@/components/tasks/TaskRerunButton";
+import { taskStatusDotClass } from "@/components/tasks/task-status-visual";
 import { prisma } from "@/lib/db";
 import { loadVisibility, loadVisibleDocSnippets } from "@/lib/documents/access";
 import { folderPath } from "@/lib/documents/folders";
 import { INBOX_SOURCE_KINDS, INBOX_SOURCE_LABELS } from "@/lib/documents/taxonomy";
 import { formatRelativeTime } from "@/lib/format";
 import {
-  KIND_LABELS,
   PROPOSAL_KIND_LABELS,
-  parseBudget,
-  parseJsonObject,
   type ProposalKind,
-  type TaskKind,
-  type TaskStats,
 } from "@/lib/agent/types";
 import {
   parseProposalPayload,
@@ -27,7 +23,12 @@ import {
   type NewDocPayload,
 } from "@/lib/agent/proposals";
 import { acceptanceRate, expiredRate, summarizeSourceStats } from "@/lib/agent/metrics";
-import { loadTaskBoard, loadWorkOverview, summarizeInboxDoc } from "@/lib/agent/work-overview";
+import {
+  loadTaskBoardCards,
+  loadWorkOverview,
+  summarizeInboxDoc,
+  type TaskBoardCard,
+} from "@/lib/agent/work-overview";
 import {
   isActiveTaskStatus,
   isInFlightTaskStatus,
@@ -51,43 +52,14 @@ const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 /** 完整 diff 的行数上限：超过才标 truncated（正常提案远小于此）。 */
 const MAX_DIFF_LINES = 2000;
 
-/** 列表左侧状态点：一眼分辨"要你动手 / 在跑 / 已收尾"，比文字徽标更安静。 */
-const STATUS_DOT: Record<string, string> = {
-  running: "bg-brand",
-  queued: "bg-muted-foreground/40",
-  awaiting_review: "bg-warning",
-  failed: "bg-destructive",
-  done: "bg-success",
-  canceled: "bg-muted-foreground/30",
-  expired: "bg-muted-foreground/30",
-};
-
-interface TaskView {
-  id: string;
-  kind: TaskKind;
-  kindLabel: string;
-  status: string;
-  goal: string;
-  createdLabel: string;
-  error: string | null;
-  summary: string | null;
-  proposals: number;
-  steps: number;
-  stepLimit: number;
-  tokens: number;
-  ms: number;
-  pendingProposals: number;
-  /** 已签收提案落库的文档（体检报告 / 主题页 / 简报），用于"查看产出"。 */
-  deliverableDocId: string | null;
-}
-
 export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
   const [overview, board, folderRows, reviewedWeek, reviewedMonth, editedAccepted] =
     await Promise.all([
       // 待处理统一读模型（B2）：提案 / 草稿 / 失效 / 任务与信号一次查齐。
       loadWorkOverview(ownerId),
-      // 任务台读模型：活跃任务独立查询，不再从「最近 30 条」里推导。
-      loadTaskBoard(ownerId),
+      // 任务台卡片读模型：活跃 / 历史 / 步骤 / 交付文档统一由共享映射层派生，
+      // 对话右栏「后台任务」复用同一函数。
+      loadTaskBoardCards(ownerId),
       prisma.folder.findMany({
         where: { ownerId },
         select: { id: true, name: true, parentId: true, order: true },
@@ -112,31 +84,6 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
         },
       }),
     ]);
-
-  // 任务产出：已签收的 new_doc / edit_doc 指向真正落库的文档，用于"查看报告/主题页"。
-  const tasks = [...board.active, ...board.recent];
-  const taskIds = tasks.map((task) => task.id);
-  const deliverableRows = taskIds.length
-    ? await prisma.agentProposal.findMany({
-        where: {
-          ownerId,
-          taskId: { in: taskIds },
-          status: "accepted",
-          kind: { in: ["new_doc", "edit_doc"] },
-        },
-        orderBy: { reviewedAt: "desc" },
-        select: { taskId: true, kind: true, appliedDocId: true, targetDocId: true },
-      })
-    : [];
-  const deliverableByTask = new Map<string, string>();
-  for (const row of deliverableRows) {
-    const docId = row.appliedDocId ?? row.targetDocId;
-    if (!docId) continue;
-    // new_doc 最能代表"这次任务的产出"；edit_doc 只在没有报告时兜底。
-    if (!deliverableByTask.has(row.taskId) || row.kind === "new_doc") {
-      deliverableByTask.set(row.taskId, docId);
-    }
-  }
 
   const pendingRows = overview.pendingProposals;
   const staleRows = overview.staleProposals;
@@ -227,34 +174,7 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
     }),
   );
 
-  // 每个任务名下还有多少待签收：由统一读模型的提案行直接聚合。
-  const pendingCountByTask = new Map<string, number>();
-  for (const row of pendingRows) {
-    pendingCountByTask.set(row.taskId, (pendingCountByTask.get(row.taskId) ?? 0) + 1);
-  }
-
-  const taskViews: TaskView[] = tasks.map((task) => {
-    const budget = parseBudget(task.budget, task.kind as TaskKind);
-    const output = parseJsonObject(task.output);
-    const stats = (output.stats ?? {}) as Partial<TaskStats>;
-    return {
-      id: task.id,
-      kind: task.kind as TaskKind,
-      kindLabel: KIND_LABELS[task.kind as TaskKind] ?? task.kind,
-      status: task.status,
-      goal: task.goal,
-      createdLabel: formatRelativeTime(task.createdAt.getTime()),
-      error: task.error,
-      summary: typeof output.summary === "string" ? output.summary : null,
-      proposals: typeof output.proposals === "number" ? output.proposals : 0,
-      steps: stats.steps ?? 0,
-      stepLimit: budget.maxSteps,
-      tokens: stats.tokens ?? 0,
-      ms: stats.ms ?? 0,
-      pendingProposals: pendingCountByTask.get(task.id) ?? 0,
-      deliverableDocId: deliverableByTask.get(task.id) ?? null,
-    };
-  });
+  const taskViews: TaskBoardCard[] = [...board.active, ...board.recent];
 
   const activeTasks = taskViews.filter((task) => isActiveTaskStatus(task.status));
   const archivedTasks = taskViews.filter((task) => !isActiveTaskStatus(task.status));
@@ -570,7 +490,7 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint: 
   );
 }
 
-function TaskGroup({ title, tasks }: { title: string; tasks: TaskView[] }) {
+function TaskGroup({ title, tasks }: { title: string; tasks: TaskBoardCard[] }) {
   if (tasks.length === 0) return null;
   return (
     <div className="mt-5">
@@ -590,11 +510,11 @@ function TaskGroup({ title, tasks }: { title: string; tasks: TaskView[] }) {
  * 单行任务：状态点 + 类型/状态 + 一句话目标 + 右侧动作。
  * 摘要、步骤、token 不再进列表——需要时点进详情看，列表只回答"这条要不要我管"。
  */
-function TaskRow({ task }: { task: TaskView }) {
+function TaskRow({ task }: { task: TaskBoardCard }) {
   const isFailed = task.status === "failed";
   // 完成/待签收的任务显示"产出了什么"，而不是继续复述当初的目标。
   const result = describeTaskResult({
-    kind: task.kind,
+    kind: task.kind as Parameters<typeof describeTaskResult>[0]["kind"],
     status: task.status,
     taskId: task.id,
     pendingProposals: task.pendingProposals,
@@ -611,7 +531,7 @@ function TaskRow({ task }: { task: TaskView }) {
     <li className="flex items-center gap-3 px-3 py-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
       <span
         className={`size-1.5 shrink-0 rounded-full ${
-          noOutput ? "bg-muted-foreground/40" : (STATUS_DOT[task.status] ?? "bg-muted-foreground/40")
+          noOutput ? "bg-muted-foreground/40" : taskStatusDotClass(task.status)
         }`}
         aria-hidden
       />
@@ -637,7 +557,9 @@ function TaskRow({ task }: { task: TaskView }) {
             {result.cta}
           </Link>
         ) : null}
-        <span className="hidden tabular-nums sm:inline">{task.createdLabel}</span>
+        <span className="hidden tabular-nums sm:inline">
+          {formatRelativeTime(task.createdAt)}
+        </span>
         {task.status === "queued" ? <TaskCancelButton taskId={task.id} /> : null}
         {task.status === "failed" || task.status === "expired" ? (
           <TaskRerunButton

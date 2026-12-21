@@ -18,6 +18,14 @@ import {
 } from "./proposals";
 import { STALE_PROPOSAL_STATUSES } from "./proposal-status";
 import { loadAgentSignals, type SignalSnapshot } from "./signals";
+import {
+  DEFAULT_TASK_BOARD_LIMITS,
+  buildTaskBoardCards,
+  type TaskBoard,
+  type TaskBoardCards,
+  type TaskBoardLimits,
+  type TaskBoardTask,
+} from "./task-board";
 import { ACTIVE_TASK_STATUSES, IN_FLIGHT_TASK_STATUSES } from "./task-status";
 import { PROPOSAL_KIND_LABELS, type ProposalKind } from "./types";
 
@@ -210,34 +218,14 @@ export async function loadWorkOverview(
 
 /* ------------------------------ 任务台读模型 ------------------------------ */
 
-export interface TaskBoardTask {
-  id: string;
-  kind: string;
-  status: string;
-  goal: string;
-  budget: string | null;
-  output: string | null;
-  error: string | null;
-  createdAt: Date;
-}
-
-export interface TaskBoard {
-  /** 活跃任务：在跑 + 待签收 + 失败待处理，按创建时间倒序，独立于历史限量。 */
-  active: TaskBoardTask[];
-  /** 最近已收尾任务（done / canceled / expired），仅用于回看。 */
-  recent: TaskBoardTask[];
-  /** 排队 + 运行的全量计数，不从有限量的 active 数组推导。 */
-  inFlightCount: number;
-  /** 是否因为上限被截断；UI 必须诚实标注，不能把数组长度当总数。 */
-  truncated: { active: boolean; recent: boolean };
-}
-
-export interface TaskBoardLimits {
-  active: number;
-  recent: number;
-}
-
-export const DEFAULT_TASK_BOARD_LIMITS: TaskBoardLimits = { active: 200, recent: 30 };
+export type {
+  TaskBoard,
+  TaskBoardCard,
+  TaskBoardCards,
+  TaskBoardLimits,
+  TaskBoardTask,
+} from "./task-board";
+export { DEFAULT_TASK_BOARD_LIMITS };
 
 const TASK_BOARD_SELECT = {
   id: true,
@@ -289,6 +277,57 @@ export async function loadTaskBoard(
       recent: recentRows.length > limits.recent,
     },
   };
+}
+
+/**
+ * 任务台卡片读模型：原始行 + 提案计数 + 已签收交付文档，统一映射成 UI 卡片。
+ *
+ * 工作台（/today?view=all）与对话右栏「后台任务」共用这一份，状态口径、
+ * 步骤进度、交付文档的判定不会在两处各写一遍。
+ */
+export async function loadTaskBoardCards(
+  ownerId: string,
+  limits: TaskBoardLimits = DEFAULT_TASK_BOARD_LIMITS,
+): Promise<TaskBoardCards> {
+  const board = await loadTaskBoard(ownerId, limits);
+  const tasks = [...board.active, ...board.recent];
+  const taskIds = tasks.map((task) => task.id);
+  if (taskIds.length === 0) return buildTaskBoardCards(board);
+
+  const [pendingGroups, deliverableRows] = await Promise.all([
+    prisma.agentProposal.groupBy({
+      by: ["taskId"],
+      where: { ownerId, taskId: { in: taskIds }, status: "pending" },
+      _count: { _all: true },
+    }),
+    prisma.agentProposal.findMany({
+      where: {
+        ownerId,
+        taskId: { in: taskIds },
+        status: "accepted",
+        kind: { in: ["new_doc", "edit_doc"] },
+      },
+      orderBy: { reviewedAt: "desc" },
+      select: { taskId: true, kind: true, appliedDocId: true, targetDocId: true },
+    }),
+  ]);
+
+  const pendingCountByTask = new Map<string, number>();
+  for (const row of pendingGroups) {
+    pendingCountByTask.set(row.taskId, row._count._all);
+  }
+
+  const deliverableByTask = new Map<string, string>();
+  for (const row of deliverableRows) {
+    const docId = row.appliedDocId ?? row.targetDocId;
+    if (!docId) continue;
+    // new_doc 最能代表"这次任务的产出"；edit_doc 只在没有报告时兜底。
+    if (!deliverableByTask.has(row.taskId) || row.kind === "new_doc") {
+      deliverableByTask.set(row.taskId, docId);
+    }
+  }
+
+  return buildTaskBoardCards(board, { pendingCountByTask, deliverableByTask });
 }
 
 /* ------------------------------ 纯视图映射（verify 直测） ------------------------------ */

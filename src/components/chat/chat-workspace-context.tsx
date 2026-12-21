@@ -2,6 +2,8 @@
 
 import { createContext, useContext } from "react";
 
+import type { ConversationSource } from "@/lib/chat/conversation-sources";
+
 import type { PendingConversation } from "./SidebarContent";
 
 /**
@@ -26,6 +28,9 @@ export interface ChatWorkspaceValue {
   setActiveConversationId: (id: string | null) => void;
   /** 左栏顶部的新会话占位行。 */
   setPending: (pending: PendingConversation | null) => void;
+  /** 当前对话的来源（图片 / 文件 / 链接）：由实时消息派生，含未落库的新对话。 */
+  conversationSources: ConversationSource[];
+  setConversationSources: (sources: ConversationSource[]) => void;
 }
 
 export const ChatWorkspaceContext = createContext<ChatWorkspaceValue | null>(null);

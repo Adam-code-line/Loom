@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -29,17 +29,21 @@ import { scanBlockSpans } from "@/lib/chat/blocks-parser";
 import { Markdown } from "@/lib/chat/markdown";
 import { buildDocCiteDraft } from "@/lib/chat/doc-cite";
 import { emitInputInject } from "@/lib/chat/input-inject";
+import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import type { DocSummary } from "@/lib/documents/types";
+import { ChatContextPanel } from "./ChatContextPanel";
 
 /**
- * 文档侧栏内容：目录列表 + 内嵌预览。
+ * 文档侧栏内容：两个 Tab——「我的文档」（目录列表 + 内嵌预览）与
+ * 「上下文」（后台任务 / 当前对话产出 / 来源）。
  *
  * 与 SidebarContent 同一条分工：这里只管"取数 + 渲染"，出现形态
  * （桌面常驻右栏 / 窄屏抽屉）由 ChatDocSidebar 决定。
  *
  * 数据走 Query 缓存：列表与详情都不随对话切换重挂（侧栏在 ChatStream
- * 外面），缓存命中就不重复请求；搜索走服务端 `GET /api/documents?q=`
- * （分词检索 + 权限谓词都在服务端），不自己在前端过滤。
+ * 外面）；搜索走服务端 `GET /api/documents?q=`（分词检索 + 权限谓词都在
+ * 服务端），不自己在前端过滤。列表 staleTime 设 0：从文档页改完再回来
+ * 自动刷新，与文档界面同步。
  *
  * 「引用」不直接发送：把预设草稿塞进输入框等用户确认——与块的追问
  * （draft 通道）同一产品语义，发送权在用户手里。
@@ -52,14 +56,23 @@ const PREVIEW_SPAN_LIMIT = 60;
 const COPIED_RESET_MS = 1500;
 
 export function DocSidebarContent({
+  conversationId = null,
+  sources = [],
   onClose,
   onCollapse,
 }: {
+  /** 当前会话 id（上下文 Tab 的产出查询按它取数）。 */
+  conversationId?: string | null;
+  /** 当前对话来源（图片 / 文件 / 链接，来自实时消息）。 */
+  sources?: ConversationSource[];
   /** 显示关闭按钮时（仅窄屏抽屉）的回调。 */
   onClose?: () => void;
   /** 桌面端头部「收起」按钮的回调；不传则不显示（窄屏抽屉用 onClose）。 */
   onCollapse?: () => void;
 }) {
+  const [tab, setTab] = useState<"docs" | "context">("docs");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [queryInput, setQueryInput] = useState("");
   // 防抖后的关键词：输入不抖着打接口，300ms 与主流搜索框一致。
   const [keyword, setKeyword] = useState("");
@@ -75,6 +88,8 @@ export function DocSidebarContent({
     // 侧栏是「含草稿」的消费方（M6）：显式 inbox=all，逐行用收件箱图标标草稿。
     queryKey: documentsKey(keyword, "all"),
     queryFn: ({ signal }) => fetchDocuments(keyword, signal, "all"),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const docs = listQuery.data ?? [];
 
@@ -112,22 +127,78 @@ export function DocSidebarContent({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* 顶部：标题 + 关闭（仅窄屏抽屉） */}
-      <div className="shrink-0 border-b border-foreground/[0.07] p-3">
-        <div className="flex items-center justify-between">
-          <span className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
-            我的文档
-          </span>
-          <div className="flex items-center gap-0.5">
+      {/* 顶部：与中间对话顶栏同高（h-14）、同底色、无底线的一行工具条。
+          Tab 去掉外框与选中阴影；搜索收成图标，点击后展开无框底线输入。 */}
+      <div className="shrink-0 px-3">
+        <div className="flex h-14 items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="右栏视图"
+            className="flex h-full min-w-0 items-center gap-4"
+          >
+            {(
+              [
+                ["docs", "我的文档"],
+                ["context", "上下文"],
+              ] as const
+            ).map(([value, label]) => {
+              const active = tab === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTab(value)}
+                  className={`inline-flex h-full items-center text-xs font-medium transition-colors ${
+                    active
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <span
+                    className={`relative py-1.5 ${
+                      active
+                        ? "after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-foreground/70"
+                        : ""
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {tab === "docs" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !searchOpen;
+                  setSearchOpen(next);
+                  if (next) {
+                    window.setTimeout(() => searchInputRef.current?.focus(), 0);
+                  } else {
+                    setQueryInput("");
+                  }
+                }}
+                title={searchOpen ? "收起搜索" : "搜索文档"}
+                aria-expanded={searchOpen}
+                className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-foreground/[0.05] hover:text-foreground"
+              >
+                <span className="sr-only">{searchOpen ? "收起搜索" : "搜索文档"}</span>
+                <Search className="size-4" />
+              </button>
+            ) : null}
             {onCollapse ? (
               <button
                 type="button"
                 onClick={onCollapse}
                 title="收起文档侧栏"
-                className="rounded-md p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+                className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-foreground/[0.05] hover:text-foreground"
               >
                 <span className="sr-only">收起文档侧栏</span>
-                <PanelRightClose className="size-3.5" />
+                <PanelRightClose className="size-4" />
               </button>
             ) : null}
             {onClose ? (
@@ -135,27 +206,32 @@ export function DocSidebarContent({
                 type="button"
                 onClick={onClose}
                 title="关闭文档侧栏"
-                className="rounded-md p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+                className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-foreground/[0.05] hover:text-foreground"
               >
                 <span className="sr-only">关闭文档侧栏</span>
-                <X className="size-3.5" />
+                <X className="size-4" />
               </button>
             ) : null}
           </div>
         </div>
 
-        <div className="relative mt-2">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={queryInput}
-            onChange={(e) => setQueryInput(e.target.value)}
-            placeholder="搜索文档"
-            className="w-full rounded-lg border border-foreground/12 bg-background/60 py-1.5 pl-7 pr-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60"
-          />
-        </div>
+        {tab === "docs" && searchOpen ? (
+          <div className="flex items-center gap-1.5 border-b border-foreground/12 pb-1.5 transition-colors focus-within:border-foreground/30">
+            <Search className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+              ref={searchInputRef}
+              value={queryInput}
+              onChange={(e) => setQueryInput(e.target.value)}
+              placeholder="搜索文档"
+              className="min-w-0 flex-1 border-0 bg-transparent py-1 text-xs text-foreground outline-none placeholder:text-muted-foreground"
+            />
+          </div>
+        ) : null}
       </div>
 
-      {selectedId ? (
+      {tab === "context" ? (
+        <ChatContextPanel conversationId={conversationId} sources={sources} />
+      ) : selectedId ? (
         <DocPreview
           doc={doc}
           loading={docQuery.isPending}
@@ -205,7 +281,7 @@ function DocList({
   onOpen: (id: string) => void;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+    <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
       {loading && docs.length === 0 ? (
         <p className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" />
@@ -280,7 +356,7 @@ function DocRow({
   onOpen: () => void;
 }) {
   return (
-    <li className="group/item relative flex items-start gap-2 rounded-lg px-2.5 py-2 transition-colors hover:bg-muted/50">
+    <li className="group/item relative flex items-start gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-foreground/[0.04]">
       <button
         type="button"
         onClick={onOpen}
@@ -389,8 +465,8 @@ function DocPreview({
 
   return (
     <>
-      {/* 预览头：返回 + 标题 + 去文档页 + 整份操作 */}
-      <div className="shrink-0 border-b border-foreground/[0.07] px-2 py-2">
+      {/* 预览头：返回 + 标题 + 去文档页 + 整份操作（不画重线，靠留白与列表区分） */}
+      <div className="shrink-0 px-3 pb-2 pt-1">
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -443,7 +519,7 @@ function DocPreview({
       </div>
 
       {/* 正文：按块渲染，块可拖拽进输入框，悬停出现 复制/引用。 */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
         {spans.length === 0 ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">
             这份文档还没有正文。
@@ -455,7 +531,7 @@ function DocPreview({
           return (
             <div
               key={key}
-              className="group/block relative rounded-lg px-1 py-1 transition-colors hover:bg-muted/30"
+              className="group/block relative rounded-lg px-1 py-1 transition-colors hover:bg-foreground/[0.03]"
             >
               {/* 拖拽把手：拖进输入框即插入这段原文（markdown 保真）。
                   把手单独可拖而不是整块 draggable——否则正文文字没法选中复制。 */}

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import type { NotificationItem } from "@/lib/notifications/feed";
+import { taskBoardKey } from "@/lib/queries/tasks";
 
 /**
  * 铃铛里的紧凑提案卡（提案简化方案 §4.2）：
@@ -69,6 +70,7 @@ export function NotificationProposalCard({ proposal }: { proposal: ProposalItem 
         toast.success("已拒绝");
       }
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
       router.refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "操作失败，请稍后重试");

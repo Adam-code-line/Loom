@@ -154,3 +154,31 @@ export function appendFilesToMessage(
   });
   return [text.trim(), ...blocks].filter(Boolean).join("\n\n");
 }
+
+/**
+ * 与 `appendFilesToMessage` 互逆的读取器：拆出附带的文本文件，并返回去掉
+ * 文件围栏后的用户正文（右栏「来源」据此提取链接，不把文件内容里的 URL 当输入链接）。
+ *
+ * 格式由 `appendFilesToMessage` 独占定义，这里与它成对维护。
+ */
+export interface AttachedFileBlock {
+  name: string;
+  content: string;
+}
+
+const ATTACHED_FILE_BLOCK_RE = /【文件：([^\n】]+)】[ \t]*\n+\`\`\`[^\n]*\n([\s\S]*?)\n\`\`\`/g;
+
+export function splitAttachedFiles(content: string): {
+  prose: string;
+  files: AttachedFileBlock[];
+} {
+  const files: AttachedFileBlock[] = [];
+  const prose = content.replace(
+    ATTACHED_FILE_BLOCK_RE,
+    (_match, rawName: string, rawBody: string) => {
+      files.push({ name: rawName.trim(), content: rawBody });
+      return "";
+    },
+  );
+  return { prose: prose.trim(), files };
+}

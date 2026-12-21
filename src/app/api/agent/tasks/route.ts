@@ -1,6 +1,7 @@
 import { readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { createAgentTask } from "@/lib/agent/queue";
+import { loadTaskBoardCards } from "@/lib/agent/work-overview";
 import {
   DEFAULT_GOALS,
   IMPLEMENTED_KINDS,
@@ -14,6 +15,7 @@ import {
 /**
  * /api/agent/tasks
  *
+ *   GET  任务台卡片读模型（活跃 + 最近历史、步骤进度、提案计数），供对话右栏同步。
  *   POST 建一条任务（任务台模板卡 / 自定义目标共用）。
  *
  * A1 只开放已实现的 kind；未实现的其它类型在入口就 422，不建"注定失败"的任务。
@@ -21,6 +23,12 @@ import {
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export const GET = route(async (req: Request): Promise<Response> => {
+  const user = await requireUser(req);
+  const board = await loadTaskBoardCards(user.id);
+  return Response.json({ board }, { headers: { "Cache-Control": "no-store" } });
+});
 
 export const POST = route(async (req: Request): Promise<Response> => {
   const user = await requireUser(req);

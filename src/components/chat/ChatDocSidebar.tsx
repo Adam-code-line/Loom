@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useShellRightInset } from "@/components/layout/shell-inset-context";
+import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import { cn } from "@/lib/utils";
 import { DocSidebarContent } from "./DocSidebarContent";
 
@@ -23,6 +24,8 @@ import { DocSidebarContent } from "./DocSidebarContent";
 export function ChatDocSidebar({
   open,
   mobileOpen,
+  conversationId = null,
+  sources = [],
   onCloseMobile,
   onCollapse,
 }: {
@@ -30,6 +33,10 @@ export function ChatDocSidebar({
   open: boolean;
   /** 移动端抽屉是否打开。 */
   mobileOpen: boolean;
+  /** 当前会话 id（上下文 Tab 的产出查询按它取数）。 */
+  conversationId?: string | null;
+  /** 当前对话来源（图片 / 文件 / 链接，来自实时消息）。 */
+  sources?: ConversationSource[];
   onCloseMobile: () => void;
   /** 桌面端头部「收起」按钮的回调（展开态的开关收在侧栏自己头部）。 */
   onCollapse?: () => void;
@@ -74,18 +81,21 @@ export function ChatDocSidebar({
           // 之外的绝对定位后代（CSS 规范行为），1px 的 sr-only 都能把页面撑出
           // 几百px 的横向滚动。relative 让这些元素的包含块落回 aside 自身，
           // 被自己的 overflow-hidden 正常裁掉。
-          // 背景透明：底色由外层统一的圆角主卡片提供（与对话区合为一体），
-          // 展开时用一条内部细线分隔左右两区，便于区分文档栏与对话区。
+          // 背景透明：底色由外层统一的圆角主卡片提供（与对话区合为一体）。
+          // 去面板化（Qoder 式）：不再画贯穿全高的竖向分隔线，两区靠同一底色、
+          // 留白与对齐的顶栏自然区分，避免右栏看起来像"卡片里又嵌了一个面板"。
           "relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out lg:flex lg:flex-col",
           "motion-reduce:transition-none",
-          open
-            ? "w-80 border-l border-foreground/[0.08] xl:w-96"
-            : "w-0 border-l-0",
+          open ? "w-80 xl:w-96" : "w-0",
         )}
       >
         {/* 内层宽度与外层对齐（lg:w-80 / xl:w-96），收起过渡时防文字重排。 */}
         <div ref={innerRef} className="flex w-80 min-h-0 flex-1 flex-col xl:w-96">
-          <DocSidebarContent onCollapse={onCollapse} />
+          <DocSidebarContent
+            conversationId={conversationId}
+            sources={sources}
+            onCollapse={onCollapse}
+          />
         </div>
       </aside>
 
@@ -101,7 +111,11 @@ export function ChatDocSidebar({
           className="left-auto right-0 top-0 flex h-full w-[19rem] max-w-[85vw] translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-r-0 p-0 data-[state=open]:slide-in-from-right-full data-[state=closed]:slide-out-to-right-full"
         >
           <DialogTitle className="sr-only">文档侧栏</DialogTitle>
-          <DocSidebarContent onClose={close} />
+          <DocSidebarContent
+            conversationId={conversationId}
+            sources={sources}
+            onClose={close}
+          />
         </DialogContent>
       </Dialog>
     </>

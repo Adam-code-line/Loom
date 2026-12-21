@@ -33,6 +33,8 @@ export interface DocListScope {
   tag?: string;
   /** 文档类型（已由调用方校验过枚举），空 = 不限。 */
   docKind?: string;
+  /** 按来源对话筛选（当前对话产出面板用；归属仍由 ownerId 收口）。 */
+  sourceConversationId?: string;
 }
 
 /**
@@ -50,6 +52,9 @@ function scopeWhere(scope: DocListScope): Prisma.DocumentWhereInput {
         : {}),
     ...(scope.tag ? { tags: { contains: `"${scope.tag}"` } } : {}),
     ...(scope.docKind ? { docKind: scope.docKind } : {}),
+    ...(scope.sourceConversationId
+      ? { sourceConversationId: scope.sourceConversationId }
+      : {}),
     ...(scope.docIds ? { id: { in: scope.docIds } } : {}),
   };
 }

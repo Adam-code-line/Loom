@@ -22,7 +22,7 @@ import type { ChatMessage, ChatStreamStatus } from "@/lib/chat/types";
  * 单条消息气泡。
  *
  *   - user：右对齐、灰底圆角；不渲染 markdown，原文保留换行。
- *   - assistant：左对齐、白底 + 细左边框；
+ *   - assistant：左对齐、无气泡边框，正文直接落在卡片底色上（参考 Qoder，避免与主面板套娃割裂）；
  *       - 解析 message.content 为 blocks。
  *       - 若只有 1 个 markdown 块（典型场景：常规对话文本），走 Markdown 渲染以保留
  *         react-markdown + remark-gfm 的完整语法覆盖。
@@ -205,7 +205,7 @@ function AssistantBody({
     !waiting && streamStatus?.stage === "wiki_upsert_done" ? streamStatus : null;
 
   return (
-    <div className="rounded-2xl rounded-bl-md border border-foreground/10 bg-card px-4 py-3 text-sm text-foreground shadow-panel">
+    <div className="px-0.5 py-1 text-sm text-foreground">
       {/* 块要能"改自己"，就得知道自己在哪条消息里——由这一层把 messageId 绑进上下文。
           用户消息没有块，不用包。 */}
       <MessageBlockContext

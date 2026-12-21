@@ -65,17 +65,18 @@ if (-not ($envContent -match "^BETTER_AUTH_SECRET=")) {
 }
 Ensure-EnvVar "BETTER_AUTH_SECRET" $secret "用 openssl rand -base64 32 生成一个。"
 
-# 发信三件套：配了 RESEND 走正式邮件；没配走"日志转发"演示模式（MAGIC_LINK_LOG=1）
+# 发信：配了 RESEND 或 SMTP 三件套走正式邮件；都没配走"日志转发"演示模式（MAGIC_LINK_LOG=1）
 $envAll = $envContent + @(Get-Content (Join-Path $root ".env") -ErrorAction SilentlyContinue)
 $hasResend = ($envAll -match "^RESEND_API_KEY=.+").Count -gt 0
-if (-not $hasResend) {
+$hasSmtp = (($envAll -match "^SMTP_HOST=.+").Count -gt 0) -and (($envAll -match "^SMTP_USER=.+").Count -gt 0) -and (($envAll -match "^SMTP_PASS=.+").Count -gt 0)
+if (-not ($hasResend -or $hasSmtp)) {
   # 显式声明演示模式：魔法链接打到服务端日志，由你复制转发给朋友（微信发链接即可）。
   # 知情降级：拿到日志的人都能登录，仅限临时演示。
   $env:MAGIC_LINK_LOG = "1"
-  Write-Host "[demo] 未配置 RESEND_API_KEY → 演示模式：登录链接打到本脚本窗口，" -ForegroundColor Yellow
+  Write-Host "[demo] 未配置发信通道（RESEND_API_KEY / SMTP）→ 演示模式：登录链接打到本脚本窗口，" -ForegroundColor Yellow
   Write-Host "       朋友输入邮箱后你把日志里的链接复制给他点开即登录。" -ForegroundColor Yellow
-  Write-Host "       （要正式邮件发信：resend.com 注册 + 验证域名，见 docs/06-工程与基础设施/上线前准备方案.md §八）"
-} elseif (-not (($envAll -match "^MAGIC_LINK_FROM=.+").Count)) {
+  Write-Host "       （正式发信：Resend 验证域名，或配 SMTP_HOST/SMTP_USER/SMTP_PASS，见 .env.local.example）"
+} elseif ($hasResend -and -not (($envAll -match "^MAGIC_LINK_FROM=.+").Count)) {
   Write-Host "[demo] 提示：MAGIC_LINK_FROM 未配置，将用默认 onboarding@resend.dev 发信——" -ForegroundColor Yellow
   Write-Host "       该地址只能发给你自己的 Resend 注册邮箱，朋友收不到！请配置已验证域名。" -ForegroundColor Yellow
 }

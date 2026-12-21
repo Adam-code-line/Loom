@@ -27,23 +27,29 @@ export function assertEnv(): void {
   const problems: string[] = [];
   const warnings: string[] = [];
 
-  // 鉴权（§1.1）：secret 生产必配；RESEND 生产必配，否则魔法链接发不出去。
+  // 鉴权（§1.1）：secret 生产必配；发信通道（Resend 或 SMTP 三件套）至少配一个，
+  // 否则魔法链接发不出去（通道选择见 src/lib/mail.ts）。
   if (IS_PROD) {
     if (!process.env.BETTER_AUTH_SECRET) {
       problems.push(
         "BETTER_AUTH_SECRET 未配置（生产必需）：用 `openssl rand -base64 32` 生成，配在部署平台的环境变量里",
       );
     }
-    if (!process.env.RESEND_API_KEY) {
+    const smtpVars = ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"] as const;
+    const hasSmtp = smtpVars.every((k) => Boolean(process.env[k]));
+    if (!process.env.RESEND_API_KEY && !hasSmtp) {
+      const missing = smtpVars.filter((k) => !process.env[k]);
+      const partial =
+        missing.length < smtpVars.length ? `（SMTP 配置不完整，缺 ${missing.join(" / ")}）` : "";
       if (process.env.MAGIC_LINK_LOG === "1") {
         // 演示模式（§八）：显式声明魔法链接走日志，由演示者转发给观众。
         // 这是有人知情选择的降级，不该拦启动——但必须在日志里喊出来。
         warnings.push(
-          "RESEND_API_KEY 未配置 + MAGIC_LINK_LOG=1：魔法链接将打到日志，由演示者手动转发（任何人拿到服务端日志都能登录，仅限临时演示）",
+          `未配置发信通道${partial} + MAGIC_LINK_LOG=1：魔法链接将打到日志，由演示者手动转发（任何人拿到服务端日志都能登录，仅限临时演示）`,
         );
       } else {
         problems.push(
-          "RESEND_API_KEY 未配置（生产必需）：魔法链接邮件靠它发送；临时演示可设 MAGIC_LINK_LOG=1 走日志转发，本地开发不配也会打日志",
+          `未配置发信通道${partial}（生产必需）：魔法链接邮件需要 RESEND_API_KEY，或 SMTP_HOST/SMTP_USER/SMTP_PASS 三件套（如 QQ 邮箱 smtp.qq.com + 授权码）；临时演示可设 MAGIC_LINK_LOG=1 走日志转发，本地开发不配也会打日志`,
         );
       }
     }

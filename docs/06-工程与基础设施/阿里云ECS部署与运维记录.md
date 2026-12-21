@@ -76,7 +76,10 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 
 **待做（按序）**
 
-- [ ] 浏览器人工验证：打开 `http://39.106.61.71` → 输邮箱 → 服务器捞魔法链接（§4 / §5）
+- [ ] QQ 邮箱 SMTP 接入（§4.2）：QQ 邮箱开 POP3/SMTP 拿授权码 → `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS`
+      写进 `/opt/loom/.env` → **删掉 `MAGIC_LINK_LOG`** → 含 `src/lib/mail.ts` 的代码走 bundle 上线
+      + 受限构建 + 重启 → 用任意邮箱实测收到魔法链接邮件
+- [ ] 浏览器人工验证：打开 `http://39.106.61.71` → 输邮箱 → 邮箱收魔法链接（过渡期也可继续捞日志，§4 / §5）
       → 登录 → 聊天选「自定义 OpenAI-兼容」模型（qwen-flash / qwen-plus）发一条 → 存文档
 - [ ] 安全组遗留规则清完确认（3000/6379/8888/16500/39000-40000/3389/5000）
 - [ ] 数据库备份 cron（pg_dump）+ 恢复演练一次
@@ -104,8 +107,9 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 | `DATABASE_URL` | ✅ 已配 | `postgresql://postgres:<随机>@127.0.0.1:5433/loom?schema=public` |
 | `BETTER_AUTH_SECRET` | ✅ 已配 | 服务器生成一次，**永不更换**（换=全员掉线） |
 | `BETTER_AUTH_URL` | ✅ `http://39.106.61.71` | 域名上线后改 `https://域名`，否则登录被当跨站拦 |
-| `MAGIC_LINK_LOG` | ⚠️ `=1` 临时 | 魔法链接打日志；捞链接：`journalctl -u loom-web --no-pager \| grep 魔法链接 \| tail -5` |
-| `RESEND_API_KEY` / `MAGIC_LINK_FROM` | ❌ 未配 | 配齐并验证域名后删除 MAGIC_LINK_LOG |
+| `MAGIC_LINK_LOG` | ⚠️ `=1` 临时 | 魔法链接打日志；捞链接：`journalctl -u loom-web --no-pager \| grep 魔法链接 \| tail -5`。配好 SMTP 三件套并上线新代码后**删除** |
+| `SMTP_HOST` / `SMTP_USER` / `SMTP_PASS`（`SMTP_PORT` 可省=465） | ⏳ 待配（§4.2） | QQ 邮箱过渡通道（nodemailer）；三件套缺一不可，缺任一按未配置处理；`MAGIC_LINK_FROM` 可省（默认 `Loom <SMTP_USER>`） |
+| `RESEND_API_KEY` / `MAGIC_LINK_FROM` | ❌ 未配 | 正式通道（域名 + Resend）；与 SMTP 同时配时 Resend 优先 |
 | `CUSTOM_OPENAI_*` | ✅ 已配 4 项 | `API_KEY` / `BASE_URL` / `MODELS=qwen-flash,qwen-plus` / `SUPPORTS_TOOLS=1`；接法见 §4.1，已执行完毕 |
 
 ### 4.1 百炼接入（key 不进聊天/不进仓库）
@@ -122,6 +126,29 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
    tool calling，故声明 =1，网关不认时 tool-gate 会自动去工具重试。）
 3. `systemctl restart loom-web loom-worker`，浏览器选「自定义 OpenAI-兼容」模型聊天验证。
 4. 删除本机临时文件。百炼控制台开「免费额度用完即停」防误扣；300 元券抵推理费。
+
+### 4.2 QQ 邮箱 SMTP 发魔法链接（无域名过渡通道，2026-12-21）
+
+代码侧：`src/lib/mail.ts` 是唯一发信出口（Resend 优先 → SMTP 三件套 → 日志/跳过），
+魔法链接与协作摘要共用；`SMTP_PORT` 默认 465（SSL）。代码上线后才能配后续步骤。
+
+1. QQ 邮箱网页版 → 设置 → 账户 → 开启「POP3/SMTP 服务」，按提示验证后生成**授权码**
+   （不是 QQ 登录密码）。
+2. 授权码不进聊天/不进仓库：本机建临时文件 `D:\keys\qq-smtp.env`，内容两行：
+   ```
+   SMTP_USER=你的QQ号@qq.com
+   SMTP_PASS=授权码
+   ```
+   由 Agent 以 stdin 追加进 `/opt/loom/.env`（不回显），并补一行：
+   ```
+   SMTP_HOST=smtp.qq.com
+   ```
+   （`SMTP_PORT` 可省，默认 465；`MAGIC_LINK_FROM` 可省，默认 `Loom <SMTP_USER>`；
+   QQ 邮箱要求 From 的地址部分与 `SMTP_USER` 一致，否则发信被拒）
+3. **删掉 `.env` 里的 `MAGIC_LINK_LOG=1`**，然后 `systemctl restart loom-web`。
+4. 打开 `http://39.106.61.71` 输任意邮箱 → 查收邮件（垃圾箱也看一眼）→ 点链接登录。
+   发不出去先看 `journalctl -u loom-web -n 80 --no-pager`（SMTP 错误带返回码）。
+5. 删除本机临时文件。以后 Resend + 域名就绪，配上 `RESEND_API_KEY` 即自动接管（优先于 SMTP）。
 
 ## 5. 日常运维
 
@@ -189,4 +216,6 @@ Linux 兼容性已在 ECS（Ubuntu / Node 22）实测：`verify` 全量 117 文�
   （纯增列），服务器 `db push` 后 `migrate resolve --applied` 标记。**以后改 schema 必须同时写
   migration.sql**（本机没开 DB 也要手写）。
 - Git Bash 的 MSYS 会改写 ssh **参数**里的 URL → 脚本与含 URL 的文本一律走 stdin heredoc。
+- QQ 邮箱 SMTP：`SMTP_PASS` 是授权码不是登录密码；From 地址必须与 `SMTP_USER` 一致；
+  465 端口走 SSL（`secure: port === 465`），587 走 STARTTLS。
 - 控制台「内存优化/宝塔/Docker 一键安装」扩展一律不装，环境全命令行自建。

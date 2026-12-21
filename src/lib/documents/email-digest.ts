@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { configuredMailChannel, sendMail } from "@/lib/mail";
 import { logEvent } from "@/lib/observability";
 
 /**
@@ -9,8 +10,8 @@ import { logEvent } from "@/lib/observability";
  *     全发等于邮件轰炸；
  *   - **防抖：同一收件人一小时最多一封**——触达时把当前未读的评论/提及
  *     合并成一封摘要发出去，窗口内的后续事件攒着，下一封一起带；
- *   - **未配 RESEND_API_KEY 时静默跳过**（与魔法链接同一降级策略：
- *     开发环境打日志看效果，生产直接跳过）；
+ *   - **未配任何发信通道时静默跳过**（发信统一走 src/lib/mail.ts 选择通道，
+ *     RESEND_API_KEY 或 SMTP 三件套配了任一个即可发）；
  *   - 发送成功 / 失败 / 跳过都 logEvent 留痕（可观测性规矩）。
  *
  * 防抖窗口的状态存**进程内 Map**（与 §6.2 presence 同一成立条件：单实例）。
@@ -99,30 +100,20 @@ export async function maybeSendDigestEmail(targetId: string): Promise<void> {
       };
     });
 
-    const resendKey = process.env.RESEND_API_KEY;
-    if (!resendKey) {
-      // 与魔法链接同一降级策略：没配 Key 就不发，不打扰、不报错。
-      logEvent("collab.email_digest_skipped", { targetId, reason: "RESEND_API_KEY 未配置" });
+    if (!configuredMailChannel()) {
+      // 与魔法链接同一降级策略：没配任何发信通道就不发，不打扰、不报错。
+      logEvent("collab.email_digest_skipped", {
+        targetId,
+        reason: "未配置发信通道（RESEND_API_KEY / SMTP）",
+      });
       return;
     }
 
-    const from = process.env.MAGIC_LINK_FROM || "Loom <onboarding@resend.dev>";
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: target.email,
-        subject: `Loom 协作动态：${lines.length} 条新评论${lines.some((l) => l.mentioned) ? "（含 @ 你）" : ""}`,
-        html: buildHtml(lines),
-      }),
+    await sendMail({
+      to: target.email,
+      subject: `Loom 协作动态：${lines.length} 条新评论${lines.some((l) => l.mentioned) ? "（含 @ 你）" : ""}`,
+      html: buildHtml(lines),
     });
-    if (!res.ok) {
-      throw new Error(`Resend HTTP ${res.status}`);
-    }
 
     lastSentAt.set(targetId, Date.now());
     logEvent("collab.email_digest_sent", { targetId, lines: lines.length });

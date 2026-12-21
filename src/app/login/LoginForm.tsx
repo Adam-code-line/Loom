@@ -45,7 +45,7 @@ export function LoginForm() {
         <div className="mt-6 rounded-lg border border-brand/20 bg-brand/5 p-4 text-sm leading-relaxed text-foreground">
           <p className="font-medium">链接已发送到 {email}</p>
           <p className="mt-1 text-muted-foreground">
-            去邮箱点链接完成登录（15 分钟内有效）。
+            去邮箱点链接完成登录（5 分钟内有效）。
             <span className="mt-1 block">
               本地开发没配发信服务？链接在服务端终端日志里（搜 [loom][auth]）。
             </span>

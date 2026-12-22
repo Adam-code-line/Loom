@@ -173,6 +173,7 @@ export function SidebarContent({
         {/* 走原生 <a> 而不是 Link：新建对话必须拿到一张干净的白纸。
             若用户此刻已经在 /c/new（含"已 replaceState 成真实 id"的情况），
             软导航不会重挂 ChatPanel，上一段对话的消息会留在屏幕上。 */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- 有意走原生 <a> 强制重挂 ChatPanel（见上） */}
         <a
           href="/c/new"
           className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-foreground px-3 py-2 text-xs font-medium text-background transition hover:opacity-90"

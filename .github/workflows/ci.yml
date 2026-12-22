@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 定时 / 手动触发全量回归（verify:all，含日常被排除的 3D / 世界块 / 画布契约）
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
 
 # 同一分支/PR 的新推送取消上一轮未跑完的检查，不浪费 runner
 concurrency:
@@ -15,10 +19,26 @@ permissions:
 
 jobs:
   check:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 迁移一致性检查用空库跑一遍 migrate deploy（docs/06-工程与基础设施/部署规范化与自动化方案.md §4.1）
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: loom
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d loom"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
-      # 构建期占位值：next build 不连库，assertEnv 只在服务启动时跑；
+      # CI 占位值：next build 不连库，assertEnv 只在服务启动时跑；
       # 这里给齐是为了让 auth / instrumentation 的模块加载在构建期不报错。
       # 真实密钥只放服务器 .env，永远不进仓库与 CI。
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/loom?schema=public
@@ -44,8 +64,53 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Lint
+        run: pnpm lint
+
+      - name: Extension typecheck
+        run: pnpm ext:typecheck
+
+      - name: Extension build
+        run: pnpm ext:build
+
       - name: Verify
         run: pnpm verify
 
+      - name: Migration check
+        run: |
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma migrate diff \
+            --from-url "$DATABASE_URL" \
+            --to-schema-datamodel prisma/schema.prisma \
+            --exit-code
+
       - name: Build
         run: pnpm build
+
+  # 全量回归：日常 PR 跑快速集（verify），这里覆盖被 vitest.fast.config.ts 排除的 3D / 世界块 / 画布
+  verify-full:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/loom?schema=public
+      BETTER_AUTH_SECRET: ci-build-placeholder-secret-not-used-at-runtime-000000
+      BETTER_AUTH_URL: http://localhost:3000
+      MAGIC_LINK_LOG: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify full
+        run: pnpm verify:all

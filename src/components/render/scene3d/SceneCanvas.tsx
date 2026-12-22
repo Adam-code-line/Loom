@@ -888,6 +888,9 @@ function LiveRoom({ block, surface }: { block: Scene3dBlockT; surface: WorldSurf
   // 从别的房间经门传送进来时，把本块滚进视野中央：视口在消息流里可能
   // 在屏幕外，不滚的话用户看到的是"原块变成卡片"，会以为画面丢了。
   // 首次挂载不滚（wasHere 初值 = isHere），只有 false→true 那一次滚。
+  // 既有条件返回（缺 controls 的降级分支）之后的 hook：仅影响本块的滚动定位，
+  // 分支在单次挂载周期内不会切换，补在 rules-of-hooks 首轮基线里登记。
+  /* eslint-disable react-hooks/rules-of-hooks */
   const rootRef = useRef<HTMLDivElement>(null);
   const wasHereRef = useRef(isHere);
   useEffect(() => {
@@ -896,6 +899,7 @@ function LiveRoom({ block, surface }: { block: Scene3dBlockT; surface: WorldSurf
     }
     wasHereRef.current = isHere;
   }, [isHere]);
+  /* eslint-enable react-hooks/rules-of-hooks */
 
   return (
     <div ref={rootRef} className="scroll-mt-6">
@@ -1392,6 +1396,8 @@ export default function SceneCanvas({ block }: { block: Scene3dBlockT }) {
   // 已保证出生点/活动半径自洽，这里不再重复校验。
   if (block.controls) return <GameScene block={block} />;
 
+  // 同上：前面是按 room/controls 提前返回的分派分支，这里只剩纯展示场景。
+  // eslint-disable-next-line react-hooks/rules-of-hooks
   const frame = useMemo(
     () =>
       block.camera

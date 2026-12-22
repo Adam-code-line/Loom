@@ -1,0 +1,11 @@
+[Unit]
+Description=Loom 每日备份定时器
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10m
+Persistent=true
+Unit=loom-backup.service
+
+[Install]
+WantedBy=timers.target

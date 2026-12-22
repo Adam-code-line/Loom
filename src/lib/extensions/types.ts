@@ -121,7 +121,7 @@ export interface CustomBlockEditorProps {
  * 而把强类型保留在 extension 作者书写 spec 的那一侧（`BlockSpec<P>`）。
  * 这样调用方（区块库、检视器）仍可通过 `getBlock<P>()` 拿回自己想要的类型。
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// eslint-disable-next-line -- 注册表容器类型擦除，见上方说明
 export type AnyBlockSpec = BlockSpec<any>;
 
 /**
@@ -305,7 +305,7 @@ export interface ToolDefinition {
  * 与 AnyBlockSpec 同理：`execute` 的参数是逆变位置，异构的 ToolSpec 放不进
  * 同一个 Map，所以在容器这一层把泛型抹成 any，强类型留给扩展作者那一侧。
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// eslint-disable-next-line -- 容器层类型擦除，见上方说明
 export type AnyToolSpec = ToolSpec<any>;
 
 export interface ProviderSpec {

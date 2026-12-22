@@ -1,0 +1,13 @@
+[Unit]
+Description=Loom 每日备份（PostgreSQL + uploads）
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=LOOM_BACKUP_ROOT=/opt/loom/shared/backups
+# 可选：/opt/loom/shared/backup.env 里配 LOOM_OSS_BUCKET / LOOM_OSS_PREFIX 等
+EnvironmentFile=-/opt/loom/shared/backup.env
+ExecStart=/opt/loom/shared/bin/backup.sh
+Nice=10
+TimeoutStartSec=30min

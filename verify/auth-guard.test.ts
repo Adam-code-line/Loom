@@ -41,6 +41,8 @@ const PUBLIC_API = new Set([
   "src/app/api/auth/[...all]/route.ts", // better-auth：自带 origin 校验与会话管理
   "src/app/api/models/route.ts", // 模型清单：纯 Registry 元数据，无 key 无用户数据
   "src/app/api/extensions/route.ts", // 扩展清单：无用户数据
+  // 部署规范化：存活 + 数据库可达 + 构建 sha；只吐状态，不吐环境变量/错误栈/用户数据
+  "src/app/api/health/route.ts",
   // D3 附件读取：公开分享页的图片要能匿名显示，所以不能强制 requireUser；
   // 路由内部自己做 owner → 文档可见性 → shareId 三级校验，无权一律 404。
   "src/app/api/attachments/[id]/route.ts",
@@ -79,6 +81,17 @@ const TOKEN_APIS = [
   "src/app/api/external/inbox/route.ts",
   "src/app/api/external/clip/route.ts",
 ];
+// 健康检查端点公开但不能变成信息泄露面：必须禁缓存、必须探库、不吐配置与错误细节。
+const healthSrc = readFileSync("src/app/api/health/route.ts", "utf8");
+check(
+  "健康检查端点公开且只吐状态（no-store + 数据库探活，不吐配置/错误细节）",
+  healthSrc.includes('"no-store"') &&
+    healthSrc.includes("$queryRaw") &&
+    !healthSrc.includes("DATABASE_URL") &&
+    !healthSrc.includes("error.message"),
+  "健康检查端点缺少禁缓存/探库或疑似输出敏感信息",
+);
+
 const missingTokenGuard = TOKEN_APIS.filter(
   (file) => !readFileSync(file, "utf8").includes("requireMcpToken"),
 );

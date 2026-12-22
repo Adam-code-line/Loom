@@ -4,7 +4,7 @@
 > 反代后登录跳转指向 localhost 已修（`87956a2`，2026-12-21 23:48）；公网剪藏失败细分（A）+ 提取加固 +
 > 扩展端正文提取（方案 B）已于 2026-12-22 12:02 上线（`06cf34d`，`STAGE7` 构建 0 失败）；网页剪藏整体优化
 > （批次 1/2/3/5）+ 信息卡原文域名链接 + 正文链接样式已于 2026-12-22 14:48 上线（`ea93d1b`，`STAGE8` 构建 0 失败）。
-> 待浏览器人工验证、浏览器扩展 0.2.0 本机重载实测与备份 cron。
+> 待浏览器人工验证、浏览器扩展 0.2.0 本机重载实测；每日备份 timer 与首次恢复演练已就绪（2026-12-22）。
 > 本页是部署状态的唯一快照——每完成一步更新 §3 清单；
 > 恢复任务时先读 §6「续作指南」。部署形态的取舍理由见
 > [`自托管与SaaS部署方案.md`](./自托管与SaaS部署方案.md)，安全底线见
@@ -111,6 +111,13 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       `/docs` → `http://39.106.61.71/login?next=%2Fdocs`；无鉴权 `POST /api/external/inbox`、`/api/wiki/clip` 均 401；
       `loom-db` healthy；worker `agent.worker listening`；服务端产物已含 `page_too_large` / `bn-editor a` / `embeddedCount`
 
+- [x] 部署规范化 P0（2026-12-22，详见 [`部署规范化与自动化方案.md`](./部署规范化与自动化方案.md) §十）：
+      最小 ESLint + CI 补 `lint` / `ext:typecheck` / `ext:build` / 迁移一致性检查 + 定时全量回归；
+      `/api/health` 与 `pnpm env:check`（代码入库，health 待随下次发布上线）；备份脚本与 systemd timer
+      安装到 `/opt/loom/shared/bin/` 与 `/etc/systemd/system/loom-backup.{service,timer}`（enabled），
+      首次手动备份成功（`/opt/loom/shared/backups/loom-db-20261222-202454.dump`，104K），
+      恢复演练通过（备份还原到临时库校验 `_prisma_migrations=25 User=1 Conversation=3 Document=1` 后清理）。
+
 **待做（按序）**
 
 - [ ] 剪藏线上人工实测：本机 `pnpm ext:build` → `chrome://extensions` 重新加载扩展（0.2.0）→
@@ -118,10 +125,11 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       右侧信息卡可点域名原文）；公网服务端直接剪藏掘金预期 HTTP 444 + 引导用扩展菜单
 - [ ] 浏览器人工验证：打开 `http://39.106.61.71` → 输邮箱 → QQ 邮箱（含垃圾箱）收「登录 Loom」邮件
       （5 分钟内有效）→ 点链接登录 → 聊天选「自定义 OpenAI-兼容」模型（qwen-flash / qwen-plus）发一条 → 存文档
-- [ ] 安全组遗留规则清完确认（3000/6379/8888/16500/39000-40000/3389/5000）
-- [ ] 数据库备份 cron（pg_dump）+ 恢复演练一次
+- [ ] 安全组遗留规则清完确认（3000/6379/8888/16500/39000-40000/3389/5000）（需阿里云控制台/凭证，本机无法代做）
 - [ ] CI 首次跑绿 + 分支保护：推送 GitHub 后确认 Actions 的 `CI / check` 通过，
-      再到仓库 Settings → Branches 给 `main` 勾 Require status checks = `check`
+      再到仓库 Settings → Branches 给 `main` 勾 Require status checks = `check`（需 GitHub 登录，本机 gh 未登录）
+- [ ] OSS 异地备份：建独立桶后在 `/opt/loom/shared/backup.env` 配 `LOOM_OSS_BUCKET`（及 `LOOM_OSS_PREFIX`），
+      确认服务器安装 `ossutil` 并配置凭证，手动跑一次 `systemctl start loom-backup` 验证同步
 
 **长期项（不阻塞当前部署）**
 
@@ -211,8 +219,9 @@ cd /opt/loom && git fetch /tmp/loom-deploy.bundle main && git reset --hard FETCH
 # 2G 构建用受限配方（约 14 分钟；建议 setsid 脱离会话跑，日志落文件）
 pnpm install && NODE_OPTIONS=--max-old-space-size=1536 taskset -c 0 pnpm build && systemctl restart loom-web loom-worker
 
-# 数据库备份（cron 待配；先手动演练一次恢复）
-docker exec loom-db pg_dump -U postgres -Fc loom > /root/backups/loom-$(date +%F).dump
+# 数据库备份（已由 loom-backup.timer 每日 03:30 自动执行；手动触发 / 恢复演练）
+systemctl start loom-backup.service && journalctl -u loom-backup.service -n 20 --no-pager
+bash /opt/loom/shared/bin/verify-restore.sh
 ```
 
 ### 5.1 CI（GitHub Actions，2026-12-21 加入）

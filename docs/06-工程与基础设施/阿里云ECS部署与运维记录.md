@@ -2,8 +2,9 @@
 
 > 状态：**服务已上线，魔法链接经 QQ 邮箱 SMTP 发信已打通**（`POST /api/auth/magic-link` 200，2026-12-21 23:22），
 > 反代后登录跳转指向 localhost 已修（`87956a2`，2026-12-21 23:48）；公网剪藏失败细分（A）+ 提取加固 +
-> 扩展端正文提取（方案 B）已于 2026-12-22 12:02 上线（`06cf34d`，`STAGE7` 构建 0 失败）。
-> 待浏览器人工验证、浏览器扩展新菜单本机重载实测与备份 cron。
+> 扩展端正文提取（方案 B）已于 2026-12-22 12:02 上线（`06cf34d`，`STAGE7` 构建 0 失败）；网页剪藏整体优化
+> （批次 1/2/3/5）+ 信息卡原文域名链接 + 正文链接样式已于 2026-12-22 14:48 上线（`ea93d1b`，`STAGE8` 构建 0 失败）。
+> 待浏览器人工验证、浏览器扩展 0.2.0 本机重载实测与备份 cron。
 > 本页是部署状态的唯一快照——每完成一步更新 §3 清单；
 > 恢复任务时先读 §6「续作指南」。部署形态的取舍理由见
 > [`自托管与SaaS部署方案.md`](./自托管与SaaS部署方案.md)，安全底线见
@@ -42,7 +43,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 
 | 组件 | 位置 / 说明 |
 | --- | --- |
-| 代码 | `/opt/loom`，commit `06cf34d`（2026-12-22 12:02 由 `87956a2` 更新，`STAGE7` 构建 `BUILD_EXIT=0`）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
+| 代码 | `/opt/loom`，commit `ea93d1b`（2026-12-22 14:48 由 `06cf34d` 更新，`STAGE8` 构建 `BUILD_EXIT=0`，约 23 分钟）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
 | 数据库 | 仓库 `docker-compose.yml` + 服务器本地 `docker-compose.override.yml`（强随机密码、端口改绑 `127.0.0.1:5433`，override 用 `!override` 替换端口）；数据在 named volume `loom-pgdata` |
 | 环境变量 | `/opt/loom/.env`（chmod 600），清单见 §4 |
 | 进程常驻 | systemd `loom-web`（`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active（2026-12-21 18:58 起） |
@@ -100,11 +101,21 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       `loom-db` healthy；日志 `[loom] extension registry loaded` 无报错；服务端 chunk 已含
       `html_too_large`/`html_empty`/`外部剪藏`/`域名解析失败`/`$RC` 等新字符串（新代码确认在线上）
 
+- [x] 剪藏整体优化 + 文档阅读体验上线（2026-12-22 14:48，commit `ea93d1b`，`STAGE8` 受限构建
+      `BUILD_EXIT=0`，约 23 分钟）：网页剪藏方案批次 1/2/3/5（阈值分层 `5MB/2M/512K` + charset 解码 +
+      `page_too_large`/`content_too_large` 拆分；Turndown 图注拆段/脚本移除/语言边界；HTML 层图片本地化进
+      附件 + 删稿附件清理 + `doc.delete`；交互图降级提示 + 扩展 `embeddedCount`）；文档信息卡外部来源显示
+      **域名 + 打开原文 ↗**（仅 http/https）；BlockNote 正文链接补回下划线 + hover 主题色。无 schema/依赖变更，
+      未跑 `pnpm install`/`migrate`；bundle → `git reset --hard` → 受限构建 → 重启 `loom-web`/`loom-worker`。
+      冒烟：本机 `127.0.0.1:3000/`、`/login` 200；公网 `/`、`/login` 200；公网 `/c/new` → `http://39.106.61.71/login?next=%2Fc%2Fnew`，
+      `/docs` → `http://39.106.61.71/login?next=%2Fdocs`；无鉴权 `POST /api/external/inbox`、`/api/wiki/clip` 均 401；
+      `loom-db` healthy；worker `agent.worker listening`；服务端产物已含 `page_too_large` / `bn-editor a` / `embeddedCount`
+
 **待做（按序）**
 
 - [ ] 剪藏线上人工实测：本机 `pnpm ext:build` → `chrome://extensions` 重新加载扩展（0.2.0）→
-      删库里旧的 explainx 坏草稿 → 重剪 explainx 博客（预期扩展端命中新菜单，正文完整）；公网服务端直接剪藏掘金预期
-      HTTP 444 + 引导用扩展菜单
+      删库里旧的 explainx / liquid 坏草稿 → 重剪两个验证链接（预期图片本地化、图注拆段、交互图提示、
+      右侧信息卡可点域名原文）；公网服务端直接剪藏掘金预期 HTTP 444 + 引导用扩展菜单
 - [ ] 浏览器人工验证：打开 `http://39.106.61.71` → 输邮箱 → QQ 邮箱（含垃圾箱）收「登录 Loom」邮件
       （5 分钟内有效）→ 点链接登录 → 聊天选「自定义 OpenAI-兼容」模型（qwen-flash / qwen-plus）发一条 → 存文档
 - [ ] 安全组遗留规则清完确认（3000/6379/8888/16500/39000-40000/3389/5000）

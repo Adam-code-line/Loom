@@ -75,6 +75,15 @@ acquire_lock() {
   fi
 }
 
+# root（手工 SSH）直接 systemctl；受限部署用户（CD）走 sudoers 白名单里的 restart 命令
+restart_services() {
+  if [ "$(id -u)" -eq 0 ]; then
+    systemctl restart loom-web loom-worker
+  else
+    sudo -n systemctl restart loom-web loom-worker
+  fi
+}
+
 http_code() {
   curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$1" 2>/dev/null || true
 }
@@ -126,7 +135,10 @@ sync_ops() {
     "ops/deploy/release.sh:loom-deploy" \
     "ops/deploy/smoke.sh:smoke.sh" \
     "ops/backup/backup.sh:backup.sh" \
-    "ops/backup/verify-restore.sh:verify-restore.sh"; do
+    "ops/backup/verify-restore.sh:verify-restore.sh" \
+    "ops/monitor/alert-lib.sh:alert-lib.sh" \
+    "ops/monitor/health-check.sh:health-check.sh" \
+    "ops/monitor/check-disk.sh:check-disk.sh"; do
     src="${pair%%:*}"
     dst="${pair##*:}"
     if [ -f "$rel/$src" ]; then
@@ -145,7 +157,7 @@ die() {
     local result="failed"
     if [ -n "$OLD_CURRENT" ] && [ -d "$OLD_CURRENT" ]; then
       ln -sfn "$OLD_CURRENT" "$CURRENT" || true
-      systemctl restart loom-web loom-worker || true
+      restart_services || true
       if wait_health "$OLD_SHA" 1; then
         result="rolled_back"
         echo "[loom-deploy] 已自动回滚到 $(basename "$OLD_CURRENT")" >&2
@@ -334,7 +346,7 @@ cmd_release() {
   log "current -> $REL_ID"
 
   # ── 8. 重启双进程 ──────────────────────────────────────────────────
-  if ! systemctl restart loom-web loom-worker; then
+  if ! restart_services; then
     die "重启 loom-web / loom-worker 失败"
   fi
   if ! systemctl is-active --quiet loom-web; then
@@ -399,7 +411,7 @@ cmd_rollback() {
 
   revert_to_old() {
     ln -sfn "$current_dir" "$CURRENT" || true
-    systemctl restart loom-web loom-worker || true
+    restart_services || true
     if wait_health "$OLD_SHA" 1; then
       echo "[loom-deploy] 已恢复原版本 $(basename "$current_dir")" >&2
     else
@@ -408,7 +420,7 @@ cmd_rollback() {
   }
 
   ln -sfn "$target" "$CURRENT"
-  if ! systemctl restart loom-web loom-worker; then
+  if ! restart_services; then
     revert_to_old
     die "重启服务失败，回滚中止"
   fi

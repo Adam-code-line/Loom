@@ -51,6 +51,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 | 环境变量 | `/opt/loom/shared/.env`（chmod 600），清单见 §4 |
 | 进程常驻 | systemd `loom-web`（`WorkingDirectory=/opt/loom/current`、`EnvironmentFile=/opt/loom/shared/.env`、`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active |
 | 备份 | systemd `loom-backup.timer`（每日 03:30 + 抖动，enabled）→ `shared/bin/backup.sh` → `shared/backups/`（本地保留 7 份；OSS 待配）；恢复演练 `shared/bin/verify-restore.sh` |
+| 部署账号/CI | `loom-deploy` 系统用户（锁密码、docker 组、sudoers 仅允许 `systemctl restart loom-web loom-worker`），`/opt/loom` 归属它；专用 ed25519 密钥公钥已装其 `authorized_keys`；GitHub Actions `.github/workflows/deploy.yml` 已入库（手动触发；自动触发门控 `vars.LOOM_AUTO_DEPLOY=true`），**待配 GitHub Secrets 后首次实测** |
 | 反代 | nginx 1.24（apt 版），站点 `/etc/nginx/sites-available/loom`（软链到 sites-enabled，default 已删）：80 → 127.0.0.1:3000，SSE 关缓冲、WebSocket Upgrade、读/写超时 300s、`client_max_body_size 64m`。无域名暂只 HTTP:80，域名备案后加 certbot HTTPS |
 | 工具链 | Node v22.24.0（npmmirror tarball 装到 /usr/local）、pnpm 9.10.0（corepack，registry=npmmirror）、Docker 29.1.3 + Compose 2.40.3（apt 版）、Prisma 引擎走 npmmirror 镜像 |
 
@@ -130,6 +131,13 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       回滚演练：默认 `rollback` 切回基线（旧版按首页/登录页 200 判定）→ 显式 `rollback <新 release>` 切回新版本，
       两次均记入 `shared/deploy-log.ndjson`；当前公网 `/api/health` 200。
 
+- [x] 部署规范化 P2（2026-12-22，服务器与 workflow 就绪）：`loom-deploy` 用户 + sudoers 白名单 +
+      docker 组 + 专用部署密钥（本机 `~/.ssh/loom_deploy`）；`release.sh` 非 root 走 `sudo -n`。
+      以 `loom-deploy` 实测 `status`、rollback 到基线、切回当前版本全部通过（记录 `operator:"loom-deploy"`）。
+      `deploy.yml` 入库（`workflow_dispatch` + 受 `vars.LOOM_AUTO_DEPLOY` 门控的 `workflow_run`）。
+      **待人工**：配 4 个 GitHub Secrets（`DEPLOY_HOST`/`DEPLOY_USER`/`DEPLOY_SSH_KEY`/`DEPLOY_KNOWN_HOSTS`）→
+      手动跑一次 Deploy 发布/回滚 → 置 `LOOM_AUTO_DEPLOY=true`（可选 `LOOM_PUBLIC_URL`）。
+
 **待做（按序）**
 
 - [ ] 剪藏线上人工实测：本机 `pnpm ext:build` → `chrome://extensions` 重新加载扩展（0.2.0）→
@@ -142,6 +150,11 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       再到仓库 Settings → Branches 给 `main` 勾 Require status checks = `check`（需 GitHub 登录，本机 gh 未登录）
 - [ ] OSS 异地备份：建独立桶后在 `/opt/loom/shared/backup.env` 配 `LOOM_OSS_BUCKET`（及 `LOOM_OSS_PREFIX`），
       确认服务器安装 `ossutil` 并配置凭证，手动跑一次 `systemctl start loom-backup` 验证同步
+- [ ] CD 首次实测：仓库 Secrets 配 `DEPLOY_HOST=39.106.61.71`、`DEPLOY_USER=loom-deploy`、
+      `DEPLOY_SSH_KEY`（本机 `~/.ssh/loom_deploy` 私钥）、`DEPLOY_KNOWN_HOSTS`
+      （`39.106.61.71 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDwozIONNReu6ZLCk3trdEuXZO1YZiOb/nLx0wVtx7od`）；
+      手动 Run workflow `Deploy` 发布一次 + 回滚一次；验证后加 Variable `LOOM_AUTO_DEPLOY=true`
+      （可选 `LOOM_PUBLIC_URL=http://39.106.61.71`）切自动部署
 
 **长期项（不阻塞当前部署）**
 
@@ -252,7 +265,9 @@ error 阻断）→ `pnpm ext:typecheck` → `pnpm ext:build` → `pnpm verify` �
 
 - **分支保护（GitHub 网页一次性，仍未做）**：仓库 Settings → Branches（或 Rules）→ 给 `main` 勾
   Require status checks to pass → 选 `check`。之后 PR 必须 CI 全绿才许合并。
-- **CD 待 P2**：备份 timer 与回滚演练已完成（P0/P1），下一步按方案 §4.8 接 `deploy.yml`（先 `workflow_dispatch` 手动，稳定后切 `main` 绿自动），需先建 `loom-deploy` 受限用户与专用 SSH 密钥。
+- **CD**：`.github/workflows/deploy.yml` 已入库，`workflow_dispatch` 手动触发；`workflow_run` 自动触发由
+  仓库 Variable `LOOM_AUTO_DEPLOY=true` 门控（待首次手动实测通过后开启）。服务器使用 `loom-deploy` 受限账号
+  + 专用密钥；缺 Secrets 时 workflow 在「配置 SSH」步骤直接报错提示。
 
 ## 6. 续作指南（恢复任务先读这节）
 

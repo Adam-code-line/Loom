@@ -20,7 +20,7 @@ import {
   normalizeIngestTags,
   titleFromContent,
 } from "../src/lib/inbox/ingest";
-import { TITLE_MAX_CHARS } from "../src/lib/limits";
+import { CONTENT_MAX_CHARS, INBOX_HTML_MAX_CHARS, TITLE_MAX_CHARS } from "../src/lib/limits";
 import {
   clipExternalId,
   clipProvenanceLine,
@@ -142,6 +142,11 @@ check(
   ingestSrc.includes("chars: content.length") &&
     !/logEvent\("external\.ingest"[\s\S]{0,200}?content:/.test(ingestSrc),
 );
+check(
+  "最终正文超限不再静默：抛错前打 external.ingest { reason: markdown_too_large }",
+  ingestSrc.includes('reason: "markdown_too_large"') &&
+    ingestSrc.indexOf('reason: "markdown_too_large"') < ingestSrc.indexOf('new IngestError("too_large"'),
+);
 
 /* ── 4. REST 端点与限流 ───────────────────────────────────── */
 
@@ -164,11 +169,13 @@ check(
     inboxRoute.includes('contentFormat 只支持 "markdown" 或 "html"'),
 );
 check(
-  "正文投递：contentFormat=html → 512K 校验 + 唯一 htmlToMarkdown + 共享出处行",
-  inboxRoute.includes("CONTENT_MAX_CHARS") &&
+  "正文投递：contentFormat=html → 输入 HTML 2M 上限 + 唯一 htmlToMarkdown + 共享出处行",
+  inboxRoute.includes("INBOX_HTML_MAX_CHARS") &&
     inboxRoute.includes("htmlToMarkdown") &&
     inboxRoute.includes("withClipProvenance(") &&
-    inboxRoute.includes("clipTitle("),
+    inboxRoute.includes("clipTitle(") &&
+    INBOX_HTML_MAX_CHARS === 2 * 1024 * 1024 &&
+    CONTENT_MAX_CHARS === 512 * 1024,
 );
 check(
   "正文投递：HTML 必须有 http/https sourceUrl（整页幂等键与出处行）",
@@ -180,9 +187,10 @@ check(
   inboxRoute.includes('sourceType = "clip"') && !inboxRoute.includes("body.sourceType"),
 );
 check(
-  "正文投递：HTML 转换空结果 422 且留观测事件",
+  "正文投递：HTML 转换空结果 / 输入超限 留观测事件（输入与输出超限原因分开）",
   inboxRoute.includes("html_empty") &&
-    inboxRoute.includes("html_too_large") &&
+    inboxRoute.includes("html_input_too_large") &&
+    !inboxRoute.includes("html_too_large") &&
     inboxRoute.includes("HTML 中没有可转换的正文"),
 );
 check(

@@ -10,8 +10,11 @@ import { snapshotDocument } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { contentHash } from "@/lib/wiki/content-hash";
-import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
-import { TITLE_MAX_CHARS } from "@/lib/limits";
+import {
+  CLIP_HTML_MAX_BYTES,
+  CONTENT_MAX_CHARS,
+  TITLE_MAX_CHARS,
+} from "@/lib/limits";
 import { htmlToMarkdown } from "@/lib/wiki/markdown";
 import { prisma } from "@/lib/db";
 import { recordDocumentCreated } from "@/lib/wiki/updates-record";
@@ -41,7 +44,8 @@ export type ClipFailure =
   | "fetch_http"
   | "fetch_timeout"
   | "fetch_network"
-  | "too_large"
+  | "page_too_large"
+  | "content_too_large"
   | "not_html"
   | "extract_failed"
   | "save_failed";
@@ -60,7 +64,14 @@ export const CLIP_FAILURE_MESSAGES: Record<ClipFailure, { message: string; statu
   fetch_http: { message: "目标站返回了非成功响应", status: 502 },
   fetch_timeout: { message: `抓取超时（${CLIP_FETCH_TIMEOUT_MS / 1000} 秒）`, status: 504 },
   fetch_network: { message: "网络错误", status: 502 },
-  too_large: { message: "页面过大（超过 512K 字符），请手动摘录", status: 413 },
+  page_too_large: {
+    message: `原网页过大（超过 ${CLIP_HTML_MAX_BYTES / 1024 / 1024}MB），无法自动抓取，可改用浏览器扩展剪藏正文`,
+    status: 413,
+  },
+  content_too_large: {
+    message: `正文过长（超过 ${CONTENT_MAX_CHARS / 1024}K 字符），请手动摘录`,
+    status: 413,
+  },
   not_html: { message: "该链接不是 HTML 页面（可能是文件下载或接口）", status: 422 },
   extract_failed: { message: "无法提取正文（可能是动态渲染或需要登录的页面）", status: 422 },
   save_failed: { message: "保存草稿失败，请稍后重试", status: 500 },
@@ -134,9 +145,86 @@ export function clipFetchFailure(e: unknown): {
   errorCode?: string;
 } {
   const name = e && typeof e === "object" ? (e as { name?: unknown }).name : undefined;
-  if (name === "TimeoutError") return { error: "fetch_timeout" };
+  if (name === "TimeoutError" || name === "AbortError") return { error: "fetch_timeout" };
   const errorCode = errorCodeOf(e);
   return errorCode ? { error: "fetch_network", errorCode } : { error: "fetch_network" };
+}
+
+const CHARSET_ALIASES: Record<string, string> = {
+  utf8: "utf-8",
+  gb2312: "gb18030",
+  gbk: "gb18030",
+  "x-gbk": "gb18030",
+  "gb_2312-80": "gb18030",
+};
+
+function normalizeCharsetLabel(raw: string): string {
+  const lower = raw.trim().toLowerCase().replace(/^["']|["']$/g, "");
+  return CHARSET_ALIASES[lower] ?? lower;
+}
+
+/**
+ * 抓取页编码判定：优先 Content-Type 的 charset，其次 HTML 头部 `<meta charset>` /
+ * `<meta http-equiv="content-type" content="...charset=...">` 嗅探，最后回落 utf-8。
+ * `gb2312 / gbk` 统一走 `gb18030`（WHATWG 口径的超集），避免 GBK 页面乱码。
+ */
+export function detectHtmlCharset(contentType: string, bytes: Uint8Array): string {
+  const fromHeader = /charset\s*=\s*["']?\s*([a-zA-Z0-9._:-]+)/i.exec(contentType)?.[1];
+  if (fromHeader) return normalizeCharsetLabel(fromHeader);
+  // 只嗅探头部 ASCII 兼容片段：meta 标签本身是 ASCII，用 latin1 解码不会破坏它。
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 8192));
+  const fromMeta = /<meta[^>]+charset\s*=\s*["']?\s*([a-zA-Z0-9._:-]+)/i.exec(head)?.[1];
+  return fromMeta ? normalizeCharsetLabel(fromMeta) : "utf-8";
+}
+
+/** 字节 → HTML 字符串（按 charset 解码；未知编码标签回退 utf-8，不抛错）。 */
+export function decodeHtmlBytes(bytes: Uint8Array, contentType = ""): string {
+  const label = detectHtmlCharset(contentType, bytes);
+  try {
+    return new TextDecoder(label).decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+}
+
+/**
+ * 有界读取响应体（解压后字节）：`Content-Length` 只做快速失败提示（它可能是压缩后的
+ * 线路字节），真实上限按流式累计判定；超限立即 cancel 并返回 null。
+ */
+export async function readBoundedHtmlBytes(
+  res: Response,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!res.body) {
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return bytes.byteLength > maxBytes ? null : bytes;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 export interface ClipResult {
@@ -528,6 +616,7 @@ export async function clipWebPage(
     }
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
+      void res.body?.cancel().catch(() => {});
       let next: string | null = null;
       if (location) {
         try {
@@ -540,25 +629,33 @@ export async function clipWebPage(
       current = new URL(next);
       continue;
     }
-    if (!res.ok) return fail({ error: "fetch_http", httpStatus: res.status });
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => {});
+      return fail({ error: "fetch_http", httpStatus: res.status });
+    }
     const contentType = res.headers.get("content-type") ?? "";
     if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) {
+      void res.body?.cancel().catch(() => {});
       return fail({ error: "not_html" });
     }
     try {
-      html = await res.text();
+      // 抓取页先按独立字节上限有界读取（防 OOM / 流量放大），再按 charset 解码；
+      // 最终正文仍按 CONTENT_MAX_CHARS 单独判定，两件事不混用。
+      const bytes = await readBoundedHtmlBytes(res, CLIP_HTML_MAX_BYTES);
+      if (bytes === null) return fail({ error: "page_too_large" });
+      html = decodeHtmlBytes(bytes, contentType);
     } catch (e) {
       return fail(clipFetchFailure(e));
     }
     break;
   }
   if (html === null) return fail({ error: "fetch_network", errorCode: "too_many_redirects" });
-  if (html.length > IMPORT_FILE_MAX) return fail({ error: "too_large" });
 
   const article = extractArticle(html, current.toString());
   if (!article) return fail({ error: "extract_failed" });
 
   const content = withClipProvenance(current.toString(), article.markdown);
+  if (content.length > CONTENT_MAX_CHARS) return fail({ error: "content_too_large" });
   const doc: Doc = createDoc({
     title: clipTitle(article.title),
     content,

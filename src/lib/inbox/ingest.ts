@@ -135,15 +135,15 @@ export async function ingestInboxContent(
   userId: string,
   input: IngestInput,
 ): Promise<IngestResult> {
+  const source = input.channel?.trim() || input.sourceType;
   const content = input.content.trim();
   if (!content) {
     throw new IngestError("empty", "content 不能为空（去掉首尾空白后没有内容）");
   }
   if (content.length > IMPORT_FILE_MAX) {
+    logEvent("external.ingest", { source, outcome: "error", reason: "markdown_too_large" });
     throw new IngestError("too_large", `正文超过 ${IMPORT_FILE_MAX} 字符上限`);
   }
-
-  const source = input.channel?.trim() || input.sourceType;
   const externalId = ingestExternalId(input);
   const sourceUrl = provenanceUrl(input.sourceUrl);
 

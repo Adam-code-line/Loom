@@ -8,7 +8,7 @@ import {
   type IngestInput,
   type IngestSource,
 } from "@/lib/inbox/ingest";
-import { CONTENT_MAX_CHARS } from "@/lib/limits";
+import { INBOX_HTML_MAX_CHARS } from "@/lib/limits";
 import { requireMcpToken, requireWriteRateLimit } from "@/lib/mcp/auth";
 import { logEvent } from "@/lib/observability";
 import { clipTitle, normalizeClipUrl, withClipProvenance } from "@/lib/wiki/clip";
@@ -22,8 +22,9 @@ import { htmlToMarkdown } from "@/lib/wiki/markdown";
  * 幂等与落库细节由 `lib/inbox/ingest.ts` 统一处理。
  *
  * `contentFormat: "html"`（可选，缺省 markdown）给扩展端整页提取用：
- * 先按 512K 校验原始 HTML，再走唯一实现 `htmlToMarkdown`，补与服务端剪藏
- * 同格式的出处行；`sourceType` 由服务端推导为 `clip`，不读客户端自报字段。
+ * 先按 INBOX_HTML_MAX_CHARS 校验输入 HTML（独立于最终正文 512K 上限），
+ * 再走唯一实现 `htmlToMarkdown`，补与服务端剪藏同格式的出处行；
+ * `sourceType` 由服务端推导为 `clip`，不读客户端自报字段。
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -92,9 +93,9 @@ export const POST = route(async (req: Request): Promise<Response> => {
     if (!normalized) {
       return jsonError("contentFormat=html 需要 http/https 的 sourceUrl（参与幂等键与出处行）", 422);
     }
-    if (content.length > CONTENT_MAX_CHARS) {
-      logEvent("external.ingest", { source: channel, outcome: "error", reason: "html_too_large" });
-      return jsonError(`HTML 超过 ${CONTENT_MAX_CHARS} 字符上限`, 413);
+    if (content.length > INBOX_HTML_MAX_CHARS) {
+      logEvent("external.ingest", { source: channel, outcome: "error", reason: "html_input_too_large" });
+      return jsonError(`HTML 超过 ${INBOX_HTML_MAX_CHARS / 1024 / 1024}M 字符上限`, 413);
     }
     const converted = htmlToMarkdown(content);
     if (!converted) {

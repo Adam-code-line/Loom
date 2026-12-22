@@ -21,13 +21,21 @@ import {
   clipExternalId,
   clipFailureResponse,
   clipFetchFailure,
+  decodeHtmlBytes,
+  detectHtmlCharset,
   extractArticle,
   htmlToMarkdown,
   isBlockedHost,
   isPrivateIp,
   normalizeClipUrl,
+  readBoundedHtmlBytes,
   unhideStreamedContent,
 } from "../src/lib/wiki/clip";
+import {
+  CLIP_HTML_MAX_BYTES,
+  CONTENT_MAX_CHARS,
+  INBOX_HTML_MAX_CHARS,
+} from "../src/lib/limits";
 
 /* ── 1. URL 规范化与幂等键 ─────────────────────────────────── */
 
@@ -170,6 +178,97 @@ check(
   clipFetchFailure(bareErr).error === "fetch_network" && clipFetchFailure(bareErr).errorCode === undefined,
 );
 
+/* ── 2.6 阈值分层：字节上限、正文上限、编码与有界读取 ─────────── */
+
+check(
+  "限额单一来源：抓取页 5MB / inbox HTML 2M / 正文 512K 不变",
+  CLIP_HTML_MAX_BYTES === 5 * 1024 * 1024 &&
+    INBOX_HTML_MAX_CHARS === 2 * 1024 * 1024 &&
+    CONTENT_MAX_CHARS === 512 * 1024,
+);
+
+const pageTooLarge = clipFailureResponse({ error: "page_too_large" });
+check(
+  "page_too_large：413，文案说明 5MB 并引导扩展剪藏正文",
+  pageTooLarge.status === 413 &&
+    pageTooLarge.message.includes("5MB") &&
+    pageTooLarge.message.includes("扩展"),
+);
+const contentTooLarge = clipFailureResponse({ error: "content_too_large" });
+check(
+  "content_too_large：413，文案提示正文超过 512K 请手动摘录",
+  contentTooLarge.status === 413 &&
+    contentTooLarge.message.includes("512K") &&
+    contentTooLarge.message.includes("手动摘录"),
+);
+
+const gbkBytes = new Uint8Array([0xd6, 0xd0, 0xce, 0xc4]);
+check("charset：Content-Type 的 charset 优先且 gbk 归一为 gb18030", detectHtmlCharset("text/html; charset=GBK", gbkBytes) === "gb18030");
+check(
+  "charset：GBK 字节按 header 正确解码为中文",
+  decodeHtmlBytes(gbkBytes, "text/html; charset=gbk") === "中文",
+);
+const metaGbk = new Uint8Array([
+  ...new TextEncoder().encode('<html><head><meta charset="gb2312"></head><body>'),
+  ...gbkBytes,
+  ...new TextEncoder().encode("</body></html>"),
+]);
+check(
+  "charset：无 header 时从 <meta charset> 嗅探（gb2312 按 gb18030 解码）",
+  decodeHtmlBytes(metaGbk, "text/html").includes("中文"),
+);
+check(
+  "charset：默认 utf-8，未知编码标签回退 utf-8 不抛错",
+  decodeHtmlBytes(new TextEncoder().encode("中文"), "text/html") === "中文" &&
+    decodeHtmlBytes(new TextEncoder().encode("中文"), "text/html; charset=not-a-real-charset") === "中文",
+);
+
+const declaredTooLarge = new Response("ok", { headers: { "content-length": String(CLIP_HTML_MAX_BYTES + 1) } });
+check(
+  "有界读取：Content-Length 超上限直接失败（不读体）",
+  (await readBoundedHtmlBytes(declaredTooLarge, CLIP_HTML_MAX_BYTES)) === null,
+);
+const streamingOk = new Response(
+  new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("ab"));
+      controller.enqueue(new TextEncoder().encode("cd"));
+      controller.close();
+    },
+  }),
+);
+const okBytes = await readBoundedHtmlBytes(streamingOk, 4);
+check(
+  "有界读取：分块累计不超限时完整拼回字节",
+  okBytes !== null && new TextDecoder().decode(okBytes) === "abcd",
+);
+const streamingTooLarge = new Response(
+  new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(5));
+      controller.enqueue(new Uint8Array(5));
+      controller.close();
+    },
+  }),
+);
+check(
+  "有界读取：流式累计超过上限立即中止并返回 null",
+  (await readBoundedHtmlBytes(streamingTooLarge, 8)) === null,
+);
+const compressedHeader = new Response(
+  new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(20));
+      controller.close();
+    },
+  }),
+  { headers: { "content-length": "10" } },
+);
+check(
+  "有界读取：Content-Length（压缩后）偏小但解压后超限 → 流式中止",
+  (await readBoundedHtmlBytes(compressedHeader, 15)) === null,
+);
+
 /* ── 3. 正文提取与 Markdown 转换 ───────────────────────────── */
 
 const ARTICLE_HTML = `<!doctype html><html><head><title>测试文章</title></head><body>
@@ -309,7 +408,21 @@ check(
     clipSrc.includes("clipTitle(article.title)") &&
     clipSrc.includes("TITLE_MAX_CHARS"),
 );
-check("大小上限复用 import 口径", clipSrc.includes("IMPORT_FILE_MAX"));
+check(
+  "阈值分层：抓取页字节上限与正文 512K 上限分离（不再用 IMPORT_FILE_MAX 判整页）",
+  clipSrc.includes("CLIP_HTML_MAX_BYTES") &&
+    clipSrc.includes("CONTENT_MAX_CHARS") &&
+    clipSrc.includes("readBoundedHtmlBytes") &&
+    clipSrc.includes("decodeHtmlBytes") &&
+    !clipSrc.includes("IMPORT_FILE_MAX"),
+);
+const limitsSrc = readFileSync("src/lib/limits.ts", "utf8");
+check(
+  "新上限登记在唯一来源 limits.ts",
+  ["CLIP_HTML_MAX_BYTES", "INBOX_HTML_MAX_CHARS", "CONTENT_MAX_CHARS"].every((key) =>
+    limitsSrc.includes(key),
+  ),
+);
 
 const obsSrc = readFileSync("src/lib/observability.ts", "utf8");
 check("wiki.clip 已登记且失败为 warn", obsSrc.includes("| \"wiki.clip\"") && obsSrc.includes("case \"wiki.clip\":"));
@@ -319,20 +432,22 @@ check("wiki.clip 已登记且失败为 warn", obsSrc.includes("| \"wiki.clip\"")
 const routeSrc = readFileSync("src/app/api/wiki/clip/route.ts", "utf8");
 check("路由鉴权与 import 同口径", routeSrc.includes("requireUser"));
 check(
-  "九种失败都有可读报错（失败口径与分档映射收敛到 clip.ts）",
+  "十种失败都有可读报错（失败口径与分档映射收敛到 clip.ts）",
   [
     "invalid_url",
     "private_address",
     "fetch_http",
     "fetch_timeout",
     "fetch_network",
-    "too_large",
+    "page_too_large",
+    "content_too_large",
     "not_html",
     "extract_failed",
     "save_failed",
   ].every((k) => clipSrc.includes(k)) &&
     routeSrc.includes("clipFailureResponse") &&
-    !clipSrc.includes("fetch_failed"),
+    !clipSrc.includes("fetch_failed") &&
+    !clipSrc.includes("too_large: { message"),
 );
 check("幂等命中返回 200，新建 201", routeSrc.includes("duplicated ? 200 : 201"));
 

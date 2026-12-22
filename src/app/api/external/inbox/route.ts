@@ -27,8 +27,9 @@ import { htmlToMarkdown } from "@/lib/wiki/markdown";
  * `contentFormat: "html"`（可选，缺省 markdown）给扩展端整页提取用：
  * 先按 INBOX_HTML_MAX_CHARS 校验输入 HTML（独立于最终正文 512K 上限），
  * 幂等预查（重复不下载图片）→ 正文图片本地化（与服务端剪藏共用）→ 唯一实现
- * `htmlToMarkdown`，补与服务端剪藏同格式的出处行；`sourceType` 由服务端推导为
- * `clip`，不读客户端自报字段。
+ * `htmlToMarkdown`，补与服务端剪藏同格式的出处行；可选 `embeddedCount`
+ * （扩展端提取前统计的交互节点数）只用于在出处行后补降级提示，服务端校验并 clamp；
+ * `sourceType` 由服务端推导为 `clip`，不读客户端自报字段。
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -95,6 +96,11 @@ export const POST = route(async (req: Request): Promise<Response> => {
   let imageStats: ClipImageStats | undefined;
   const idempotencyKey =
     typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined;
+  // 扩展端在 Readability 前统计的交互/嵌入节点数（可选字段；服务端校验并 clamp 0–99）。
+  const embeddedCount =
+    typeof body.embeddedCount === "number" && Number.isFinite(body.embeddedCount)
+      ? Math.max(0, Math.min(99, Math.floor(body.embeddedCount)))
+      : 0;
 
   if (contentFormat === "html") {
     const normalized = sourceUrl ? normalizeClipUrl(sourceUrl) : null;
@@ -127,7 +133,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
       logEvent("external.ingest", { source: channel, outcome: "error", reason: "html_empty" });
       return jsonError("HTML 中没有可转换的正文（内容为空或只有脚本样式）", 422);
     }
-    markdown = withClipProvenance(normalized, converted);
+    markdown = withClipProvenance(normalized, converted, undefined, embeddedCount);
     sourceUrl = normalized;
     sourceType = "clip";
     title = clipTitle(title || new URL(normalized).hostname);

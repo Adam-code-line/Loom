@@ -102,6 +102,7 @@ async function handleClick(
         title: extracted.title || undefined,
         sourceUrl: pageUrl,
         source: "extension",
+        embeddedCount: extracted.embeddedCount,
       });
       await recordIngest(result, { created: "已存入 Inbox", duplicated: "该页面已在 Inbox 中" });
       return;
@@ -142,14 +143,18 @@ async function recordIngest(
   });
 }
 
-function isExtracted(value: unknown): value is { title?: unknown; content: string } {
+function isExtracted(
+  value: unknown,
+): value is { title?: unknown; content: string; embeddedCount?: unknown } {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;
   return row.ok === true && typeof row.content === "string" && row.content.trim().length > 0;
 }
 
 /** 浏览器端正文提取；注入失败或没提到正文返回 null（由调用方回退服务端抓取）。 */
-async function extractPageContent(tabId: number): Promise<{ title: string; content: string } | null> {
+async function extractPageContent(
+  tabId: number,
+): Promise<{ title: string; content: string; embeddedCount: number } | null> {
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId },
@@ -157,9 +162,14 @@ async function extractPageContent(tabId: number): Promise<{ title: string; conte
     });
     const value = results[0]?.result;
     if (!isExtracted(value)) return null;
+    const embeddedCount =
+      typeof value.embeddedCount === "number" && Number.isFinite(value.embeddedCount)
+        ? Math.max(0, Math.min(99, Math.floor(value.embeddedCount)))
+        : 0;
     return {
       title: typeof value.title === "string" ? value.title.trim() : "",
       content: value.content,
+      embeddedCount,
     };
   } catch {
     return null;

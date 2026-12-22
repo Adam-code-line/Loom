@@ -24,12 +24,14 @@ import {
   decodeHtmlBytes,
   detectHtmlCharset,
   extractArticle,
+  extractArticleSource,
   htmlToMarkdown,
   isBlockedHost,
   isPrivateIp,
   normalizeClipUrl,
   readBoundedHtmlBytes,
   unhideStreamedContent,
+  withClipProvenance,
 } from "../src/lib/wiki/clip";
 import {
   CLIP_HTML_MAX_BYTES,
@@ -493,9 +495,24 @@ check("ok 事件带提取策略（回退链哪一档在兜底看得见）", clip
 check("出处进正文首行（导出/分享自动带署名）", clipSrc.includes("> 外部剪藏 · [原文]"));
 check(
   "出处行与标题截断收进共享 helper（与 inbox HTML 投递同一份，标题上限 60）",
-  clipSrc.includes("withClipProvenance(finalUrl, markdown)") &&
+  clipSrc.includes("withClipProvenance(finalUrl, markdown, undefined, source.embeddedCount)") &&
     clipSrc.includes("clipTitle(source.title)") &&
     clipSrc.includes("TITLE_MAX_CHARS"),
+);
+check(
+  "交互图降级提示：出处行后补一行原文链接说明，0/非法值不输出，clamp 99",
+  withClipProvenance("https://a.com/post", "# 正文", "2026-12-22", 3) ===
+    "> 外部剪藏 · [原文](https://a.com/post) · 2026-12-22\n> 原文含 3 个交互图或动画，Markdown 无法保留，请[查看原文](https://a.com/post)\n\n# 正文" &&
+    withClipProvenance("https://a.com/post", "x", "2026-12-22", 150).includes("原文含 99 个") &&
+    !withClipProvenance("https://a.com/post", "x", "2026-12-22", -1).includes("原文含") &&
+    !withClipProvenance("https://a.com/post", "x", "2026-12-22", Number.NaN).includes("原文含"),
+);
+const embeddedHtml = `<html><body><article><h1>交互页</h1><p>${"这是一段足够长的正文内容，用来通过提取质量闸门。".repeat(30)}</p><iframe src="https://example.com/embed"></iframe><canvas></canvas><p>${"后续正文内容继续补齐长度。".repeat(30)}</p></article></body></html>`;
+const embeddedSource = extractArticleSource(embeddedHtml, "https://example.com/a");
+check(
+  "交互节点计数：Readability 处理前在主容器内统计 iframe/canvas/object/embed",
+  embeddedSource !== null && embeddedSource.embeddedCount === 2,
+  JSON.stringify(embeddedSource && { strategy: embeddedSource.strategy, embeddedCount: embeddedSource.embeddedCount }),
 );
 check(
   "阈值分层：抓取页字节上限与正文 512K 上限分离（不再用 IMPORT_FILE_MAX 判整页）",

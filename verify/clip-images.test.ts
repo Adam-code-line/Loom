@@ -280,6 +280,7 @@ const navSrc = readFileSync("src/lib/wiki/index-navigation.ts", "utf8");
 const uploadsSrc = readFileSync("src/app/api/uploads/route.ts", "utf8");
 const extractSrc = readFileSync("extension/src/extract.ts", "utf8");
 const configSrc = readFileSync("extension/src/config.ts", "utf8");
+const backgroundSrc = readFileSync("extension/src/background.ts", "utf8");
 
 check(
   "服务端剪藏与 inbox HTML 都接图片本地化，且在正文长度预检之后",
@@ -329,4 +330,15 @@ check(
     extractSrc.includes("data-lazy-src") &&
     extractSrc.includes("new URL(src, document.baseURI)") &&
     configSrc.includes("AbortSignal.timeout(60_000)"),
+);
+check(
+  "交互图提示：服务端主容器统计 + 扩展端可选 embeddedCount（校验 clamp）随 HTML 投递",
+  clipSrc.includes("iframe, canvas, object, embed") &&
+    clipSrc.includes("source.embeddedCount") &&
+    inboxRouteSrc.includes("embeddedCount") &&
+    inboxRouteSrc.includes("Math.min(99") &&
+    inboxRouteSrc.includes("withClipProvenance(normalized, converted, undefined, embeddedCount)") &&
+    extractSrc.includes("embeddedCount") &&
+    backgroundSrc.includes("embeddedCount: extracted.embeddedCount") &&
+    backgroundSrc.includes("Math.min(99"),
 );

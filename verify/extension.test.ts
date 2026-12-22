@@ -92,10 +92,10 @@ check(
   !/^\s*(import|export)\b/m.test(extractSrc),
 );
 check(
-  "注入脚本用克隆 DOM + Readability 提取并回传结果",
+  "注入脚本用克隆 DOM + Readability 提取并回传结果（附带交互节点数供降级提示）",
   extractSrc.includes("document.cloneNode(true)") &&
     extractSrc.includes("new Readability(") &&
-    extractSrc.includes("return { ok: true, title, content }"),
+    extractSrc.includes("return { ok: true, title, content, embeddedCount }"),
 );
 
 const chromeDts = readFileSync("extension/src/chrome.d.ts", "utf8");

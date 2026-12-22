@@ -186,9 +186,28 @@ export function clipProvenanceLine(url: string, date = new Date().toISOString().
   return `> 外部剪藏 · [原文](${url}) · ${date}`;
 }
 
-/** 出处行 + 正文（两入口同一格式）。 */
-export function withClipProvenance(url: string, markdown: string, date?: string): string {
-  return `${clipProvenanceLine(url, date)}\n\n${markdown}`;
+/** 交互图/动画统计上限（只用于提示文案，不参与任何业务判定）。 */
+export const MAX_EMBEDDED_HINT_COUNT = 99;
+
+/**
+ * 出处行 + 正文（两入口同一格式）。
+ * 提取阶段统计到被丢弃的交互/嵌入节点（iframe/canvas/object/embed）时，在出处行后补一行
+ * 克制的说明（不含假播放器/占位图），让用户知道 Markdown 没承载住、去原文看。
+ */
+export function withClipProvenance(
+  url: string,
+  markdown: string,
+  date?: string,
+  embeddedCount = 0,
+): string {
+  const count = Number.isFinite(embeddedCount)
+    ? Math.max(0, Math.min(MAX_EMBEDDED_HINT_COUNT, Math.floor(embeddedCount)))
+    : 0;
+  const hint =
+    count > 0
+      ? `\n> 原文含 ${count} 个交互图或动画，Markdown 无法保留，请[查看原文](${url})`
+      : "";
+  return `${clipProvenanceLine(url, date)}${hint}\n\n${markdown}`;
 }
 
 /** 提取策略（进 wiki.clip 事件：看回退链哪一档在兜底）。 */
@@ -396,6 +415,8 @@ export interface ExtractedArticleSource {
   strategy: ExtractStrategy;
   html?: string;
   markdown?: string;
+  /** Readability 处理前在主容器（article/main，缺省 body）里数到的交互/嵌入节点数（已 clamp）。 */
+  embeddedCount: number;
 }
 
 /**
@@ -414,6 +435,13 @@ export function extractArticleSource(html: string, url: string): ExtractedArticl
     unhideStreamedContent(document);
     const baselineEl = mainContentElement(document);
     const baseline = baselineEl ? textLengthOf(baselineEl) : 0;
+    const embeddedScope = baselineEl ?? document.body;
+    const embeddedCount = embeddedScope
+      ? Math.min(
+          MAX_EMBEDDED_HINT_COUNT,
+          Array.from(embeddedScope.querySelectorAll("iframe, canvas, object, embed")).length,
+        )
+      : 0;
 
     const article = new Readability(document as unknown as Document).parse();
     const articleText = (article?.textContent ?? "").trim();
@@ -422,7 +450,7 @@ export function extractArticleSource(html: string, url: string): ExtractedArticl
       const markdown = htmlToMarkdown(fragment);
       if (markdown) {
         const title = article.title?.trim() || fallbackTitle(document, url);
-        return { title, html: fragment, markdown, strategy: "readability" };
+        return { title, html: fragment, markdown, strategy: "readability", embeddedCount };
       }
     }
 
@@ -430,12 +458,23 @@ export function extractArticleSource(html: string, url: string): ExtractedArticl
     if (fromMain) {
       const markdown = htmlToMarkdown(fromMain.html);
       if (markdown) {
-        return { title: fromMain.title, html: fromMain.html, markdown, strategy: "article" };
+        return {
+          title: fromMain.title,
+          html: fromMain.html,
+          markdown,
+          strategy: "article",
+          embeddedCount,
+        };
       }
     }
     const fromJsonLd = extractFromJsonLd(html, url);
     if (fromJsonLd) {
-      return { title: fromJsonLd.title, markdown: fromJsonLd.markdown, strategy: "jsonld" };
+      return {
+        title: fromJsonLd.title,
+        markdown: fromJsonLd.markdown,
+        strategy: "jsonld",
+        embeddedCount,
+      };
     }
     return null;
   } catch {
@@ -505,7 +544,12 @@ export async function clipWebPage(
   if (!source) return fail({ error: "extract_failed" });
 
   // 正文长度预检（在下载正文图片之前）：注定超限的页面不白下图片。
-  const baseContent = withClipProvenance(finalUrl, source.markdown ?? "");
+  const baseContent = withClipProvenance(
+    finalUrl,
+    source.markdown ?? "",
+    undefined,
+    source.embeddedCount,
+  );
   if (baseContent.length > CONTENT_MAX_CHARS) return fail({ error: "content_too_large" });
 
   let markdown = source.markdown ?? "";
@@ -518,7 +562,7 @@ export async function clipWebPage(
     if (localized.changed) markdown = htmlToMarkdown(localized.html);
   }
 
-  const content = withClipProvenance(finalUrl, markdown);
+  const content = withClipProvenance(finalUrl, markdown, undefined, source.embeddedCount);
   if (content.length > CONTENT_MAX_CHARS) {
     await discardStagedAttachments(staged);
     return fail({ error: "content_too_large" });

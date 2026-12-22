@@ -46,11 +46,17 @@ function largestSrcsetUrl(srcset: string): string | null {
         }
       }
     }
+    // Readability 前统计主容器里的交互/嵌入节点（iframe/canvas/object/embed）：
+    // Readability 会移除它们，服务端只能靠这个可选数字补「原文含 N 个交互图或动画」提示。
+    const embeddedScope = clone.querySelector("article, main") ?? clone.body;
+    const embeddedCount = embeddedScope
+      ? Math.min(99, embeddedScope.querySelectorAll("iframe, canvas, object, embed").length)
+      : 0;
     const article = new Readability(clone).parse();
     const content = (article?.content ?? "").trim();
     if (!content) return { ok: false, reason: "empty" };
     const title = (article?.title ?? "").trim() || (document.title ?? "").trim();
-    return { ok: true, title, content };
+    return { ok: true, title, content, embeddedCount };
   } catch {
     return { ok: false, reason: "exception" };
   }

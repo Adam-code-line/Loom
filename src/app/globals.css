@@ -493,6 +493,29 @@
     line-height: 1.7;
   }
 
+  /* ---- 正文链接 ----
+     BlockNote 自带 :where(.bn-editor a) { color: revert; text-decoration: revert }
+     想恢复浏览器默认链接样式，但 :where() 优先级为 0，会被 Tailwind preflight 的
+     a { color: inherit; text-decoration: inherit } 压掉——链接只剩可点击行为，
+     看起来和正文/纯 markdown 文本完全一样。这里对齐对话 markdown 的链接口径：
+     正文色 + 实线下划线，hover 才用主题色；编辑态与只读态同步生效。 */
+  .blocknote-doc .bn-editor a {
+    color: hsl(var(--foreground));
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+    cursor: pointer;
+    transition: color 150ms ease;
+  }
+  .blocknote-doc .bn-editor a:hover {
+    color: hsl(var(--primary));
+  }
+  .blocknote-doc .bn-editor a:focus-visible {
+    outline: 2px solid hsl(var(--primary));
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
   /* ---- 引用 / 分割线 ----
      BN 硬编码灰 #7d797a（(0,1,1)），暗色不跟随 → 换 tokens。 */
   .blocknote-doc [data-content-type="quote"] blockquote {

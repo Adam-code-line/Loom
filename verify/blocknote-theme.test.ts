@@ -42,6 +42,8 @@ const ANCHORS = [
   ".selectedCell::after",
   ".bn-preview-placeholder",
   ".ProseMirror-selectednode",
+  // 正文链接：BN 的 :where() 重置被 preflight 压掉，必须由项目显式补回下划线
+  ".blocknote-doc .bn-editor a",
 ];
 for (const anchor of ANCHORS) {
   check(`globals.css 覆盖段含锚点 ${anchor}`, css.includes(anchor));
@@ -58,6 +60,13 @@ check("BlockNote 覆盖段声明无 hex 字面量", hex === null, hex?.[0] ?? ""
 const rgbLiteral = /rgba?\(/.exec(withoutComments);
 check("BlockNote 覆盖段声明无 rgb() 字面量", rgbLiteral === null, rgbLiteral?.[0] ?? "");
 check("BlockNote 覆盖段颜色走 tokens（hsl(var(--…）", withoutComments.includes("hsl(var(--"));
+check(
+  "正文链接有实线下划线 + hover 主题色（与纯文本区分）",
+  /\.blocknote-doc \.bn-editor a\s*\{[^}]*text-decoration:\s*underline/.test(withoutComments) &&
+    /\.blocknote-doc \.bn-editor a:hover\s*\{[^}]*color:\s*hsl\(var\(--primary\)\)/.test(
+      withoutComments,
+    ),
+);
 
 // ---- 3. 表格作用域不许写宽（这次故障的守坑断言）----
 // ".ProseMirror table" 这种宽选择器会命中 Loom 块内的 React 表格，把

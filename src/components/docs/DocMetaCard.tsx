@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarClock, ExternalLink, FileCheck2, FileText, Layers } from "lucide-react";
+import { ArrowUpRight, CalendarClock, ExternalLink, FileCheck2, FileText, Layers } from "lucide-react";
 
 import { DocPromoteButton } from "@/components/docs/DocPromoteButton";
 import { TagEditor } from "@/components/docs/TagEditor";
@@ -113,10 +113,18 @@ export function DocMetaCard({
                   href={source.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title={source.title ?? "打开原文（外部内容，结论以原文为准）"}
-                  className="underline decoration-foreground/25 underline-offset-4 transition hover:text-foreground"
+                  title={source.title ?? `打开原文：${source.href}`}
+                  aria-label={source.title ?? `打开原文：${source.href}`}
+                  className="group/source inline-flex max-w-full items-center gap-1 rounded-sm text-xs font-medium text-foreground underline decoration-foreground/40 underline-offset-4 transition hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                 >
-                  {source.label}
+                  <span className="min-w-0 truncate">{source.label}</span>
+                  <span className="shrink-0 text-3xs font-normal text-muted-foreground transition group-hover/source:text-foreground">
+                    打开原文
+                  </span>
+                  <ArrowUpRight
+                    className="size-3 shrink-0 text-muted-foreground transition group-hover/source:text-foreground"
+                    aria-hidden
+                  />
                 </a>
               ) : (
                 <Link

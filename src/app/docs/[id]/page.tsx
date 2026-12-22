@@ -48,6 +48,27 @@ import { isIndexSnapshotDoc } from "@/lib/wiki/index-tree";
  */
 export const dynamic = "force-dynamic";
 
+/**
+ * 外部原文的展示信息：用域名做链接文案（比「外部原文」更易辨认与点击），
+ * 只放行 http/https，避免把历史脏数据渲染成可点击的危险协议链接。
+ */
+function externalSourceMeta(sourceType: string, sourceUrl: string) {
+  const fallback = sourceType === "rss" ? "RSS 原文" : "外部原文";
+  try {
+    const parsed = new URL(sourceUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.replace(/^www\./i, "");
+    return {
+      label: host || fallback,
+      href: sourceUrl,
+      title: `打开原文：${sourceUrl}`,
+      external: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default async function DocPage({
   params,
 }: {
@@ -155,12 +176,7 @@ export default async function DocPage({
           external: false,
         }
       : doc.sourceType && doc.sourceUrl
-        ? {
-            label: doc.sourceType === "rss" ? "RSS 原文" : "外部原文",
-            href: doc.sourceUrl,
-            title: "打开原文（外部内容，结论以原文为准）",
-            external: true,
-          }
+        ? externalSourceMeta(doc.sourceType, doc.sourceUrl)
         : null;
 
   // 阅读镜头：所有文档（主题页 / 索引页 / 普通文档 / 草稿）共用统一索引树。

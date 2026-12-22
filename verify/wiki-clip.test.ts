@@ -562,7 +562,20 @@ check("/docs/all 工具条挂了剪藏入口", docsPageSrc.includes("WikiClipBut
 const clipUiSrc = readFileSync("src/components/wiki/WikiClip.tsx", "utf8");
 check("剪藏弹窗说清草稿语义 + 成功直达文档", clipUiSrc.includes("收件箱草稿") && clipUiSrc.includes("router.push(`/docs/"));
 check("列表行有出处徽标", readFileSync("src/components/docs/DocList.tsx", "utf8").includes("doc.sourceType"));
-check("阅读页有原文链接（外部内容对接收者同样标注）", readFileSync("src/app/docs/[id]/page.tsx", "utf8").includes("doc.sourceType && doc.sourceUrl"));
+const docDetailSrc = readFileSync("src/app/docs/[id]/page.tsx", "utf8");
+const docMetaSrc = readFileSync("src/components/docs/DocMetaCard.tsx", "utf8");
+check(
+  "阅读页有原文链接（外部内容对接收者同样标注）",
+  docDetailSrc.includes("doc.sourceType && doc.sourceUrl"),
+);
+check(
+  "原文链接用域名做文案、新窗口打开，只放行 http/https",
+  docDetailSrc.includes("parsed.hostname") &&
+    docDetailSrc.includes("打开原文：") &&
+    docDetailSrc.includes('parsed.protocol !== "http:"') &&
+    docMetaSrc.includes('target="_blank"') &&
+    docMetaSrc.includes("打开原文"),
+);
 
 /* ── 6. 数据模型 ───────────────────────────────────────────── */
 

@@ -32,9 +32,11 @@ import {
   BUBBLE_AUTO_HIDE_MS,
   CLICK_SLOP,
   DEFAULT_INSET,
+  HOVER_HIDE_DELAY_MS,
   LONG_PRESS_MS,
   canPet,
   clampPosition,
+  dragTiltFor,
   isClickGesture,
   isDoubleClick,
   snapPosition,
@@ -83,6 +85,7 @@ const SETTLE_MS = 180;
 interface DragState {
   dx: number;
   dy: number;
+  startX: number;
   moved: number;
   suppressClick: boolean;
   lastPos: { x: number; y: number } | null;
@@ -108,6 +111,8 @@ export function MascotDock() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [livePos, setLivePos] = useState<{ x: number; y: number } | null>(null);
   const [settling, setSettling] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [dragTilt, setDragTilt] = useState(0);
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
   const [blink, setBlink] = useState(false);
   const [bubbleOpen, setBubbleOpen] = useState(false);
@@ -125,6 +130,7 @@ export function MascotDock() {
 
   const dockRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const hoverHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gazeRafRef = useRef(0);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settleRafRef = useRef(0);
@@ -386,6 +392,7 @@ export function MascotDock() {
   useEffect(
     () => () => {
       if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+      if (hoverHideTimerRef.current) clearTimeout(hoverHideTimerRef.current);
       if (settleRafRef.current) cancelAnimationFrame(settleRafRef.current);
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
     },
@@ -397,7 +404,15 @@ export function MascotDock() {
   const pos = livePos ?? position;
   // 拖到屏幕上半部时气泡翻到下面弹，免得飞出视口。
   const bubbleBelow = pos ? pos.y < 150 : false;
-  const controlsVisible = menuOpen || (!bubbleOpen && (hovered || keyboardFocused));
+  // 拖动时不露菜单入口；悬停用延迟隐藏，避免掠过边缘时「⋯」消失。
+  const controlsVisible = !dragging && (menuOpen || hovered || keyboardFocused);
+
+  function clearHoverHide() {
+    if (hoverHideTimerRef.current) {
+      clearTimeout(hoverHideTimerRef.current);
+      hoverHideTimerRef.current = null;
+    }
+  }
 
   function clearLongPress() {
     if (longPressTimerRef.current) {
@@ -479,6 +494,7 @@ export function MascotDock() {
     dragRef.current = {
       dx: e.clientX - rect.left,
       dy: e.clientY - rect.top,
+      startX: e.clientX,
       moved: 0,
       suppressClick: false,
       lastPos: null,
@@ -512,6 +528,8 @@ export function MascotDock() {
     drag.moved += Math.abs(e.movementX) + Math.abs(e.movementY);
     if (drag.moved < CLICK_SLOP) return;
     clearLongPress();
+    if (!dragging) setDragging(true);
+    setDragTilt(Math.round(dragTiltFor(e.clientX - drag.startX) * 10) / 10);
     const next = clampPosition(
       { x: e.clientX - drag.dx, y: e.clientY - drag.dy },
       size,
@@ -526,6 +544,8 @@ export function MascotDock() {
     if (!drag) return;
     dragRef.current = null;
     clearLongPress();
+    setDragging(false);
+    setDragTilt(0);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -566,6 +586,8 @@ export function MascotDock() {
   function onPointerCancel() {
     dragRef.current = null;
     clearLongPress();
+    setDragging(false);
+    setDragTilt(0);
     setSettling(false);
   }
 
@@ -609,10 +631,17 @@ export function MascotDock() {
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       onPointerEnter={(e) => {
-        if (e.pointerType === "mouse") setHovered(true);
+        if (e.pointerType !== "mouse") return;
+        clearHoverHide();
+        setHovered(true);
       }}
       onPointerLeave={(e) => {
-        if (e.pointerType === "mouse") setHovered(false);
+        if (e.pointerType !== "mouse") return;
+        clearHoverHide();
+        hoverHideTimerRef.current = setTimeout(() => {
+          hoverHideTimerRef.current = null;
+          setHovered(false);
+        }, HOVER_HIDE_DELAY_MS);
       }}
       onFocus={onDockFocus}
       onBlur={onDockBlur}
@@ -630,7 +659,7 @@ export function MascotDock() {
             aria-label="鲁姆操作菜单"
             onPointerDown={(e) => e.stopPropagation()}
             className={cn(
-              "bar-surface absolute -top-8 right-0 z-20 flex items-center rounded-full border border-border p-1.5 text-muted-foreground shadow-panel transition-opacity hover:text-foreground motion-reduce:transition-none",
+              "bar-surface absolute right-0 top-0 z-20 flex items-center rounded-full border border-border p-1.5 text-muted-foreground shadow-panel transition-opacity hover:text-foreground motion-reduce:transition-none",
               controlsVisible ? "opacity-100" : "pointer-events-none opacity-0",
             )}
           >
@@ -688,7 +717,15 @@ export function MascotDock() {
         tabIndex={0}
         aria-label="鲁姆（Lum）"
         onKeyDown={onDockKeyDown}
-        className="relative h-full w-full cursor-pointer rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        style={
+          dragging
+            ? { transform: `translateY(-3px) rotate(${dragTilt}deg) scale(1.03)` }
+            : undefined
+        }
+        className={cn(
+          "relative h-full w-full rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          dragging ? "mascot-dragging mascot-grabbing" : "mascot-grab",
+        )}
       >
         {/* 四层 transform 各司其职：
             脉冲（块定型）→ 摸摸头压缩回弹 → 状态微动效（globals.css）→

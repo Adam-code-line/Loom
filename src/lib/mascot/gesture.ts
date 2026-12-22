@@ -24,6 +24,10 @@ export const SNAP_EDGE = 48;
 export const SNAP_CORNER = 96;
 /** 未记忆位置时 dock 默认的右/下边距（px）。 */
 export const DEFAULT_INSET = 20;
+/** 鼠标离开 dock 后延迟隐藏「⋯」入口（ms）：防止掠过边缘时菜单入口瞬间消失。 */
+export const HOVER_HIDE_DELAY_MS = 140;
+/** 拖动时随水平位移倾斜的最大角度（deg）。 */
+export const DRAG_TILT_MAX = 6;
 
 export interface MascotPoint {
   x: number;
@@ -45,6 +49,12 @@ export function isDoubleClick(previousAt: number | null, now: number): boolean {
 
 export function canPet(lastPetAt: number | null, now: number): boolean {
   return lastPetAt === null || now >= lastPetAt + TOUCH_COOLDOWN_MS;
+}
+
+/** 拖动跟手倾斜：水平拖动越快/越远，倾斜越明显，但不超过 ±6°。 */
+export function dragTiltFor(deltaX: number): number {
+  const raw = deltaX / 10;
+  return Math.max(-DRAG_TILT_MAX, Math.min(DRAG_TILT_MAX, raw));
 }
 
 /** 把位置夹进视口安全区（视口比 dock 还小时至少保留左上安全边距）。 */

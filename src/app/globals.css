@@ -1103,6 +1103,21 @@
   .dark .mascot-figure {
     filter: drop-shadow(0 6px 10px hsl(var(--foreground) / 0.3));
   }
+  /* 拖拽反馈：抓取光标、落回过渡与拖动时抬起的阴影。 */
+  .mascot-grab {
+    cursor: grab;
+    transition: transform 140ms ease-out;
+  }
+  .mascot-grabbing {
+    cursor: grabbing;
+    transition: transform 80ms ease-out;
+  }
+  .mascot-dragging .mascot-figure {
+    filter: drop-shadow(0 8px 14px hsl(var(--foreground) / 0.28));
+  }
+  .dark .mascot-dragging .mascot-figure {
+    filter: drop-shadow(0 10px 18px hsl(var(--foreground) / 0.45));
+  }
   .mascot-bob {
     animation: mascot-bob 2.6s ease-in-out infinite;
   }
@@ -1207,6 +1222,8 @@
     .mascot-fade-out,
     .mascot-pet,
     .mascot-settling,
+    .mascot-grab,
+    .mascot-grabbing,
     .mascot-bob,
     .mascot-tilt,
     .mascot-weave,
@@ -1221,6 +1238,9 @@
     .mascot-pulse-count {
       animation: none;
       transition: none;
+    }
+    .mascot-grabbing {
+      transform: none !important;
     }
   }
 }

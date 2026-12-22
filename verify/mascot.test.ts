@@ -50,10 +50,13 @@ import {
   BUBBLE_AUTO_HIDE_MS,
   CLICK_SLOP,
   DOUBLE_CLICK_MS,
+  DRAG_TILT_MAX,
+  HOVER_HIDE_DELAY_MS,
   LONG_PRESS_MS,
   TOUCH_COOLDOWN_MS,
   canPet,
   clampPosition,
+  dragTiltFor,
   isClickGesture,
   isDoubleClick,
   snapPosition,
@@ -411,6 +414,12 @@ check(
     TOUCH_COOLDOWN_MS === 400 &&
     DOUBLE_CLICK_MS === 280 &&
     BUBBLE_AUTO_HIDE_MS === 5000 &&
+    HOVER_HIDE_DELAY_MS === 140 &&
+    DRAG_TILT_MAX === 6 &&
+    dragTiltFor(0) === 0 &&
+    dragTiltFor(30) === 3 &&
+    dragTiltFor(200) === 6 &&
+    dragTiltFor(-200) === -6 &&
     isClickGesture(5) &&
     !isClickGesture(6) &&
     isDoubleClick(1000, 1200) &&
@@ -535,6 +544,24 @@ check(
       css.includes(".mascot-figure {") &&
       css.includes(".dark .mascot-figure {") &&
       css.includes("hsl(var(--foreground)")
+    );
+  })(),
+);
+
+check(
+  "悬浮菜单入口贴近本体且有拖动反馈样式（不再悬空 -top-8）",
+  (() => {
+    const css = readFileSync(`${root}/src/app/globals.css`, "utf8");
+    const dock = readFileSync(`${root}/src/components/mascot/MascotDock.tsx`, "utf8");
+    return (
+      dock.includes("absolute right-0 top-0") &&
+      !dock.includes("absolute -top-8") &&
+      dock.includes("HOVER_HIDE_DELAY_MS") &&
+      dock.includes("mascot-dragging") &&
+      ["mascot-grab", "mascot-grabbing", "mascot-dragging"].every((c) =>
+        css.includes(`.${c}`),
+      ) &&
+      css.includes(".mascot-dragging .mascot-figure {")
     );
   })(),
 );

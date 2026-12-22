@@ -7,6 +7,7 @@
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { unzlibSync } from "fflate";
 
 import { BRAND_HEX, BRAND_HSL, DEFAULT_PALETTE_ID, NEUTRAL_HEX } from "@/lib/theme/tokens";
 import {
@@ -149,6 +150,97 @@ check(
     const isPng = buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     return isPng && buf.readUInt32BE(16) === ASSET_SIZE && buf.readUInt32BE(20) === ASSET_SIZE;
   }),
+);
+
+/** 解码 8-bit RGBA 非隔行 PNG，按 alpha > 10 算有效内容外接框（不引入图像库）。 */
+function pngInkBox(file: string) {
+  const buf = readFileSync(file);
+  let width = 0;
+  let height = 0;
+  const idat: Uint8Array[] = [];
+  let off = 8;
+  while (off + 8 <= buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString("ascii", off + 4, off + 8);
+    if (type === "IHDR") {
+      width = buf.readUInt32BE(off + 8);
+      height = buf.readUInt32BE(off + 12);
+      if (buf[off + 16] !== 8 || buf[off + 17] !== 6 || buf[off + 20] !== 0) {
+        throw new Error(`unexpected PNG format: ${file}`);
+      }
+    } else if (type === "IDAT") {
+      idat.push(buf.subarray(off + 8, off + 8 + len));
+    } else if (type === "IEND") {
+      break;
+    }
+    off += 12 + len;
+  }
+  const raw = unzlibSync(Buffer.concat(idat));
+  const bpp = 4;
+  const stride = width * bpp;
+  const out = new Uint8Array(height * stride);
+  let prev = new Uint8Array(stride);
+  let pos = 0;
+  for (let y = 0; y < height; y++) {
+    const filter = raw[pos++];
+    const row = raw.subarray(pos, pos + stride);
+    pos += stride;
+    const cur = out.subarray(y * stride, (y + 1) * stride);
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? cur[i - bpp] : 0;
+      const b = prev[i];
+      const c = i >= bpp ? prev[i - bpp] : 0;
+      let val = row[i];
+      if (filter === 1) val = (val + a) & 255;
+      else if (filter === 2) val = (val + b) & 255;
+      else if (filter === 3) val = (val + ((a + b) >> 1)) & 255;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        val = (val + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c)) & 255;
+      }
+      cur[i] = val;
+    }
+    prev = cur;
+  }
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (out[y * stride + x * 4 + 3] > 10) {
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+  }
+  return { w: right - left + 1, h: bottom - top + 1, bottom };
+}
+
+const SIX_STATES = ["idle", "thinking", "weaving", "celebrating", "error", "sleeping"];
+
+check(
+  "六态素材角色本体大小一致（内容高度差 ≤15%，不再各自铺满画布忽大忽小）",
+  (() => {
+    const boxes = SIX_STATES.map((s) => pngInkBox(assetPath(s)));
+    const heights = boxes.map((b) => b.h);
+    const ratio = Math.max(...heights) / Math.min(...heights);
+    // 旧版各态按自身外接框独立缩放：最大/最小 ≈ 215/144 = 1.49。
+    return ratio <= 1.15 && boxes.every((b) => b.w >= 120 && b.h >= 130);
+  })(),
+);
+
+check(
+  "六态素材脚底基线对齐（内容底边偏差 ≤4px），换状态身体不上下跳",
+  (() => {
+    const bottoms = SIX_STATES.map((s) => pngInkBox(assetPath(s)).bottom);
+    return Math.max(...bottoms) - Math.min(...bottoms) <= 4;
+  })(),
 );
 
 check(

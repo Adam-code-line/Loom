@@ -1096,6 +1096,13 @@
   .mascot-settling {
     transition: left 180ms ease-out, top 180ms ease-out;
   }
+  /* 暗色模式层次：白色身体落在深色背景上时给一层同源柔和投影，不引入新色。 */
+  .mascot-figure {
+    filter: drop-shadow(0 4px 6px hsl(var(--foreground) / 0.12));
+  }
+  .dark .mascot-figure {
+    filter: drop-shadow(0 6px 10px hsl(var(--foreground) / 0.3));
+  }
   .mascot-bob {
     animation: mascot-bob 2.6s ease-in-out infinite;
   }

@@ -45,10 +45,10 @@ import {
   MASCOT_STATES,
   STATE_ANIM,
   STATE_ART,
-  mascotSilkFilter,
+  mascotFilterFromAppearance,
+  resolveMascotSize,
   type MascotState,
 } from "@/lib/mascot/sprite";
-import { DEFAULT_PALETTE_ID } from "@/lib/theme/tokens";
 import { cn } from "@/lib/utils";
 
 /**
@@ -64,12 +64,13 @@ import { cn } from "@/lib/utils";
  *     （悬停/聚焦暂停）；状态切交叉淡入、去掉入场与瞬时缩放；空闲预加载素材。
  * 2026-12-22 I2：气泡文案迁移到 `lib/mascot/mood.ts`（状态 + 页面区域感知）；
  *     块脉冲补齐 whiteboard / component / form → peek。
+ * 2026-12-22 I3：尺寸档位 auto/sm/md/lg（窄屏自动降档）；视线跟随 / 眨眼 /
+ *     块脉冲偏好开关；暗色投影层次。
  *
  * 分享页 /p/* 与登录页不渲染——分享页是给别人看的只读快照，登录页没有对话，
  * 都不该出现一只正在"想事情"的宠物。
  */
 
-const SIZE = 96;
 /** 视线跟随的最大位移（px）：低频小事，动多了就成跟踪狂了。 */
 const GAZE_MAX = 3;
 /** 状态图交叉淡入/淡出时长（ms），与 globals.css 的 mascot-fade-* 对齐。 */
@@ -96,7 +97,12 @@ export function MascotDock() {
   const setPosition = useMascotStore((s) => s.setPosition);
   const setFocusMode = useMascotStore((s) => s.setFocusMode);
   const setHidden = useMascotStore((s) => s.setHidden);
+  const sizePref = useMascotStore((s) => s.size);
+  const followPointer = useMascotStore((s) => s.followPointer);
+  const blinkEnabled = useMascotStore((s) => s.blink);
+  const pulsesEnabled = useMascotStore((s) => s.pulses);
 
+  const [viewportWidth, setViewportWidth] = useState(1280);
   const [hovered, setHovered] = useState(false);
   const [keyboardFocused, setKeyboardFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -111,7 +117,7 @@ export function MascotDock() {
   const [petAnim, setPetAnim] = useState(false);
 
   // 状态图交叉淡入：shown 是当前显示的图，previous 短暂保留做淡出。
-  const size = SIZE;
+  const size = resolveMascotSize(sizePref, viewportWidth);
   const effective: MascotState =
     focusMode && status !== "celebrating" && status !== "error" ? "sleeping" : status;
   const [shown, setShown] = useState<MascotState>(effective);
@@ -132,8 +138,21 @@ export function MascotDock() {
   const quiet = pathname.startsWith("/p/") || pathname.startsWith("/login");
 
   // skipHydration 的配套动作：只在客户端挂载后读 localStorage（§7）。
+  // 重新水合后按当前视口与档位把旧位置 clamp 回可视区。
   useEffect(() => {
-    void useMascotStore.persist.rehydrate();
+    void useMascotStore.persist.rehydrate().then(() => {
+      const state = useMascotStore.getState();
+      if (!state.position) return;
+      const vw = window.innerWidth;
+      const s = resolveMascotSize(state.size, vw);
+      const clamped = clampPosition(state.position, s, {
+        width: vw,
+        height: window.innerHeight,
+      });
+      if (clamped.x !== state.position.x || clamped.y !== state.position.y) {
+        state.setPosition(clamped);
+      }
+    });
   }, []);
 
   // 区分键盘焦点与鼠标点击带来的焦点：只有键盘 Tab 聚焦才暂停气泡并露出「⋯」。
@@ -169,9 +188,12 @@ export function MascotDock() {
     };
   }, []);
 
-  // 视线跟随：整只往鼠标方向挪一点点，rAF 节流；专注模式与减少动效下不动。
+  // 视线跟随：整只往鼠标方向挪一点点，rAF 节流；专注模式 / 关闭偏好 / 减少动效下不动。
   useEffect(() => {
-    if (focusMode) return;
+    if (focusMode || !followPointer) {
+      setGaze((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }));
+      return;
+    }
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const onMove = (e: globalThis.PointerEvent) => {
       if (gazeRafRef.current) return;
@@ -193,11 +215,11 @@ export function MascotDock() {
       if (gazeRafRef.current) cancelAnimationFrame(gazeRafRef.current);
       gazeRafRef.current = 0;
     };
-  }, [focusMode]);
+  }, [focusMode, followPointer]);
 
-  // 眨眼：2.8~6s 随机一次的快速压扁。睡觉/专注/隐藏时不眨（睡着不打扰）。
+  // 眨眼：2.8~6s 随机一次的快速压扁。睡觉/专注/关闭偏好时不眨（睡着不打扰）。
   useEffect(() => {
-    if (focusMode || status === "sleeping") return;
+    if (focusMode || status === "sleeping" || !blinkEnabled) return;
     let t: ReturnType<typeof setTimeout> | null = null;
     const schedule = () => {
       t = setTimeout(() => {
@@ -213,7 +235,7 @@ export function MascotDock() {
       if (t) clearTimeout(t);
       setBlink(false);
     };
-  }, [focusMode, status]);
+  }, [focusMode, status, blinkEnabled]);
 
   // 状态切换：保留上一张图做 150ms 交叉淡入，不再重挂并缩放弹入。
   useEffect(() => {
@@ -266,20 +288,19 @@ export function MascotDock() {
   // 播完自动摘掉 class。专注模式下不打扰（鲁姆睡着，不数针脚）。
   const pulse = useMascotStore((s) => s.pulse);
   useEffect(() => {
-    if (!pulse || focusMode) return;
+    if (!pulse || focusMode || !pulsesEnabled) {
+      setPulseAnim(null);
+      return;
+    }
     setPulseAnim(`mascot-pulse-${pulse.action}`);
     const t = setTimeout(() => setPulseAnim(null), 900);
     return () => clearTimeout(t);
-  }, [pulse, focusMode]);
+  }, [pulse, focusMode, pulsesEnabled]);
 
   // 丝线跟随色板（P2）：偏好 hydrate 前按站点默认色板（玄墨）换装——
   // 素材烤的是历史蓝 222，玄墨色相 220 → −2° + 压饱和，不能留"原生蓝"。
   const appearance = usePref(APPEARANCE_SCOPE);
-  const paletteId =
-    appearance && typeof appearance.palette === "string"
-      ? appearance.palette
-      : DEFAULT_PALETTE_ID;
-  const silkFilter = mascotSilkFilter(paletteId);
+  const silkFilter = mascotFilterFromAppearance(appearance);
 
   // 空闲预加载六态素材，避免第一次切态时白闪；失败不阻塞交互但留痕。
   useEffect(() => {
@@ -327,18 +348,39 @@ export function MascotDock() {
     };
   }, [quiet, hidden]);
 
-  // 窗口变小后把记忆位置拉回可视区，否则宠物会"消失"在屏幕外。
+  // 视口宽度变化：更新当前生效尺寸，并把记忆位置拉回可视区。
   useEffect(() => {
     const onResize = () => {
-      const p = useMascotStore.getState().position;
-      if (!p) return;
-      setPosition(
-        clampPosition(p, SIZE, { width: window.innerWidth, height: window.innerHeight }),
-      );
+      const vw = window.innerWidth;
+      setViewportWidth(vw);
+      const state = useMascotStore.getState();
+      if (!state.position) return;
+      const s = resolveMascotSize(state.size, vw);
+      const clamped = clampPosition(state.position, s, {
+        width: vw,
+        height: window.innerHeight,
+      });
+      if (clamped.x !== state.position.x || clamped.y !== state.position.y) {
+        state.setPosition(clamped);
+      }
     };
+    onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [setPosition]);
+  }, []);
+
+  // 档位切换后按新尺寸重新 clamp，避免大档贴右/下边缘时越界。
+  useEffect(() => {
+    const state = useMascotStore.getState();
+    if (!state.position) return;
+    const clamped = clampPosition(state.position, size, {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+    if (clamped.x !== state.position.x || clamped.y !== state.position.y) {
+      state.setPosition(clamped);
+    }
+  }, [size]);
 
   // 卸载清理：计时器 / rAF 都不留在后台。
   useEffect(
@@ -653,7 +695,7 @@ export function MascotDock() {
             视线跟随 → 眨眼压扁。图片层做 150ms 交叉淡入，无入场缩放。 */}
         <div className={pulseAnim ?? undefined}>
           <div className={petAnim ? "mascot-pet" : undefined} style={{ width: size, height: size }}>
-            <div className={STATE_ANIM[effective]} style={{ width: size, height: size }}>
+            <div className={cn("mascot-figure", STATE_ANIM[effective])} style={{ width: size, height: size }}>
               <div
                 className="mascot-gaze"
                 style={{ transform: `translate3d(${gaze.x}px, ${gaze.y}px, 0)` }}

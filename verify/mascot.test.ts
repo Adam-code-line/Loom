@@ -38,8 +38,11 @@ import {
   ART_PALETTE_SOURCE,
   ART_SILK_HUE,
   ASSET_SIZE,
+  MASCOT_SIZES,
+  mascotFilterFromAppearance,
   mascotSilkFilter,
   MASCOT_STATES,
+  resolveMascotSize,
   STATE_ANIM,
   STATE_ART,
 } from "@/lib/mascot/sprite";
@@ -300,12 +303,20 @@ check(
       position: null,
       focusMode: false,
       hidden: false,
+      size: "auto",
+      followPointer: true,
+      blink: true,
+      pulses: true,
       pulse: { seq: 1, action: "stitch", kind: "chart" },
     });
     return (
       "hidden" in persisted &&
       "focusMode" in persisted &&
       "position" in persisted &&
+      "size" in persisted &&
+      "followPointer" in persisted &&
+      "blink" in persisted &&
+      "pulses" in persisted &&
       !("pulse" in persisted) &&
       !("status" in persisted)
     );
@@ -486,6 +497,45 @@ check(
     const picked = pickMoodLine("idle", "other", prev, () => 0);
     const next = pickMoodLine("idle", "other", picked, () => 0);
     return picked === STATE_MOOD_LINES.idle[1] && next === STATE_MOOD_LINES.idle[0];
+  })(),
+);
+
+/* ── 交互 I3：尺寸档位、外观口径与暗色层次 ─────────────────────────── */
+
+check(
+  "尺寸档位：自动窄屏 72 / 宽屏 96，手动 72/96/120，非法值回落自动",
+  MASCOT_SIZES.sm === 72 &&
+    MASCOT_SIZES.md === 96 &&
+    MASCOT_SIZES.lg === 120 &&
+    resolveMascotSize("auto", 400) === 72 &&
+    resolveMascotSize("auto", 639) === 72 &&
+    resolveMascotSize("auto", 640) === 96 &&
+    resolveMascotSize(undefined, 1280) === 96 &&
+    resolveMascotSize("sm", 1280) === 72 &&
+    resolveMascotSize("md", 400) === 96 &&
+    resolveMascotSize("lg", 400) === 120 &&
+    resolveMascotSize("bogus", 1280) === 96 &&
+    resolveMascotSize(null, 400) === 72,
+);
+
+check(
+  "丝线换色口径唯一：dock 与设置页预览都从外观偏好派生，缺省回落默认色板",
+  mascotFilterFromAppearance(undefined) === mascotSilkFilter(DEFAULT_PALETTE_ID) &&
+    mascotFilterFromAppearance({ palette: DEFAULT_PALETTE_ID }) ===
+      mascotSilkFilter(DEFAULT_PALETTE_ID) &&
+    mascotFilterFromAppearance({ palette: "no-such" }) === undefined &&
+    mascotFilterFromAppearance("bad") === mascotSilkFilter(DEFAULT_PALETTE_ID),
+);
+
+check(
+  "I3 暗色层次：mascot-figure 的投影来自 tokens 变量（无颜色字面量）",
+  (() => {
+    const css = readFileSync(`${root}/src/app/globals.css`, "utf8");
+    return (
+      css.includes(".mascot-figure {") &&
+      css.includes(".dark .mascot-figure {") &&
+      css.includes("hsl(var(--foreground)")
+    );
   })(),
 );
 

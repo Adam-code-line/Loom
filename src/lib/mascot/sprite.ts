@@ -1,6 +1,7 @@
 import {
   APPEARANCE_PALETTES,
   BRAND_HEX,
+  DEFAULT_PALETTE_ID,
   NEUTRAL_HEX,
 } from "@/lib/theme/tokens";
 
@@ -23,6 +24,33 @@ import {
 
 /** 基准网格：素材统一 256×256，逻辑上仍是方案 §2.3 的 16×16 放大 16 倍。 */
 export const ASSET_SIZE = 256;
+
+/** 显示尺寸档位（交互优化 I3，方案 §3.7）：自动窄屏降档，手动可选 72/96/120。 */
+export type MascotSize = "auto" | "sm" | "md" | "lg";
+
+export const MASCOT_SIZE_OPTIONS: readonly MascotSize[] = ["auto", "sm", "md", "lg"];
+
+/** 自动档的窄屏断点（px）：严格小于它用 sm。 */
+export const MASCOT_AUTO_BREAKPOINT = 640;
+
+export const MASCOT_SIZES: Record<Exclude<MascotSize, "auto">, number> = {
+  sm: 72,
+  md: 96,
+  lg: 120,
+};
+
+/** 尺寸档位 → 实际像素（纯函数；非法/缺失值一律回落 auto）。 */
+export function resolveMascotSize(
+  size: MascotSize | string | null | undefined,
+  viewportWidth: number,
+): number {
+  const raw = typeof size === "string" ? size : "auto";
+  const picked: MascotSize = raw === "sm" || raw === "md" || raw === "lg" ? raw : "auto";
+  if (picked === "auto") {
+    return viewportWidth < MASCOT_AUTO_BREAKPOINT ? MASCOT_SIZES.sm : MASCOT_SIZES.md;
+  }
+  return MASCOT_SIZES[picked];
+}
 
 /** 鲁姆的七个状态（方案 §3.1 枚举；状态机同源，见 machine.ts）。 */
 export type MascotState =
@@ -110,4 +138,15 @@ export function mascotSilkFilter(paletteId: string | undefined): string | undefi
   const dh = p.hue - ART_SILK_HUE;
   if (dh === 0 && p.satMul === 1) return undefined;
   return `hue-rotate(${dh}deg) saturate(${p.satMul})`;
+}
+
+/** 从外观偏好对象取色板 id → 鲁姆 filter；dock 与设置页预览共用同一口径（B5）。 */
+export function mascotFilterFromAppearance(appearance: unknown): string | undefined {
+  const palette =
+    appearance && typeof appearance === "object" && "palette" in appearance
+      ? (appearance as { palette?: unknown }).palette
+      : undefined;
+  const paletteId =
+    typeof palette === "string" && palette.length > 0 ? palette : DEFAULT_PALETTE_ID;
+  return mascotSilkFilter(paletteId);
 }

@@ -11,7 +11,7 @@ import {
   type MascotEvent,
   type MascotPulseAction,
 } from "./machine";
-import type { MascotState } from "./sprite";
+import type { MascotSize, MascotState } from "./sprite";
 
 /**
  * 鲁姆的客户端 store（方案 §3 / §7，zustand 三条规矩）。
@@ -34,6 +34,11 @@ interface MascotStore {
   position: { x: number; y: number } | null;
   focusMode: boolean;
   hidden: boolean;
+  /** 交互优化 I3：尺寸档位（auto = 窄屏 72 / 其余 96）与三个动效开关。 */
+  size: MascotSize;
+  followPointer: boolean;
+  blink: boolean;
+  pulses: boolean;
   /**
    * 块感知脉冲（P2，方案 §3.1）：流式期间每定型一个块 → dock 播一段
    * 一次性动画（stitch 抖一针 / peek 歪头看视觉块 / count 表格数数）。
@@ -46,6 +51,10 @@ interface MascotStore {
   setPosition: (position: { x: number; y: number } | null) => void;
   setFocusMode: (value: boolean) => void;
   setHidden: (value: boolean) => void;
+  setSize: (value: MascotSize) => void;
+  setFollowPointer: (value: boolean) => void;
+  setBlink: (value: boolean) => void;
+  setPulses: (value: boolean) => void;
 }
 
 let pulseSeq = 0;
@@ -70,6 +79,10 @@ export const useMascotStore = create<MascotStore>()(
       position: null,
       focusMode: false,
       hidden: false,
+      size: "auto",
+      followPointer: true,
+      blink: true,
+      pulses: true,
       pulse: null,
 
       send: (event) => {
@@ -104,6 +117,10 @@ export const useMascotStore = create<MascotStore>()(
       setPosition: (position) => set({ position }),
       setFocusMode: (focusMode) => set({ focusMode }),
       setHidden: (hidden) => set({ hidden }),
+      setSize: (size) => set({ size }),
+      setFollowPointer: (followPointer) => set({ followPointer }),
+      setBlink: (blink) => set({ blink }),
+      setPulses: (pulses) => set({ pulses }),
     }),
     {
       name: "loom-mascot",
@@ -113,6 +130,10 @@ export const useMascotStore = create<MascotStore>()(
         position: s.position,
         focusMode: s.focusMode,
         hidden: s.hidden,
+        size: s.size,
+        followPointer: s.followPointer,
+        blink: s.blink,
+        pulses: s.pulses,
       }),
     },
   ),

@@ -53,12 +53,24 @@ import {
   DRAG_TILT_MAX,
   HOVER_HIDE_DELAY_MS,
   LONG_PRESS_MS,
+  RETURN_ANTICIPATION_MS,
+  RETURN_HOP_MAX_PX,
+  RETURN_HOP_MIN_PX,
+  RETURN_LANDING_MS,
+  RETURN_MAX_MS,
+  RETURN_MIN_MS,
+  RETURN_RIPPLE_MS,
+  RETURN_TILT_MAX_DEG,
   TOUCH_COOLDOWN_MS,
   canPet,
   clampPosition,
   dragTiltFor,
   isClickGesture,
   isDoubleClick,
+  resolveReturnFrame,
+  returnDurationFor,
+  returnHopFor,
+  returnTiltFor,
   snapPosition,
 } from "@/lib/mascot/gesture";
 
@@ -567,17 +579,86 @@ check(
 );
 
 check(
-  "菜单 Portal 事件不触发 dock 拖拽/摸头，归位走 left/top 过渡动画",
+  "归位动画参数：时长 360~620ms 随距离自适应，抬升 12~32px，倾斜 ±8°",
+  RETURN_MIN_MS === 360 &&
+    RETURN_MAX_MS === 620 &&
+    RETURN_ANTICIPATION_MS === 80 &&
+    RETURN_LANDING_MS === 140 &&
+    RETURN_HOP_MIN_PX === 12 &&
+    RETURN_HOP_MAX_PX === 32 &&
+    RETURN_TILT_MAX_DEG === 8 &&
+    RETURN_RIPPLE_MS === 360 &&
+    returnDurationFor(0) === 360 &&
+    returnDurationFor(500) === 500 &&
+    returnDurationFor(5000) === 620 &&
+    returnHopFor(0) === 12 &&
+    returnHopFor(5000) === 32 &&
+    returnTiltFor(0) === 0 &&
+    returnTiltFor(240) === 8 &&
+    returnTiltFor(-1000) === -8,
+);
+
+check(
+  "归位三阶段帧：蓄力压扁 → 拱形跃迁（抬升/倾斜）→ 落地回弹到原尺寸",
+  (() => {
+    const from = { x: 100, y: 100 };
+    const to = { x: 1100, y: 700 };
+    const distance = Math.hypot(to.x - from.x, to.y - from.y);
+    const durationMs = returnDurationFor(distance);
+    const params = {
+      from,
+      to,
+      durationMs,
+      hopPx: returnHopFor(distance),
+      tiltDeg: returnTiltFor(to.x - from.x),
+    };
+    const start = resolveReturnFrame(0, params);
+    const anticip = resolveReturnFrame(RETURN_ANTICIPATION_MS, params);
+    const flightMs = durationMs - RETURN_ANTICIPATION_MS - RETURN_LANDING_MS;
+    const mid = resolveReturnFrame(RETURN_ANTICIPATION_MS + flightMs / 2, params);
+    const landing = resolveReturnFrame(durationMs - RETURN_LANDING_MS + 1, params);
+    const end = resolveReturnFrame(durationMs, params);
+    return (
+      Math.abs(start.x - from.x) < 1e-6 &&
+      Math.abs(start.y - from.y) < 1e-6 &&
+      Math.abs(anticip.x - from.x) < 1e-6 &&
+      Math.abs(anticip.scaleY - 0.92) < 1e-6 &&
+      mid.translateY < -RETURN_HOP_MIN_PX &&
+      Math.abs(mid.rotate) > 0 &&
+      mid.x > from.x &&
+      mid.x < to.x &&
+      Math.abs(landing.x - to.x) < 1e-6 &&
+      Math.abs(landing.y - to.y) < 1e-6 &&
+      landing.scaleY < 1 &&
+      Math.abs(end.x - to.x) < 1e-6 &&
+      Math.abs(end.y - to.y) < 1e-6 &&
+      Math.abs(end.translateY) < 1e-6 &&
+      Math.abs(end.rotate) < 1e-6 &&
+      Math.abs(end.scaleX - 1) < 1e-6 &&
+      Math.abs(end.scaleY - 1) < 1e-6
+    );
+  })(),
+);
+
+check(
+  "菜单 Portal 事件不触发 dock 拖拽/摸头，归位走弧线跳回与落点涟漪",
   (() => {
     const dock = readFileSync(`${root}/src/components/mascot/MascotDock.tsx`, "utf8").replace(
       /\r\n/g,
       "\n",
     );
+    const css = readFileSync(`${root}/src/app/globals.css`, "utf8");
     return (
       dock.includes("function isDockPointerEvent") &&
       dock.includes("e.currentTarget.contains(e.target as Node)") &&
       (dock.match(/isDockPointerEvent\(e\)/g) ?? []).length >= 3 &&
-      dock.includes("setPosition(null);\n    setLivePos(current);\n    setSettling(true);")
+      dock.includes("resolveReturnFrame") &&
+      dock.includes("returnDurationFor") &&
+      dock.includes("setReturnAnim") &&
+      dock.includes("mascot-land-ripple") &&
+      css.includes("@keyframes mascot-land-ripple") &&
+      css.includes(".mascot-land-ripple {") &&
+      css.includes("hsl(var(--primary) / 0.45)")
     );
   })(),
 );

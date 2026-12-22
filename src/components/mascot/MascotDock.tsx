@@ -35,12 +35,18 @@ import {
   DRAG_EDGE,
   HOVER_HIDE_DELAY_MS,
   LONG_PRESS_MS,
+  RETURN_RIPPLE_MS,
   canPet,
   clampPosition,
   dragTiltFor,
   isClickGesture,
   isDoubleClick,
+  resolveReturnFrame,
+  returnDurationFor,
+  returnHopFor,
+  returnTiltFor,
   snapPosition,
+  type ReturnFrame,
 } from "@/lib/mascot/gesture";
 import { logEvent } from "@/lib/observability";
 import { pickMoodLine, resolveMascotArea } from "@/lib/mascot/mood";
@@ -114,6 +120,8 @@ export function MascotDock() {
   const [settling, setSettling] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [dragTilt, setDragTilt] = useState(0);
+  const [returnAnim, setReturnAnim] = useState<ReturnFrame | null>(null);
+  const [landRipple, setLandRipple] = useState(false);
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
   const [blink, setBlink] = useState(false);
   const [bubbleOpen, setBubbleOpen] = useState(false);
@@ -136,6 +144,9 @@ export function MascotDock() {
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settleRafRef = useRef(0);
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const returnRafRef = useRef(0);
+  const returnRippleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const returnLastPosRef = useRef<{ x: number; y: number } | null>(null);
   const lastClickAtRef = useRef<number | null>(null);
   const lastPetAtRef = useRef<number | null>(null);
   const lastPointerTypeRef = useRef<string>("mouse");
@@ -396,6 +407,8 @@ export function MascotDock() {
       if (hoverHideTimerRef.current) clearTimeout(hoverHideTimerRef.current);
       if (settleRafRef.current) cancelAnimationFrame(settleRafRef.current);
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+      if (returnRafRef.current) cancelAnimationFrame(returnRafRef.current);
+      if (returnRippleTimerRef.current) clearTimeout(returnRippleTimerRef.current);
     },
     [],
   );
@@ -406,7 +419,7 @@ export function MascotDock() {
   // 拖到屏幕上半部时气泡翻到下面弹，免得飞出视口。
   const bubbleBelow = pos ? pos.y < 150 : false;
   // 拖动时不露菜单入口；悬停用延迟隐藏，避免掠过边缘时「⋯」消失。
-  const controlsVisible = !dragging && (menuOpen || hovered || keyboardFocused);
+  const controlsVisible = !dragging && !returnAnim && (menuOpen || hovered || keyboardFocused);
 
   function clearHoverHide() {
     if (hoverHideTimerRef.current) {
@@ -427,6 +440,26 @@ export function MascotDock() {
     setBubbleOpen(false);
   }
 
+  function cancelReturnAnimation(commitPosition: boolean) {
+    const hadReturn = returnRafRef.current !== 0 || returnAnim !== null;
+    if (returnRafRef.current) {
+      cancelAnimationFrame(returnRafRef.current);
+      returnRafRef.current = 0;
+    }
+    if (returnRippleTimerRef.current) {
+      clearTimeout(returnRippleTimerRef.current);
+      returnRippleTimerRef.current = null;
+    }
+    setLandRipple(false);
+    if (!hadReturn) return;
+    if (commitPosition && returnLastPosRef.current) {
+      setPosition(returnLastPosRef.current);
+    }
+    returnLastPosRef.current = null;
+    setReturnAnim(null);
+    setLivePos(null);
+  }
+
   function resetPosition() {
     if (settleRafRef.current) {
       cancelAnimationFrame(settleRafRef.current);
@@ -436,9 +469,11 @@ export function MascotDock() {
       clearTimeout(settleTimerRef.current);
       settleTimerRef.current = null;
     }
+    cancelReturnAnimation(false);
+    setSettling(false);
+
     const current = livePos ?? position;
     if (!current) {
-      setSettling(false);
       setLivePos(null);
       return;
     }
@@ -446,20 +481,55 @@ export function MascotDock() {
       x: Math.max(DRAG_EDGE, window.innerWidth - size - DEFAULT_INSET),
       y: Math.max(DRAG_EDGE, window.innerHeight - size - DEFAULT_INSET),
     };
-    // 先持久化归位，再用 livePos 从旧坐标平滑滑回右下角（left/top 过渡），
-    // 动画结束后撤掉 livePos 交还默认 right/bottom 定位。
+    // 立即持久化归位，视觉上由 returnAnim 从当前坐标弧线跳回角落。
     setPosition(null);
     setLivePos(current);
-    setSettling(true);
-    settleRafRef.current = requestAnimationFrame(() => {
-      settleRafRef.current = 0;
-      setLivePos(target);
-      settleTimerRef.current = setTimeout(() => {
-        settleTimerRef.current = null;
-        setSettling(false);
-        setLivePos(null);
-      }, SETTLE_MS);
-    });
+
+    const dx = target.x - current.x;
+    const dy = target.y - current.y;
+    const distance = Math.hypot(dx, dy);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (distance < 1 || reducedMotion) {
+      setLivePos(null);
+      setReturnAnim(null);
+      setLandRipple(false);
+      return;
+    }
+
+    const duration = returnDurationFor(distance);
+    const params = {
+      from: current,
+      to: target,
+      durationMs: duration,
+      hopPx: returnHopFor(distance),
+      tiltDeg: returnTiltFor(dx),
+    };
+    setReturnAnim(resolveReturnFrame(0, params));
+    returnLastPosRef.current = current;
+    const startedAt = performance.now();
+
+    const tick = (now: number) => {
+      const elapsed = now - startedAt;
+      const frame = resolveReturnFrame(elapsed, params);
+      returnLastPosRef.current = { x: frame.x, y: frame.y };
+      setLivePos({ x: frame.x, y: frame.y });
+      setReturnAnim(frame);
+      if (elapsed < duration) {
+        returnRafRef.current = requestAnimationFrame(tick);
+        return;
+      }
+      returnRafRef.current = 0;
+      returnLastPosRef.current = null;
+      setLivePos(null);
+      setReturnAnim(null);
+      setPosition(null);
+      setLandRipple(true);
+      returnRippleTimerRef.current = setTimeout(() => {
+        returnRippleTimerRef.current = null;
+        setLandRipple(false);
+      }, RETURN_RIPPLE_MS);
+    };
+    returnRafRef.current = requestAnimationFrame(tick);
   }
 
   function petMascot() {
@@ -520,6 +590,8 @@ export function MascotDock() {
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
     if (!isDockPointerEvent(e)) return;
     if (e.button !== 0) return;
+    // 归位途中按下：先取消动画并停在当前帧，方便立刻重新抓起。
+    if (returnRafRef.current || returnAnim) cancelReturnAnimation(true);
     const rect = e.currentTarget.getBoundingClientRect();
     dragRef.current = {
       dx: e.clientX - rect.left,
@@ -683,6 +755,9 @@ export function MascotDock() {
         setMenuOpen(true);
       }}
     >
+      {/* 落地涟漪：归位动画结束瞬间在角落淡出一次，颜色来自 --primary。 */}
+      {landRipple ? <span aria-hidden className="mascot-land-ripple pointer-events-none" /> : null}
+
       {/* 操作菜单（右键 / 触屏长按 / 键盘 / 悬停与聚焦时的「⋯」入口共用） */}
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
@@ -751,13 +826,21 @@ export function MascotDock() {
         aria-label="鲁姆（Lum）"
         onKeyDown={onDockKeyDown}
         style={
-          dragging
-            ? { transform: `translateY(-3px) rotate(${dragTilt}deg) scale(1.03)` }
-            : undefined
+          returnAnim
+            ? {
+                transform: `translateY(${returnAnim.translateY}px) rotate(${returnAnim.rotate}deg) scale(${returnAnim.scaleX}, ${returnAnim.scaleY})`,
+              }
+            : dragging
+              ? { transform: `translateY(-3px) rotate(${dragTilt}deg) scale(1.03)` }
+              : undefined
         }
         className={cn(
           "relative h-full w-full rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-          dragging ? "mascot-dragging mascot-grabbing" : "mascot-grab",
+          dragging
+            ? "mascot-dragging mascot-grabbing"
+            : returnAnim
+              ? "mascot-returning"
+              : "mascot-grab",
         )}
       >
         {/* 四层 transform 各司其职：

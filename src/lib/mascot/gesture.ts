@@ -29,6 +29,16 @@ export const HOVER_HIDE_DELAY_MS = 140;
 /** 拖动时随水平位移倾斜的最大角度（deg）。 */
 export const DRAG_TILT_MAX = 6;
 
+/** 归位弧线动画：距离自适应时长、蓄力/落地阶段、抬升高度、倾斜上限与落点涟漪。 */
+export const RETURN_MIN_MS = 360;
+export const RETURN_MAX_MS = 620;
+export const RETURN_ANTICIPATION_MS = 80;
+export const RETURN_LANDING_MS = 140;
+export const RETURN_HOP_MIN_PX = 12;
+export const RETURN_HOP_MAX_PX = 32;
+export const RETURN_TILT_MAX_DEG = 8;
+export const RETURN_RIPPLE_MS = 360;
+
 export interface MascotPoint {
   x: number;
   y: number;
@@ -55,6 +65,104 @@ export function canPet(lastPetAt: number | null, now: number): boolean {
 export function dragTiltFor(deltaX: number): number {
   const raw = deltaX / 10;
   return Math.max(-DRAG_TILT_MAX, Math.min(DRAG_TILT_MAX, raw));
+}
+
+/** 归位动画时长：距离越远越久，限制在 360~620ms。 */
+export function returnDurationFor(distance: number): number {
+  if (!Number.isFinite(distance) || distance <= 0) return RETURN_MIN_MS;
+  return Math.round(
+    Math.min(RETURN_MAX_MS, Math.max(RETURN_MIN_MS, RETURN_MIN_MS + distance * 0.28)),
+  );
+}
+
+/** 归位弧线抬升高度：距离越远跳得略高，12~32px。 */
+export function returnHopFor(distance: number): number {
+  if (!Number.isFinite(distance) || distance <= 0) return RETURN_HOP_MIN_PX;
+  return Math.min(RETURN_HOP_MAX_PX, Math.max(RETURN_HOP_MIN_PX, distance * 0.08));
+}
+
+/** 归位飞行倾斜：朝目标横向方向倾，最大 ±8°（带符号）。 */
+export function returnTiltFor(dx: number): number {
+  if (!Number.isFinite(dx) || dx === 0) return 0;
+  const dir = Math.max(-1, Math.min(1, dx / 240));
+  return dir * RETURN_TILT_MAX_DEG;
+}
+
+export interface ReturnMotionParams {
+  from: MascotPoint;
+  to: MascotPoint;
+  durationMs: number;
+  hopPx: number;
+  /** 带符号的倾斜角（deg）。 */
+  tiltDeg: number;
+}
+
+export interface ReturnFrame {
+  x: number;
+  y: number;
+  translateY: number;
+  rotate: number;
+  scaleX: number;
+  scaleY: number;
+}
+
+/**
+ * 归位三阶段逐帧计算（纯函数）：
+ * 1. 蓄力（0~80ms）：原地轻微压扁；
+ * 2. 跃迁：easeOutCubic 位移 + 正弦拱形抬升/倾斜/微放大；
+ * 3. 落地：阻尼压缩回弹到原尺寸。
+ */
+export function resolveReturnFrame(elapsedMs: number, params: ReturnMotionParams): ReturnFrame {
+  const duration = Math.max(
+    params.durationMs,
+    RETURN_ANTICIPATION_MS + RETURN_LANDING_MS + 1,
+  );
+  const t = Math.max(0, Math.min(duration, elapsedMs));
+  const flightMs = Math.max(1, duration - RETURN_ANTICIPATION_MS - RETURN_LANDING_MS);
+
+  if (t < RETURN_ANTICIPATION_MS) {
+    const p = t / RETURN_ANTICIPATION_MS;
+    const s = p * p * (3 - 2 * p);
+    return {
+      x: params.from.x,
+      y: params.from.y,
+      translateY: 0,
+      rotate: 0,
+      scaleX: 1 + 0.03 * s,
+      scaleY: 1 - 0.08 * s,
+    };
+  }
+
+  if (t <= RETURN_ANTICIPATION_MS + flightMs) {
+    const raw = (t - RETURN_ANTICIPATION_MS) / flightMs;
+    const eased = 1 - Math.pow(1 - raw, 3);
+    const arc = Math.sin(Math.PI * raw);
+    // 起跳前 25% 内把蓄力压扁平滑释放掉，避免与蓄力阶段衔接处跳变。
+    const relax = Math.max(0, 1 - raw / 0.25);
+    const flightScale = 1 + 0.02 * arc;
+    return {
+      x: params.from.x + (params.to.x - params.from.x) * eased,
+      y: params.from.y + (params.to.y - params.from.y) * eased,
+      translateY: -params.hopPx * arc,
+      rotate: params.tiltDeg * arc,
+      scaleX: flightScale * (1 + 0.03 * relax),
+      scaleY: flightScale * (1 - 0.08 * relax),
+    };
+  }
+
+  const p = Math.max(0, Math.min(1, (t - (duration - RETURN_LANDING_MS)) / RETURN_LANDING_MS));
+  // 落地：从飞行末态 scale=1 平滑进入压缩，再带一次轻微回弹回到 1。
+  const osc = Math.sin(p * Math.PI * 2);
+  const scaleY = 1 - 0.1 * osc * (1 - p);
+  const scaleX = 1 + (1 - scaleY) * 0.6;
+  return {
+    x: params.to.x,
+    y: params.to.y,
+    translateY: 0,
+    rotate: 0,
+    scaleX,
+    scaleY,
+  };
 }
 
 /** 把位置夹进视口安全区（视口比 dock 还小时至少保留左上安全边距）。 */

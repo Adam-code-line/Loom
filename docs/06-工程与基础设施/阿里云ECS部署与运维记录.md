@@ -1,13 +1,15 @@
 # 阿里云 ECS 部署与运维记录
 
 > 状态：**服务已上线，魔法链接经 QQ 邮箱 SMTP 发信已打通**（`POST /api/auth/magic-link` 200，2026-12-21 23:22），
-> 反代后登录跳转指向 localhost 已修（`87956a2`，2026-12-21 23:48），待浏览器人工登录/聊天验证与备份 cron。
+> 反代后登录跳转指向 localhost 已修（`87956a2`，2026-12-21 23:48）；公网剪藏失败细分（A）+ 提取加固 +
+> 扩展端正文提取（方案 B）已于 2026-12-22 12:02 上线（`06cf34d`，`STAGE7` 构建 0 失败）。
+> 待浏览器人工验证、浏览器扩展新菜单本机重载实测与备份 cron。
 > 本页是部署状态的唯一快照——每完成一步更新 §3 清单；
 > 恢复任务时先读 §6「续作指南」。部署形态的取舍理由见
 > [`自托管与SaaS部署方案.md`](./自托管与SaaS部署方案.md)，安全底线见
 > [`上线前准备方案.md`](./上线前准备方案.md)。
 >
-> 记录日期：2026-12-21。
+> 记录日期：2026-12-21（2026-12-22 更新）。
 
 ---
 
@@ -40,7 +42,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 
 | 组件 | 位置 / 说明 |
 | --- | --- |
-| 代码 | `/opt/loom`，commit `87956a2`（2026-12-21 23:48 由 `bd657cb` 更新，`STAGE6` 构建 991s）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
+| 代码 | `/opt/loom`，commit `06cf34d`（2026-12-22 12:02 由 `87956a2` 更新，`STAGE7` 构建 `BUILD_EXIT=0`）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
 | 数据库 | 仓库 `docker-compose.yml` + 服务器本地 `docker-compose.override.yml`（强随机密码、端口改绑 `127.0.0.1:5433`，override 用 `!override` 替换端口）；数据在 named volume `loom-pgdata` |
 | 环境变量 | `/opt/loom/.env`（chmod 600），清单见 §4 |
 | 进程常驻 | systemd `loom-web`（`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active（2026-12-21 18:58 起） |
@@ -50,7 +52,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 选 nginx 而非 Caddy 的原因：apt 源走阿里云内网镜像稳定；无域名阶段 Caddy 的自动证书优势用不上，
 域名就绪后 certbot（apt）同样自动续期。
 
-## 3. 状态清单（2026-12-21 23:50 更新）
+## 3. 状态清单（2026-12-22 12:05 更新）
 
 **已完成**
 
@@ -87,9 +89,22 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       公网冒烟：`/c/new` 无 cookie → `http://39.106.61.71/login?next=%2Fc%2Fnew`，
       `/tasks`（失效 cookie）→ `http://39.106.61.71/today?view=all`，`/docs` → `http://39.106.61.71/docs/wiki`，
       `/` 与 `/login` 200；`/c/new` 补真实会话校验（与 `/c/[id]` 一致）
+- [x] 剪藏修复 + 方案 B 上线（2026-12-22 12:02，commit `06cf34d`，`STAGE7` 受限构建 `BUILD_EXIT=0`）：
+      含 A 失败细分（`wiki.clip` 事件加 `httpStatus`/`errorCode` + 中文提示）、P0 提取加固
+      （`$RC` 流式隐藏壳放行、`<article>/<main>` 优先、JSON-LD 回退）、P1/P2 评估文档、
+      方案 B 扩展端页内正文提取（扩展新菜单「剪藏当前页正文到 Loom」；`/api/external/inbox`
+      支持 `contentFormat: "html"`；标题上限统一 `TITLE_MAX_CHARS = 60`）。无 schema/依赖变更，
+      未跑 `pnpm install`；bundle `git reset --hard` 后受限构建（12:01 完成）→ 重启 `loom-web`/`loom-worker`。
+      冒烟：本机 `127.0.0.1:3000/`、`/login` 200；公网 `/` `/login` 200；`/c/new` → `http://39.106.61.71/login?next=%2Fc%2Fnew`，
+      `/docs` → `http://39.106.61.71/login?next=%2Fdocs`；无鉴权 `POST /api/external/inbox`、`/api/wiki/clip` 均 401；
+      `loom-db` healthy；日志 `[loom] extension registry loaded` 无报错；服务端 chunk 已含
+      `html_too_large`/`html_empty`/`外部剪藏`/`域名解析失败`/`$RC` 等新字符串（新代码确认在线上）
 
 **待做（按序）**
 
+- [ ] 剪藏线上人工实测：本机 `pnpm ext:build` → `chrome://extensions` 重新加载扩展（0.2.0）→
+      删库里旧的 explainx 坏草稿 → 重剪 explainx 博客（预期扩展端命中新菜单，正文完整）；公网服务端直接剪藏掘金预期
+      HTTP 444 + 引导用扩展菜单
 - [ ] 浏览器人工验证：打开 `http://39.106.61.71` → 输邮箱 → QQ 邮箱（含垃圾箱）收「登录 Loom」邮件
       （5 分钟内有效）→ 点链接登录 → 聊天选「自定义 OpenAI-兼容」模型（qwen-flash / qwen-plus）发一条 → 存文档
 - [ ] 安全组遗留规则清完确认（3000/6379/8888/16500/39000-40000/3389/5000）
@@ -249,4 +264,6 @@ Linux 兼容性已在 ECS（Ubuntu / Node 22）实测：`verify` 全量 117 文�
 - 公网剪藏对部分站点会失败：剪藏在服务端 `fetch`，ECS 出口是机房 IP——掘金 444、知乎 403、B 站 412 等
   反爬，海外站超时 / 连接重置；换 UA / 请求头 / 边缘 IP 均无效，本机家庭宽带正常（2026-12-21 实测）。
   问题记录、实测数据、开源对照与 A（失败细分）/ B（扩展端正文提取）/ C 方案见
-  `docs/05-对话与Agent/公网剪藏失败分析与改进方案.md`。
+  `docs/05-对话与Agent/公网剪藏失败分析与改进方案.md`。**A + 提取加固 + 方案 B 已于 2026-12-22 上线（`06cf34d`）**；
+  扩展端提取依赖扩展 0.2.0（`activeTab` + `scripting`，点菜单时临时注入，无常驻脚本、无 `host_permissions`），
+  需在本机 `pnpm ext:build` 后于 `chrome://extensions` 重载生效，未更新扩展的旧版仍走原服务端路径。

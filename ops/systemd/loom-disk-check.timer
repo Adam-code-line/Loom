@@ -1,0 +1,11 @@
+[Unit]
+Description=Loom 磁盘水位检查定时器（每小时）
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5m
+Persistent=true
+Unit=loom-disk-check.service
+
+[Install]
+WantedBy=timers.target

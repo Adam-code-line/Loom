@@ -5,7 +5,8 @@
 > 扩展端正文提取（方案 B）已于 2026-12-22 12:02 上线（`06cf34d`，`STAGE7` 构建 0 失败）；网页剪藏整体优化
 > （批次 1/2/3/5）+ 信息卡原文域名链接 + 正文链接样式已于 2026-12-22 14:48 上线（`ea93d1b`，`STAGE8` 构建 0 失败）；
 > 部署规范化 P1 已上线（2026-12-22 21:05，release `20261222-204156-7b8b3a6`）：`/opt/loom/{shared,releases,current}`
-> 布局 + `loom-deploy` 脚本 + `/api/health`，人工 SSH 发布与回滚演练均通过。
+> 布局 + `loom-deploy` 脚本 + `/api/health`，人工 SSH 发布与回滚演练均通过；P2 服务器受限用户/密钥与
+> `deploy.yml` 就绪（待 GitHub Secrets 首次实测）；P3 监控告警与 journald 持久化已启用（2026-12-22）。
 > 待浏览器人工验证、浏览器扩展 0.2.0 本机重载实测；每日备份 timer 与首次恢复演练已就绪（2026-12-22）。
 > 本页是部署状态的唯一快照——每完成一步更新 §3 清单；
 > 恢复任务时先读 §6「续作指南」。部署形态的取舍理由见
@@ -51,6 +52,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 | 环境变量 | `/opt/loom/shared/.env`（chmod 600），清单见 §4 |
 | 进程常驻 | systemd `loom-web`（`WorkingDirectory=/opt/loom/current`、`EnvironmentFile=/opt/loom/shared/.env`、`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active |
 | 备份 | systemd `loom-backup.timer`（每日 03:30 + 抖动，enabled）→ `shared/bin/backup.sh` → `shared/backups/`（本地保留 7 份；OSS 待配）；恢复演练 `shared/bin/verify-restore.sh` |
+| 监控告警 | `loom-health-check.timer`（每 5 分钟探 `/api/health`，连续 2 次失败告警）、`loom-disk-check.timer`（每小时，根分区 ≥85% 告警）均 active；告警邮件复用 `src/lib/mail.ts`（发到 `SMTP_USER`，可在 `shared/monitor.env` 设 `LOOM_ALERT_TO`）；journald 持久化（500M/14 天）；状态在 `shared/monitor-state/` |
 | 部署账号/CI | `loom-deploy` 系统用户（锁密码、docker 组、sudoers 仅允许 `systemctl restart loom-web loom-worker`），`/opt/loom` 归属它；专用 ed25519 密钥公钥已装其 `authorized_keys`；GitHub Actions `.github/workflows/deploy.yml` 已入库（手动触发；自动触发门控 `vars.LOOM_AUTO_DEPLOY=true`），**待配 GitHub Secrets 后首次实测** |
 | 反代 | nginx 1.24（apt 版），站点 `/etc/nginx/sites-available/loom`（软链到 sites-enabled，default 已删）：80 → 127.0.0.1:3000，SSE 关缓冲、WebSocket Upgrade、读/写超时 300s、`client_max_body_size 64m`。无域名暂只 HTTP:80，域名备案后加 certbot HTTPS |
 | 工具链 | Node v22.24.0（npmmirror tarball 装到 /usr/local）、pnpm 9.10.0（corepack，registry=npmmirror）、Docker 29.1.3 + Compose 2.40.3（apt 版）、Prisma 引擎走 npmmirror 镜像 |
@@ -138,6 +140,12 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       **待人工**：配 4 个 GitHub Secrets（`DEPLOY_HOST`/`DEPLOY_USER`/`DEPLOY_SSH_KEY`/`DEPLOY_KNOWN_HOSTS`）→
       手动跑一次 Deploy 发布/回滚 → 置 `LOOM_AUTO_DEPLOY=true`（可选 `LOOM_PUBLIC_URL`）。
 
+- [x] 部署规范化 P3（2026-12-22）：journald 持久化（`/etc/systemd/journald.conf.d/loom.conf`，500M/14 天）；
+      `loom-health-check.timer`（每 5 分钟）与 `loom-disk-check.timer`（每小时，阈值 85%）已 enabled + active；
+      告警发信复用应用 `src/lib/mail.ts`（`scripts/send-alert.ts` + `shared/bin/alert-lib.sh`），
+      已实测发信成功（`smtp`，收件人回退 `SMTP_USER`）；当前线上 release 已补入 `scripts/send-alert.ts`
+      （下一版发布原生包含）；`loom-deploy` 与文档同步收尾。
+
 **待做（按序）**
 
 - [ ] 剪藏线上人工实测：本机 `pnpm ext:build` → `chrome://extensions` 重新加载扩展（0.2.0）→
@@ -155,6 +163,9 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       （`39.106.61.71 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDwozIONNReu6ZLCk3trdEuXZO1YZiOb/nLx0wVtx7od`）；
       手动 Run workflow `Deploy` 发布一次 + 回滚一次；验证后加 Variable `LOOM_AUTO_DEPLOY=true`
       （可选 `LOOM_PUBLIC_URL=http://39.106.61.71`）切自动部署
+- [ ] 可选：配一个外部 uptime 监控（整机不可达时本机 timer 无法发信），探测 `http://39.106.61.71/api/health`
+- 说明：当前线上 release `20261222-204156-7b8b3a6` 已手动补入 `scripts/send-alert.ts`（使 P3 告警立即可用），
+  下次发布/release 将原生包含该文件；旧基线回滚时告警邮件会降级为仅日志。
 
 **长期项（不阻塞当前部署）**
 

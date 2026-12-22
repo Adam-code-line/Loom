@@ -1,0 +1,10 @@
+# 磁盘水位检查（每小时，超过阈值告警；见 ops/monitor/check-disk.sh）
+[Unit]
+Description=Loom disk usage check
+After=network.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/opt/loom/shared/monitor.env
+ExecStart=/opt/loom/shared/bin/check-disk.sh
+TimeoutStartSec=30s

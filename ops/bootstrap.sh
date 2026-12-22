@@ -50,7 +50,10 @@ install_atomic "$OPS_DIR/deploy/release.sh" "$BIN/loom-deploy"
 install_atomic "$OPS_DIR/deploy/smoke.sh" "$BIN/smoke.sh"
 install_atomic "$OPS_DIR/backup/backup.sh" "$BIN/backup.sh"
 install_atomic "$OPS_DIR/backup/verify-restore.sh" "$BIN/verify-restore.sh"
-log "部署/备份脚本已安装到 $BIN"
+install_atomic "$OPS_DIR/monitor/alert-lib.sh" "$BIN/alert-lib.sh"
+install_atomic "$OPS_DIR/monitor/health-check.sh" "$BIN/health-check.sh"
+install_atomic "$OPS_DIR/monitor/check-disk.sh" "$BIN/check-disk.sh"
+log "部署/备份/监控脚本已安装到 $BIN"
 
 # ── 3. systemd unit ──────────────────────────────────────────────────
 for unit in "$OPS_DIR"/systemd/*.service "$OPS_DIR"/systemd/*.timer; do
@@ -58,8 +61,14 @@ for unit in "$OPS_DIR"/systemd/*.service "$OPS_DIR"/systemd/*.timer; do
   install_atomic "$unit" "/etc/systemd/system/$(basename "$unit")"
 done
 systemctl daemon-reload
-systemctl enable loom-backup.timer >/dev/null
-log "systemd unit 已安装并启用 loom-backup.timer"
+systemctl enable loom-backup.timer loom-health-check.timer loom-disk-check.timer >/dev/null
+log "systemd unit 已安装并启用 backup / health-check / disk-check 定时器"
+
+# ── 3.1 journald 持久化与容量上限 ────────────────────────────────────
+mkdir -p /etc/systemd/journald.conf.d
+install_atomic "$OPS_DIR/systemd/journald-loom.conf" /etc/systemd/journald.conf.d/loom.conf
+systemctl restart systemd-journald
+log "journald 持久化配置已安装（Storage=persistent、SystemMaxUse=500M、保留 14 天）"
 
 # ── 4. docker compose 文件 ───────────────────────────────────────────
 if [ -f "$REPO_DIR/docker-compose.yml" ]; then

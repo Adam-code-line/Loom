@@ -1,0 +1,10 @@
+# 健康探活：GET /api/health，连续失败告警（见 ops/monitor/health-check.sh）
+[Unit]
+Description=Loom health check
+After=network.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/opt/loom/shared/monitor.env
+ExecStart=/opt/loom/shared/bin/health-check.sh
+TimeoutStartSec=60s

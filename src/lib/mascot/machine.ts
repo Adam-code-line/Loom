@@ -121,8 +121,18 @@ export const SETTLE_MS: Partial<Record<MascotState, number>> = {
 
 export type MascotPulseAction = "stitch" | "peek" | "count";
 
-/** 值得歪头看一眼的视觉块（图表歪头，方案 §5 P2）。 */
-export const PEEK_KINDS: readonly string[] = ["chart", "canvas", "scene3d"];
+/**
+ * 值得歪头看一眼的视觉块（图表歪头，方案 §5 P2）。
+ * 交互优化 I2 补齐 whiteboard / component / form：它们都是"看得见的东西"。
+ */
+export const PEEK_KINDS: readonly string[] = [
+  "chart",
+  "canvas",
+  "scene3d",
+  "whiteboard",
+  "component",
+  "form",
+];
 /** 表格走"数数"的左右扫视。 */
 export const COUNT_KINDS: readonly string[] = ["table"];
 

@@ -40,6 +40,7 @@ import {
   snapPosition,
 } from "@/lib/mascot/gesture";
 import { logEvent } from "@/lib/observability";
+import { pickMoodLine, resolveMascotArea } from "@/lib/mascot/mood";
 import {
   MASCOT_STATES,
   STATE_ANIM,
@@ -61,6 +62,8 @@ import { cn } from "@/lib/utils";
  *     点击/轻触/Enter 摸摸头 + 冷却；右键/触屏长按/键盘呼出操作菜单；
  *     桌面双击归位；拖拽松手贴边吸附；隐藏 toast 可撤销；气泡 5s 自动收起
  *     （悬停/聚焦暂停）；状态切交叉淡入、去掉入场与瞬时缩放；空闲预加载素材。
+ * 2026-12-22 I2：气泡文案迁移到 `lib/mascot/mood.ts`（状态 + 页面区域感知）；
+ *     块脉冲补齐 whiteboard / component / form → peek。
  *
  * 分享页 /p/* 与登录页不渲染——分享页是给别人看的只读快照，登录页没有对话，
  * 都不该出现一只正在"想事情"的宠物。
@@ -75,23 +78,6 @@ const CROSSFADE_MS = 150;
 const PET_ANIM_MS = 340;
 /** 松手吸附动画时长（ms），与 globals.css 的 mascot-settling 对齐。 */
 const SETTLE_MS = 180;
-
-/** 心情短句：纯情绪表达，不指向任何功能。每次点击随机挑一句（不连着重复）。 */
-const MOOD_LINES: readonly string[] = [
-  "嗯？我在呀。",
-  "被摸到啦，好痒。",
-  "今天也在认真发呆。",
-  "你忙你的，我看着。",
-  "这个小角落挺舒服的。",
-  "呼——伸个懒腰。",
-  "丝线有点打结……",
-  "打个哈欠，继续陪你。",
-];
-
-function pickMoodLine(prev: string | null): string {
-  const pool = MOOD_LINES.filter((line) => line !== prev);
-  return pool[Math.floor(Math.random() * pool.length)];
-}
 
 interface DragState {
   dx: number;
@@ -400,7 +386,8 @@ export function MascotDock() {
   function petMascot() {
     setPetAnim(true);
     if (!bubbleOpen) bubbleRemainRef.current = BUBBLE_AUTO_HIDE_MS;
-    setBubbleLine((prev) => pickMoodLine(prev));
+    const area = resolveMascotArea(pathname);
+    setBubbleLine((prev) => pickMoodLine(effective, area, prev));
     setBubbleOpen(true);
     setBubbleSeq((n) => n + 1);
   }

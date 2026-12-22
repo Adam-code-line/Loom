@@ -17,6 +17,13 @@ import {
   transition,
   type MascotEvent,
 } from "@/lib/mascot/machine";
+import {
+  MOOD_MAX_CHARS,
+  moodLinesFor,
+  pickMoodLine,
+  resolveMascotArea,
+  STATE_MOOD_LINES,
+} from "@/lib/mascot/mood";
 
 // 垫一个最小 localStorage 再动态导入 store：zustand persist 只有拿到存储
 // 才挂 `.persist` API（node 环境没有全局 localStorage，不垫则 API 缺失）。
@@ -312,6 +319,9 @@ check(
   pulseActionFor("chart") === "peek" &&
     pulseActionFor("canvas") === "peek" &&
     pulseActionFor("scene3d") === "peek" &&
+    pulseActionFor("whiteboard") === "peek" &&
+    pulseActionFor("component") === "peek" &&
+    pulseActionFor("form") === "peek" &&
     pulseActionFor("table") === "count" &&
     pulseActionFor("markdown") === "stitch" &&
     pulseActionFor("degraded") === "stitch" &&
@@ -428,6 +438,54 @@ check(
       out.x === 1280 - 96 - 8 &&
       out.y === 800 - 96 - 8
     );
+  })(),
+);
+
+/* ── 交互 I2：情境文案与块感知扩展 ─────────────────────────────────── */
+
+check(
+  "页面区域派生：对话 / 文档 / 知识区 / 任务 / 设置 / 其他",
+  resolveMascotArea("/c/new") === "chat" &&
+    resolveMascotArea("/c/abc") === "chat" &&
+    resolveMascotArea("/docs/123") === "docs" &&
+    resolveMascotArea("/docs/wiki") === "wiki" &&
+    resolveMascotArea("/docs/wiki/structure") === "wiki" &&
+    resolveMascotArea("/tasks") === "tasks" &&
+    resolveMascotArea("/settings") === "settings" &&
+    resolveMascotArea("/") === "other",
+);
+
+check(
+  "心情文案：七态都有 1~4 条短句且每条 ≤18 字，页面点缀回落状态文案",
+  (() => {
+    const allWithinLimit = MASCOT_STATES.every((state) => {
+      const lines = STATE_MOOD_LINES[state];
+      return (
+        lines.length > 0 &&
+        lines.every((line) => Array.from(line).length <= MOOD_MAX_CHARS)
+      );
+    });
+    const allStatesHaveScoped = MASCOT_STATES.every(
+      (state) => moodLinesFor(state, "other").length === STATE_MOOD_LINES[state].length,
+    );
+    const docsLines = moodLinesFor("idle", "docs");
+    return (
+      allWithinLimit &&
+      allStatesHaveScoped &&
+      docsLines[0] === "这页织得挺密。" &&
+      docsLines.length === STATE_MOOD_LINES.idle.length + 1 &&
+      Array.from(pickMoodLine("idle", "other", null, () => 0)).length <= MOOD_MAX_CHARS
+    );
+  })(),
+);
+
+check(
+  "pickMoodLine：避开上一条文案，rng 可注入（回归确定性）",
+  (() => {
+    const prev = STATE_MOOD_LINES.idle[0];
+    const picked = pickMoodLine("idle", "other", prev, () => 0);
+    const next = pickMoodLine("idle", "other", picked, () => 0);
+    return picked === STATE_MOOD_LINES.idle[1] && next === STATE_MOOD_LINES.idle[0];
   })(),
 );
 

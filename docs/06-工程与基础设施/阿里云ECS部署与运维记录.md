@@ -272,6 +272,10 @@ Linux 兼容性已在 ECS（Ubuntu / Node 22）实测：`verify` 全量 117 文�
   + `X-Forwarded-Proto` 推导对外 origin；middleware 与全部登录跳转改走 `redirectToLogin` / `publicOrigin`
   （守卫 `verify/request-origin.test.ts` 禁相对路径 redirect）。**nginx 必须保留 `Host` 与
   `X-Forwarded-Proto` 头**（当前站点配置已有）。better-auth 的魔法链接与回跳走 `BETTER_AUTH_URL`，不受影响。
+- 公网聊天报 `HTTP 401 Invalid API-key provided`（2026-12-22）：`.env` 里 `CUSTOM_OPENAI_API_KEY`
+  与 `CUSTOM_OPENAI_BASE_URL` 被拼在同一行（key 经 stdin 追加时缺结尾换行），实际发出的 Bearer
+  令牌末尾多出 `CUSTOM_OPENAI_BASE_URL=https://…`。修复：备份后把该行截断为纯 key（另保留独立的
+  `CUSTOM_OPENAI_BASE_URL` 行），`systemctl restart loom-web`，实测上游 200。**注 env 变量时确保每行以换行结尾。**
 - 公网剪藏对部分站点会失败：剪藏在服务端 `fetch`，ECS 出口是机房 IP——掘金 444、知乎 403、B 站 412 等
   反爬，海外站超时 / 连接重置；换 UA / 请求头 / 边缘 IP 均无效，本机家庭宽带正常（2026-12-21 实测）。
   问题记录、实测数据、开源对照与 A（失败细分）/ B（扩展端正文提取）/ C 方案见

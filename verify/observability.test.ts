@@ -490,6 +490,20 @@ async function main() {
   );
   resetSink();
 
+  // ── 14. 虚拟形象素材预加载（交互优化 I1）───────────────────────
+  const preloadWarn = await capture(() =>
+    logEvent("mascot.preload", { outcome: "partial", assetCount: 6, failed: 1 }),
+  );
+  const preloadOk = await capture(() =>
+    logEvent("mascot.preload", { outcome: "ok", assetCount: 6, failed: 0 }),
+  );
+  check(
+    "mascot.preload：部分失败升到 warn，成功保持 debug",
+    of(preloadWarn, "mascot.preload").some((e) => e.level === "warn" && e.failed === 1) &&
+      of(preloadOk, "mascot.preload").some((e) => e.level === "debug" && e.outcome === "ok"),
+    JSON.stringify(of(preloadWarn, "mascot.preload")),
+  );
+
   }
 
 await main();

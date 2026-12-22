@@ -988,14 +988,21 @@
    只有 transform / opacity，不写颜色字面量（颜色仍只来自 tokens.ts）。
    一态一张透明 PNG + 一段微动效：低频小事带出"活着"的感觉，不抢内容注意力。 */
 @layer utilities {
-  @keyframes mascot-appear {
+  /* 状态切换交叉淡入：只动 opacity，不再从 scale(0.92) 弹入。 */
+  @keyframes mascot-fade-in {
     from {
       opacity: 0;
-      transform: scale(0.92);
     }
     to {
       opacity: 1;
-      transform: scale(1);
+    }
+  }
+  @keyframes mascot-fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
     }
   }
   @keyframes mascot-bob {
@@ -1028,10 +1035,10 @@
   @keyframes mascot-hop {
     0%,
     100% {
-      transform: translateY(0) scale(1);
+      transform: translateY(0);
     }
     50% {
-      transform: translateY(-7px) scale(1.04);
+      transform: translateY(-7px);
     }
   }
   @keyframes mascot-droop {
@@ -1062,8 +1069,32 @@
     }
   }
 
-  .mascot-appear {
-    animation: mascot-appear 0.22s ease-out both;
+  .mascot-fade-in {
+    animation: mascot-fade-in 150ms ease-out both;
+  }
+  .mascot-fade-out {
+    animation: mascot-fade-out 150ms ease-out both;
+  }
+  /* 摸摸头压缩回弹：以脚底为原点，不做整体放大。 */
+  @keyframes mascot-pet {
+    0%,
+    100% {
+      transform: scaleY(1);
+    }
+    35% {
+      transform: scaleY(0.9);
+    }
+    70% {
+      transform: scaleY(1.02) translateY(-1px);
+    }
+  }
+  .mascot-pet {
+    animation: mascot-pet 0.34s ease-out;
+    transform-origin: bottom center;
+  }
+  /* 拖拽松手贴边吸附过渡：只在落位时挂上，拖动过程不拖泥带水。 */
+  .mascot-settling {
+    transition: left 180ms ease-out, top 180ms ease-out;
   }
   .mascot-bob {
     animation: mascot-bob 2.6s ease-in-out infinite;
@@ -1113,16 +1144,16 @@
      它要看的块永远在屏幕左边。 */
   @keyframes mascot-pulse-stitch {
     0% {
-      transform: translateY(0) scale(1);
+      transform: translateY(0);
     }
     30% {
-      transform: translateY(-6px) scale(1.05, 0.95);
+      transform: translateY(-6px);
     }
     65% {
-      transform: translateY(0) scale(0.98, 1.02);
+      transform: translateY(0);
     }
     100% {
-      transform: translateY(0) scale(1);
+      transform: translateY(0);
     }
   }
   .mascot-pulse-stitch {
@@ -1165,7 +1196,10 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .mascot-appear,
+    .mascot-fade-in,
+    .mascot-fade-out,
+    .mascot-pet,
+    .mascot-settling,
     .mascot-bob,
     .mascot-tilt,
     .mascot-weave,

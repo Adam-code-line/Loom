@@ -189,6 +189,11 @@ export type LoomEvent =
    */
   | "wiki.clip"
   /**
+   * 虚拟形象素材预加载（docs/02-3D与世界块/虚拟形象交互与体验优化方案.md §3.4）：
+   * outcome=ok/partial/error，只记数量与失败数，不记资源内容。
+   */
+  | "mascot.preload"
+  /**
    * 删除文档时的附件清理（网页剪藏整体优化方案 §6.3.7）：只记数量，不记文件名。
    * outcome=partial 表示磁盘文件删除失败（删稿不受影响，靠事件发现残留）。
    */
@@ -485,6 +490,9 @@ function defaultLevel(
     case "wiki.clip":
       // 剪藏失败（抓取/提取/私网拒绝）必须看得见；成功与幂等命中是正常路径。
       return outcome === "error" ? "warn" : "debug";
+    case "mascot.preload":
+      // 预加载是静默路径：成功只留 debug，部分/全部失败要看得见。
+      return outcome === "ok" ? "debug" : "warn";
     case "doc.delete":
       // 删稿正常；附件文件清理失败（partial）说明磁盘有残留，需要看得见。
       return outcome === "partial" ? "warn" : "debug";

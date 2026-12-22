@@ -36,6 +36,18 @@ import {
   STATE_ANIM,
   STATE_ART,
 } from "@/lib/mascot/sprite";
+import {
+  BUBBLE_AUTO_HIDE_MS,
+  CLICK_SLOP,
+  DOUBLE_CLICK_MS,
+  LONG_PRESS_MS,
+  TOUCH_COOLDOWN_MS,
+  canPet,
+  clampPosition,
+  isClickGesture,
+  isDoubleClick,
+  snapPosition,
+} from "@/lib/mascot/gesture";
 
 import { check } from "./_harness";
 
@@ -366,5 +378,70 @@ check(
     return ["stitch", "peek", "count"].every((a) => {
       return css.includes(`@keyframes mascot-pulse-${a}`) && css.includes(`.mascot-pulse-${a} {`);
     });
+  })(),
+);
+
+/* ── 交互 I1：手势阈值、落位吸附与动效收敛 ─────────────────────────── */
+
+check(
+  "手势阈值：点击/拖拽分界 6px，长按 450ms，冷却 400ms，双击 280ms，气泡 5s",
+  CLICK_SLOP === 6 &&
+    LONG_PRESS_MS === 450 &&
+    TOUCH_COOLDOWN_MS === 400 &&
+    DOUBLE_CLICK_MS === 280 &&
+    BUBBLE_AUTO_HIDE_MS === 5000 &&
+    isClickGesture(5) &&
+    !isClickGesture(6) &&
+    isDoubleClick(1000, 1200) &&
+    !isDoubleClick(1000, 1281) &&
+    !isDoubleClick(null, 1200) &&
+    canPet(null, 0) &&
+    !canPet(1000, 1399) &&
+    canPet(1000, 1400),
+);
+
+check(
+  "拉拽边界：clamp 进视口安全边距（视口再小也不落到负坐标）",
+  (() => {
+    const vp = { width: 1280, height: 800 };
+    const clamped = clampPosition({ x: -50, y: 900 }, 96, vp);
+    const tiny = clampPosition({ x: 200, y: 200 }, 96, { width: 60, height: 60 });
+    return clamped.x === 8 && clamped.y === 800 - 96 - 8 && tiny.x === 8 && tiny.y === 8;
+  })(),
+);
+
+check(
+  "松手落位：自由位置保留，贴边 48px 对齐，角落 96px 内吸附最近角落",
+  (() => {
+    const vp = { width: 1280, height: 800 };
+    const free = snapPosition({ x: 400, y: 300 }, 96, vp);
+    const edge = snapPosition({ x: 30, y: 300 }, 96, vp);
+    const corner = snapPosition({ x: 1280 - 96 - 80, y: 800 - 96 - 80 }, 96, vp);
+    const out = snapPosition({ x: 1280 + 50, y: 900 }, 96, vp);
+    return (
+      free.x === 400 &&
+      free.y === 300 &&
+      edge.x === 8 &&
+      edge.y === 300 &&
+      corner.x === 1280 - 96 - 8 &&
+      corner.y === 800 - 96 - 8 &&
+      out.x === 1280 - 96 - 8 &&
+      out.y === 800 - 96 - 8
+    );
+  })(),
+);
+
+check(
+  "I1 动效：交叉淡入/摸摸头/吸附在 globals.css 定义，已去掉入场与脉冲放大",
+  (() => {
+    const css = readFileSync(`${root}/src/app/globals.css`, "utf8");
+    return (
+      ["mascot-fade-in", "mascot-fade-out", "mascot-pet", "mascot-settling"].every((c) =>
+        css.includes(`.${c} {`),
+      ) &&
+      !css.includes(".mascot-appear") &&
+      !css.includes("scale(1.04)") &&
+      !css.includes("scale(1.05, 0.95)")
+    );
   })(),
 );

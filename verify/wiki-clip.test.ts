@@ -12,6 +12,8 @@
  */
 import { readFileSync } from "node:fs";
 
+import { parseHTML } from "linkedom";
+
 import { check } from "./_harness";
 import {
   CLIP_FETCH_TIMEOUT_MS,
@@ -24,6 +26,7 @@ import {
   isBlockedHost,
   isPrivateIp,
   normalizeClipUrl,
+  unhideStreamedContent,
 } from "../src/lib/wiki/clip";
 
 /* ── 1. URL 规范化与幂等键 ─────────────────────────────────── */
@@ -197,6 +200,93 @@ const md = htmlToMarkdown("<h2>标题</h2><ul><li>甲</li><li>乙</li></ul>");
 check("转换：atx 标题 + 短横列表", md.includes("## 标题") && md.includes("-   甲"));
 check("转换：压缩三连以上空行", !htmlToMarkdown("<p>a</p><p></p><p></p><p>b</p>").includes("\n\n\n"));
 
+/* ── 3.5 提取加固：流式隐藏壳 / 质量闸门回退 / 相对 URL 绝对化 ── */
+
+const shellDoc = parseHTML(
+  `<html><body><div hidden id="S:1"><p>正文</p></div><div hidden id="S:2"><p>弹窗</p></div><script>$RC("B:1","S:1")</script></body></html>`,
+).document as unknown as Document;
+unhideStreamedContent(shellDoc);
+check(
+  "隐藏壳放行：只放行 $RC 点名的 S:N 壳，其余 hidden 不动",
+  !shellDoc.getElementById("S:1")?.hasAttribute("hidden") &&
+    shellDoc.getElementById("S:2")?.hasAttribute("hidden") === true,
+);
+
+const STREAMED_HTML = `<!doctype html><html><head><title>流式渲染的文章 | 测试站</title></head><body>
+<nav>导航</nav>
+<div hidden id="S:1"><main><article>
+<h1>流式渲染的文章</h1>
+<p>这是被 Next.js 流式渲染藏在 hidden 壳里的第一段正文，服务端 HTML 里内容完整存在，只是等浏览器里的脚本把隐藏属性移掉之后才显示出来。</p>
+<p>第二段用来保证正文字数稳定超过提取门槛，同时让原文基线足够长，质量闸门才能判断 Readability 有没有选对节点而不是抓到页脚。</p>
+</article></main></div>
+<script>$RC("B:1","S:1")</script>
+<footer><p>测试站</p><p>这是一段故意写得足够长的站点介绍，长度超过五十个字符，用来复现 Readability 在正文被隐藏时把页脚当成文章的错误行为。</p></footer>
+</body></html>`;
+const streamed = extractArticle(STREAMED_HTML, "https://example.com/blog/post");
+check(
+  "流式隐藏壳：$RC 点名的 S:N 壳被放行，拿到正文而不是页脚",
+  streamed?.strategy === "readability" &&
+    streamed.markdown.includes("第一段正文") &&
+    !streamed.markdown.includes("站点介绍"),
+  JSON.stringify({ strategy: streamed?.strategy, head: streamed?.markdown.slice(0, 80) }),
+);
+
+const HIDDEN_NO_RC_HTML = `<!doctype html><html><head><title>非流式隐藏</title></head><body>
+<div id="app"><p>${"可见噪声文本，用来让 Readability 抓到一段很短的内容，".repeat(3)}</p></div>
+<div hidden id="S:9"><article><p>${"回退正文段落：这段文字藏在没有 $RC 标记的隐藏容器里，Readability 会把它当不可见整块删掉，只能靠 article 直接提取兜底。".repeat(10)}</p></article></div>
+</body></html>`;
+const hiddenNoRc = extractArticle(HIDDEN_NO_RC_HTML, "https://example.com/post");
+check(
+  "质量闸门回退：Readability 选错且原文显著更长 → 直接转 <article>",
+  hiddenNoRc?.strategy === "article" &&
+    hiddenNoRc.markdown.includes("回退正文段落") &&
+    !hiddenNoRc.markdown.includes("可见噪声"),
+  JSON.stringify({ strategy: hiddenNoRc?.strategy, head: hiddenNoRc?.markdown.slice(0, 80) }),
+);
+
+const JSONLD_HTML = `<!doctype html><html><head><title>结构化文章</title>
+<script type="application/ld+json">${JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "Article",
+  headline: "结构化文章标题",
+  articleBody:
+    "第一段结构化正文，来自 JSON-LD 的 articleBody 字段，页面可见区域只渲染了一小段简介，不足以通过正文门槛。\n\n第二段结构化正文，验证回退链能把它拆成 markdown 段落而不是拍成一整行。",
+})}</script></head>
+<body><div id="root"><p>页面只渲染了一小段简介。</p></div></body></html>`;
+const fromJsonLd = extractArticle(JSONLD_HTML, "https://example.com/ld");
+check(
+  "质量闸门回退：无 <article>/<main> 时取 JSON-LD articleBody",
+  fromJsonLd?.strategy === "jsonld" &&
+    fromJsonLd.title === "结构化文章标题" &&
+    fromJsonLd.markdown.includes("第一段结构化正文") &&
+    fromJsonLd.markdown.includes("\n\n第二段结构化正文"),
+  JSON.stringify({ strategy: fromJsonLd?.strategy, title: fromJsonLd?.title }),
+);
+
+const RELATIVE_URL_HTML = `<!doctype html><html><head><title>相对链接</title></head><body><article>
+<p>正文段落足够长，用来验证相对地址是否会被转换成绝对地址，避免剪藏之后的图片和链接全部失效，这里再补一些字数确保超过提取门槛。</p>
+<p><a href="/blog/next-post">下一篇文章</a> 与 <a href="https://external.example/x">外链</a></p>
+<p><img src="/images/inline.webp" alt="行内图"></p>
+<p><img data-src="/images/lazy.webp" alt="懒加载图"></p>
+<p><img srcset="/images/small.webp 640w, /images/large.webp 1280w" alt="只有srcset"></p>
+</article></body></html>`;
+const relative = extractArticle(RELATIVE_URL_HTML, "https://example.com/blog/post");
+const relativeMd = relative?.markdown ?? "";
+check(
+  "相对 URL 绝对化：站内链接与图片地址补齐原文域名",
+  relativeMd.includes("https://example.com/blog/next-post") &&
+    relativeMd.includes("https://example.com/images/inline.webp") &&
+    relativeMd.includes("https://external.example/x") &&
+    !relativeMd.includes("](/"),
+  JSON.stringify({ strategy: relative?.strategy, md: relativeMd.slice(0, 300) }),
+);
+check(
+  "相对 URL 绝对化：懒加载 data-src 与只有 srcset 的图也能落成绝对地址",
+  relativeMd.includes("https://example.com/images/lazy.webp") &&
+    relativeMd.includes("https://example.com/images/large.webp"),
+  JSON.stringify({ hasLazy: relativeMd.includes("lazy.webp"), hasLarge: relativeMd.includes("large.webp") }),
+);
+
 /* ── 4. 落库管线静态扫描 ───────────────────────────────────── */
 
 const clipSrc = readFileSync("src/lib/wiki/clip.ts", "utf8");
@@ -211,6 +301,7 @@ check(
   "失败事件补结构性字段（httpStatus / errorCode）",
   clipSrc.includes("httpStatus: failure.httpStatus") && clipSrc.includes("errorCode: failure.errorCode"),
 );
+check("ok 事件带提取策略（回退链哪一档在兜底看得见）", clipSrc.includes("strategy: article.strategy"));
 check("出处进正文首行（导出/分享自动带署名）", clipSrc.includes("> 外部剪藏 · [原文]"));
 check("大小上限复用 import 口径", clipSrc.includes("IMPORT_FILE_MAX"));
 

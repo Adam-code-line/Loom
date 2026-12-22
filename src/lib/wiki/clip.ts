@@ -210,27 +210,237 @@ export function isBlockedHost(hostname: string): boolean {
   return false;
 }
 
+/** 提取策略（进 wiki.clip 事件：看回退链哪一档在兜底）。 */
+export type ExtractStrategy = "readability" | "article" | "jsonld";
+
+export interface ExtractedArticle {
+  title: string;
+  markdown: string;
+  strategy: ExtractStrategy;
+}
+
+/** 正文最短字数：低于此值视为没提到正文（原有门槛）。 */
+const MIN_EXTRACT_CHARS = 50;
+/** 质量闸门：提取字数不足 <article>/<main> 原文的这个比例，视为 Readability 选错节点。 */
+const WEAK_EXTRACTION_RATIO = 0.3;
+/** 原文基线低于此值时不按比例判定（太短的页面比例没有意义）。 */
+const RAW_BASELINE_MIN_CHARS = 500;
+/** Next.js 流式 SSR 的隐藏壳 id 形态（`<div hidden id="S:N">`）。 */
+const STREAMING_SHELL_ID = /^S:\d+$/;
+/** 浏览器端把 S:N 壳换进页面的内联脚本调用：`$RC("B:N","S:N")`。 */
+const RSC_REPLACE_CALL = /\$RC\(\s*"[^"]*"\s*,\s*"([^"]+)"\s*\)/g;
+const LAZY_SRC_ATTRS = ["data-src", "data-lazy-src", "data-original"];
+const FALLBACK_DROP_SELECTOR = "script, style, noscript, template, nav, footer, aside, form, iframe";
+
 /**
- * 正文提取：linkedom 供 DOM，Readability（Firefox 阅读模式同款）提正文。
- * 提取失败 / 正文过短（SPA、登录墙）返回 null——不落空壳草稿。
+ * 放行 Next.js（React Fizz）流式 SSR 的隐藏壳：初始 HTML 把正文整块包在
+ * `<div hidden id="S:N">` 里，靠内联脚本 `$RC("B:N","S:N")` 在浏览器里移掉 hidden。
+ * 服务端不执行脚本，Readability 会把带 hidden 的节点当不可见整块删掉——只剩页脚站点介绍。
+ * 只放行脚本里明确点名的 S:N 壳，不盲目清所有 hidden（弹窗/菜单仍归 Readability 管）。
  */
-export function extractArticle(
+export function unhideStreamedContent(document: Document): void {
+  const shellIds = new Set<string>();
+  for (const script of Array.from(document.querySelectorAll("script"))) {
+    const text = script.textContent ?? "";
+    if (!text.includes("$RC(")) continue;
+    for (const call of text.matchAll(RSC_REPLACE_CALL)) shellIds.add(call[1]);
+  }
+  if (shellIds.size === 0) return;
+  for (const el of Array.from(document.querySelectorAll("[hidden][id]"))) {
+    const id = el.getAttribute("id");
+    if (id && shellIds.has(id) && STREAMING_SHELL_ID.test(id)) el.removeAttribute("hidden");
+  }
+}
+
+function resolveAbsoluteUrl(raw: string, baseUrl: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^(?:javascript|data|blob):/i.test(trimmed)) return null;
+  try {
+    return new URL(trimmed, baseUrl).toString();
+  } catch {
+    return null;
+  }
+}
+
+function largestSrcsetUrl(srcset: string): string | null {
+  let best: { url: string; weight: number } | null = null;
+  for (const part of srcset.split(",")) {
+    const [url = "", descriptor = ""] = part.trim().split(/\s+/);
+    if (!url || /^data:/i.test(url)) continue;
+    const weight = Number.parseFloat(descriptor) || 0;
+    if (!best || weight >= best.weight) best = { url, weight };
+  }
+  return best?.url ?? null;
+}
+
+function absolutizeSrcset(srcset: string, baseUrl: string): string {
+  return srcset
+    .split(",")
+    .map((part) => {
+      const trimmed = part.trim();
+      const match = trimmed.match(/^(\S+)(\s+.*)?$/);
+      if (!match) return trimmed;
+      const resolved = resolveAbsoluteUrl(match[1], baseUrl);
+      return resolved ? `${resolved}${match[2] ?? ""}` : trimmed;
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
+/**
+ * 提取结果里的相对 URL 绝对化（a[href] / img[src] / 懒加载 data-* / srcset）：
+ * 原站的 `/images/...`、`/_next/image?...` 原样进 markdown 会变成死图死链。
+ */
+function absolutizeFragmentUrls(fragmentHtml: string, baseUrl: string): string {
+  const { document } = parseHTML(`<!doctype html><html><body>${fragmentHtml}</body></html>`);
+  for (const link of Array.from(document.querySelectorAll("a[href]"))) {
+    const resolved = resolveAbsoluteUrl(link.getAttribute("href") ?? "", baseUrl);
+    if (resolved) link.setAttribute("href", resolved);
+  }
+  for (const img of Array.from(document.querySelectorAll("img"))) {
+    const rawSrc = img.getAttribute("src")?.trim() ?? "";
+    const lazySrc =
+      LAZY_SRC_ATTRS.map((attr) => img.getAttribute(attr)?.trim() ?? "").find(Boolean) ?? "";
+    let src = rawSrc;
+    if (!src || /^data:/i.test(src)) src = lazySrc;
+    if (!src) src = largestSrcsetUrl(img.getAttribute("srcset") ?? "") ?? "";
+    const resolved = src ? resolveAbsoluteUrl(src, baseUrl) : null;
+    if (resolved) img.setAttribute("src", resolved);
+    const srcset = img.getAttribute("srcset");
+    if (srcset) img.setAttribute("srcset", absolutizeSrcset(srcset, baseUrl));
+  }
+  for (const source of Array.from(document.querySelectorAll("source[srcset]"))) {
+    const srcset = source.getAttribute("srcset") ?? "";
+    source.setAttribute("srcset", absolutizeSrcset(srcset, baseUrl));
+  }
+  return document.body?.innerHTML ?? fragmentHtml;
+}
+
+function textLengthOf(el: Element): number {
+  return (el.textContent ?? "").trim().length;
+}
+
+/** 正文容器基线：优先最长的 <article>，没有再取最长的 <main>。 */
+function mainContentElement(document: Document): Element | null {
+  const byLength = (a: Element, b: Element) => textLengthOf(b) - textLengthOf(a);
+  const article = Array.from(document.querySelectorAll("article")).sort(byLength)[0];
+  if (article && textLengthOf(article) >= MIN_EXTRACT_CHARS) return article;
+  const main = Array.from(document.querySelectorAll("main")).sort(byLength)[0];
+  return main && textLengthOf(main) >= MIN_EXTRACT_CHARS ? main : null;
+}
+
+function isWeakExtraction(textLength: number, baseline: number): boolean {
+  if (textLength < MIN_EXTRACT_CHARS) return true;
+  return baseline >= RAW_BASELINE_MIN_CHARS && textLength < baseline * WEAK_EXTRACTION_RATIO;
+}
+
+function fallbackTitle(document: Document, url: string): string {
+  return (document.title ?? "").trim() || new URL(url).hostname;
+}
+
+/** 回退 A：Readability 选错节点时，直接转 <article> / <main>。 */
+function extractFromMainElement(
   html: string,
   url: string,
 ): { title: string; markdown: string } | null {
+  const { document } = parseHTML(html);
+  unhideStreamedContent(document);
+  const main = mainContentElement(document);
+  if (!main) return null;
+  for (const junk of Array.from(main.querySelectorAll(FALLBACK_DROP_SELECTOR))) junk.remove();
+  if (textLengthOf(main) < MIN_EXTRACT_CHARS) return null;
+  const title =
+    (main.querySelector("h1")?.textContent ?? "").trim() || fallbackTitle(document, url);
+  const markdown = htmlToMarkdown(absolutizeFragmentUrls(main.innerHTML, url));
+  return markdown ? { title, markdown } : null;
+}
+
+function findJsonLdArticleBody(node: unknown): { title?: string; body: string } | null {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = findJsonLdArticleBody(item);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (!node || typeof node !== "object") return null;
+  const record = node as Record<string, unknown>;
+  const body = typeof record.articleBody === "string" ? record.articleBody.trim() : "";
+  if (body.length >= MIN_EXTRACT_CHARS) {
+    return {
+      title: typeof record.headline === "string" ? record.headline : undefined,
+      body,
+    };
+  }
+  return record["@graph"] ? findJsonLdArticleBody(record["@graph"]) : null;
+}
+
+function plainTextToMarkdown(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** 回退 B：结构化数据里带全文（JSON-LD articleBody）时直接取。 */
+function extractFromJsonLd(
+  html: string,
+  url: string,
+): { title: string; markdown: string } | null {
+  const { document } = parseHTML(html);
+  for (const script of Array.from(
+    document.querySelectorAll('script[type="application/ld+json"]'),
+  )) {
+    let data: unknown;
+    try {
+      data = JSON.parse(script.textContent ?? "");
+    } catch {
+      continue;
+    }
+    const found = findJsonLdArticleBody(data);
+    if (!found) continue;
+    const markdown = plainTextToMarkdown(found.body);
+    if (markdown.length < MIN_EXTRACT_CHARS) continue;
+    const title = (found.title ?? "").trim() || fallbackTitle(document, url);
+    return { title, markdown };
+  }
+  return null;
+}
+
+/**
+ * 正文提取：linkedom 供 DOM，Readability（Firefox 阅读模式同款）提正文。
+ * 三道加固：
+ *   1. 先放行 Next.js 流式隐藏壳（见 unhideStreamedContent）；
+ *   2. 质量闸门：结果过短或远小于原文 <article>/<main>，视为选错节点，
+ *      依次回退「<article>/<main> 直接转」→「JSON-LD articleBody」；
+ *   3. 相对 URL 绝对化后再转 markdown。
+ * 全部失败（SPA、登录墙）返回 null——不落空壳草稿。
+ */
+export function extractArticle(html: string, url: string): ExtractedArticle | null {
   try {
     const { document } = parseHTML(html);
+    unhideStreamedContent(document);
+    const baselineEl = mainContentElement(document);
+    const baseline = baselineEl ? textLengthOf(baselineEl) : 0;
+
     const article = new Readability(document as unknown as Document).parse();
-    if (!article || !article.content) return null;
-    const text = (article.textContent ?? "").trim();
-    if (text.length < 50) return null;
-    const title =
-      article.title?.trim() ||
-      (document.title ?? "").trim() ||
-      new URL(url).hostname;
-    const markdown = htmlToMarkdown(article.content);
-    if (!markdown) return null;
-    return { title, markdown };
+    const articleText = (article?.textContent ?? "").trim();
+    if (article?.content && !isWeakExtraction(articleText.length, baseline)) {
+      const markdown = htmlToMarkdown(absolutizeFragmentUrls(article.content, url));
+      if (markdown) {
+        const title = article.title?.trim() || fallbackTitle(document, url);
+        return { title, markdown, strategy: "readability" };
+      }
+    }
+
+    const fromMain = extractFromMainElement(html, url);
+    if (fromMain) return { ...fromMain, strategy: "article" };
+    const fromJsonLd = extractFromJsonLd(html, url);
+    if (fromJsonLd) return { ...fromJsonLd, strategy: "jsonld" };
+    return null;
   } catch {
     return null;
   }
@@ -382,6 +592,7 @@ export async function clipWebPage(
     owner: ctx.ownerId.slice(0, 8),
     outcome: "ok",
     chars: content.length,
+    strategy: article.strategy,
   });
   return { result: { docId: row.id, title: row.title, duplicated: false } };
 }

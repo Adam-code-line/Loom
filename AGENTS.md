@@ -376,6 +376,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 新增 agent kind 后任务报 `kind_not_implemented` | 内嵌 worker（instrumentation 启动）不参与 HMR：改 `src/lib/agent/**` 后重启 dev，或 `LOOM_AGENT_INLINE=0 pnpm dev` + `pnpm agent:worker:watch`；详录踩坑文档 §12 |
 | 左栏空间选择器只剩「全部主题」/ 旧 `?space=` 链接失效 | 空间已退役（2026-12-14）：分区 = 索引树**根节点子树**，切区用 `?idx=<根索引 id>`，分类只做分区内筛选；口径只在 `src/lib/wiki/navigation.ts`，不复活 Space/space API（详见 `docs/04-知识区与Wiki/索引即分区方案.md`） |
 | 新对话首轮回答完突然闪回空对话、侧栏多出新对话 | Next 15 会同步 `replaceState` 进 `usePathname()`：`/c/new → /c/<id>` 后任何 `key={pathname}` 都会重挂 ChatPanel；`PageTransition` 用 `pageTransitionKey` 把 `/c/*` 归一（守卫 `verify/chat-new-conversation-remount.test.ts`） |
+| 剪藏只拿到站点介绍 / 页脚短文本 | Next.js 流式 SSR 把正文包在 `<div hidden id="S:N">` 里（`$RC` 脚本才移除 hidden），Readability 会整块删掉；剪藏先放行被点名的壳再提取，过弱则回退 `<article>/<main>` → JSON-LD，相对 URL 要绝对化（`src/lib/wiki/clip.ts`，守卫 `verify/wiki-clip.test.ts`） |
 
 ---
 

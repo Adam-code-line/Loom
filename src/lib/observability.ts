@@ -184,7 +184,8 @@ export type LoomEvent =
   | "wiki.import"
   /**
    * 网页剪藏（docs/05-对话与Agent/外部上下文源方案.md P0）：ok / duplicate / error(reason)。
-   * 只记结构与原因（URL 不进事件），失败路径全靠它留痕。
+   * 只记结构与原因（URL 不进事件），失败路径全靠它留痕；
+   * ok 带 strategy（readability / article / jsonld）——看回退链哪一档在兜底。
    */
   | "wiki.clip"
   /**

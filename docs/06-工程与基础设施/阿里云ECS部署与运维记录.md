@@ -3,7 +3,9 @@
 > 状态：**服务已上线，魔法链接经 QQ 邮箱 SMTP 发信已打通**（`POST /api/auth/magic-link` 200，2026-12-21 23:22），
 > 反代后登录跳转指向 localhost 已修（`87956a2`，2026-12-21 23:48）；公网剪藏失败细分（A）+ 提取加固 +
 > 扩展端正文提取（方案 B）已于 2026-12-22 12:02 上线（`06cf34d`，`STAGE7` 构建 0 失败）；网页剪藏整体优化
-> （批次 1/2/3/5）+ 信息卡原文域名链接 + 正文链接样式已于 2026-12-22 14:48 上线（`ea93d1b`，`STAGE8` 构建 0 失败）。
+> （批次 1/2/3/5）+ 信息卡原文域名链接 + 正文链接样式已于 2026-12-22 14:48 上线（`ea93d1b`，`STAGE8` 构建 0 失败）；
+> 部署规范化 P1 已上线（2026-12-22 21:05，release `20261222-204156-7b8b3a6`）：`/opt/loom/{shared,releases,current}`
+> 布局 + `loom-deploy` 脚本 + `/api/health`，人工 SSH 发布与回滚演练均通过。
 > 待浏览器人工验证、浏览器扩展 0.2.0 本机重载实测；每日备份 timer 与首次恢复演练已就绪（2026-12-22）。
 > 本页是部署状态的唯一快照——每完成一步更新 §3 清单；
 > 恢复任务时先读 §6「续作指南」。部署形态的取舍理由见
@@ -43,17 +45,19 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 
 | 组件 | 位置 / 说明 |
 | --- | --- |
-| 代码 | `/opt/loom`，commit `ea93d1b`（2026-12-22 14:48 由 `06cf34d` 更新，`STAGE8` 构建 `BUILD_EXIT=0`，约 23 分钟）。**由本机 git bundle 经 scp 传入**（服务器直连 GitHub 与 gitclone 镜像均失败）；origin 已设回 GitHub 仅作记录，更新走 bundle（§5） |
-| 数据库 | 仓库 `docker-compose.yml` + 服务器本地 `docker-compose.override.yml`（强随机密码、端口改绑 `127.0.0.1:5433`，override 用 `!override` 替换端口）；数据在 named volume `loom-pgdata` |
-| 环境变量 | `/opt/loom/.env`（chmod 600），清单见 §4 |
-| 进程常驻 | systemd `loom-web`（`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active（2026-12-21 18:58 起） |
+| 代码 | `/opt/loom/releases/<ts>-<sha7>/`（保留最近 3 份），`current` 软链指向当前版本。2026-12-22 21:05 起线上为 release `20261222-204156-7b8b3a6`（commit `7b8b3a67…`，P1 部署规范化）；更新走 `loom-deploy release <sha> --tar <tar>`（§5），服务器仍不能直连 GitHub（tar 由本机/Actions 传入） |
+| 数据与配置 | `/opt/loom/shared/`：`.env`（chmod 600，含 `LOOM_DATA_DIR=/opt/loom/shared/data`）、`docker-compose.override.yml`、`data/uploads`、`backups/`、`logs/`、`bin/`（`loom-deploy`/`smoke.sh`/`backup.sh`/`verify-restore.sh`）、`deploy-log.ndjson`、`git-history/`（旧 git 仓库） |
+| 数据库 | 仓库 `docker-compose.yml`（同步到 `shared/docker-compose.yml`）+ 服务器本地 `shared/docker-compose.override.yml`（强随机密码、端口改绑 `127.0.0.1:5433`，override 用 `!override` 替换端口）；数据在 named volume `loom-pgdata` |
+| 环境变量 | `/opt/loom/shared/.env`（chmod 600），清单见 §4 |
+| 进程常驻 | systemd `loom-web`（`WorkingDirectory=/opt/loom/current`、`EnvironmentFile=/opt/loom/shared/.env`、`pnpm start -H 127.0.0.1 -p 3000`）/ `loom-worker`（`pnpm agent:worker`），enabled + active |
+| 备份 | systemd `loom-backup.timer`（每日 03:30 + 抖动，enabled）→ `shared/bin/backup.sh` → `shared/backups/`（本地保留 7 份；OSS 待配）；恢复演练 `shared/bin/verify-restore.sh` |
 | 反代 | nginx 1.24（apt 版），站点 `/etc/nginx/sites-available/loom`（软链到 sites-enabled，default 已删）：80 → 127.0.0.1:3000，SSE 关缓冲、WebSocket Upgrade、读/写超时 300s、`client_max_body_size 64m`。无域名暂只 HTTP:80，域名备案后加 certbot HTTPS |
 | 工具链 | Node v22.24.0（npmmirror tarball 装到 /usr/local）、pnpm 9.10.0（corepack，registry=npmmirror）、Docker 29.1.3 + Compose 2.40.3（apt 版）、Prisma 引擎走 npmmirror 镜像 |
 
 选 nginx 而非 Caddy 的原因：apt 源走阿里云内网镜像稳定；无域名阶段 Caddy 的自动证书优势用不上，
 域名就绪后 certbot（apt）同样自动续期。
 
-## 3. 状态清单（2026-12-22 12:05 更新）
+## 3. 状态清单（2026-12-22 21:10 更新）
 
 **已完成**
 
@@ -117,6 +121,14 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
       安装到 `/opt/loom/shared/bin/` 与 `/etc/systemd/system/loom-backup.{service,timer}`（enabled），
       首次手动备份成功（`/opt/loom/shared/backups/loom-db-20261222-202454.dump`，104K），
       恢复演练通过（备份还原到临时库校验 `_prisma_migrations=25 User=1 Conversation=3 Document=1` 后清理）。
+
+- [x] 部署规范化 P1（2026-12-22 21:05，详见 [`部署规范化与自动化方案.md`](./部署规范化与自动化方案.md) §十）：
+      `ops/` 配置与 `loom-deploy`/`smoke.sh`/`bootstrap.sh` 入库；服务器迁移到 `shared/releases/current`
+      布局（基线 release `20261222-204113-baseline-ea93d1b9`，旧 unit/nginx 备份 `/root/p1-backup/`）；
+      `LOOM_DATA_DIR=/opt/loom/shared/data` 写入 `shared/.env` 并随进程生效；首次用 `loom-deploy` 人工 SSH
+      发布 `7b8b3a67…` 成功（release `20261222-204156-7b8b3a6`，构建 1391s，health sha 匹配，冒烟含公网通过）；
+      回滚演练：默认 `rollback` 切回基线（旧版按首页/登录页 200 判定）→ 显式 `rollback <新 release>` 切回新版本，
+      两次均记入 `shared/deploy-log.ndjson`；当前公网 `/api/health` 200。
 
 **待做（按序）**
 
@@ -210,14 +222,19 @@ journalctl -u loom-worker -f                # worker 日志
 # 重启
 systemctl restart loom-web loom-worker
 
-# 更新代码（服务器连不上 GitHub，走 bundle；.env/override 是 untracked 不受影响）
+# 更新代码（人工兜底；服务器连不上 GitHub，仍由本机传 tar；CD 待 P2 接 Actions）
 # 本机：
-git bundle create /tmp/loom-deploy.bundle main
-scp -i ~/.ssh/loom_ecs /tmp/loom-deploy.bundle root@39.106.61.71:/tmp/
-# 服务器：
-cd /opt/loom && git fetch /tmp/loom-deploy.bundle main && git reset --hard FETCH_HEAD
-# 2G 构建用受限配方（约 14 分钟；建议 setsid 脱离会话跑，日志落文件）
-pnpm install && NODE_OPTIONS=--max-old-space-size=1536 taskset -c 0 pnpm build && systemctl restart loom-web loom-worker
+git archive --format=tar <sha> -o /tmp/loom-<sha>.tar
+scp -i ~/.ssh/loom_ecs /tmp/loom-<sha>.tar root@39.106.61.71:/tmp/
+# 服务器（setsid 脱离会话后台跑，约 20+ 分钟；脚本自带 install/env-check/build/migrate/切换/重启/health/冒烟）
+setsid nohup env LOOM_PUBLIC_URL=http://39.106.61.71 /opt/loom/shared/bin/loom-deploy release <sha> \
+  --tar /tmp/loom-<sha>.tar --source manual > /tmp/deploy.log 2>&1 < /dev/null &
+tail -f /tmp/deploy.log
+
+# 发布状态 / 回滚（默认回到上一版本；可显式指定 release-id 切回）
+/opt/loom/shared/bin/loom-deploy status
+/opt/loom/shared/bin/loom-deploy rollback
+/opt/loom/shared/bin/loom-deploy rollback <release-id>
 
 # 数据库备份（已由 loom-backup.timer 每日 03:30 自动执行；手动触发 / 恢复演练）
 systemctl start loom-backup.service && journalctl -u loom-backup.service -n 20 --no-pager
@@ -226,15 +243,16 @@ bash /opt/loom/shared/bin/verify-restore.sh
 
 ### 5.1 CI（GitHub Actions，2026-12-21 加入）
 
-`.github/workflows/ci.yml`：push `main` 与所有 PR 触发（同一 ref 新推送取消上一轮）。
-ubuntu-latest + Node 22 + pnpm 9.10（读 `package.json` 的 `packageManager`）+ pnpm store 缓存，依次跑：
-`pnpm install --frozen-lockfile`（postinstall 自动 `prisma generate`）→ `pnpm typecheck` → `pnpm verify` → `pnpm build`。
+`.github/workflows/ci.yml`：push `main`、所有 PR、每日定时与 `workflow_dispatch` 触发（同一 ref 新推送取消上一轮）。
+ubuntu-latest + Node 22 + pnpm 9.10（读 `package.json` 的 `packageManager`）+ pnpm store 缓存，`check` job 依次跑：
+`pnpm install --frozen-lockfile`（postinstall 自动 `prisma generate`）→ `pnpm typecheck` → `pnpm lint`（最小 ESLint，
+error 阻断）→ `pnpm ext:typecheck` → `pnpm ext:build` → `pnpm verify` → 迁移一致性检查（pgvector service 空库
+`prisma migrate deploy` + `migrate diff --exit-code`）→ `pnpm build`；定时/手动的 `verify-full` job 额外跑 `pnpm verify:all`。
 构建步骤只给占位环境变量（不连库、不含真实密钥——`assertEnv` 只在服务启动时执行）。
-Linux 兼容性已在 ECS（Ubuntu / Node 22）实测：`verify` 全量 117 文件 2008 用例通过（2026-12-21）。
 
-- **分支保护（GitHub 网页一次性）**：仓库 Settings → Branches（或 Rules）→ 给 `main` 勾
+- **分支保护（GitHub 网页一次性，仍未做）**：仓库 Settings → Branches（或 Rules）→ 给 `main` 勾
   Require status checks to pass → 选 `check`。之后 PR 必须 CI 全绿才许合并。
-- **CD 暂不接**：push 后自动上服务器要等备份 cron 就绪后再议；服务器更新仍走上面的 bundle 路线。
+- **CD 待 P2**：备份 timer 与回滚演练已完成（P0/P1），下一步按方案 §4.8 接 `deploy.yml`（先 `workflow_dispatch` 手动，稳定后切 `main` 绿自动），需先建 `loom-deploy` 受限用户与专用 SSH 密钥。
 
 ## 6. 续作指南（恢复任务先读这节）
 

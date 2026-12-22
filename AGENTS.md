@@ -165,6 +165,8 @@ src/
 │   ├── blocks/ providers/ themes/ tools/ packs/
 │   └── index.ts                 新增扩展文件后在这里加一行 import
 └── instrumentation.ts           启动时预加载注册表
+
+ops/                             服务器侧工程物（部署规范化 §4.2）：bootstrap.sh / deploy（release、smoke）/ backup / systemd / nginx / compose 模板
 ```
 
 **放东西的地方**：新块 → `extensions/blocks/`；新供应商 → `extensions/providers/`；
@@ -417,7 +419,7 @@ Agent 编排（任务/提案/签收）、智库能力层与感知层、网页剪
 | `docs/05-对话与Agent/对话右栏上下文面板方案.md` | 动对话右栏 Tab / 后台任务 / 对话产出与来源 / 文档引用前 |
 | `docs/05-对话与Agent/MCP服务端方案.md`（+ 外部使用与集成） | 动 `src/lib/mcp/*` / `/api/mcp` 前 |
 | `docs/06-工程与基础设施/领域口径单一来源修复方案.md` | 动文档分类 / 任务状态 / 提案状态 / 指标 / 上限语义前 |
-| `docs/06-工程与基础设施/部署规范化与自动化方案.md` | 动 CI / 发布流程 / 备份 / `/api/health` 前（现状缺口、`ops/` 部署物、CD 与回滚设计、实施批次；**P0 已实施 2026-12-22，P1–P3 待推进**） |
+| `docs/06-工程与基础设施/部署规范化与自动化方案.md` | 动 CI / 发布流程 / 备份 / `/api/health` 前（现状缺口、`ops/` 部署物、CD 与回滚设计、实施批次；**P0–P1 已实施 2026-12-22，P2–P3 待推进**） |
 | `docs/06-工程与基础设施/依赖清单与引入标准.md` | 写新功能想造轮子 / 引依赖前（B2/B3） |
 | `docs/06-工程与基础设施/技术难点与踩坑记录.md` | 排查历史问题前 |
 | `docs/06-工程与基础设施/主题色与明暗模式.md` | 动配色 / 图表 / SVG 颜色前 |

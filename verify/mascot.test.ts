@@ -567,6 +567,22 @@ check(
 );
 
 check(
+  "菜单 Portal 事件不触发 dock 拖拽/摸头，归位走 left/top 过渡动画",
+  (() => {
+    const dock = readFileSync(`${root}/src/components/mascot/MascotDock.tsx`, "utf8").replace(
+      /\r\n/g,
+      "\n",
+    );
+    return (
+      dock.includes("function isDockPointerEvent") &&
+      dock.includes("e.currentTarget.contains(e.target as Node)") &&
+      (dock.match(/isDockPointerEvent\(e\)/g) ?? []).length >= 3 &&
+      dock.includes("setPosition(null);\n    setLivePos(current);\n    setSettling(true);")
+    );
+  })(),
+);
+
+check(
   "I1 动效：交叉淡入/摸摸头/吸附在 globals.css 定义，已去掉入场与脉冲放大",
   (() => {
     const css = readFileSync(`${root}/src/app/globals.css`, "utf8");

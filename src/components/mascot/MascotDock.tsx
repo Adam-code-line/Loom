@@ -32,6 +32,7 @@ import {
   BUBBLE_AUTO_HIDE_MS,
   CLICK_SLOP,
   DEFAULT_INSET,
+  DRAG_EDGE,
   HOVER_HIDE_DELAY_MS,
   LONG_PRESS_MS,
   canPet,
@@ -427,8 +428,6 @@ export function MascotDock() {
   }
 
   function resetPosition() {
-    setLivePos(null);
-    setSettling(false);
     if (settleRafRef.current) {
       cancelAnimationFrame(settleRafRef.current);
       settleRafRef.current = 0;
@@ -437,7 +436,30 @@ export function MascotDock() {
       clearTimeout(settleTimerRef.current);
       settleTimerRef.current = null;
     }
+    const current = livePos ?? position;
+    if (!current) {
+      setSettling(false);
+      setLivePos(null);
+      return;
+    }
+    const target = {
+      x: Math.max(DRAG_EDGE, window.innerWidth - size - DEFAULT_INSET),
+      y: Math.max(DRAG_EDGE, window.innerHeight - size - DEFAULT_INSET),
+    };
+    // 先持久化归位，再用 livePos 从旧坐标平滑滑回右下角（left/top 过渡），
+    // 动画结束后撤掉 livePos 交还默认 right/bottom 定位。
     setPosition(null);
+    setLivePos(current);
+    setSettling(true);
+    settleRafRef.current = requestAnimationFrame(() => {
+      settleRafRef.current = 0;
+      setLivePos(target);
+      settleTimerRef.current = setTimeout(() => {
+        settleTimerRef.current = null;
+        setSettling(false);
+        setLivePos(null);
+      }, SETTLE_MS);
+    });
   }
 
   function petMascot() {
@@ -488,7 +510,15 @@ export function MascotDock() {
     });
   }
 
+  // Radix 菜单内容通过 Portal 渲染到 body，但 React 事件会沿组件树冒泡回 dock；
+  // 不拦住的话，点菜单项会被 dock 当成拖拽/摸头（还会 setPointerCapture 抢走 pointerup，
+  // 导致菜单项 onSelect 永远不触发）。只接受 DOM 上真正位于 dock 内部的指针事件。
+  function isDockPointerEvent(e: PointerEvent<HTMLDivElement>): boolean {
+    return e.currentTarget.contains(e.target as Node);
+  }
+
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
+    if (!isDockPointerEvent(e)) return;
     if (e.button !== 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     dragRef.current = {
@@ -523,6 +553,7 @@ export function MascotDock() {
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
+    if (!isDockPointerEvent(e)) return;
     const drag = dragRef.current;
     if (!drag) return;
     drag.moved += Math.abs(e.movementX) + Math.abs(e.movementY);
@@ -540,6 +571,7 @@ export function MascotDock() {
   }
 
   function onPointerUp(e: PointerEvent<HTMLDivElement>) {
+    if (!isDockPointerEvent(e)) return;
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
@@ -646,6 +678,7 @@ export function MascotDock() {
       onFocus={onDockFocus}
       onBlur={onDockBlur}
       onContextMenu={(e) => {
+        if (!e.currentTarget.contains(e.target as Node)) return;
         e.preventDefault();
         setMenuOpen(true);
       }}

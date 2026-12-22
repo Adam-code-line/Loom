@@ -6,6 +6,7 @@ import { logEvent } from "@/lib/observability";
 import { clipExternalId, normalizeClipUrl } from "@/lib/wiki/clip";
 import { contentHash } from "@/lib/wiki/content-hash";
 import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
+import { TITLE_MAX_CHARS } from "@/lib/limits";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { recordDocumentCreated } from "@/lib/wiki/updates-record";
 
@@ -71,7 +72,7 @@ export class IngestError extends Error {
   }
 }
 
-export const INGEST_TITLE_MAX = 60;
+export const INGEST_TITLE_MAX = TITLE_MAX_CHARS;
 export const INGEST_TAG_MAX = 40;
 export const INGEST_TAG_COUNT_MAX = 10;
 export const INGEST_IDEMPOTENCY_KEY_MAX = 200;

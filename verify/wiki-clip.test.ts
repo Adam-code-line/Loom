@@ -303,6 +303,12 @@ check(
 );
 check("ok 事件带提取策略（回退链哪一档在兜底看得见）", clipSrc.includes("strategy: article.strategy"));
 check("出处进正文首行（导出/分享自动带署名）", clipSrc.includes("> 外部剪藏 · [原文]"));
+check(
+  "出处行与标题截断收进共享 helper（与 inbox HTML 投递同一份，标题上限 60）",
+  clipSrc.includes("withClipProvenance(current.toString(), article.markdown)") &&
+    clipSrc.includes("clipTitle(article.title)") &&
+    clipSrc.includes("TITLE_MAX_CHARS"),
+);
 check("大小上限复用 import 口径", clipSrc.includes("IMPORT_FILE_MAX"));
 
 const obsSrc = readFileSync("src/lib/observability.ts", "utf8");

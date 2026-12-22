@@ -6,8 +6,13 @@ import {
   IngestError,
   ingestInboxContent,
   type IngestInput,
+  type IngestSource,
 } from "@/lib/inbox/ingest";
+import { CONTENT_MAX_CHARS } from "@/lib/limits";
 import { requireMcpToken, requireWriteRateLimit } from "@/lib/mcp/auth";
+import { logEvent } from "@/lib/observability";
+import { clipTitle, normalizeClipUrl, withClipProvenance } from "@/lib/wiki/clip";
+import { htmlToMarkdown } from "@/lib/wiki/markdown";
 
 /**
  * POST /api/external/inbox —— 通用正文投递（docs/05-对话与Agent/外部内容投递入口方案.md §4.1-A）。
@@ -15,6 +20,10 @@ import { requireMcpToken, requireWriteRateLimit } from "@/lib/mcp/auth";
  * 任何脚本、浏览器扩展、系统快捷指令都能把一段 Markdown/纯文本存进 Inbox：
  * 身份只来自 Bearer 令牌（需 inbox-write），正文一律进草稿，
  * 幂等与落库细节由 `lib/inbox/ingest.ts` 统一处理。
+ *
+ * `contentFormat: "html"`（可选，缺省 markdown）给扩展端整页提取用：
+ * 先按 512K 校验原始 HTML，再走唯一实现 `htmlToMarkdown`，补与服务端剪藏
+ * 同格式的出处行；`sourceType` 由服务端推导为 `clip`，不读客户端自报字段。
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +42,13 @@ export const POST = route(async (req: Request): Promise<Response> => {
 
   const content = typeof body.content === "string" ? body.content : "";
   if (!content.trim()) return jsonError("content 不能为空", 422);
+
+  if (body.contentFormat !== undefined) {
+    if (body.contentFormat !== "markdown" && body.contentFormat !== "html") {
+      return jsonError('contentFormat 只支持 "markdown" 或 "html"', 422);
+    }
+  }
+  const contentFormat = body.contentFormat === "html" ? "html" : "markdown";
 
   if (body.title !== undefined && typeof body.title !== "string") {
     return jsonError("title 必须是字符串", 422);
@@ -66,11 +82,36 @@ export const POST = route(async (req: Request): Promise<Response> => {
     ? body.source
     : "api";
 
+  let sourceUrl = typeof body.sourceUrl === "string" ? body.sourceUrl : undefined;
+  let sourceType: IngestSource = "api";
+  let title = typeof body.title === "string" ? body.title.slice(0, INGEST_TITLE_MAX) : undefined;
+  let markdown = content;
+
+  if (contentFormat === "html") {
+    const normalized = sourceUrl ? normalizeClipUrl(sourceUrl) : null;
+    if (!normalized) {
+      return jsonError("contentFormat=html 需要 http/https 的 sourceUrl（参与幂等键与出处行）", 422);
+    }
+    if (content.length > CONTENT_MAX_CHARS) {
+      logEvent("external.ingest", { source: channel, outcome: "error", reason: "html_too_large" });
+      return jsonError(`HTML 超过 ${CONTENT_MAX_CHARS} 字符上限`, 413);
+    }
+    const converted = htmlToMarkdown(content);
+    if (!converted) {
+      logEvent("external.ingest", { source: channel, outcome: "error", reason: "html_empty" });
+      return jsonError("HTML 中没有可转换的正文（内容为空或只有脚本样式）", 422);
+    }
+    markdown = withClipProvenance(normalized, converted);
+    sourceUrl = normalized;
+    sourceType = "clip";
+    title = clipTitle(title || new URL(normalized).hostname);
+  }
+
   const input: IngestInput = {
-    content,
-    title: typeof body.title === "string" ? body.title.slice(0, INGEST_TITLE_MAX) : undefined,
-    sourceUrl: typeof body.sourceUrl === "string" ? body.sourceUrl : undefined,
-    sourceType: "api",
+    content: markdown,
+    title,
+    sourceUrl,
+    sourceType,
     idempotencyKey:
       typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
     tags: Array.isArray(body.tags) ? body.tags : [],

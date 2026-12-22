@@ -112,8 +112,10 @@ LOOM_INBOX_POLL_MS=180000`;
           <code className="font-mono">pnpm ext:build</code> 后，在{" "}
           <code className="font-mono">chrome://extensions</code> 开启开发者模式，
           加载已解压的 <code className="font-mono">extension/dist</code>。
-          装好后在弹窗里填本页地址与令牌；右键可保存选中文字或整页。
-          权限最小：不申请 <code className="font-mono">&lt;all_urls&gt;</code>、不注入脚本、只投递不读取。
+          装好后在弹窗里填本页地址与令牌；右键可保存选中文字、保存整页（服务端抓取），
+          或「剪藏当前页正文」在浏览器内提取正文（登录页 / 反爬站点也能剪）。
+          权限最小：不申请 <code className="font-mono">&lt;all_urls&gt;</code>、不放常驻脚本，
+          只在点「剪藏当前页正文」时经 activeTab 临时读取当前页；只投递不读取库内内容。
         </p>
       </section>
 

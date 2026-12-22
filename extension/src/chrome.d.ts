@@ -68,4 +68,19 @@ declare namespace chrome {
     function setBadgeText(details: { text: string }): Promise<void>;
     function setBadgeBackgroundColor(details: { color: string }): Promise<void>;
   }
+
+  namespace scripting {
+    interface InjectionTarget {
+      tabId: number;
+    }
+    interface InjectionResult {
+      frameId: number;
+      result?: unknown;
+    }
+    /** 与 activeTab 配合：只在用户点击扩展时对当前标签页临时注入经典脚本。 */
+    function executeScript(injection: {
+      target: InjectionTarget;
+      files: string[];
+    }): Promise<InjectionResult[]>;
+  }
 }

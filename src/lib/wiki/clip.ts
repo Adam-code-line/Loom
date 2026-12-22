@@ -11,6 +11,7 @@ import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { contentHash } from "@/lib/wiki/content-hash";
 import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
+import { TITLE_MAX_CHARS } from "@/lib/limits";
 import { htmlToMarkdown } from "@/lib/wiki/markdown";
 import { prisma } from "@/lib/db";
 import { recordDocumentCreated } from "@/lib/wiki/updates-record";
@@ -174,6 +175,21 @@ export function normalizeClipUrl(raw: string): string | null {
 /** 幂等去重键：规范化 URL 的 sha1 前 16 位（与 contentHash 同算法同口径）。 */
 export function clipExternalId(normalizedUrl: string): string {
   return contentHash(normalizedUrl);
+}
+
+/** 标题截断：剪藏与 HTML 正文投递共用同一个上限（`TITLE_MAX_CHARS`）。 */
+export function clipTitle(raw: string): string {
+  return raw.trim().slice(0, TITLE_MAX_CHARS);
+}
+
+/** 出处行：剪藏与 HTML 正文投递共用，content 是唯一事实源，导出 / 分享 / 版本自动带上署名。 */
+export function clipProvenanceLine(url: string, date = new Date().toISOString().slice(0, 10)): string {
+  return `> 外部剪藏 · [原文](${url}) · ${date}`;
+}
+
+/** 出处行 + 正文（两入口同一格式）。 */
+export function withClipProvenance(url: string, markdown: string, date?: string): string {
+  return `${clipProvenanceLine(url, date)}\n\n${markdown}`;
 }
 
 /** 私网/环回 IP 判定（SSRF 防护）：IPv4 各保留段 + IPv6 环回/ULA/链路本地。 */
@@ -542,11 +558,9 @@ export async function clipWebPage(
   const article = extractArticle(html, current.toString());
   if (!article) return fail({ error: "extract_failed" });
 
-  // 出处进正文首行：content 是唯一事实源，导出 / 分享 / 版本自动带上署名。
-  const date = new Date().toISOString().slice(0, 10);
-  const content = `> 外部剪藏 · [原文](${current.toString()}) · ${date}\n\n${article.markdown}`;
+  const content = withClipProvenance(current.toString(), article.markdown);
   const doc: Doc = createDoc({
-    title: article.title.slice(0, 40),
+    title: clipTitle(article.title),
     content,
     inbox: true,
     tags: [],

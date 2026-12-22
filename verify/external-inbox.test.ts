@@ -14,12 +14,20 @@ import { readFileSync } from "node:fs";
 import { check } from "./_harness";
 import {
   INGEST_TAG_COUNT_MAX,
+  INGEST_TITLE_MAX,
   IngestError,
   ingestExternalId,
   normalizeIngestTags,
   titleFromContent,
 } from "../src/lib/inbox/ingest";
-import { clipExternalId, normalizeClipUrl } from "../src/lib/wiki/clip";
+import { TITLE_MAX_CHARS } from "../src/lib/limits";
+import {
+  clipExternalId,
+  clipProvenanceLine,
+  clipTitle,
+  normalizeClipUrl,
+  withClipProvenance,
+} from "../src/lib/wiki/clip";
 
 /* ── 1. 幂等键 ─────────────────────────────────────────────── */
 
@@ -83,6 +91,28 @@ check(
   ingestErr instanceof Error && ingestErr.failure === "too_large",
 );
 
+/* ── 2.5 标题上限与出处行（方案 B 共享 helper） ─────────────── */
+
+check(
+  "标题上限统一为 60（剪藏 / 通用投递 / 正文首行回退同口径）",
+  TITLE_MAX_CHARS === 60 && INGEST_TITLE_MAX === TITLE_MAX_CHARS,
+);
+check(
+  "clipTitle 去空白并截断到统一上限",
+  clipTitle(`  ${"长".repeat(80)}  `).length === TITLE_MAX_CHARS,
+);
+check("titleFromContent 回退标题同上限", titleFromContent("长".repeat(80)).length === TITLE_MAX_CHARS);
+check(
+  "出处行：剪藏与 HTML 投递共用同一格式",
+  clipProvenanceLine("https://a.com/post", "2026-12-22") ===
+    "> 外部剪藏 · [原文](https://a.com/post) · 2026-12-22",
+);
+check(
+  "出处行 + 正文：空行分隔",
+  withClipProvenance("https://a.com/post", "# 标题正文", "2026-12-22") ===
+    "> 外部剪藏 · [原文](https://a.com/post) · 2026-12-22\n\n# 标题正文",
+);
+
 /* ── 3. 内核不变量（静态扫描） ─────────────────────────────── */
 
 const ingestSrc = readFileSync("src/lib/inbox/ingest.ts", "utf8");
@@ -128,6 +158,33 @@ check(
   inboxRoute.includes("duplicated ? 200 : 201") && inboxRoute.includes('"too_large" ? 413 : 422'),
 );
 check("正文投递：不依赖浏览器会话（身份只来自令牌）", !inboxRoute.includes("requireUser"));
+check(
+  "正文投递：contentFormat 可选，缺省 markdown（向后兼容）",
+  inboxRoute.includes('const contentFormat = body.contentFormat === "html" ? "html" : "markdown"') &&
+    inboxRoute.includes('contentFormat 只支持 "markdown" 或 "html"'),
+);
+check(
+  "正文投递：contentFormat=html → 512K 校验 + 唯一 htmlToMarkdown + 共享出处行",
+  inboxRoute.includes("CONTENT_MAX_CHARS") &&
+    inboxRoute.includes("htmlToMarkdown") &&
+    inboxRoute.includes("withClipProvenance(") &&
+    inboxRoute.includes("clipTitle("),
+);
+check(
+  "正文投递：HTML 必须有 http/https sourceUrl（整页幂等键与出处行）",
+  inboxRoute.includes('contentFormat=html 需要 http/https 的 sourceUrl') &&
+    inboxRoute.includes("normalizeClipUrl(sourceUrl)"),
+);
+check(
+  "正文投递：sourceType 由服务端按 contentFormat 推导，不读客户端自报字段",
+  inboxRoute.includes('sourceType = "clip"') && !inboxRoute.includes("body.sourceType"),
+);
+check(
+  "正文投递：HTML 转换空结果 422 且留观测事件",
+  inboxRoute.includes("html_empty") &&
+    inboxRoute.includes("html_too_large") &&
+    inboxRoute.includes("HTML 中没有可转换的正文"),
+);
 check(
   "URL 投递：Bearer inbox-write + 写限流 + 复用剪藏",
   clipRoute.includes('requireMcpToken(req, "inbox-write")') &&

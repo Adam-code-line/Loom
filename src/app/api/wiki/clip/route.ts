@@ -1,6 +1,6 @@
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
-import { CLIP_FAILURE_MESSAGES, clipWebPage } from "@/lib/wiki/clip";
+import { clipFailureResponse, clipWebPage } from "@/lib/wiki/clip";
 
 /**
  * POST /api/wiki/clip —— 网页剪藏（docs/05-对话与Agent/外部上下文源方案.md P0）。
@@ -24,7 +24,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
 
   const out = await clipWebPage(body.url, { ownerId: user.id });
   if ("error" in out) {
-    const { message, status } = CLIP_FAILURE_MESSAGES[out.error];
+    const { message, status } = clipFailureResponse(out);
     return jsonError(message, status);
   }
   return Response.json(out.result, { status: out.result.duplicated ? 200 : 201 });

@@ -1,7 +1,7 @@
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireMcpToken, requireWriteRateLimit } from "@/lib/mcp/auth";
 import { logEvent } from "@/lib/observability";
-import { CLIP_FAILURE_MESSAGES, clipWebPage } from "@/lib/wiki/clip";
+import { clipFailureResponse, clipWebPage } from "@/lib/wiki/clip";
 
 /**
  * POST /api/external/clip —— 通用 URL 投递（docs/05-对话与Agent/外部内容投递入口方案.md §4.1-B）。
@@ -27,8 +27,14 @@ export const POST = route(async (req: Request): Promise<Response> => {
 
   const out = await clipWebPage(body.url, { ownerId: principal.userId });
   if ("error" in out) {
-    const { message, status } = CLIP_FAILURE_MESSAGES[out.error];
-    logEvent("external.ingest", { source: "clip", outcome: "error", reason: out.error });
+    const { message, status } = clipFailureResponse(out);
+    logEvent("external.ingest", {
+      source: "clip",
+      outcome: "error",
+      reason: out.error,
+      ...(out.httpStatus !== undefined ? { httpStatus: out.httpStatus } : {}),
+      ...(out.errorCode !== undefined ? { errorCode: out.errorCode } : {}),
+    });
     return jsonError(message, status);
   }
 

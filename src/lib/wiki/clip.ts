@@ -37,20 +37,106 @@ export const CLIP_MAX_REDIRECTS = 3;
 export type ClipFailure =
   | "invalid_url"
   | "private_address"
-  | "fetch_failed"
+  | "fetch_http"
+  | "fetch_timeout"
+  | "fetch_network"
   | "too_large"
   | "not_html"
-  | "extract_failed";
+  | "extract_failed"
+  | "save_failed";
 
-/** 失败原因 → 可读报错与状态码（站内路由与外部投递端点共用一份口径）。 */
+/** 失败返回：失败码 + 结构化详情（详情只记形态，不记 URL / 正文）。 */
+export interface ClipFailureDetail {
+  error: ClipFailure;
+  httpStatus?: number;
+  errorCode?: string;
+}
+
+/** 失败原因 → 基础报错与状态码（带状态码 / 错误码的分档文案由 `clipFailureResponse` 在此之上拼）。 */
 export const CLIP_FAILURE_MESSAGES: Record<ClipFailure, { message: string; status: number }> = {
   invalid_url: { message: "URL 不合法：只支持 http/https 的完整链接", status: 422 },
   private_address: { message: "拒绝抓取内网/本机地址", status: 403 },
-  fetch_failed: { message: "抓取失败：网络错误、超时或对方拒绝访问", status: 502 },
+  fetch_http: { message: "目标站返回了非成功响应", status: 502 },
+  fetch_timeout: { message: `抓取超时（${CLIP_FETCH_TIMEOUT_MS / 1000} 秒）`, status: 504 },
+  fetch_network: { message: "网络错误", status: 502 },
   too_large: { message: "页面过大（超过 512K 字符），请手动摘录", status: 413 },
   not_html: { message: "该链接不是 HTML 页面（可能是文件下载或接口）", status: 422 },
   extract_failed: { message: "无法提取正文（可能是动态渲染或需要登录的页面）", status: 422 },
+  save_failed: { message: "保存草稿失败，请稍后重试", status: 500 },
 };
+
+const NETWORK_ERROR_HINTS: Record<string, string> = {
+  redirect_invalid: "目标站重定向地址不合法",
+  too_many_redirects: `重定向次数过多（超过 ${CLIP_MAX_REDIRECTS} 跳）`,
+  dns_lookup_failed: "域名解析失败",
+};
+
+const DNS_ERROR_CODES = new Set(["ENOTFOUND", "EAI_AGAIN"]);
+
+/**
+ * 失败详情 → 对外文案与 HTTP 状态码（站内剪藏与外部投递端点共用这一份）。
+ * 静态表只兜底；带状态码 / 错误码的分档文案在这里拼，路由不得自己拼。
+ */
+export function clipFailureResponse(failure: ClipFailureDetail): { message: string; status: number } {
+  const base = CLIP_FAILURE_MESSAGES[failure.error];
+  if (failure.error === "fetch_http" && failure.httpStatus !== undefined) {
+    const status = failure.httpStatus;
+    if (status === 404 || status === 410) {
+      return { message: `页面不存在或已删除（HTTP ${status}）`, status: base.status };
+    }
+    if (status === 429 || status >= 500) {
+      return { message: `目标站限流或暂时不可用（HTTP ${status}）`, status: base.status };
+    }
+    return {
+      message: `目标站拒绝了服务器访问（HTTP ${status}），可改用浏览器扩展保存正文`,
+      status: base.status,
+    };
+  }
+  if (failure.error === "fetch_network" && failure.errorCode) {
+    const hint = NETWORK_ERROR_HINTS[failure.errorCode];
+    if (hint) return { message: hint, status: base.status };
+    if (DNS_ERROR_CODES.has(failure.errorCode)) {
+      return { message: `域名解析失败（${failure.errorCode}）`, status: base.status };
+    }
+    return { message: `网络错误（${failure.errorCode}）`, status: base.status };
+  }
+  return base;
+}
+
+function errorCodeOf(e: unknown): string | undefined {
+  const pick = (value: unknown): string | undefined => {
+    const code = value && typeof value === "object" ? (value as { code?: unknown }).code : undefined;
+    return typeof code === "string" && code ? code : undefined;
+  };
+  const direct = pick(e);
+  if (direct) return direct;
+  const cause = e && typeof e === "object" ? (e as { cause?: unknown }).cause : undefined;
+  const fromCause = pick(cause);
+  if (fromCause) return fromCause;
+  const errors = cause && typeof cause === "object" ? (cause as { errors?: unknown }).errors : undefined;
+  if (Array.isArray(errors)) {
+    for (const item of errors) {
+      const code = pick(item);
+      if (code) return code;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * fetch / 读体异常 → 失败码 + 系统错误码。
+ * Node fetch 的网络错误是 `TypeError: fetch failed`，真实错误码在 `cause.code`
+ * （多地址时在 `AggregateError.errors[].code`）；超时是顶层 `TimeoutError`。
+ */
+export function clipFetchFailure(e: unknown): {
+  error: "fetch_timeout" | "fetch_network";
+  errorCode?: string;
+} {
+  const name = e && typeof e === "object" ? (e as { name?: unknown }).name : undefined;
+  if (name === "TimeoutError") return { error: "fetch_timeout" };
+  const errorCode = errorCodeOf(e);
+  return errorCode ? { error: "fetch_network", errorCode } : { error: "fetch_network" };
+}
 
 export interface ClipResult {
   docId: string;
@@ -151,13 +237,13 @@ export function extractArticle(
 }
 
 /** 单跳守卫：协议 + 主机黑名单 + DNS 解析结果全部过一遍（重定向每跳都查）。 */
-async function assertPublicUrl(url: URL): Promise<ClipFailure | null> {
-  if (isBlockedHost(url.hostname)) return "private_address";
+async function assertPublicUrl(url: URL): Promise<ClipFailureDetail | null> {
+  if (isBlockedHost(url.hostname)) return { error: "private_address" };
   try {
     const addrs = await lookup(url.hostname, { all: true });
-    if (addrs.some((a) => isPrivateIp(a.address))) return "private_address";
-  } catch {
-    return "fetch_failed";
+    if (addrs.some((a) => isPrivateIp(a.address))) return { error: "private_address" };
+  } catch (e) {
+    return { error: "fetch_network", errorCode: errorCodeOf(e) ?? "dns_lookup_failed" };
   }
   return null;
 }
@@ -170,14 +256,20 @@ async function assertPublicUrl(url: URL): Promise<ClipFailure | null> {
 export async function clipWebPage(
   rawUrl: string,
   ctx: ToolExecContext,
-): Promise<{ result: ClipResult } | { error: ClipFailure }> {
-  const fail = (error: ClipFailure) => {
-    logEvent("wiki.clip", { owner: ctx.ownerId.slice(0, 8), outcome: "error", reason: error });
-    return { error };
+): Promise<{ result: ClipResult } | ClipFailureDetail> {
+  const fail = (failure: ClipFailureDetail) => {
+    logEvent("wiki.clip", {
+      owner: ctx.ownerId.slice(0, 8),
+      outcome: "error",
+      reason: failure.error,
+      ...(failure.httpStatus !== undefined ? { httpStatus: failure.httpStatus } : {}),
+      ...(failure.errorCode !== undefined ? { errorCode: failure.errorCode } : {}),
+    });
+    return failure;
   };
 
   const normalized = normalizeClipUrl(rawUrl);
-  if (!normalized) return fail("invalid_url");
+  if (!normalized) return fail({ error: "invalid_url" });
   const externalId = clipExternalId(normalized);
 
   const existing = await prisma.document.findFirst({
@@ -205,33 +297,40 @@ export async function clipWebPage(
           accept: "text/html,application/xhtml+xml",
         },
       });
-    } catch {
-      return fail("fetch_failed");
+    } catch (e) {
+      return fail(clipFetchFailure(e));
     }
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
-      const next = location ? normalizeClipUrl(new URL(location, current).toString()) : null;
-      if (!next) return fail("fetch_failed");
+      let next: string | null = null;
+      if (location) {
+        try {
+          next = normalizeClipUrl(new URL(location, current).toString());
+        } catch {
+          next = null;
+        }
+      }
+      if (!next) return fail({ error: "fetch_network", errorCode: "redirect_invalid" });
       current = new URL(next);
       continue;
     }
-    if (!res.ok) return fail("fetch_failed");
+    if (!res.ok) return fail({ error: "fetch_http", httpStatus: res.status });
     const contentType = res.headers.get("content-type") ?? "";
     if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) {
-      return fail("not_html");
+      return fail({ error: "not_html" });
     }
     try {
       html = await res.text();
-    } catch {
-      return fail("fetch_failed");
+    } catch (e) {
+      return fail(clipFetchFailure(e));
     }
     break;
   }
-  if (html === null) return fail("fetch_failed");
-  if (html.length > IMPORT_FILE_MAX) return fail("too_large");
+  if (html === null) return fail({ error: "fetch_network", errorCode: "too_many_redirects" });
+  if (html.length > IMPORT_FILE_MAX) return fail({ error: "too_large" });
 
   const article = extractArticle(html, current.toString());
-  if (!article) return fail("extract_failed");
+  if (!article) return fail({ error: "extract_failed" });
 
   // 出处进正文首行：content 是唯一事实源，导出 / 分享 / 版本自动带上署名。
   const date = new Date().toISOString().slice(0, 10);
@@ -265,7 +364,7 @@ export async function clipWebPage(
         return { result: { docId: again.id, title: again.title, duplicated: true } };
       }
     }
-    return fail("fetch_failed");
+    return fail({ error: "save_failed" });
   }
 
   await snapshotDocument(row.id, "剪藏", ctx.ownerId);

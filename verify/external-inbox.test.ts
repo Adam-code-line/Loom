@@ -134,7 +134,11 @@ check(
     clipRoute.includes("requireWriteRateLimit") &&
     clipRoute.includes("clipWebPage"),
 );
-check("URL 投递：失败口径与站内剪藏一致", clipRoute.includes("CLIP_FAILURE_MESSAGES"));
+check("URL 投递：失败口径与站内剪藏一致（共用同一映射）", clipRoute.includes("clipFailureResponse"));
+check(
+  "URL 投递：失败事件带 httpStatus / errorCode",
+  clipRoute.includes("httpStatus: out.httpStatus") && clipRoute.includes("errorCode: out.errorCode"),
+);
 check(
   "URL 投递：审计覆盖成功与失败",
   clipRoute.includes('source: "clip"') && clipRoute.includes('outcome: "error"'),

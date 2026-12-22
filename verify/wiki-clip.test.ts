@@ -17,6 +17,8 @@ import {
   CLIP_FETCH_TIMEOUT_MS,
   CLIP_MAX_REDIRECTS,
   clipExternalId,
+  clipFailureResponse,
+  clipFetchFailure,
   extractArticle,
   htmlToMarkdown,
   isBlockedHost,
@@ -66,6 +68,105 @@ check("主机黑名单：公网域名与 IP 放行", !isBlockedHost("example.com
 
 check("抓取有界：超时与重定向上限都是正常数", CLIP_FETCH_TIMEOUT_MS === 10_000 && CLIP_MAX_REDIRECTS === 3);
 
+/* ── 2.5 失败分档与响应映射 ────────────────────────────────── */
+
+const rejected = clipFailureResponse({ error: "fetch_http", httpStatus: 444 });
+check(
+  "HTTP 444：拒绝访问 + 引导扩展",
+  rejected.message.includes("HTTP 444") &&
+    rejected.message.includes("浏览器扩展") &&
+    rejected.status === 502,
+);
+const notFound = clipFailureResponse({ error: "fetch_http", httpStatus: 404 });
+check(
+  "HTTP 404：页面不存在且不引导扩展（死链接与出口 IP 无关）",
+  notFound.message.includes("页面不存在") &&
+    !notFound.message.includes("扩展") &&
+    notFound.status === 502,
+);
+check(
+  "HTTP 410：同 404 口径",
+  clipFailureResponse({ error: "fetch_http", httpStatus: 410 }).message.includes("页面不存在"),
+);
+const rateLimited = clipFailureResponse({ error: "fetch_http", httpStatus: 429 });
+check(
+  "HTTP 429：限流文案且不引导扩展",
+  rateLimited.message.includes("限流") && !rateLimited.message.includes("扩展"),
+);
+check(
+  "HTTP 5xx：目标站暂时不可用",
+  clipFailureResponse({ error: "fetch_http", httpStatus: 502 }).message.includes("暂时不可用"),
+);
+check(
+  "超时：文案带秒数、状态 504",
+  clipFailureResponse({ error: "fetch_timeout" }).message.includes("10 秒") &&
+    clipFailureResponse({ error: "fetch_timeout" }).status === 504,
+);
+check(
+  "网络错误带系统码（e.cause.code）",
+  clipFailureResponse({ error: "fetch_network", errorCode: "ECONNRESET" }).message ===
+    "网络错误（ECONNRESET）",
+);
+check(
+  "DNS 错误码：域名解析失败",
+  clipFailureResponse({ error: "fetch_network", errorCode: "ENOTFOUND" }).message.includes(
+    "域名解析失败",
+  ),
+);
+check(
+  "重定向结构码与 DNS 兜底码有可读文案",
+  clipFailureResponse({ error: "fetch_network", errorCode: "redirect_invalid" }).message.includes(
+    "重定向",
+  ) &&
+    clipFailureResponse({ error: "fetch_network", errorCode: "too_many_redirects" }).message.includes(
+      "重定向",
+    ) &&
+    clipFailureResponse({ error: "fetch_network", errorCode: "dns_lookup_failed" }).message.includes(
+      "域名解析失败",
+    ),
+);
+check(
+  "无详情时回退基础文案",
+  clipFailureResponse({ error: "fetch_network" }).message === "网络错误",
+);
+check(
+  "建稿失败不再错报抓取失败",
+  clipFailureResponse({ error: "save_failed" }).status === 500 &&
+    clipFailureResponse({ error: "save_failed" }).message.includes("保存草稿失败"),
+);
+
+const timeoutErr = Object.assign(new Error("timeout"), { name: "TimeoutError" });
+check(
+  "clipFetchFailure：TimeoutError → fetch_timeout",
+  clipFetchFailure(timeoutErr).error === "fetch_timeout" &&
+    clipFetchFailure(timeoutErr).errorCode === undefined,
+);
+const resetErr = Object.assign(new TypeError("fetch failed"), {
+  cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }),
+});
+check(
+  "clipFetchFailure：系统错误码取 e.cause.code",
+  clipFetchFailure(resetErr).error === "fetch_network" &&
+    clipFetchFailure(resetErr).errorCode === "ECONNRESET",
+);
+const aggregateErr = Object.assign(new TypeError("fetch failed"), {
+  cause: Object.assign(new Error("agg"), {
+    errors: [
+      Object.assign(new Error("x"), { code: "EAI_AGAIN" }),
+      Object.assign(new Error("y"), { code: "ENOTFOUND" }),
+    ],
+  }),
+});
+check(
+  "clipFetchFailure：AggregateError 取 errors[].code",
+  clipFetchFailure(aggregateErr).errorCode === "EAI_AGAIN",
+);
+const bareErr = new TypeError("fetch failed");
+check(
+  "clipFetchFailure：无错误码仍归 fetch_network",
+  clipFetchFailure(bareErr).error === "fetch_network" && clipFetchFailure(bareErr).errorCode === undefined,
+);
+
 /* ── 3. 正文提取与 Markdown 转换 ───────────────────────────── */
 
 const ARTICLE_HTML = `<!doctype html><html><head><title>测试文章</title></head><body>
@@ -105,7 +206,11 @@ check("复用 import 同款落库管线（规则不抄两份）", ["docWriteData
 check("幂等：先查既有再抓取 + P2002 兜底回查", clipSrc.includes("externalId") && clipSrc.includes("P2002") && clipSrc.indexOf("findFirst") < clipSrc.indexOf("await fetch"));
 check("无旁路写入：只有 create，没有 update/upsert", clipSrc.includes("prisma.document.create") && !clipSrc.includes(".update(") && !clipSrc.includes(".upsert("));
 check("重定向每跳过守卫（防 302 进内网）", clipSrc.includes("redirect: \"manual\"") && clipSrc.includes("assertPublicUrl(current)"));
-check("失败路径全部留痕（wiki.clip 事件）", clipSrc.includes("logEvent(\"wiki.clip\"") && clipSrc.includes("reason: error"));
+check("失败路径全部留痕（wiki.clip 事件）", clipSrc.includes("logEvent(\"wiki.clip\"") && clipSrc.includes("reason: failure.error"));
+check(
+  "失败事件补结构性字段（httpStatus / errorCode）",
+  clipSrc.includes("httpStatus: failure.httpStatus") && clipSrc.includes("errorCode: failure.errorCode"),
+);
 check("出处进正文首行（导出/分享自动带署名）", clipSrc.includes("> 外部剪藏 · [原文]"));
 check("大小上限复用 import 口径", clipSrc.includes("IMPORT_FILE_MAX"));
 
@@ -117,10 +222,20 @@ check("wiki.clip 已登记且失败为 warn", obsSrc.includes("| \"wiki.clip\"")
 const routeSrc = readFileSync("src/app/api/wiki/clip/route.ts", "utf8");
 check("路由鉴权与 import 同口径", routeSrc.includes("requireUser"));
 check(
-  "六种失败都有可读报错（失败口径收敛到 clip.ts）",
-  ["invalid_url", "private_address", "fetch_failed", "too_large", "not_html", "extract_failed"].every(
-    (k) => clipSrc.includes(k),
-  ) && routeSrc.includes("CLIP_FAILURE_MESSAGES"),
+  "九种失败都有可读报错（失败口径与分档映射收敛到 clip.ts）",
+  [
+    "invalid_url",
+    "private_address",
+    "fetch_http",
+    "fetch_timeout",
+    "fetch_network",
+    "too_large",
+    "not_html",
+    "extract_failed",
+    "save_failed",
+  ].every((k) => clipSrc.includes(k)) &&
+    routeSrc.includes("clipFailureResponse") &&
+    !clipSrc.includes("fetch_failed"),
 );
 check("幂等命中返回 200，新建 201", routeSrc.includes("duplicated ? 200 : 201"));
 

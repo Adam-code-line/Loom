@@ -1,0 +1,16 @@
+# Loom web（next start）——由 ops/deploy/release.sh 发布到 releases/，current 软链指向当前版本。
+# 注意：WorkingDirectory 走 current 软链，原子切换后 restart 生效；环境变量唯一来源是 shared/.env。
+[Unit]
+Description=Loom web (next start)
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+WorkingDirectory=/opt/loom/current
+EnvironmentFile=/opt/loom/shared/.env
+ExecStart=/usr/local/bin/pnpm start -H 127.0.0.1 -p 3000
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

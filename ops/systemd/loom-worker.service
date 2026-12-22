@@ -1,0 +1,15 @@
+# Loom agent worker（pnpm agent:worker）——与 loom-web 指向同一个 current release，同步重启。
+[Unit]
+Description=Loom agent worker
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+WorkingDirectory=/opt/loom/current
+EnvironmentFile=/opt/loom/shared/.env
+ExecStart=/usr/local/bin/pnpm agent:worker
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

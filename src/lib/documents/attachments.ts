@@ -82,9 +82,17 @@ export function isValidStorageKey(key: string): boolean {
   return STORAGE_KEY_RE.test(key);
 }
 
-/** 附件在本机磁盘上的根目录。测试与清理脚本共用这一处。 */
+/**
+ * 附件在本机磁盘上的根目录。测试与清理脚本共用这一处。
+ *
+ * 部署布局（docs/06-工程与基础设施/部署规范化与自动化方案.md §4.3）：
+ * `LOOM_DATA_DIR` 指向跨 release 共享的数据目录（如 /opt/loom/shared/data），
+ * 切换 release 后附件不丢；未配置时保持默认 `<cwd>/data`。
+ */
 export function uploadRoot(): string {
-  return path.join(process.cwd(), "data", "uploads");
+  const dataDir = process.env.LOOM_DATA_DIR?.trim();
+  const base = dataDir ? path.resolve(dataDir) : path.join(process.cwd(), "data");
+  return path.join(base, "uploads");
 }
 
 export function attachmentPath(storageKey: string): string {

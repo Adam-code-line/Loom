@@ -15,6 +15,7 @@ import { parseStringArray } from "@/lib/db-mappers";
 import { recordContentUpdate, recordDocumentCreated } from "@/lib/wiki/updates-record";
 import { SEMANTICS_DEBOUNCE_MS, scheduleSemantics } from "@/lib/context/semantics";
 import { snapshotIfDue } from "@/lib/documents/revisions";
+import { deleteDocumentWithAttachments } from "@/lib/documents/delete";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
 import { autoPlaceUnplacedTopics } from "@/lib/wiki/index-navigation";
@@ -346,7 +347,7 @@ export const DELETE = route(async (req: Request, ctx: Ctx): Promise<Response> =>
     where: { id, ownerId: user.id },
     select: { docKind: true },
   });
-  const result = await prisma.document.deleteMany({ where: { id, ownerId: user.id } });
+  const result = await deleteDocumentWithAttachments({ id, ownerId: user.id });
   if (result.count === 0) return jsonError(`文档不存在：${id}`, 404);
   // 删掉主题页 → 索引目录同步移除该条（P1-1）。
   if (current && isTopicDoc(current)) await ensureIndexPage(user.id);

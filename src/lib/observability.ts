@@ -189,6 +189,11 @@ export type LoomEvent =
    */
   | "wiki.clip"
   /**
+   * 删除文档时的附件清理（网页剪藏整体优化方案 §6.3.7）：只记数量，不记文件名。
+   * outcome=partial 表示磁盘文件删除失败（删稿不受影响，靠事件发现残留）。
+   */
+  | "doc.delete"
+  /**
    * 文档体检（智库实施方案 P2，scripts/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
    */
@@ -480,6 +485,9 @@ function defaultLevel(
     case "wiki.clip":
       // 剪藏失败（抓取/提取/私网拒绝）必须看得见；成功与幂等命中是正常路径。
       return outcome === "error" ? "warn" : "debug";
+    case "doc.delete":
+      // 删稿正常；附件文件清理失败（partial）说明磁盘有残留，需要看得见。
+      return outcome === "partial" ? "warn" : "debug";
     case "wiki.update.record":
       return "debug";
     case "wiki.update.record_failed":

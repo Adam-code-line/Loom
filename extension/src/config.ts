@@ -142,8 +142,14 @@ export async function postJson(
         authorization: `Bearer ${settings.token}`,
       },
       body: JSON.stringify(body),
+      // 覆盖服务端抓取 + 图片本地化总预算：避免弹窗长时间无反馈等待。
+      signal: AbortSignal.timeout(60_000),
     });
-  } catch {
+  } catch (e) {
+    const name = e && typeof e === "object" ? (e as { name?: string }).name : undefined;
+    if (name === "TimeoutError" || name === "AbortError") {
+      throw new Error("请求超时：实例长时间未响应");
+    }
     throw new Error("请求失败：实例不可达或域名未授权");
   }
 

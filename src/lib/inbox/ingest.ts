@@ -1,10 +1,12 @@
 import { docWriteData } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { snapshotDocument } from "@/lib/documents/revisions";
+import { discardStagedAttachments, type StagedAttachment } from "@/lib/documents/attachments";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
 import { clipExternalId, normalizeClipUrl } from "@/lib/wiki/clip";
 import { contentHash } from "@/lib/wiki/content-hash";
+import type { ClipImageStats } from "@/lib/wiki/clip-images";
 import { IMPORT_FILE_MAX } from "@/lib/wiki/import-md";
 import { TITLE_MAX_CHARS } from "@/lib/limits";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
@@ -51,6 +53,10 @@ export interface IngestInput {
   channel?: string;
   /** 抓取时间；缺省取当前时间。 */
   fetchedAt?: number;
+  /** 剪藏图片本地化暂存附件（与文档同事务落库；失败/重复时由本内核清理已落盘文件）。 */
+  attachments?: StagedAttachment[];
+  /** 图片本地化聚合计数，只进观测事件（只记数字）。 */
+  imageStats?: ClipImageStats;
 }
 
 export interface IngestResult {
@@ -118,6 +124,20 @@ export function normalizeIngestTags(raw: unknown): string[] {
   return out;
 }
 
+/** 幂等预查（供 HTML 投递在下载/本地化图片之前命中重复，避免白下图片）。 */
+export async function findExistingIngest(
+  userId: string,
+  input: { sourceUrl?: string; externalId?: string; idempotencyKey?: string },
+): Promise<{ docId: string; title: string } | null> {
+  const externalId = ingestExternalId(input);
+  if (!externalId) return null;
+  const existing = await prisma.document.findFirst({
+    where: { ownerId: userId, externalId },
+    select: { id: true, title: true },
+  });
+  return existing ? { docId: existing.id, title: existing.title } : null;
+}
+
 /** 存库用的出处：合法 URL 存规范化形态，否则保留原值（仍作为溯源展示）。 */
 function provenanceUrl(raw: string | undefined): string | undefined {
   const trimmed = raw?.trim();
@@ -136,11 +156,14 @@ export async function ingestInboxContent(
   input: IngestInput,
 ): Promise<IngestResult> {
   const source = input.channel?.trim() || input.sourceType;
+  const staged = input.attachments ?? [];
   const content = input.content.trim();
   if (!content) {
+    await discardStagedAttachments(staged);
     throw new IngestError("empty", "content 不能为空（去掉首尾空白后没有内容）");
   }
   if (content.length > IMPORT_FILE_MAX) {
+    await discardStagedAttachments(staged);
     logEvent("external.ingest", { source, outcome: "error", reason: "markdown_too_large" });
     throw new IngestError("too_large", `正文超过 ${IMPORT_FILE_MAX} 字符上限`);
   }
@@ -153,6 +176,7 @@ export async function ingestInboxContent(
       select: { id: true, title: true },
     });
     if (existing) {
+      await discardStagedAttachments(staged);
       logEvent("external.ingest", {
         source,
         outcome: "duplicate",
@@ -175,11 +199,30 @@ export async function ingestInboxContent(
 
   let row: { id: string; title: string };
   try {
-    row = await prisma.document.create({
-      data: { ...docWriteData(doc), ownerId: userId },
-      select: { id: true, title: true },
+    // 文档与附件记录同事务：任一失败一起回滚，避免留下孤儿附件行。
+    row = await prisma.$transaction(async (tx) => {
+      const created = await tx.document.create({
+        data: { ...docWriteData(doc), ownerId: userId },
+        select: { id: true, title: true },
+      });
+      if (staged.length > 0) {
+        await tx.documentAttachment.createMany({
+          data: staged.map((attachment) => ({
+            id: attachment.id,
+            ownerId: userId,
+            documentId: created.id,
+            storageKey: attachment.storageKey,
+            originalName: attachment.originalName,
+            mime: attachment.mime,
+            size: attachment.size,
+          })),
+        });
+      }
+      return created;
     });
   } catch (e) {
+    // 事务回滚后附件行不存在：清掉暂存磁盘文件（失败 / 并发重复都要清）。
+    await discardStagedAttachments(staged);
     // 并发投递同一 URL：唯一约束兜底，回查既有行按幂等返回。
     if ((e as { code?: string }).code === "P2002" && externalId) {
       const again = await prisma.document.findFirst({
@@ -213,11 +256,17 @@ export async function ingestInboxContent(
     actorId: userId,
   });
 
+  const imageEvent =
+    input.imageStats &&
+    input.imageStats.localized + input.imageStats.failed + input.imageStats.skipped > 0
+      ? { images: input.imageStats }
+      : {};
   logEvent("external.ingest", {
     source,
     outcome: "ok",
     docId: row.id,
     chars: content.length,
+    ...imageEvent,
   });
   return { docId: row.id, title: row.title, duplicated: false };
 }

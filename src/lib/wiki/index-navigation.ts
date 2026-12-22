@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
+import { cleanupAttachmentFiles } from "@/lib/documents/delete";
 import { docWriteData } from "@/lib/db-mappers";
 import { createDoc } from "@/lib/documents/types";
 import { INDEX_DOC_KIND, isIndexDoc, isTopicDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
@@ -753,7 +754,8 @@ export async function undoWikiBatch(input: {
   batchId: string;
   actorId?: string | null;
 }): Promise<WikiUndoResult> {
-  return prisma.$transaction(async (tx) => {
+  const cleanupKeys: string[] = [];
+  const result: WikiUndoResult = await prisma.$transaction(async (tx): Promise<WikiUndoResult> => {
     const changes = await tx.wikiIndexChange.findMany({
       where: { ownerId: input.ownerId, batchId: input.batchId },
       orderBy: { createdAt: "asc" },
@@ -803,6 +805,12 @@ export async function undoWikiBatch(input: {
     let restored = 0;
     for (const change of [...changes].reverse()) {
       if (change.action === "create-index") {
+        const attachments = await tx.documentAttachment.findMany({
+          where: { documentId: change.documentId },
+          select: { storageKey: true },
+        });
+        cleanupKeys.push(...attachments.map((attachment) => attachment.storageKey));
+        await tx.documentAttachment.deleteMany({ where: { documentId: change.documentId } });
         await tx.document.deleteMany({
           where: { id: change.documentId, ownerId: input.ownerId },
         });
@@ -872,4 +880,6 @@ export async function undoWikiBatch(input: {
     });
     return { ok: true, restored };
   });
+  if (result.ok) await cleanupAttachmentFiles(cleanupKeys);
+  return result;
 }

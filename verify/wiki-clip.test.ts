@@ -462,30 +462,46 @@ check(
 /* ── 4. 落库管线静态扫描 ───────────────────────────────────── */
 
 const clipSrc = readFileSync("src/lib/wiki/clip.ts", "utf8");
+const safeFetchSrc = readFileSync("src/lib/wiki/safe-fetch.ts", "utf8");
 check("剪藏产物是 Inbox 草稿（防退化的闸）", clipSrc.includes("inbox: true"));
 check("provenance 四件套齐全", ["sourceType: \"clip\"", "sourceUrl:", "externalId,", "fetchedAt:"].every((s) => clipSrc.includes(s)));
 check("复用 import 同款落库管线（规则不抄两份）", ["docWriteData", "snapshotDocument", "scheduleSemantics", "syncDocumentLinks"].every((s) => clipSrc.includes(s)));
-check("幂等：先查既有再抓取 + P2002 兜底回查", clipSrc.includes("externalId") && clipSrc.includes("P2002") && clipSrc.indexOf("findFirst") < clipSrc.indexOf("await fetch"));
-check("无旁路写入：只有 create，没有 update/upsert", clipSrc.includes("prisma.document.create") && !clipSrc.includes(".update(") && !clipSrc.includes(".upsert("));
-check("重定向每跳过守卫（防 302 进内网）", clipSrc.includes("redirect: \"manual\"") && clipSrc.includes("assertPublicUrl(current)"));
+check(
+  "幂等：先查既有再抓取 + P2002 兜底回查",
+  clipSrc.includes("externalId") &&
+    clipSrc.includes("P2002") &&
+    clipSrc.indexOf("prisma.document.findFirst") < clipSrc.indexOf("await safeFetchBytes"),
+);
+check(
+  "无旁路写入：只有 create，没有 update/upsert",
+  clipSrc.includes("tx.document.create") &&
+    !clipSrc.includes(".update(") &&
+    !clipSrc.includes(".upsert("),
+);
+check(
+  "重定向每跳过守卫（防 302 进内网，共用 safeFetch）",
+  clipSrc.includes("safeFetchBytes") &&
+    safeFetchSrc.includes("redirect: \"manual\"") &&
+    safeFetchSrc.includes("assertPublicUrl(current)"),
+);
 check("失败路径全部留痕（wiki.clip 事件）", clipSrc.includes("logEvent(\"wiki.clip\"") && clipSrc.includes("reason: failure.error"));
 check(
   "失败事件补结构性字段（httpStatus / errorCode）",
   clipSrc.includes("httpStatus: failure.httpStatus") && clipSrc.includes("errorCode: failure.errorCode"),
 );
-check("ok 事件带提取策略（回退链哪一档在兜底看得见）", clipSrc.includes("strategy: article.strategy"));
+check("ok 事件带提取策略（回退链哪一档在兜底看得见）", clipSrc.includes("strategy: source.strategy"));
 check("出处进正文首行（导出/分享自动带署名）", clipSrc.includes("> 外部剪藏 · [原文]"));
 check(
   "出处行与标题截断收进共享 helper（与 inbox HTML 投递同一份，标题上限 60）",
-  clipSrc.includes("withClipProvenance(current.toString(), article.markdown)") &&
-    clipSrc.includes("clipTitle(article.title)") &&
+  clipSrc.includes("withClipProvenance(finalUrl, markdown)") &&
+    clipSrc.includes("clipTitle(source.title)") &&
     clipSrc.includes("TITLE_MAX_CHARS"),
 );
 check(
   "阈值分层：抓取页字节上限与正文 512K 上限分离（不再用 IMPORT_FILE_MAX 判整页）",
   clipSrc.includes("CLIP_HTML_MAX_BYTES") &&
     clipSrc.includes("CONTENT_MAX_CHARS") &&
-    clipSrc.includes("readBoundedHtmlBytes") &&
+    safeFetchSrc.includes("readBoundedHtmlBytes") &&
     clipSrc.includes("decodeHtmlBytes") &&
     !clipSrc.includes("IMPORT_FILE_MAX"),
 );

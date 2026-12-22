@@ -1,9 +1,11 @@
 import { jsonError, readJson, route } from "@/lib/api";
+import { discardStagedAttachments, type StagedAttachment } from "@/lib/documents/attachments";
 import {
   INGEST_IDEMPOTENCY_KEY_MAX,
   INGEST_SOURCE_URL_MAX,
   INGEST_TITLE_MAX,
   IngestError,
+  findExistingIngest,
   ingestInboxContent,
   type IngestInput,
   type IngestSource,
@@ -12,6 +14,7 @@ import { INBOX_HTML_MAX_CHARS } from "@/lib/limits";
 import { requireMcpToken, requireWriteRateLimit } from "@/lib/mcp/auth";
 import { logEvent } from "@/lib/observability";
 import { clipTitle, normalizeClipUrl, withClipProvenance } from "@/lib/wiki/clip";
+import { localizeClipHtmlImages, type ClipImageStats } from "@/lib/wiki/clip-images";
 import { htmlToMarkdown } from "@/lib/wiki/markdown";
 
 /**
@@ -23,8 +26,9 @@ import { htmlToMarkdown } from "@/lib/wiki/markdown";
  *
  * `contentFormat: "html"`（可选，缺省 markdown）给扩展端整页提取用：
  * 先按 INBOX_HTML_MAX_CHARS 校验输入 HTML（独立于最终正文 512K 上限），
- * 再走唯一实现 `htmlToMarkdown`，补与服务端剪藏同格式的出处行；
- * `sourceType` 由服务端推导为 `clip`，不读客户端自报字段。
+ * 幂等预查（重复不下载图片）→ 正文图片本地化（与服务端剪藏共用）→ 唯一实现
+ * `htmlToMarkdown`，补与服务端剪藏同格式的出处行；`sourceType` 由服务端推导为
+ * `clip`，不读客户端自报字段。
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -87,6 +91,10 @@ export const POST = route(async (req: Request): Promise<Response> => {
   let sourceType: IngestSource = "api";
   let title = typeof body.title === "string" ? body.title.slice(0, INGEST_TITLE_MAX) : undefined;
   let markdown = content;
+  let staged: StagedAttachment[] = [];
+  let imageStats: ClipImageStats | undefined;
+  const idempotencyKey =
+    typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined;
 
   if (contentFormat === "html") {
     const normalized = sourceUrl ? normalizeClipUrl(sourceUrl) : null;
@@ -97,8 +105,25 @@ export const POST = route(async (req: Request): Promise<Response> => {
       logEvent("external.ingest", { source: channel, outcome: "error", reason: "html_input_too_large" });
       return jsonError(`HTML 超过 ${INBOX_HTML_MAX_CHARS / 1024 / 1024}M 字符上限`, 413);
     }
-    const converted = htmlToMarkdown(content);
+    // 幂等预查放在图片本地化之前：同 URL 重复投递不重复下载图片。
+    const existing = await findExistingIngest(principal.userId, {
+      sourceUrl: normalized,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    });
+    if (existing) {
+      logEvent("external.ingest", {
+        source: channel,
+        outcome: "duplicate",
+        docId: existing.docId,
+      });
+      return Response.json({ ...existing, duplicated: true }, { status: 200 });
+    }
+    const localized = await localizeClipHtmlImages(content);
+    staged = localized.attachments;
+    imageStats = localized.stats;
+    const converted = htmlToMarkdown(localized.html);
     if (!converted) {
+      await discardStagedAttachments(staged);
       logEvent("external.ingest", { source: channel, outcome: "error", reason: "html_empty" });
       return jsonError("HTML 中没有可转换的正文（内容为空或只有脚本样式）", 422);
     }
@@ -113,10 +138,11 @@ export const POST = route(async (req: Request): Promise<Response> => {
     title,
     sourceUrl,
     sourceType,
-    idempotencyKey:
-      typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
+    idempotencyKey,
     tags: Array.isArray(body.tags) ? body.tags : [],
     channel,
+    attachments: staged,
+    imageStats,
   };
 
   try {

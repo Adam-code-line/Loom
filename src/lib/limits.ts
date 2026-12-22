@@ -18,3 +18,12 @@ export const CLIP_HTML_MAX_BYTES = 5 * 1024 * 1024;
 
 /** `/api/external/inbox` 的 `contentFormat: "html"` 输入上限（字符）；最终入库仍用 `CONTENT_MAX_CHARS`。 */
 export const INBOX_HTML_MAX_CHARS = 2 * 1024 * 1024;
+
+/** 剪藏图片本地化上限：单图 5MB（复用附件魔数白名单），每篇最多 20 张、总字节 15MB。 */
+export const CLIP_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const CLIP_IMAGE_TOTAL_MAX_BYTES = 15 * 1024 * 1024;
+export const CLIP_IMAGE_MAX_COUNT = 20;
+export const CLIP_IMAGE_CONCURRENCY = 2;
+/** 单图超时 8s；整次图片本地化总预算 15s，超时后剩余图片一律回退原链。 */
+export const CLIP_IMAGE_TIMEOUT_MS = 8_000;
+export const CLIP_IMAGE_TOTAL_BUDGET_MS = 15_000;

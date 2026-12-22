@@ -1,5 +1,3 @@
-import { lookup } from "node:dns/promises";
-
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 
@@ -19,8 +17,27 @@ import { htmlToMarkdown } from "@/lib/wiki/markdown";
 import { prisma } from "@/lib/db";
 import { recordDocumentCreated } from "@/lib/wiki/updates-record";
 import type { ToolExecContext } from "@/lib/extensions/types";
+import {
+  CLIP_FETCH_TIMEOUT_MS,
+  CLIP_MAX_REDIRECTS,
+  normalizeClipUrl,
+  safeFetchBytes,
+  type SafeFetchFailure,
+} from "@/lib/wiki/safe-fetch";
+import { localizeClipHtmlImages } from "@/lib/wiki/clip-images";
+import { discardStagedAttachments, type StagedAttachment } from "@/lib/documents/attachments";
+import type { ClipImageStats } from "@/lib/wiki/clip-images";
 
 export { htmlToMarkdown } from "@/lib/wiki/markdown";
+export {
+  CLIP_FETCH_TIMEOUT_MS,
+  CLIP_MAX_REDIRECTS,
+  clipFetchFailure,
+  isBlockedHost,
+  isPrivateIp,
+  normalizeClipUrl,
+  readBoundedHtmlBytes,
+} from "@/lib/wiki/safe-fetch";
 
 /**
  * 网页剪藏（docs/05-对话与Agent/外部上下文源方案.md P0）：外部内容的进水口。
@@ -33,10 +50,6 @@ export { htmlToMarkdown } from "@/lib/wiki/markdown";
  * IO 层 clipWebPage 是唯一落库入口，复用 import-md 同款管线
  * （建稿 → 版本快照 → 语义调度 → 双链重算），规则不抄两份。
  */
-
-/** 抓取超时与重定向上限：工具卡住会让请求卡住，两个都必须有界。 */
-export const CLIP_FETCH_TIMEOUT_MS = 10_000;
-export const CLIP_MAX_REDIRECTS = 3;
 
 export type ClipFailure =
   | "invalid_url"
@@ -115,41 +128,6 @@ export function clipFailureResponse(failure: ClipFailureDetail): { message: stri
   return base;
 }
 
-function errorCodeOf(e: unknown): string | undefined {
-  const pick = (value: unknown): string | undefined => {
-    const code = value && typeof value === "object" ? (value as { code?: unknown }).code : undefined;
-    return typeof code === "string" && code ? code : undefined;
-  };
-  const direct = pick(e);
-  if (direct) return direct;
-  const cause = e && typeof e === "object" ? (e as { cause?: unknown }).cause : undefined;
-  const fromCause = pick(cause);
-  if (fromCause) return fromCause;
-  const errors = cause && typeof cause === "object" ? (cause as { errors?: unknown }).errors : undefined;
-  if (Array.isArray(errors)) {
-    for (const item of errors) {
-      const code = pick(item);
-      if (code) return code;
-    }
-  }
-  return undefined;
-}
-
-/**
- * fetch / 读体异常 → 失败码 + 系统错误码。
- * Node fetch 的网络错误是 `TypeError: fetch failed`，真实错误码在 `cause.code`
- * （多地址时在 `AggregateError.errors[].code`）；超时是顶层 `TimeoutError`。
- */
-export function clipFetchFailure(e: unknown): {
-  error: "fetch_timeout" | "fetch_network";
-  errorCode?: string;
-} {
-  const name = e && typeof e === "object" ? (e as { name?: unknown }).name : undefined;
-  if (name === "TimeoutError" || name === "AbortError") return { error: "fetch_timeout" };
-  const errorCode = errorCodeOf(e);
-  return errorCode ? { error: "fetch_network", errorCode } : { error: "fetch_network" };
-}
-
 const CHARSET_ALIASES: Record<string, string> = {
   utf8: "utf-8",
   gb2312: "gb18030",
@@ -187,77 +165,10 @@ export function decodeHtmlBytes(bytes: Uint8Array, contentType = ""): string {
   }
 }
 
-/**
- * 有界读取响应体（解压后字节）：`Content-Length` 只做快速失败提示（它可能是压缩后的
- * 线路字节），真实上限按流式累计判定；超限立即 cancel 并返回 null。
- */
-export async function readBoundedHtmlBytes(
-  res: Response,
-  maxBytes: number,
-): Promise<Uint8Array | null> {
-  const declared = Number(res.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await res.body?.cancel().catch(() => {});
-    return null;
-  }
-  if (!res.body) {
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    return bytes.byteLength > maxBytes ? null : bytes;
-  }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value || value.byteLength === 0) continue;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
 export interface ClipResult {
   docId: string;
   title: string;
   duplicated: boolean;
-}
-
-/**
- * URL 规范化（幂等键的输入）：只认 http/https；去 fragment、小写 scheme/host、
- * 去默认端口、去路径尾斜杠（根路径除外）。query 原样保留——它可能是内容的一部分。
- * 不合法返回 null（宁要诚实拒绝，不要猜）。
- */
-export function normalizeClipUrl(raw: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  url.hash = "";
-  url.hostname = url.hostname.toLowerCase();
-  if (
-    (url.protocol === "http:" && url.port === "80") ||
-    (url.protocol === "https:" && url.port === "443")
-  ) {
-    url.port = "";
-  }
-  if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
-    url.pathname = url.pathname.replace(/\/+$/, "") || "/";
-  }
-  return url.toString();
 }
 
 /** 幂等去重键：规范化 URL 的 sha1 前 16 位（与 contentHash 同算法同口径）。 */
@@ -278,40 +189,6 @@ export function clipProvenanceLine(url: string, date = new Date().toISOString().
 /** 出处行 + 正文（两入口同一格式）。 */
 export function withClipProvenance(url: string, markdown: string, date?: string): string {
   return `${clipProvenanceLine(url, date)}\n\n${markdown}`;
-}
-
-/** 私网/环回 IP 判定（SSRF 防护）：IPv4 各保留段 + IPv6 环回/ULA/链路本地。 */
-export function isPrivateIp(ip: string): boolean {
-  const v4 = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    );
-  }
-  const lower = ip.toLowerCase();
-  if (lower === "::1" || lower === "::") return true;
-  if (lower.startsWith("fe80") || lower.startsWith("fc") || lower.startsWith("fd")) return true;
-  // IPv4-mapped IPv6（::ffff:10.0.0.1）按 IPv4 判。
-  const mapped = lower.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-  if (mapped) return isPrivateIp(mapped[1]);
-  return false;
-}
-
-/** 主机名黑名单：字面 IP 走 isPrivateIp；localhost 及其变体直接拒。 */
-export function isBlockedHost(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
-    return true;
-  }
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) return isPrivateIp(host);
-  return false;
 }
 
 /** 提取策略（进 wiki.clip 事件：看回退链哪一档在兜底）。 */
@@ -443,11 +320,11 @@ function fallbackTitle(document: Document, url: string): string {
   return (document.title ?? "").trim() || new URL(url).hostname;
 }
 
-/** 回退 A：Readability 选错节点时，直接转 <article> / <main>。 */
-function extractFromMainElement(
+/** 回退 A：Readability 选错节点时，直接取 <article> / <main> 的正文 HTML。 */
+function extractFromMainElementSource(
   html: string,
   url: string,
-): { title: string; markdown: string } | null {
+): { title: string; html: string } | null {
   const { document } = parseHTML(html);
   unhideStreamedContent(document);
   const main = mainContentElement(document);
@@ -456,8 +333,7 @@ function extractFromMainElement(
   if (textLengthOf(main) < MIN_EXTRACT_CHARS) return null;
   const title =
     (main.querySelector("h1")?.textContent ?? "").trim() || fallbackTitle(document, url);
-  const markdown = htmlToMarkdown(absolutizeFragmentUrls(main.innerHTML, url));
-  return markdown ? { title, markdown } : null;
+  return { title, html: absolutizeFragmentUrls(main.innerHTML, url) };
 }
 
 function findJsonLdArticleBody(node: unknown): { title?: string; body: string } | null {
@@ -514,16 +390,25 @@ function extractFromJsonLd(
   return null;
 }
 
+/** 提取结果源：HTML 路径保留正文 HTML 供图片本地化后统一转 Markdown；JSON-LD 无 HTML。 */
+export interface ExtractedArticleSource {
+  title: string;
+  strategy: ExtractStrategy;
+  html?: string;
+  markdown?: string;
+}
+
 /**
- * 正文提取：linkedom 供 DOM，Readability（Firefox 阅读模式同款）提正文。
+ * 正文提取源（HTML 层）：linkedom 供 DOM，Readability（Firefox 阅读模式同款）提正文。
  * 三道加固：
  *   1. 先放行 Next.js 流式隐藏壳（见 unhideStreamedContent）；
  *   2. 质量闸门：结果过短或远小于原文 <article>/<main>，视为选错节点，
- *      依次回退「<article>/<main> 直接转」→「JSON-LD articleBody」；
- *   3. 相对 URL 绝对化后再转 markdown。
+ *      依次回退「<article>/<main> 直接取」→「JSON-LD articleBody」；
+ *   3. 相对 URL 绝对化后再交给后续（图片本地化 → htmlToMarkdown）。
+ * 同时返回基线 markdown：用于正文长度预检与无图片场景免去二次转换。
  * 全部失败（SPA、登录墙）返回 null——不落空壳草稿。
  */
-export function extractArticle(html: string, url: string): ExtractedArticle | null {
+export function extractArticleSource(html: string, url: string): ExtractedArticleSource | null {
   try {
     const { document } = parseHTML(html);
     unhideStreamedContent(document);
@@ -533,33 +418,38 @@ export function extractArticle(html: string, url: string): ExtractedArticle | nu
     const article = new Readability(document as unknown as Document).parse();
     const articleText = (article?.textContent ?? "").trim();
     if (article?.content && !isWeakExtraction(articleText.length, baseline)) {
-      const markdown = htmlToMarkdown(absolutizeFragmentUrls(article.content, url));
+      const fragment = absolutizeFragmentUrls(article.content, url);
+      const markdown = htmlToMarkdown(fragment);
       if (markdown) {
         const title = article.title?.trim() || fallbackTitle(document, url);
-        return { title, markdown, strategy: "readability" };
+        return { title, html: fragment, markdown, strategy: "readability" };
       }
     }
 
-    const fromMain = extractFromMainElement(html, url);
-    if (fromMain) return { ...fromMain, strategy: "article" };
+    const fromMain = extractFromMainElementSource(html, url);
+    if (fromMain) {
+      const markdown = htmlToMarkdown(fromMain.html);
+      if (markdown) {
+        return { title: fromMain.title, html: fromMain.html, markdown, strategy: "article" };
+      }
+    }
     const fromJsonLd = extractFromJsonLd(html, url);
-    if (fromJsonLd) return { ...fromJsonLd, strategy: "jsonld" };
+    if (fromJsonLd) {
+      return { title: fromJsonLd.title, markdown: fromJsonLd.markdown, strategy: "jsonld" };
+    }
     return null;
   } catch {
     return null;
   }
 }
 
-/** 单跳守卫：协议 + 主机黑名单 + DNS 解析结果全部过一遍（重定向每跳都查）。 */
-async function assertPublicUrl(url: URL): Promise<ClipFailureDetail | null> {
-  if (isBlockedHost(url.hostname)) return { error: "private_address" };
-  try {
-    const addrs = await lookup(url.hostname, { all: true });
-    if (addrs.some((a) => isPrivateIp(a.address))) return { error: "private_address" };
-  } catch (e) {
-    return { error: "fetch_network", errorCode: errorCodeOf(e) ?? "dns_lookup_failed" };
-  }
-  return null;
+/** 旧纯函数入口（verify 与既有调用）：返回提取后的 Markdown。 */
+export function extractArticle(html: string, url: string): ExtractedArticle | null {
+  const source = extractArticleSource(html, url);
+  if (!source) return null;
+  const markdown = source.markdown ?? (source.html !== undefined ? htmlToMarkdown(source.html) : "");
+  if (!markdown) return null;
+  return { title: source.title, markdown, strategy: source.strategy };
 }
 
 /**
@@ -595,85 +485,82 @@ export async function clipWebPage(
     return { result: { docId: existing.id, title: existing.title, duplicated: true } };
   }
 
-  // 抓取（手动重定向：每一跳都过守卫，防 302 把人带进内网）。
-  let current = new URL(normalized);
-  let html: string | null = null;
-  for (let hop = 0; hop <= CLIP_MAX_REDIRECTS; hop++) {
-    const blocked = await assertPublicUrl(current);
-    if (blocked) return fail(blocked);
-    let res: Response;
-    try {
-      res = await fetch(current.toString(), {
-        redirect: "manual",
-        signal: AbortSignal.timeout(CLIP_FETCH_TIMEOUT_MS),
-        headers: {
-          "user-agent": "Mozilla/5.0 (compatible; LoomClip/0.1)",
-          accept: "text/html,application/xhtml+xml",
-        },
-      });
-    } catch (e) {
-      return fail(clipFetchFailure(e));
-    }
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get("location");
-      void res.body?.cancel().catch(() => {});
-      let next: string | null = null;
-      if (location) {
-        try {
-          next = normalizeClipUrl(new URL(location, current).toString());
-        } catch {
-          next = null;
-        }
-      }
-      if (!next) return fail({ error: "fetch_network", errorCode: "redirect_invalid" });
-      current = new URL(next);
-      continue;
-    }
-    if (!res.ok) {
-      void res.body?.cancel().catch(() => {});
-      return fail({ error: "fetch_http", httpStatus: res.status });
-    }
-    const contentType = res.headers.get("content-type") ?? "";
-    if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) {
-      void res.body?.cancel().catch(() => {});
-      return fail({ error: "not_html" });
-    }
-    try {
-      // 抓取页先按独立字节上限有界读取（防 OOM / 流量放大），再按 charset 解码；
-      // 最终正文仍按 CONTENT_MAX_CHARS 单独判定，两件事不混用。
-      const bytes = await readBoundedHtmlBytes(res, CLIP_HTML_MAX_BYTES);
-      if (bytes === null) return fail({ error: "page_too_large" });
-      html = decodeHtmlBytes(bytes, contentType);
-    } catch (e) {
-      return fail(clipFetchFailure(e));
-    }
-    break;
+  // 抓取：共用 safeFetch（每跳 SSRF 守卫 + 手动重定向 + 超时 + 字节上限 + 编码解码）。
+  const fetched = await safeFetchBytes(normalized, {
+    maxBytes: CLIP_HTML_MAX_BYTES,
+    timeoutMs: CLIP_FETCH_TIMEOUT_MS,
+    maxRedirects: CLIP_MAX_REDIRECTS,
+    headers: {
+      "user-agent": "Mozilla/5.0 (compatible; LoomClip/0.1)",
+      accept: "text/html,application/xhtml+xml",
+    },
+    validateContentType: (contentType) =>
+      contentType.includes("text/html") || contentType.includes("application/xhtml"),
+  });
+  if (!fetched.ok) return fail(safeFailureToClipFailure(fetched.failure));
+
+  const finalUrl = fetched.finalUrl;
+  const html = decodeHtmlBytes(fetched.bytes, fetched.contentType);
+  const source = extractArticleSource(html, finalUrl);
+  if (!source) return fail({ error: "extract_failed" });
+
+  // 正文长度预检（在下载正文图片之前）：注定超限的页面不白下图片。
+  const baseContent = withClipProvenance(finalUrl, source.markdown ?? "");
+  if (baseContent.length > CONTENT_MAX_CHARS) return fail({ error: "content_too_large" });
+
+  let markdown = source.markdown ?? "";
+  let staged: StagedAttachment[] = [];
+  let imageStats: ClipImageStats | undefined;
+  if (source.html !== undefined) {
+    const localized = await localizeClipHtmlImages(source.html);
+    staged = localized.attachments;
+    imageStats = localized.stats;
+    if (localized.changed) markdown = htmlToMarkdown(localized.html);
   }
-  if (html === null) return fail({ error: "fetch_network", errorCode: "too_many_redirects" });
 
-  const article = extractArticle(html, current.toString());
-  if (!article) return fail({ error: "extract_failed" });
+  const content = withClipProvenance(finalUrl, markdown);
+  if (content.length > CONTENT_MAX_CHARS) {
+    await discardStagedAttachments(staged);
+    return fail({ error: "content_too_large" });
+  }
 
-  const content = withClipProvenance(current.toString(), article.markdown);
-  if (content.length > CONTENT_MAX_CHARS) return fail({ error: "content_too_large" });
   const doc: Doc = createDoc({
-    title: clipTitle(article.title),
+    title: clipTitle(source.title),
     content,
     inbox: true,
     tags: [],
     sourceType: "clip",
-    sourceUrl: current.toString(),
+    sourceUrl: finalUrl,
     externalId,
     fetchedAt: Date.now(),
   });
 
   let row: { id: string; title: string };
   try {
-    row = await prisma.document.create({
-      data: { ...docWriteData(doc), ownerId: ctx.ownerId },
-      select: { id: true, title: true },
+    // 文档与附件记录同事务：新建失败 / 并发 P2002 时一起回滚，避免留下孤儿行。
+    row = await prisma.$transaction(async (tx) => {
+      const created = await tx.document.create({
+        data: { ...docWriteData(doc), ownerId: ctx.ownerId },
+        select: { id: true, title: true },
+      });
+      if (staged.length > 0) {
+        await tx.documentAttachment.createMany({
+          data: staged.map((attachment) => ({
+            id: attachment.id,
+            ownerId: ctx.ownerId,
+            documentId: created.id,
+            storageKey: attachment.storageKey,
+            originalName: attachment.originalName,
+            mime: attachment.mime,
+            size: attachment.size,
+          })),
+        });
+      }
+      return created;
     });
   } catch (e) {
+    // 事务已回滚、附件行未落库：清掉本次已暂存的磁盘文件。
+    await discardStagedAttachments(staged);
     // 并发剪藏同一 URL：唯一约束兜底，回查既有行按幂等返回。
     if ((e as { code?: string }).code === "P2002") {
       const again = await prisma.document.findFirst({
@@ -699,11 +586,39 @@ export async function clipWebPage(
     actorId: ctx.ownerId,
   });
 
+  const imageEvent =
+    imageStats && imageStats.localized + imageStats.failed + imageStats.skipped > 0
+      ? { images: imageStats }
+      : {};
   logEvent("wiki.clip", {
     owner: ctx.ownerId.slice(0, 8),
     outcome: "ok",
     chars: content.length,
-    strategy: article.strategy,
+    strategy: source.strategy,
+    ...imageEvent,
   });
   return { result: { docId: row.id, title: row.title, duplicated: false } };
+}
+
+function safeFailureToClipFailure(failure: SafeFetchFailure): ClipFailureDetail {
+  switch (failure.error) {
+    case "private_address":
+      return { error: "private_address" };
+    case "fetch_http":
+      return {
+        error: "fetch_http",
+        ...(failure.httpStatus !== undefined ? { httpStatus: failure.httpStatus } : {}),
+      };
+    case "fetch_timeout":
+      return { error: "fetch_timeout" };
+    case "fetch_network":
+      return {
+        error: "fetch_network",
+        ...(failure.errorCode !== undefined ? { errorCode: failure.errorCode } : {}),
+      };
+    case "too_large":
+      return { error: "page_too_large" };
+    case "unsupported_content_type":
+      return { error: "not_html" };
+  }
 }

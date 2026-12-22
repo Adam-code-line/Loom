@@ -105,16 +105,37 @@ export async function readAttachment(storageKey: string): Promise<Buffer> {
   return readFile(attachmentPath(storageKey));
 }
 
-/** 数据库写入失败时回滚已落盘的文件（避免半截状态）。 */
-export async function removeAttachment(storageKey: string): Promise<void> {
+/** 数据库写入失败时回滚已落盘的文件（避免半截状态）；返回是否实际删除了文件。 */
+export async function removeAttachment(storageKey: string): Promise<boolean> {
   try {
     await unlink(attachmentPath(storageKey));
+    return true;
   } catch {
     // 文件本来就不在：幂等清理，不抛。
+    return false;
   }
 }
 
 /** 对外 URL（相对路径，markdown 里存的也是它）。 */
 export function attachmentUrl(id: string): string {
   return `/api/attachments/${id}`;
+}
+
+/**
+ * 剪藏图片本地化的暂存附件：文件已落盘、记录尚未写库（先拿 id 写正文，
+ * 再与文档在同事务里建附件行；失败时按 storageKey 清理文件）。
+ */
+export interface StagedAttachment {
+  id: string;
+  storageKey: string;
+  originalName: string;
+  mime: string;
+  size: number;
+}
+
+/** 丢弃暂存附件文件（建稿失败 / 并发重复 / 字样超限回滚时调用）。 */
+export async function discardStagedAttachments(
+  attachments: readonly StagedAttachment[],
+): Promise<void> {
+  await Promise.all(attachments.map((attachment) => removeAttachment(attachment.storageKey)));
 }

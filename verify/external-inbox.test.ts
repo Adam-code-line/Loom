@@ -126,8 +126,9 @@ check(
   ingestSrc.includes("clipExternalId") && ingestSrc.includes("normalizeClipUrl"),
 );
 check(
-  "只新建，不更新 / 不删除 / 不转正",
-  ingestSrc.includes("prisma.document.create") &&
+  "只新建，不更新 / 不删除 / 不转正（文档与附件同事务建行）",
+  ingestSrc.includes("tx.document.create") &&
+    ingestSrc.includes("$transaction") &&
     !ingestSrc.includes(".update(") &&
     !ingestSrc.includes(".upsert(") &&
     !ingestSrc.includes(".delete("),

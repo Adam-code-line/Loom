@@ -299,6 +299,79 @@ const md = htmlToMarkdown("<h2>标题</h2><ul><li>甲</li><li>乙</li></ul>");
 check("转换：atx 标题 + 短横列表", md.includes("## 标题") && md.includes("-   甲"));
 check("转换：压缩三连以上空行", !htmlToMarkdown("<p>a</p><p></p><p></p><p>b</p>").includes("\n\n\n"));
 
+/* ── 3.2 真实结构 fixture：图注拆段 / 脚本样式移除 / 代码块语言边界 ── */
+
+// 复刻 explainx 真实结构：<p><span class="blog-figure"><img><span>图注</span></span></p>
+const EXPLAINX_FIGURE_FIXTURE =
+  '<p><span class="blog-figure"><img src="/images/blog-library/research-peer-review.webp" alt="Two lenses inspecting a research sheet" loading="lazy" decoding="async" width="1536" height="1024"><span class="mt-2 block text-center text-sm italic leading-snug text-muted-foreground">Two lenses inspecting a research sheet, an image for ICLR 2027 submission checks and peer review</span></span></p>';
+const explainxMd = htmlToMarkdown(EXPLAINX_FIGURE_FIXTURE);
+check(
+  "真实 fixture（explainx blog-figure）：图片与图注拆成两段，不粘连",
+  explainxMd.includes(")\n\nTwo lenses inspecting") &&
+    !explainxMd.includes(")Two lenses inspecting"),
+  JSON.stringify(explainxMd),
+);
+check(
+  "figure/figcaption 标准结构仍为独立段落",
+  htmlToMarkdown(
+    '<figure><img src="https://x/a.png" alt="A"><figcaption>Cap text</figcaption></figure>',
+  ) === "![A](https://x/a.png)\n\nCap text",
+);
+check(
+  "p 内 img 直接跟文字时拆段（<p><img>caption</p>）",
+  htmlToMarkdown('<p><img src="https://x/a.png" alt="A">Cap text</p>') ===
+    "![A](https://x/a.png)\n\nCap text",
+);
+const afterTextMd = htmlToMarkdown(
+  '<p>正文先出现 <img src="https://x/a.png" alt="A"> 后面的文字</p>',
+);
+check(
+  "图片前有正文时保持行内，不误拆",
+  afterTextMd.includes("正文先出现 ![A](https://x/a.png) 后面的文字"),
+  JSON.stringify(afterTextMd),
+);
+const logoMd = htmlToMarkdown(
+  '<p><a href="/"><img src="/a.webp" alt=""><img src="/b.webp" alt=""><span>explainx.ai</span></a></p>',
+);
+check(
+  "链接内多图 + 文本（logo 链接）不误拆",
+  !logoMd.includes(")\n\n") && logoMd.includes("explainx.ai"),
+  JSON.stringify(logoMd),
+);
+
+const scriptStyleMd = htmlToMarkdown(
+  "<p>a</p><script>alert(1)</script><style>.x{color:red}</style><noscript>fallback</noscript><template><span>tpl</span></template><p>b</p>",
+);
+check(
+  "script/style/noscript/template 被显式移除，文本不漏进正文",
+  scriptStyleMd === "a\n\nb" &&
+    !scriptStyleMd.includes("alert") &&
+    !scriptStyleMd.includes("color:red") &&
+    !scriptStyleMd.includes("fallback") &&
+    !scriptStyleMd.includes("tpl"),
+  JSON.stringify(scriptStyleMd),
+);
+
+check(
+  "代码块：默认 code.language-ts 保留语言",
+  htmlToMarkdown('<pre><code class="language-ts">const a = 1;</code></pre>') ===
+    "```ts\nconst a = 1;\n```",
+);
+check(
+  "代码块：lang-* 边界也保留语言",
+  htmlToMarkdown('<pre><code class="lang-js">let b = 2;</code></pre>') ===
+    "```js\nlet b = 2;\n```",
+);
+check(
+  "代码块：class 挂在 pre 上也能取到语言",
+  htmlToMarkdown('<pre class="language-py"><code>print(1)</code></pre>') ===
+    "```py\nprint(1)\n```",
+);
+check(
+  "代码块：无语言 class 时输出不变",
+  htmlToMarkdown("<pre><code>plain</code></pre>") === "```\nplain\n```",
+);
+
 /* ── 3.5 提取加固：流式隐藏壳 / 质量闸门回退 / 相对 URL 绝对化 ── */
 
 const shellDoc = parseHTML(

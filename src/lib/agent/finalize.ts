@@ -41,6 +41,11 @@ export async function finalizeNewDoc(input: {
   ownerId: string;
   draft: NewDocDraft;
   revisionNote: string;
+  /**
+   * 来源会话（对话产出归属唯一口径）：任务报告 / 签收新建文档写发起任务的会话，
+   * 让对话右栏「产出」与文档页「来源对话」与任务产出同源。
+   */
+  sourceConversationId?: string | null;
   /** 提案签收：事务内与文档创建一起抢占提案状态。 */
   claim?: { proposalId: string; edited: boolean };
 }): Promise<FinalizeNewDocOutcome> {
@@ -52,6 +57,7 @@ export async function finalizeNewDoc(input: {
     inbox: false,
     tags: draft.tags.map(normalizeTag).filter(Boolean),
     sourceDocIds: [...draft.sourceDocIds],
+    sourceConversationId: input.sourceConversationId ?? undefined,
   });
   const docKind = draft.docKind;
   const claim = input.claim;
@@ -132,16 +138,28 @@ export async function autoFinalizeReport(input: {
   taskKind: TaskKind;
   source: "tool" | "deterministic";
   draft: NewDocDraft;
+  /** 由调用方显式给出时优先；未给出则按任务回查发起会话（归属仍以 ownerId 收口）。 */
+  sourceConversationId?: string | null;
 }): Promise<FinalizeNewDocOutcome | { status: "skipped" }> {
   if (!isAutoFileableReport(input.taskKind, input.draft.docKind)) {
     return { status: "skipped" };
   }
   const prefs = await getAgentPrefs(input.ownerId);
   if (!prefs.autoFileReports) return { status: "skipped" };
+  const sourceConversationId =
+    input.sourceConversationId !== undefined
+      ? input.sourceConversationId
+      : ((
+          await prisma.agentTask.findFirst({
+            where: { id: input.taskId, ownerId: input.ownerId },
+            select: { conversationId: true },
+          })
+        )?.conversationId ?? null);
   const outcome = await finalizeNewDoc({
     ownerId: input.ownerId,
     draft: input.draft,
     revisionNote: "AI 自动入库",
+    sourceConversationId,
   });
   if (outcome.status === "created") {
     logEvent("agent.report.auto_filed", {

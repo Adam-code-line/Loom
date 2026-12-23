@@ -5,6 +5,7 @@ import { createContext, useContext } from "react";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
 
 import type { PendingConversation } from "./SidebarContent";
+import type { DocSidebarTab, DocSidebarViewProps } from "./doc-sidebar-tabs";
 
 /**
  * 聊天工作台（`/c/*` 布局）与对话页之间的共享状态。
@@ -21,9 +22,12 @@ export interface ChatWorkspaceValue {
   openMobileSidebar: () => void;
   /** 桌面端右侧文档栏是否展开。 */
   docSidebarOpen: boolean;
-  openDocSidebar: () => void;
+  /** 展开右栏；传 tab 时直接切到对应 Tab（悬浮 tab 入口）。 */
+  openDocSidebar: (tab?: DocSidebarTab) => void;
   closeDocSidebar: () => void;
-  openMobileDocSidebar: () => void;
+  openMobileDocSidebar: (tab?: DocSidebarTab) => void;
+  /** 右栏受控视图（Tab / 产出选中 / 自动打开偏好 / 新产出红点）。 */
+  docSidebarView: DocSidebarViewProps;
   /** 当前会话 id：`/c/new` 首条消息落库后由页面回报（replaceState 不走路由）。 */
   setActiveConversationId: (id: string | null) => void;
   /** 左栏顶部的新会话占位行。 */
@@ -41,4 +45,12 @@ export function useChatWorkspace(): ChatWorkspaceValue {
     throw new Error("useChatWorkspace 必须在 ChatWorkspace 内使用");
   }
   return value;
+}
+
+/**
+ * 可选读取工作台上下文：允许独立挂载的组件（如任务卡单测、分享预览）
+ * 在没有 ChatWorkspace 包裹时正常渲染，只是拿不到右栏联动能力。
+ */
+export function useOptionalChatWorkspace(): ChatWorkspaceValue | null {
+  return useContext(ChatWorkspaceContext);
 }

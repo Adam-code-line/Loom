@@ -260,7 +260,11 @@ describe("任务台卡片共享映射", () => {
 
 describe("对话右栏上下文面板守卫", () => {
   const panel = readFileSync("src/components/chat/ChatContextPanel.tsx", "utf8");
+  const outputsPanel = readFileSync("src/components/chat/ChatOutputsPanel.tsx", "utf8");
   const sidebar = readFileSync("src/components/chat/DocSidebarContent.tsx", "utf8");
+  const tabConfig = readFileSync("src/components/chat/doc-sidebar-tabs.ts", "utf8");
+  const dock = readFileSync("src/components/chat/ChatSidebarDock.tsx", "utf8");
+  const preview = readFileSync("src/components/chat/DocPreviewPane.tsx", "utf8");
   const chatPanel = readFileSync("src/components/chat/ChatPanel.tsx", "utf8");
   const tasksRoute = readFileSync("src/app/api/agent/tasks/route.ts", "utf8");
   const docsRoute = readFileSync("src/app/api/documents/route.ts", "utf8");
@@ -282,16 +286,32 @@ describe("对话右栏上下文面板守卫", () => {
     expect(docsRoute).toContain("sourceConversationId");
     expect(docsRoute).toContain("loadDocListPage(");
     expect(docList).toContain("sourceConversationId: scope.sourceConversationId");
-    expect(panel).toContain("fetchConversationOutputs(");
-    expect(panel).toContain("conversationOutputsKey(");
+    expect(outputsPanel).toContain("fetchConversationOutputs(");
+    expect(outputsPanel).toContain("conversationOutputsKey(");
+    // 产出迁到独立 Tab 后，上下文面板不再重复取数 / 展示。
+    expect(panel).not.toContain("fetchConversationOutputs(");
+    expect(panel).not.toContain("当前对话产出");
   });
 
-  it("右栏双 Tab 切换「我的文档」与「上下文」", () => {
+  it("右栏三 Tab：我的文档 / 产出 / 上下文，产出走内嵌预览", () => {
+    expect(tabConfig).toContain("我的文档");
+    expect(tabConfig).toContain("产出");
+    expect(tabConfig).toContain("上下文");
     expect(sidebar).toContain('role="tablist"');
-    expect(sidebar).toContain("我的文档");
-    expect(sidebar).toContain("上下文");
+    expect(sidebar).toContain("DOC_SIDEBAR_TABS");
     expect(sidebar).toContain("ChatContextPanel");
-    expect(sidebar).toContain('staleTime: 0');
+    expect(sidebar).toContain("ChatOutputsPanel");
+    expect(sidebar).toContain("DocPreviewPane");
+    expect(sidebar).toContain("staleTime: 0");
+    expect(preview).toContain("emitDocRefAttach");
+  });
+
+  it("折叠态右栏入口改为三 Tab 悬浮 tab，不再用单个固定按键", () => {
+    expect(dock).toContain("DOC_SIDEBAR_TABS");
+    expect(dock).toContain("openDocSidebar(value)");
+    expect(dock).toContain("openMobileDocSidebar(value)");
+    expect(chatPanel).toContain("ChatSidebarDock");
+    expect(chatPanel).not.toContain("PanelRight");
   });
 
   it("来源由实时消息派生并同步给右栏；任务 / 文档缓存联动刷新", () => {

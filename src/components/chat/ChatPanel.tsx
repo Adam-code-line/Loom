@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight } from "lucide-react";
+import { PanelLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { RailMenuButton } from "@/components/layout/RailMenuButton";
 import { useShellTopInset } from "@/components/layout/shell-inset-context";
-import { cn } from "@/lib/utils";
 import {
   conversationKey,
   fetchConversation,
@@ -27,6 +26,7 @@ import { MessageList } from "./MessageList";
 import { ChatTurnRail, type ChatTurn } from "./ChatTurnRail";
 import { InputBar } from "./InputBar";
 import { EmptyState } from "./EmptyState";
+import { ChatSidebarDock } from "./ChatSidebarDock";
 import { useChatWorkspace } from "./chat-workspace-context";
 import {
   BlockContextProvider,
@@ -547,9 +547,6 @@ function ChatPanelInner({
     sidebarOpen,
     toggleSidebar,
     openMobileSidebar,
-    docSidebarOpen,
-    openDocSidebar,
-    openMobileDocSidebar,
     setActiveConversationId,
     setPending,
     setConversationSources,
@@ -760,34 +757,10 @@ function ChatPanelInner({
           用 min-h-0 让子级能真正滚动——否则 flex 子项会按内容撑高，
           消息流溢出到页面外而不是在自己的容器里滚。 */}
       <div ref={bodyRef} className="relative flex min-h-0 flex-1">
-        {/* 文档侧栏开关：右缘垂直居中的浮动手柄（不占顶栏、不挡正文）。
-            桌面收起时出现，点开展开；展开后收进侧栏头部的收起按钮。
-            窄屏永远显示：点开右侧抽屉。right 用实测滚动条宽度回退，
-            有滚动条时让开它（否则长对话拖不动滚动条）。 */}
-        <button
-          type="button"
-          onClick={openMobileDocSidebar}
-          title="打开文档侧栏"
-          style={{ right: scrollbarInset }}
-          className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-foreground/[0.08] bg-card p-1.5 text-muted-foreground shadow-panel transition hover:text-foreground lg:hidden"
-        >
-          <span className="sr-only">打开文档侧栏</span>
-          <PanelRight className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={openDocSidebar}
-          title="展开文档侧栏"
-          style={{ right: scrollbarInset }}
-          className={cn(
-            "absolute right-0 top-1/2 z-20 hidden -translate-y-1/2 items-center rounded-l-lg border border-r-0 border-foreground/[0.08] bg-card p-1.5 text-muted-foreground shadow-panel transition hover:text-foreground",
-            // 展开后手柄让位给侧栏头部的收起按钮，不能两层叠着。
-            docSidebarOpen ? "lg:hidden" : "lg:flex",
-          )}
-        >
-          <span className="sr-only">展开文档侧栏</span>
-          <PanelRight className="size-4" />
-        </button>
+        {/* 右栏悬浮 tab：右缘垂直居中的三 Tab 胶囊（我的文档 / 产出 / 上下文），
+            替代原来的单个固定按键。桌面展开后隐藏（收回由右栏头部负责），
+            窄屏保留并打开抽屉。right 用实测滚动条宽度让开滚动条。 */}
+        <ChatSidebarDock scrollbarInset={scrollbarInset} />
 
         {/* 中间内容区随会话切换：加载 / 出错 / 消息流只换这一块。
             左右侧栏始终在它外面挂载，所以右侧栏已选文档与阅读位置不会丢。 */}

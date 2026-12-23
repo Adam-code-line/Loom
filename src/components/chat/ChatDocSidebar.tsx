@@ -8,6 +8,7 @@ import { useShellRightInset } from "@/components/layout/shell-inset-context";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import { cn } from "@/lib/utils";
 import { DocSidebarContent } from "./DocSidebarContent";
+import type { DocSidebarViewProps } from "./doc-sidebar-tabs";
 
 /**
  * 对话页的**文档侧栏**外壳：形态与 ChatSidebar（左侧历史栏）完全对称，
@@ -26,6 +27,7 @@ export function ChatDocSidebar({
   mobileOpen,
   conversationId = null,
   sources = [],
+  view,
   onCloseMobile,
   onCollapse,
 }: {
@@ -33,10 +35,12 @@ export function ChatDocSidebar({
   open: boolean;
   /** 移动端抽屉是否打开。 */
   mobileOpen: boolean;
-  /** 当前会话 id（上下文 Tab 的产出查询按它取数）。 */
+  /** 当前会话 id（产出 / 上下文 Tab 的查询按它取数）。 */
   conversationId?: string | null;
   /** 当前对话来源（图片 / 文件 / 链接，来自实时消息）。 */
   sources?: ConversationSource[];
+  /** 受控的右栏视图状态（Tab / 产出选中 / 自动打开偏好 / 新产出红点）。 */
+  view: DocSidebarViewProps;
   onCloseMobile: () => void;
   /** 桌面端头部「收起」按钮的回调（展开态的开关收在侧栏自己头部）。 */
   onCollapse?: () => void;
@@ -94,6 +98,7 @@ export function ChatDocSidebar({
           <DocSidebarContent
             conversationId={conversationId}
             sources={sources}
+            view={view}
             onCollapse={onCollapse}
           />
         </div>
@@ -114,6 +119,7 @@ export function ChatDocSidebar({
           <DocSidebarContent
             conversationId={conversationId}
             sources={sources}
+            view={view}
             onClose={close}
           />
         </DialogContent>

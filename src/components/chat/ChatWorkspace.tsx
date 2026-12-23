@@ -9,6 +9,7 @@ import {
   ChatWorkspaceContext,
   type ChatWorkspaceValue,
 } from "./chat-workspace-context";
+import type { DocSidebarTab, DocSidebarViewProps } from "./doc-sidebar-tabs";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import type { PendingConversation } from "./SidebarContent";
 
@@ -17,6 +18,9 @@ const SIDEBAR_STORAGE_KEY = "loom:chat-sidebar-open";
 
 /** 桌面端文档侧栏展开状态的本地存储键。 */
 const DOC_SIDEBAR_STORAGE_KEY = "loom:chat-doc-sidebar-open";
+
+/** 新产出自动在右栏打开的本地偏好键（默认开启）。 */
+const OUTPUT_AUTO_OPEN_STORAGE_KEY = "loom:chat-output-auto-open";
 
 /**
  * 聊天工作台：挂在 `/c` layout 上，**不随 `/c/<id>` 参数变化重挂**。
@@ -27,6 +31,8 @@ const DOC_SIDEBAR_STORAGE_KEY = "loom:chat-doc-sidebar-open";
  * 预览滚动位置都会跟着丢；放到 layout 后它们在整个 `/c/*` 生命周期内常驻。
  *
  * 页面（ChatPanel）通过 `ChatWorkspaceContext` 回报当前会话 id 与新会话占位行。
+ * 右栏的 Tab / 产出选中 / 自动打开偏好同样收在这里：悬浮 tab、侧栏头部与
+ * 后续的「新产出自动弹出」共用同一份受控状态。
  */
 export function ChatWorkspace({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -36,6 +42,10 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [mobileDocSidebarOpen, setMobileDocSidebarOpen] = useState(false);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [docSidebarTab, setDocSidebarTab] = useState<DocSidebarTab>("docs");
+  const [outputDocId, setOutputDocId] = useState<string | null>(null);
+  const [outputAutoOpen, setOutputAutoOpen] = useState(true);
+  const [hasNewOutput, setHasNewOutput] = useState(false);
   const [reportedId, setReportedId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingConversation | null>(null);
   const [conversationSources, setConversationSources] = useState<ConversationSource[]>([]);
@@ -45,6 +55,8 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
     if (stored !== null) setSidebarOpen(stored === "1");
     const storedDoc = window.localStorage.getItem(DOC_SIDEBAR_STORAGE_KEY);
     if (storedDoc !== null) setDocSidebarOpen(storedDoc === "1");
+    const storedAutoOpen = window.localStorage.getItem(OUTPUT_AUTO_OPEN_STORAGE_KEY);
+    if (storedAutoOpen !== null) setOutputAutoOpen(storedAutoOpen !== "0");
     setPrefsLoaded(true);
   }, []);
 
@@ -53,11 +65,6 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
     if (!prefsLoaded) return;
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarOpen ? "1" : "0");
   }, [sidebarOpen, prefsLoaded]);
-
-  useEffect(() => {
-    if (!prefsLoaded) return;
-    window.localStorage.setItem(DOC_SIDEBAR_STORAGE_KEY, docSidebarOpen ? "1" : "0");
-  }, [docSidebarOpen, prefsLoaded]);
 
   // 路由里的会话 id 优先。`/c/new` 首条消息落库后 replaceState 会被 Next 15
   // 同步进 usePathname（pathname 变成 /c/<id>），这里的 pathId 直接命中真实
@@ -71,13 +78,88 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
         : null;
   const activeId = pathId ?? reportedId;
 
+  // 切换会话时清掉上一段对话的产出选中态，避免右栏残留旧文档预览。
+  useEffect(() => {
+    setOutputDocId(null);
+  }, [activeId]);
+
   const toggleSidebar = useCallback(() => setSidebarOpen((prev) => !prev), []);
   const openMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
   const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
-  const openDocSidebar = useCallback(() => setDocSidebarOpen(true), []);
-  const closeDocSidebar = useCallback(() => setDocSidebarOpen(false), []);
-  const openMobileDocSidebar = useCallback(() => setMobileDocSidebarOpen(true), []);
+
+  const changeDocSidebarTab = useCallback((tab: DocSidebarTab) => {
+    setDocSidebarTab(tab);
+    if (tab === "outputs") setHasNewOutput(false);
+  }, []);
+
+  const changeOutputDocId = useCallback((id: string | null) => {
+    setOutputDocId(id);
+    if (id) setHasNewOutput(false);
+  }, []);
+
+  /**
+   * 展开右栏：用户显式点开才写回本地展开偏好（自动弹出走另一条不落偏好的路径）。
+   */
+  const openDocSidebar = useCallback(
+    (tab?: DocSidebarTab) => {
+      if (tab) changeDocSidebarTab(tab);
+      setDocSidebarOpen(true);
+      try {
+        window.localStorage.setItem(DOC_SIDEBAR_STORAGE_KEY, "1");
+      } catch {
+        // 本地存储不可用只影响偏好记忆，不阻断展开。
+      }
+    },
+    [changeDocSidebarTab],
+  );
+
+  const closeDocSidebar = useCallback(() => {
+    setDocSidebarOpen(false);
+    try {
+      window.localStorage.setItem(DOC_SIDEBAR_STORAGE_KEY, "0");
+    } catch {
+      // 同上：偏好写失败不阻断收起。
+    }
+  }, []);
+
+  const openMobileDocSidebar = useCallback(
+    (tab?: DocSidebarTab) => {
+      if (tab) changeDocSidebarTab(tab);
+      setMobileDocSidebarOpen(true);
+    },
+    [changeDocSidebarTab],
+  );
   const closeMobileDocSidebar = useCallback(() => setMobileDocSidebarOpen(false), []);
+
+  const changeOutputAutoOpen = useCallback((enabled: boolean) => {
+    setOutputAutoOpen(enabled);
+    try {
+      window.localStorage.setItem(OUTPUT_AUTO_OPEN_STORAGE_KEY, enabled ? "1" : "0");
+    } catch {
+      // 偏好写失败只影响下次进入时的默认值。
+    }
+  }, []);
+
+  const docSidebarView = useMemo<DocSidebarViewProps>(
+    () => ({
+      tab: docSidebarTab,
+      onTabChange: changeDocSidebarTab,
+      outputDocId,
+      onOutputDocChange: changeOutputDocId,
+      hasNewOutput,
+      outputAutoOpen,
+      onOutputAutoOpenChange: changeOutputAutoOpen,
+    }),
+    [
+      docSidebarTab,
+      changeDocSidebarTab,
+      outputDocId,
+      changeOutputDocId,
+      hasNewOutput,
+      outputAutoOpen,
+      changeOutputAutoOpen,
+    ],
+  );
 
   const value = useMemo<ChatWorkspaceValue>(
     () => ({
@@ -88,6 +170,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       openDocSidebar,
       closeDocSidebar,
       openMobileDocSidebar,
+      docSidebarView,
       setActiveConversationId: setReportedId,
       setPending,
       conversationSources,
@@ -101,6 +184,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       openDocSidebar,
       closeDocSidebar,
       openMobileDocSidebar,
+      docSidebarView,
       conversationSources,
     ],
   );
@@ -127,6 +211,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
               mobileOpen={mobileDocSidebarOpen}
               conversationId={activeId}
               sources={conversationSources}
+              view={docSidebarView}
               onCloseMobile={closeMobileDocSidebar}
               onCollapse={closeDocSidebar}
             />

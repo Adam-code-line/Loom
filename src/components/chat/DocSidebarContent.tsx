@@ -1,16 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowLeft,
   BookOpen,
   Check,
   Copy,
-  ExternalLink,
   FileText,
-  GripVertical,
   Inbox,
   Loader2,
   PanelRightClose,
@@ -20,39 +17,33 @@ import {
 } from "lucide-react";
 
 import { formatRelativeTime } from "@/lib/format";
-import {
-  documentKey,
-  documentsKey,
-  fetchDocument,
-  fetchDocuments,
-} from "@/lib/queries/documents";
-import { scanBlockSpans } from "@/lib/chat/blocks-parser";
-import { Markdown } from "@/lib/chat/markdown";
-import { buildDocCiteDraft } from "@/lib/chat/doc-cite";
+import { documentsKey, fetchDocuments } from "@/lib/queries/documents";
 import type { ChatDocRefMode } from "@/lib/chat/doc-refs";
-import { emitDocRefAttach, emitInputInject } from "@/lib/chat/input-inject";
+import { emitDocRefAttach } from "@/lib/chat/input-inject";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import type { DocSummary } from "@/lib/documents/types";
 import { ChatContextPanel } from "./ChatContextPanel";
+import { ChatOutputsPanel } from "./ChatOutputsPanel";
+import { DocPreviewPane } from "./DocPreviewPane";
+import {
+  DOC_SIDEBAR_TABS,
+  type DocSidebarViewProps,
+} from "./doc-sidebar-tabs";
 
 /**
- * 文档侧栏内容：两个 Tab——「我的文档」（目录列表 + 内嵌预览）与
- * 「上下文」（后台任务 / 当前对话产出 / 来源）。
+ * 文档侧栏内容：三个 Tab——「我的文档」（全量目录 + 内嵌预览）、
+ * 「产出」（当前对话产出 + 内嵌预览）、「上下文」（后台任务 / 来源）。
  *
  * 与 SidebarContent 同一条分工：这里只管"取数 + 渲染"，出现形态
  * （桌面常驻右栏 / 窄屏抽屉）由 ChatDocSidebar 决定。
  *
- * 数据走 Query 缓存：列表与详情都不随对话切换重挂（侧栏在 ChatStream
- * 外面）；搜索走服务端 `GET /api/documents?q=`（分词检索 + 权限谓词都在
- * 服务端），不自己在前端过滤。列表 staleTime 设 0：从文档页改完再回来
- * 自动刷新，与文档界面同步。
+ * Tab / 产出选中态由 ChatWorkspace 受控（悬浮 tab 与自动弹出都要能
+ * 切 Tab 并定位到某篇产出），这里不自持。文档列表 staleTime 为 0：
+ * 从文档页改完再回来自动刷新，与文档界面同步。
  *
  * 「引用」不直接发送：把预设草稿塞进输入框等用户确认——与块的追问
  * （draft 通道）同一产品语义，发送权在用户手里。
  */
-
-/** 预览正文最多渲染多少块：侧栏是速查不是全文阅读，超出的提示去文档页看。 */
-const PREVIEW_SPAN_LIMIT = 60;
 
 /** 复制成功提示的停留时长。 */
 const COPIED_RESET_MS = 1500;
@@ -62,8 +53,9 @@ export function DocSidebarContent({
   sources = [],
   onClose,
   onCollapse,
+  view,
 }: {
-  /** 当前会话 id（上下文 Tab 的产出查询按它取数）。 */
+  /** 当前会话 id（产出 / 上下文的取数按它）。 */
   conversationId?: string | null;
   /** 当前对话来源（图片 / 文件 / 链接，来自实时消息）。 */
   sources?: ConversationSource[];
@@ -71,8 +63,10 @@ export function DocSidebarContent({
   onClose?: () => void;
   /** 桌面端头部「收起」按钮的回调；不传则不显示（窄屏抽屉用 onClose）。 */
   onCollapse?: () => void;
+  /** 受控的右栏视图状态（Tab / 产出选中 / 自动打开偏好 / 新产出红点）。 */
+  view: DocSidebarViewProps;
 }) {
-  const [tab, setTab] = useState<"docs" | "context">("docs");
+  const { tab, onTabChange } = view;
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [queryInput, setQueryInput] = useState("");
@@ -86,6 +80,14 @@ export function DocSidebarContent({
     return () => window.clearTimeout(timer);
   }, [queryInput]);
 
+  // 切走「我的文档」时收起搜索框，回来保持干净。
+  useEffect(() => {
+    if (tab !== "docs") {
+      setSearchOpen(false);
+      setQueryInput("");
+    }
+  }, [tab]);
+
   const listQuery = useQuery({
     // 侧栏是「含草稿」的消费方（M6）：显式 inbox=all，逐行用收件箱图标标草稿。
     queryKey: documentsKey(keyword, "all"),
@@ -94,20 +96,6 @@ export function DocSidebarContent({
     refetchOnMount: "always",
   });
   const docs = listQuery.data ?? [];
-
-  const docQuery = useQuery({
-    queryKey: documentKey(selectedId ?? ""),
-    queryFn: ({ signal }) => fetchDocument(selectedId ?? "", signal),
-    enabled: Boolean(selectedId),
-  });
-  const doc = docQuery.data ?? null;
-
-  const spans = useMemo(
-    () => (doc ? scanBlockSpans(doc.content) : []),
-    [doc],
-  );
-  const truncated = spans.length > PREVIEW_SPAN_LIMIT;
-  const visibleSpans = truncated ? spans.slice(0, PREVIEW_SPAN_LIMIT) : spans;
 
   /** 复制 + 短暂的"已复制"反馈。失败静默（剪贴板被拒是浏览器策略问题，不打断）。 */
   const copyText = useCallback(async (key: string, text: string) => {
@@ -120,11 +108,6 @@ export function DocSidebarContent({
     } catch {
       // 不打断：用户仍可以选中正文手动复制。
     }
-  }, []);
-
-  /** 引用进输入框（等用户确认，不发送）。 */
-  const cite = useCallback((title: string, blockText?: string) => {
-    emitInputInject(buildDocCiteDraft(title, blockText));
   }, []);
 
   /** 把整份文档挂到输入栏待发送区（整篇带入 / 引用检索），不自动发送。 */
@@ -144,14 +127,9 @@ export function DocSidebarContent({
           <div
             role="tablist"
             aria-label="右栏视图"
-            className="flex h-full min-w-0 items-center gap-4"
+            className="flex h-full min-w-0 items-center gap-3"
           >
-            {(
-              [
-                ["docs", "我的文档"],
-                ["context", "上下文"],
-              ] as const
-            ).map(([value, label]) => {
+            {DOC_SIDEBAR_TABS.map(({ value, label, title, icon: Icon }) => {
               const active = tab === value;
               return (
                 <button
@@ -159,21 +137,29 @@ export function DocSidebarContent({
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setTab(value)}
-                  className={`inline-flex h-full items-center text-xs font-medium transition-colors ${
+                  title={title}
+                  onClick={() => onTabChange(value)}
+                  className={`inline-flex h-full shrink-0 items-center text-xs font-medium transition-colors ${
                     active
                       ? "text-foreground"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   <span
-                    className={`relative py-1.5 ${
+                    className={`relative inline-flex items-center gap-1.5 py-1.5 ${
                       active
                         ? "after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-foreground/70"
                         : ""
                     }`}
                   >
+                    <Icon className="size-3.5" aria-hidden />
                     {label}
+                    {value === "outputs" && view.hasNewOutput ? (
+                      <span
+                        className="size-1.5 rounded-full bg-brand"
+                        aria-label="有新产出"
+                      />
+                    ) : null}
                   </span>
                 </button>
               );
@@ -241,21 +227,16 @@ export function DocSidebarContent({
 
       {tab === "context" ? (
         <ChatContextPanel conversationId={conversationId} sources={sources} />
-      ) : selectedId ? (
-        <DocPreview
-          doc={doc}
-          loading={docQuery.isPending}
-          error={docQuery.error?.message ?? null}
-          spans={visibleSpans}
-          truncated={truncated}
-          copiedKey={copiedKey}
-          onCopy={copyText}
-          onCite={cite}
-          onAttachDoc={(mode) => {
-            if (doc) attachDoc(doc.id, doc.title, mode);
-          }}
-          onBack={() => setSelectedId(null)}
+      ) : tab === "outputs" ? (
+        <ChatOutputsPanel
+          conversationId={conversationId}
+          selectedId={view.outputDocId}
+          onSelect={view.onOutputDocChange}
+          autoOpen={view.outputAutoOpen}
+          onAutoOpenChange={view.onOutputAutoOpenChange}
         />
+      ) : selectedId ? (
+        <DocPreviewPane docId={selectedId} onBack={() => setSelectedId(null)} />
       ) : (
         <DocList
           docs={docs}
@@ -429,201 +410,5 @@ function DocRow({
         </button>
       </span>
     </li>
-  );
-}
-
-/* ---------- 内嵌预览 ---------- */
-
-function DocPreview({
-  doc,
-  loading,
-  error,
-  spans,
-  truncated,
-  copiedKey,
-  onCopy,
-  onCite,
-  onAttachDoc,
-  onBack,
-}: {
-  doc: {
-    id: string;
-    title: string;
-    content: string;
-  } | null;
-  loading: boolean;
-  error: string | null;
-  spans: ReturnType<typeof scanBlockSpans>;
-  truncated: boolean;
-  copiedKey: string | null;
-  onCopy: (key: string, text: string) => Promise<void>;
-  onCite: (title: string, blockText?: string) => void;
-  onAttachDoc: (mode: ChatDocRefMode) => void;
-  onBack: () => void;
-}) {
-  if (loading || (!doc && !error)) {
-    return (
-      <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-xs text-muted-foreground">
-        <Loader2 className="size-3.5 animate-spin" />
-        加载中…
-      </div>
-    );
-  }
-
-  if (error || !doc) {
-    return (
-      <div className="min-h-0 flex-1 px-3 py-3">
-        <p className="rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-2xs text-destructive">
-          {error ?? "文档加载失败"}
-        </p>
-        <button
-          type="button"
-          onClick={onBack}
-          className="mt-2 text-xs text-muted-foreground transition hover:text-foreground"
-        >
-          返回列表
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <>
-      {/* 预览头：返回 + 标题 + 去文档页 + 整份操作（不画重线，靠留白与列表区分） */}
-      <div className="shrink-0 px-3 pb-2 pt-1">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onBack}
-            title="返回文档列表"
-            className="rounded-md p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
-          >
-            <span className="sr-only">返回文档列表</span>
-            <ArrowLeft className="size-3.5" />
-          </button>
-          <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground" title={doc.title}>
-            {doc.title}
-          </span>
-          <Link
-            href={`/docs/${doc.id}`}
-            title="在文档页打开（可编辑）"
-            className="rounded-md p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
-          >
-            <span className="sr-only">在文档页打开</span>
-            <ExternalLink className="size-3.5" />
-          </Link>
-        </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 px-1">
-          <button
-            type="button"
-            onClick={() => onAttachDoc("full")}
-            title="整篇带入上下文（全文随下一条消息发送）"
-            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-2xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
-          >
-            <BookOpen className="size-3" />
-            整篇带入
-          </button>
-          <button
-            type="button"
-            onClick={() => onAttachDoc("reference")}
-            title="引用给 AI 检索（只给文档信息，由 AI 决定是否读取全文）"
-            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-2xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
-          >
-            <Quote className="size-3" />
-            引用检索
-          </button>
-          <button
-            type="button"
-            onClick={() => void onCopy(`doc:${doc.id}`, doc.content)}
-            className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-2xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
-          >
-            {copiedKey === `doc:${doc.id}` ? (
-              <>
-                <Check className="size-3 text-brand" />
-                已复制
-              </>
-            ) : (
-              <>
-                <Copy className="size-3" />
-                复制全文
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* 正文：按块渲染，块可拖拽进输入框，悬停出现 复制/引用。 */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
-        {spans.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">
-            这份文档还没有正文。
-          </p>
-        ) : null}
-        {spans.map((span, index) => {
-          const raw = span.raw.trim();
-          const key = `${span.kind}:${span.start}`;
-          return (
-            <div
-              key={key}
-              className="group/block relative rounded-lg px-1 py-1 transition-colors hover:bg-foreground/[0.03]"
-            >
-              {/* 拖拽把手：拖进输入框即插入这段原文（markdown 保真）。
-                  把手单独可拖而不是整块 draggable——否则正文文字没法选中复制。 */}
-              <span
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.setData("text/plain", raw);
-                  e.dataTransfer.effectAllowed = "copy";
-                }}
-                title="拖到输入框插入这段内容"
-                className="absolute -left-1.5 top-2 hidden cursor-grab rounded border border-foreground/[0.08] bg-card p-0.5 text-muted-foreground shadow-panel group-hover/block:block active:cursor-grabbing"
-              >
-                <GripVertical className="size-3" />
-                <span className="sr-only">拖拽这段内容到输入框</span>
-              </span>
-
-              {/* 悬停操作条：复制 / 引用（草稿进输入框）。 */}
-              <span className="absolute right-1 top-1 z-10 hidden items-center gap-0.5 rounded-md border border-foreground/[0.08] bg-card p-0.5 shadow-panel group-hover/block:flex">
-                <button
-                  type="button"
-                  onClick={() => void onCopy(key, raw)}
-                  title="复制这段"
-                  className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
-                >
-                  <span className="sr-only">复制这段</span>
-                  {copiedKey === key ? (
-                    <Check className="size-3 text-brand" />
-                  ) : (
-                    <Copy className="size-3" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCite(doc.title, raw)}
-                  title="引用这段提问（填进输入框）"
-                  className="rounded p-1 text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
-                >
-                  <span className="sr-only">引用这段提问</span>
-                  <Quote className="size-3" />
-                </button>
-              </span>
-
-              <Markdown source={raw} />
-            </div>
-          );
-        })}
-        {truncated ? (
-          <p className="px-2 py-2 text-2xs text-muted-foreground">
-            正文较长，只预览前 {PREVIEW_SPAN_LIMIT} 块——
-            <Link
-              href={`/docs/${doc.id}`}
-              className="text-primary underline-offset-2 hover:underline"
-            >
-              去文档页查看全文
-            </Link>
-          </p>
-        ) : null}
-      </div>
-    </>
   );
 }

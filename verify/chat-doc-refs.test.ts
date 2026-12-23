@@ -301,6 +301,7 @@ describe("文档引用：跨层接线守卫", () => {
   const inputBar = readFileSync("src/components/chat/InputBar.tsx", "utf8");
   const picker = readFileSync("src/components/chat/ChatDocPicker.tsx", "utf8");
   const sidebar = readFileSync("src/components/chat/DocSidebarContent.tsx", "utf8");
+  const preview = readFileSync("src/components/chat/DocPreviewPane.tsx", "utf8");
   const bubble = readFileSync("src/components/chat/MessageBubble.tsx", "utf8");
   const panel = readFileSync("src/components/chat/ChatContextPanel.tsx", "utf8");
   const serverLoader = readFileSync("src/lib/chat/doc-ref-context.ts", "utf8");
@@ -339,8 +340,9 @@ describe("文档引用：跨层接线守卫", () => {
     expect(picker).toContain("整篇");
     expect(picker).toContain("引用");
     expect(sidebar).toContain("emitDocRefAttach");
-    expect(sidebar).toContain("整篇带入");
-    expect(sidebar).toContain("引用检索");
+    // 预览头与整份动作在共享预览组件里（我的文档 / 产出两处复用）。
+    expect(preview).toContain("整篇带入");
+    expect(preview).toContain("引用检索");
   });
 
   it("展示：用户气泡芯片与右栏来源都可跳转 /docs/<id>", () => {

@@ -132,6 +132,10 @@ export async function acceptProposal(
         docKind: proposedKind.slice(0, 20),
       });
     }
+    const sourceTask = await prisma.agentTask.findFirst({
+      where: { id: taskId, ownerId },
+      select: { conversationId: true },
+    });
     const outcome = await finalizeNewDoc({
       ownerId,
       draft: {
@@ -142,6 +146,7 @@ export async function acceptProposal(
         sourceDocIds: p.sourceDocIds,
       },
       revisionNote: edited ? "AI 提案转正（人工编辑）" : "AI 提案转正",
+      sourceConversationId: sourceTask?.conversationId ?? null,
       claim: { proposalId: proposal.id, edited },
     });
     if (outcome.status === "conflict") throw new ReviewError(409, "提案已被处理过");

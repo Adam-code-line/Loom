@@ -7,7 +7,6 @@ import {
   BookOpen,
   ExternalLink,
   FileText,
-  Inbox,
   Link2,
   Loader2,
   Quote,
@@ -23,10 +22,6 @@ import { DOC_REF_MODE_SHORT_LABELS } from "@/lib/chat/doc-refs";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import { formatRelativeTime } from "@/lib/format";
 import {
-  conversationOutputsKey,
-  fetchConversationOutputs,
-} from "@/lib/queries/documents";
-import {
   fetchTaskBoard,
   taskBoardKey,
   type TaskBoardCard,
@@ -35,11 +30,10 @@ import {
 /**
  * 对话右栏「上下文」Tab：
  *   1. 后台任务——任务台全量读模型（活跃 + 最近历史），在跑任务按步骤显示进度并轮询；
- *   2. 当前对话产出——本对话沉淀的文档（草稿 + 正式），与文档界面同源；
- *   3. 来源——实时消息里的上传图片 / 文本文件 / 输入链接。
+ *   2. 来源——实时消息里的上传图片 / 文本文件 / 输入链接与文档引用。
  *
- * 只做展示与跳转：任务状态分组、产出与结果文案、状态点样式全部复用领域层，
- * 不在这里另写一套口径。
+ * 对话产出已迁到独立「产出」Tab（ChatOutputsPanel），这里不再重复展示。
+ * 只做展示与跳转：任务状态分组、结果文案、状态点样式全部复用领域层。
  */
 
 const TASK_POLL_MS = 5_000;
@@ -77,15 +71,6 @@ export function ChatContextPanel({
     refetchIntervalInBackground: false,
   });
   const board = tasksQuery.data;
-
-  const outputsQuery = useQuery({
-    queryKey: conversationOutputsKey(conversationId ?? ""),
-    queryFn: ({ signal }) => fetchConversationOutputs(conversationId ?? "", signal),
-    enabled: Boolean(conversationId),
-    staleTime: 0,
-    refetchOnMount: "always",
-  });
-  const outputs = outputsQuery.data ?? [];
 
   const images = sources.filter((item): item is ImageSource => item.kind === "image");
   const links = sources.filter((item): item is LinkSource => item.kind === "link");
@@ -182,77 +167,7 @@ export function ChatContextPanel({
           ) : null}
         </section>
 
-        {/* 2. 当前对话产出：本对话沉淀的文档 */}
-        <section aria-labelledby="chat-context-outputs">
-          <div className="flex items-center justify-between gap-2 px-1.5">
-            <h3
-              id="chat-context-outputs"
-              className="text-2xs font-medium text-muted-foreground"
-            >
-              当前对话产出
-            </h3>
-          </div>
-
-          {!conversationId ? (
-            <p className="px-1.5 py-2 text-2xs text-muted-foreground">
-              发送消息并沉淀为文档后，本对话的产出会出现在这里。
-            </p>
-          ) : outputsQuery.isPending ? (
-            <p className="flex items-center gap-2 px-1.5 py-2 text-2xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" />
-              加载中…
-            </p>
-          ) : outputsQuery.error ? (
-            <p className="mx-1.5 mt-1.5 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-2xs text-destructive">
-              {outputsQuery.error.message}
-            </p>
-          ) : outputs.length === 0 ? (
-            <p className="px-1.5 py-2 text-2xs text-muted-foreground">
-              本对话还没有沉淀文档。可在回答下方点「存为文档」。
-            </p>
-          ) : (
-            <ul className="mt-1 space-y-0.5">
-              {outputs.map((doc) => (
-                <li key={doc.id}>
-                  <Link
-                    href={`/docs/${doc.id}`}
-                    className="group flex items-start gap-2 rounded-lg px-1.5 py-2 transition-colors hover:bg-foreground/[0.04]"
-                  >
-                    {doc.inbox ? (
-                      <Inbox className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                    ) : (
-                      <FileText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-medium text-foreground">
-                          {doc.title}
-                        </span>
-                        {doc.inbox ? (
-                          <span className="shrink-0 rounded bg-warning/10 px-1 text-3xs text-warning">
-                            草稿
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
-                        <span className="shrink-0">{formatRelativeTime(doc.updatedAt)}</span>
-                        {doc.excerpt ? (
-                          <span className="truncate">{doc.excerpt}</span>
-                        ) : null}
-                      </span>
-                    </span>
-                    <ExternalLink
-                      className="mt-0.5 size-3 shrink-0 text-muted-foreground opacity-0 transition group-hover:opacity-100"
-                      aria-hidden
-                    />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        {/* 3. 来源：用户消息里的图片 / 文件 / 链接 */}
+        {/* 2. 来源：用户消息里的图片 / 文件 / 链接 */}
         <section aria-labelledby="chat-context-sources">
           <div className="flex items-center justify-between gap-2 px-1.5">
             <h3

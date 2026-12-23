@@ -1,6 +1,7 @@
 import {
   KIND_LABELS,
   outputDeliverableDocId,
+  outputPartialReason,
   parseBudget,
   parseJsonObject,
   type TaskKind,
@@ -64,6 +65,8 @@ export interface TaskBoardCard {
   pendingProposals: number;
   /** 已签收提案落库的文档（体检报告 / 主题页 / 简报），用于"查看产出"。 */
   deliverableDocId: string | null;
+  /** 非空 = 部分完成（预算 / 超时等收尾），UI 展示「部分完成」徽章。 */
+  partialReason: string | null;
 }
 
 export interface TaskBoardCards {
@@ -106,6 +109,7 @@ export function buildTaskBoardCards(
       pendingProposals: pendingCountByTask.get(task.id) ?? 0,
       // 自动入库的报告直接记在任务 output 里（无提案），优先于已签收提案的兜底。
       deliverableDocId: outputDeliverableDocId(output) ?? deliverableByTask.get(task.id) ?? null,
+      partialReason: outputPartialReason(output),
     };
   };
 

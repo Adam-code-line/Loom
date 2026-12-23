@@ -20,6 +20,7 @@ import {
   KIND_LABELS,
   PROPOSAL_KIND_LABELS,
   outputDeliverableDocId,
+  outputPartialReason,
   parseBudget,
   parseJsonObject,
   type ProposalKind,
@@ -121,6 +122,7 @@ export default async function TaskDetailPage({
   const output = parseJsonObject(task.output);
   const stats = (output.stats ?? {}) as Partial<TaskStats>;
   const summary = typeof output.summary === "string" ? output.summary : null;
+  const partialReason = outputPartialReason(output);
 
   // 任务产出：优先已签收的 new_doc（报告 / 主题页 / 简报），其次 edit_doc 落库的文档。
   const deliverableProposal =
@@ -138,6 +140,7 @@ export default async function TaskDetailPage({
     taskId: task.id,
     pendingProposals: pendingViews.length,
     deliverableDocId,
+    partialReason,
   });
   // 完成但无产出（M14）：如实标注并给重跑入口，不按成功展示。
   const noOutput = taskHasNoOutput({
@@ -156,8 +159,15 @@ export default async function TaskDetailPage({
         back={{ href: "/today?view=all", title: "回到工作台" }}
         title={`${KIND_LABELS[kind] ?? kind} · 详情`}
         titleExtra={
-          <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs text-muted-foreground">
-            {task.supersededByTaskId ? "已重试" : taskStatusMeta(task.status).label}
+          <span className="flex shrink-0 items-center gap-1.5">
+            <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs text-muted-foreground">
+              {task.supersededByTaskId ? "已重试" : taskStatusMeta(task.status).label}
+            </span>
+            {partialReason ? (
+              <span className="shrink-0 rounded border border-warning/40 px-1.5 py-0.5 text-3xs text-warning">
+                部分完成
+              </span>
+            ) : null}
           </span>
         }
       />

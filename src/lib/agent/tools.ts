@@ -52,6 +52,8 @@ export interface AgentRunState {
   finish?: { summary: string; proposalIds: string[] };
   /** 本次任务自动入库的固定报告（体检报告 / 简报）：结算与任务输出共用。 */
   deliverable?: { docId: string; title: string };
+  /** 预算进入 wrap-up 收尾阶段（方案 §4.3）：工具层直接拒绝高消耗的 read_doc mode=full。 */
+  wrapUp?: boolean;
 }
 
 interface TaskRef {
@@ -68,7 +70,7 @@ export function buildAgentTools(task: TaskRef, state: AgentRunState): Map<string
   }
   const all: AnyToolSpec[] = [
     listDocsTool(task),
-    readDocTool(task),
+    readDocTool(task, state),
     searchDocsTool(task),
     getRelatedTool(task),
     proposeNewDocTool(task, state),
@@ -156,6 +158,7 @@ export function outlineOf(content: string): string {
 
 function readDocTool(
   task: TaskRef,
+  state: AgentRunState,
 ): ToolSpec<{ docId: string; mode: "outline" | "summary" | "full"; offset?: number }> {
   return {
     name: "read_doc",
@@ -168,6 +171,13 @@ function readDocTool(
       offset: z.number().int().min(0).optional().describe("full 模式的起始字符偏移"),
     }),
     execute: async (args, ctx) => {
+      if (args.mode === "full" && state.wrapUp) {
+        return {
+          text:
+            "预算进入收尾阶段，已禁止再调用 read_doc mode=full。请基于已读内容立即产出报告或提案，" +
+            "然后调用 finish_task。",
+        };
+      }
       const ownerId = ctx?.ownerId ?? task.ownerId;
       const visibility = await loadVisibility(ownerId);
       const doc = await prisma.document.findFirst({

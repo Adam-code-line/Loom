@@ -422,6 +422,7 @@ function TaskContextRow({ task }: { task: TaskBoardCard }) {
     taskId: task.id,
     pendingProposals: task.pendingProposals,
     deliverableDocId: task.deliverableDocId,
+    partialReason: task.partialReason,
   });
   const noOutput = taskHasNoOutput({
     status: task.status,
@@ -450,6 +451,11 @@ function TaskContextRow({ task }: { task: TaskBoardCard }) {
             {task.kindLabel}
           </span>
           <span className="shrink-0 text-3xs text-muted-foreground">{status.label}</span>
+          {task.partialReason ? (
+            <span className="shrink-0 rounded border border-warning/40 px-1 text-3xs text-warning">
+              部分完成
+            </span>
+          ) : null}
           {task.pendingProposals > 0 ? (
             <span className="shrink-0 text-3xs text-warning">
               {task.pendingProposals} 待签收

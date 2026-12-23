@@ -27,6 +27,8 @@ export interface TaskBoardCard {
   ms: number;
   pendingProposals: number;
   deliverableDocId: string | null;
+  /** 非空 = 部分完成（预算 / 超时等收尾）。 */
+  partialReason: string | null;
 }
 
 export interface TaskBoardCards {
@@ -68,6 +70,8 @@ export interface TaskLiveStatus {
   summary: string | null;
   /** 自动入库的固定报告文档 id（体检报告 / 今日上下文），用于卡片「查看报告」。 */
   deliverableDocId: string | null;
+  /** 非空 = 部分完成（预算 / 超时等收尾）。 */
+  partialReason: string | null;
   /** 非空 = 已被重跑取代，卡片指向新任务。 */
   supersededByTaskId: string | null;
   createdAt: number;

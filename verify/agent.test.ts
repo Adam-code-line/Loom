@@ -48,6 +48,7 @@ import {
   DEFAULT_CACHE_WEIGHT,
   applyStepUsage,
   billableTokens,
+  buildBudgetNotice,
   cacheWeightFor,
   computeBudgetState,
   emptyTaskStats,
@@ -601,6 +602,34 @@ check(
   })(),
 );
 
+check(
+  "软预算：提示注入走消息尾部（不改 system），runner 统一 finalize 且写出 partialReason",
+  (() => {
+    const state = computeBudgetState({ billableTokens: 80_000 }, { maxTokens: 100_000 });
+    const notice = buildBudgetNotice("wrapup", state);
+    const warnNotice = buildBudgetNotice("warn", state);
+    const runner = readFileSync("src/lib/agent/runner.ts", "utf8");
+    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    return (
+      notice.includes("预算收尾") &&
+      notice.includes("禁止再调用 read_doc mode=full") &&
+      warnNotice.includes("预算提醒") &&
+      // 提醒作为新的 user 消息追加（前缀稳定），不动 system
+      runner.includes('role: "user", content: buildBudgetNotice("warn"') &&
+      runner.includes('role: "user", content: buildBudgetNotice("wrapup"') &&
+      runner.includes('agent.budget.warn') &&
+      runner.includes('agent.budget.soft_limit') &&
+      runner.includes("partialReason: reason") &&
+      runner.includes("computeBudgetState(stats, budget)") &&
+      // 不再在步后直接按累计硬失败
+      !runner.includes("stats.tokens > budget.maxTokens") &&
+      runner.includes("state.wrapUp = true") &&
+      tools.includes("state.wrapUp") &&
+      tools.includes("已禁止再调用 read_doc mode=full")
+    );
+  })(),
+);
+
 /* ── 4. scope 解析 ─────────────────────────────────────────── */
 
 check(
@@ -690,9 +719,10 @@ check(
       orderedPerFunction &&
       // 重跑不继承旧任务行里已落库的旧预算，统一取当前 kind 默认值。
       !rerun.includes("parseBudget(task.budget") &&
-      // 固定报告已产出时，预算 / 超时 / 失败都按「部分完成」软着陆，不标失败。
+      // 固定报告或提案已产出时，预算 / 超时 / 失败都按「部分完成」软着陆，不标失败。
       runner.includes("isReportTaskKind(") &&
-      runner.includes("deliverableDocId: state.deliverable.docId")
+      runner.includes("deliverableDocId: state.deliverable.docId") &&
+      runner.includes("partialReason: reason")
     );
   })(),
 );

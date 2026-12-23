@@ -126,6 +126,7 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
         taskId: task.id,
         pendingProposals: pending,
         deliverableDocId: live.deliverableDocId,
+        partialReason: live.partialReason,
       })
     : null;
   const deliverableResult =
@@ -158,6 +159,11 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
             ? ` · ${live.proposals.pending} 条待签收`
             : ""}
         </span>
+        {live?.partialReason ? (
+          <span className="inline-flex items-center rounded-full border border-warning/40 bg-warning/[0.06] px-1.5 py-0.5 text-3xs font-normal text-warning">
+            部分完成
+          </span>
+        ) : null}
         <div className="ml-auto flex items-center gap-2">
           {status === "queued" ? (
             <button

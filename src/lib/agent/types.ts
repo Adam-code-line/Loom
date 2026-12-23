@@ -322,6 +322,8 @@ export interface TaskOutput {
   stats?: TaskStats;
   /** 固定报告自动入库后的文档 id（体检报告 / 今日上下文），任务产出链接的唯一来源。 */
   deliverableDocId?: string;
+  /** 非空 = 任务按「部分完成」软着陆（预算 / 超时 / 上游失败等），值为触发原因。 */
+  partialReason?: string;
 }
 
 /* ------------------------------ 工具 ------------------------------ */
@@ -366,6 +368,12 @@ export interface AgentToolContext extends ToolExecContext {
 /** 从已解析的 output 取自动入库报告文档 id（工作台 / 详情 / 状态接口共用同一口径）。 */
 export function outputDeliverableDocId(output: Record<string, unknown>): string | null {
   const value = output.deliverableDocId;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+/** 从已解析的 output 取「部分完成」原因（工作台 / 详情 / 状态接口共用同一口径）。 */
+export function outputPartialReason(output: Record<string, unknown>): string | null {
+  const value = output.partialReason;
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 

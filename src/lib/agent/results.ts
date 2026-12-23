@@ -78,11 +78,14 @@ export function describeTaskResult(input: {
   taskId: string;
   pendingProposals: number;
   deliverableDocId: string | null;
+  partialReason?: string | null;
 }): TaskResultView | null {
   if (input.status !== "done" && input.status !== "awaiting_review") return null;
 
   const copy = COPY[input.kind] ?? COPY.custom;
-  const text = input.status === "awaiting_review" ? copy.pending : copy.done;
+  const baseText = input.status === "awaiting_review" ? copy.pending : copy.done;
+  // 部分完成：结果文案明确标注，不把预算耗尽收尾误读为完整完成（方案 §4.3）。
+  const text = input.partialReason ? `${baseText}（部分完成）` : baseText;
 
   // 1. 已落库的产出 → 直接打开文档（体检报告 / 主题页 / 简报）。
   if (input.deliverableDocId) {

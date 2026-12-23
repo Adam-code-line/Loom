@@ -488,6 +488,7 @@ function TaskRow({ task }: { task: TaskBoardCard }) {
     taskId: task.id,
     pendingProposals: task.pendingProposals,
     deliverableDocId: task.deliverableDocId,
+    partialReason: task.partialReason,
   });
   // 完成但无产出（M14）：不按成功展示，给中性状态点与重跑入口。
   const noOutput = taskHasNoOutput({
@@ -510,6 +511,11 @@ function TaskRow({ task }: { task: TaskBoardCard }) {
           <span className="shrink-0 text-3xs text-muted-foreground">
             {superseded ? "已重试" : taskStatusMeta(task.status).label}
           </span>
+          {task.partialReason ? (
+            <span className="shrink-0 rounded border border-warning/40 px-1 text-3xs text-warning">
+              部分完成
+            </span>
+          ) : null}
         </span>
         <span
           className={`mt-0.5 block truncate text-2xs ${

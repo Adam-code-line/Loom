@@ -1,7 +1,7 @@
 import { jsonError, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/db";
-import { outputDeliverableDocId, parseJsonObject } from "@/lib/agent/types";
+import { outputDeliverableDocId, outputPartialReason, parseJsonObject } from "@/lib/agent/types";
 
 /**
  * GET /api/agent/tasks/[id]/status?after=<ordinal>&limit=<n>
@@ -85,6 +85,7 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
         error: task.error,
         summary,
         deliverableDocId: outputDeliverableDocId(output),
+        partialReason: outputPartialReason(output),
         supersededByTaskId: task.supersededByTaskId,
         createdAt: task.createdAt.getTime(),
         updatedAt: task.updatedAt.getTime(),

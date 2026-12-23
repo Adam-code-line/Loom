@@ -62,6 +62,7 @@ const liveTask = (overrides: Record<string, unknown> = {}) => ({
   error: null,
   summary: null,
   deliverableDocId: null,
+  partialReason: null,
   supersededByTaskId: null,
   createdAt: 1,
   updatedAt: 2,
@@ -323,6 +324,7 @@ describe("对话任务工作卡", () => {
             status: "done",
             summary: "部分完成：体检报告已入库",
             deliverableDocId: "doc-report",
+            partialReason: "budget_tokens",
           }),
         });
       }
@@ -339,6 +341,11 @@ describe("对话任务工作卡", () => {
     await flush();
 
     expect(container.textContent).toContain("已完成");
+    expect(
+      Array.from(container.querySelectorAll("span")).some(
+        (span) => span.textContent?.trim() === "部分完成",
+      ),
+    ).toBe(true);
     expect(container.textContent).toContain("部分完成：体检报告已入库");
     expect(container.textContent).toContain("查看报告");
     expect(

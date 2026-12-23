@@ -152,3 +152,21 @@ export function computeBudgetState(
   }
   return { level, ratio, used, remaining, reserve };
 }
+
+/**
+ * 预算水位提示文案（注入到最后一条 user 消息，**不改 system**——保前缀缓存，
+ * 方案 §4.6）。只给剩余额与收尾要求，不暴露内部实现。
+ */
+export function buildBudgetNotice(level: "warn" | "wrapup", state: BudgetState): string {
+  const pct = Math.min(100, Math.round(state.ratio * 100));
+  if (level === "wrapup") {
+    return (
+      `【预算收尾】已用约 ${pct}% 预算（剩余约 ${state.remaining} token）。` +
+      "进入收尾阶段：禁止再调用 read_doc mode=full，请立刻把已有结论落成报告或提案，并调用 finish_task。"
+    );
+  }
+  return (
+    `【预算提醒】已用约 ${pct}% 预算（剩余约 ${state.remaining} token）。` +
+    "请尽快收尾：优先完成主产出，避免继续读全文或扩大范围。"
+  );
+}

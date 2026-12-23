@@ -13,7 +13,7 @@ import { buildTaskMessages } from "./prompts";
 import { isReportTaskKind } from "./reports";
 import { appendTaskEvent, failAgentTask, finishAgentTask, updateTaskProgress } from "./queue";
 import { summarizeStepEvent } from "./task-events";
-import { applyStepUsage, cacheWeightFor, emptyTaskStats } from "./budget";
+import { applyStepUsage, buildBudgetNotice, cacheWeightFor, computeBudgetState, emptyTaskStats } from "./budget";
 import { buildAgentTools, type AgentRunState } from "./tools";
 import {
   FINISH_TOOL,
@@ -76,10 +76,10 @@ async function execute(
   const state: AgentRunState = {};
 
   /**
-   * 预算 / 超时 / 早期失败的软着陆（A4 扩展）：
-   *   - wiki_compile：允许多轮产出，已有提案 → 部分完成；
-   *   - lint_audit / daily_brief：固定报告已落库或已有提案 → 不把已完成的主产出标成失败。
-   * 零产出才照常 failed；其他 kind 一律失败，不粉饰完成度。
+   * 预算 / 超时 / 早期失败的软着陆（方案 §4.3 finalizeTask 统一收口）：
+   *   - 有固定报告已入库（deliverable）或已有提案 → 部分完成；
+   *   - 提案都已签收（pending=0）→ done，仍有待签收 → awaiting_review；
+   *   - 完全零产出 → 照常 failed + reason，不粉饰完成度。
    */
   const finishPartial = async (reason: string): Promise<void> => {
     const ms = Date.now() - startedAt;
@@ -92,13 +92,16 @@ async function execute(
       reason === "timeout" || reason === "budget_tokens" || reason === "step_limit";
     const cause = causedByBudget ? "预算耗尽" : "提前收尾";
     const summary = deliverable
-      ? `部分完成（${cause}：${reason}）：《${deliverable.title}》已入库，其余修复提案未完成。`
+      ? `部分完成（${cause}：${reason}）：《${deliverable.title}》已入库，其余${
+          isReportTaskKind(kind) ? "修复提案" : "内容提案"
+        }未完成。`
       : `部分完成（${cause}：${reason}）：已产出 ${proposals} 条提案，其余待续。`;
     // 状态看「还有没有待签收」：跑动期间用户已签收完的话直接 done，不留幽灵任务。
     await finishAgentTask(task.id, pending > 0 ? "awaiting_review" : "done", {
       summary,
       proposals,
       stats: { ...stats, ms },
+      partialReason: reason,
       ...(deliverable ? { deliverableDocId: deliverable.docId } : {}),
     });
     logEvent("agent.task.partial", {
@@ -111,20 +114,15 @@ async function execute(
     });
   };
 
+  /** 任何 kind 只要已有主产出（固定报告或提案）就不判失败（方案 §4.3）。 */
   const canSoftLand = async (): Promise<boolean> => {
-    if (kind === "wiki_compile") {
-      return (await prisma.agentProposal.count({ where: { taskId: task.id } })) > 0;
-    }
-    if (isReportTaskKind(kind)) {
-      if (state.deliverable) return true;
-      return (await prisma.agentProposal.count({ where: { taskId: task.id } })) > 0;
-    }
-    return false;
+    if (state.deliverable) return true;
+    return (await prisma.agentProposal.count({ where: { taskId: task.id } })) > 0;
   };
 
-  const fail = async (reason: string): Promise<void> => {
+  /** 统一终态收口：有产出软着陆为部分完成，零产出才失败。 */
+  const finalize = async (reason: string): Promise<void> => {
     stats.ms = Date.now() - startedAt;
-    // 固定报告已落库后，任何后续失败都按「部分完成」收场，避免出现报告已入库但任务显示失败。
     if (await canSoftLand()) {
       await finishPartial(reason);
       return;
@@ -142,29 +140,21 @@ async function execute(
     });
   };
 
-  const settle = async (reason: "timeout" | "budget_tokens" | "step_limit"): Promise<void> => {
-    if (await canSoftLand()) {
-      await finishPartial(reason);
-      return;
-    }
-    await fail(reason);
-  };
-
   if (!isImplementedKind(kind)) {
-    await fail("kind_not_implemented");
+    await finalize("kind_not_implemented");
     return;
   }
 
   ensureExtensions();
   const provider = getProvider(task.providerId);
   if (!provider) {
-    await fail("provider_missing");
+    await finalize("provider_missing");
     return;
   }
   const models = (await Promise.resolve(provider.listModels())) ?? [];
   const model = models.find((m) => m.id === task.modelId);
   if (!model) {
-    await fail("model_missing");
+    await finalize("model_missing");
     return;
   }
 
@@ -183,7 +173,7 @@ async function execute(
    */
   if (model.supportsTools !== true) {
     if (!precomputed.report) {
-      await fail("model_no_tools");
+      await finalize("model_no_tools");
       return;
     }
     const report = precomputed.report;
@@ -219,7 +209,7 @@ async function execute(
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      await fail(`proposal_error: ${message.slice(0, 120)}`);
+      await finalize(`proposal_error: ${message.slice(0, 120)}`);
       return;
     }
     const ms = Date.now() - startedAt;
@@ -269,11 +259,45 @@ async function execute(
   const cacheWeight = cacheWeightFor(task.providerId);
 
   let idle = 0;
+  /** 已注入的预算水位（单调只升）：提示只注入一次，且放消息尾部保住前缀缓存（方案 §4.6）。 */
+  let announcedLevel: "ok" | "warn" | "wrapup" = "ok";
   for (let step = 1; step <= budget.maxSteps; step += 1) {
     const remaining = budget.timeoutMs - (Date.now() - startedAt);
     if (remaining <= 0) {
-      await settle("timeout");
+      await finalize("timeout");
       return;
+    }
+
+    // 软预算：调用模型**之前**判定水位，超限越早越软（方案 §4.3）。
+    const budgetState = computeBudgetState(stats, budget);
+    if (budgetState.level === "exhausted") {
+      await finalize("budget_tokens");
+      return;
+    }
+    if (budgetState.level === "warn" && announcedLevel === "ok") {
+      announcedLevel = "warn";
+      logEvent("agent.budget.warn", {
+        taskId: task.id.slice(0, 8),
+        kind,
+        step,
+        tokens: stats.tokens,
+        remaining: budgetState.remaining,
+        ratio: Math.round(budgetState.ratio * 100) / 100,
+      });
+      messages = [...messages, { role: "user", content: buildBudgetNotice("warn", budgetState) }];
+    } else if (budgetState.level === "wrapup" && announcedLevel !== "wrapup") {
+      announcedLevel = "wrapup";
+      // 收尾阶段：工具层直接拒绝高消耗的 read_doc mode=full（tools.ts 读 state.wrapUp）。
+      state.wrapUp = true;
+      logEvent("agent.budget.soft_limit", {
+        taskId: task.id.slice(0, 8),
+        kind,
+        step,
+        tokens: stats.tokens,
+        remaining: budgetState.remaining,
+        ratio: Math.round(budgetState.ratio * 100) / 100,
+      });
+      messages = [...messages, { role: "user", content: buildBudgetNotice("wrapup", budgetState) }];
     }
 
     let text = "";
@@ -302,11 +326,11 @@ async function execute(
     } catch (e) {
       const isTimeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
       if (isTimeout) {
-        await settle("timeout");
+        await finalize("timeout");
         return;
       }
       const message = e instanceof Error ? e.message : String(e);
-      await fail(`provider_error: ${message.slice(0, 120)}`);
+      await finalize(`provider_error: ${message.slice(0, 120)}`);
       return;
     }
 
@@ -340,16 +364,11 @@ async function execute(
       ),
     );
 
-    if (stats.tokens > budget.maxTokens) {
-      await settle("budget_tokens");
-      return;
-    }
-
     if (calls.length === 0) {
       // 只说不动手：给模型连续几次机会后提前终止（不烧穿预算）。
       idle += 1;
       if (idle >= IDLE_LIMIT) {
-        await fail("idle_no_tools");
+        await finalize("idle_no_tools");
         return;
       }
       messages = [...messages, { role: "assistant", content: text }];
@@ -396,5 +415,5 @@ async function execute(
     messages = [...messages, { role: "assistant", content: text, toolCalls: calls }, ...toolMessages];
   }
 
-  await settle("step_limit");
+  await finalize("step_limit");
 }

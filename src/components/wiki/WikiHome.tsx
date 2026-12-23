@@ -298,7 +298,7 @@ function DraftStrip({ drafts }: { drafts: TopicCard[] }) {
           href="/today?view=all"
           className="text-2xs text-muted-foreground transition hover:text-foreground"
         >
-          去任务台 →
+          去工作台 →
         </Link>
       </div>
       <ul className="mt-2 flex flex-wrap gap-1.5">

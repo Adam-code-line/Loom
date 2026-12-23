@@ -86,7 +86,7 @@ export function isTaskSource(value: unknown): value is TaskSource {
 export const TASK_SOURCE_LABELS: Record<TaskSource, string> = {
   chat: "对话",
   today: "今天页",
-  tasks: "任务台",
+  tasks: "工作台",
   doc: "文档页",
   wiki: "知识库",
   schedule: "定时",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,18 +13,25 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { taskStatusDotClass } from "@/components/tasks/task-status-visual";
+import { taskKindIcon } from "@/components/tasks/task-kind-visual";
+import { isInFlightTaskStatus, taskStatusMeta } from "@/lib/agent/task-status";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import {
   conversationKey,
   conversationsKey,
+  conversationsRootKey,
   fetchConversations,
 } from "@/lib/queries/conversation";
-import type { ConversationSummary } from "@/lib/chat/types";
+import type {
+  ConversationKindFilter,
+  ConversationSummary,
+} from "@/lib/chat/types";
 
 /**
- * 侧边栏内容：新对话入口 + 历史对话。
+ * 侧边栏内容：新对话入口 + 会话类型筛选 + 历史会话。
  *
  * 这一层不关心自己被放在桌面的固定栏里还是移动的抽屉里（由 ChatSidebar 决定），
  * 只负责"取数 + 渲染"，因此两种形态共用同一份实现。
@@ -32,10 +39,21 @@ import type { ConversationSummary } from "@/lib/chat/types";
  * 数据走客户端 fetch 而不是 RSC props：对话列表需要跟着"当前会话刚被保存"
  * 实时变化，而父级 ChatWorkspace 在 `/c` layout 常驻，列表刷新不应牵动 RSC 重挂。
  *
- * 跨页导航（文档/任务台/扩展）已收进左轨（P4 织机壳），这里不再重复。
+ * 任务对话分流（P1）：顶部「全部 / 对话 / 任务」按服务端 `?kind=` 筛选；
+ * 任务会话行用任务类型图标 + 状态点，运行中置顶一组、有提案待签收时显示数量。
+ * 有运行中任务时会话列表按 5s 轮询刷新（后台标签页由 Query 默认暂停）。
+ *
+ * 跨页导航（文档/工作台/扩展）已收进左轨（P4 织机壳），这里不再重复。
  */
 
 const DAY = 24 * 60 * 60 * 1000;
+const RUNNING_POLL_MS = 5000;
+
+const FILTERS: ReadonlyArray<{ value: ConversationKindFilter; label: string }> = [
+  { value: "all", label: "全部" },
+  { value: "chat", label: "对话" },
+  { value: "task", label: "任务" },
+];
 
 /**
  * 列表顶部的占位条目。
@@ -71,6 +89,7 @@ export function SidebarContent({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [filter, setFilter] = useState<ConversationKindFilter>("all");
 
   /**
    * 列表走 Query，而不是自己 useState + fetch。
@@ -79,14 +98,22 @@ export function SidebarContent({
    * 看到新条目（invalidate 驱动），且从别的页面回到对话页时应命中缓存、
    * 不重新 loading。自己 useState + fetch 做不到这套共享缓存。
    *
-   * 刷新时机改由"保存成功后 invalidate"驱动（见 use-conversation-sync）。
+   * 刷新时机改由"保存成功后 invalidate"驱动（见 use-conversation-sync）；
+   * 另加一个条件轮询：列表里有运行中的任务时 5s 刷新一次状态。
    */
   const conversationsQuery = useQuery({
-    queryKey: conversationsKey(),
-    queryFn: ({ signal }) => fetchConversations(signal),
+    queryKey: conversationsKey(filter),
+    queryFn: ({ signal }) => fetchConversations(filter, signal),
+    refetchInterval: (query) =>
+      (query.state.data?.conversations ?? []).some(
+        (item) => item.task !== null && isInFlightTaskStatus(item.task.status),
+      )
+        ? RUNNING_POLL_MS
+        : false,
   });
 
-  const conversations = conversationsQuery.data ?? [];
+  const conversations = conversationsQuery.data?.conversations ?? [];
+  const truncated = conversationsQuery.data?.truncated ?? false;
   const loading = conversationsQuery.isPending;
   const error = conversationsQuery.error?.message ?? null;
 
@@ -106,7 +133,22 @@ export function SidebarContent({
     );
   }, [conversations, query]);
 
-  const groups = useMemo(() => groupByRecency(filtered), [filtered]);
+  // 运行中的任务会话单独成组置顶，其余仍按最近活跃分组（同一信息不重复出现）。
+  const runningItems = useMemo(
+    () =>
+      filtered.filter(
+        (item) => item.task !== null && isInFlightTaskStatus(item.task.status),
+      ),
+    [filtered],
+  );
+  const restItems = useMemo(
+    () =>
+      filtered.filter(
+        (item) => !(item.task !== null && isInFlightTaskStatus(item.task.status)),
+      ),
+    [filtered],
+  );
+  const groups = useMemo(() => groupByRecency(restItems), [restItems]);
 
   /**
    * 占位行该不该显示：会话已落库**并且**列表里已经有它，才撤掉。
@@ -114,9 +156,12 @@ export function SidebarContent({
    * 判据是"列表里有没有当前会话"，不是"保存成功没有"——从保存成功到列表
    * 刷新完有几百毫秒，用后者会先撤掉占位、真实条目又还没到，中间空一帧，
    * 看起来像刚出现的对话又消失了。
+   *
+   * 任务筛选下不显示：新对话落库前还不知道会不会分到任务组，等真实条目出现。
    */
   const pendingVisible =
     pending !== null &&
+    filter !== "task" &&
     !(activeId !== null && conversations.some((item) => item.id === activeId));
 
   const onDelete = useCallback(
@@ -135,9 +180,9 @@ export function SidebarContent({
         // 缓存里这条也要删掉：否则浏览器后退、或侧边栏还没刷新的瞬间点进去，
         // 会命中缓存并显示一段已经不存在的对话。
         queryClient.removeQueries({ queryKey: conversationKey(item.id) });
-        // 列表让服务端重新给。invalidate 期间旧数据仍在（isPending 仍是
-        // false），所以列表不会闪一下空白再填上。
-        void queryClient.invalidateQueries({ queryKey: conversationsKey() });
+        // 列表让服务端重新给（三种筛选一起失效）。invalidate 期间旧数据仍在
+        // （isPending 仍是 false），所以列表不会闪一下空白再填上。
+        void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
         // 删的正是当前会话：跳回新对话，否则页面上的内容会"指向一条已消失的记录"。
         if (item.id === activeId) router.push("/c/new");
       } catch (e) {
@@ -151,7 +196,7 @@ export function SidebarContent({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* 顶部：品牌 + 新对话 */}
+      {/* 顶部：品牌 + 新对话 + 会话类型筛选 */}
       <div className="shrink-0 border-b border-foreground/[0.07] p-3">
         <div className="flex items-center justify-between">
           <span className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -181,6 +226,33 @@ export function SidebarContent({
           <MessageSquare className="size-3.5" />
           新对话
         </a>
+
+        {/* 会话类型筛选（P1）：全部 / 对话 / 任务 */}
+        <div
+          className="mt-2 grid grid-cols-3 gap-0.5 rounded-lg bg-muted/40 p-0.5"
+          role="group"
+          aria-label="筛选会话类型"
+        >
+          {FILTERS.map((item) => {
+            const active = filter === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => setFilter(item.value)}
+                aria-pressed={active}
+                className={cn(
+                  "rounded-md px-1 py-1 text-3xs font-medium transition-colors",
+                  active
+                    ? "bg-card text-foreground shadow-panel"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 搜索：历史一多，靠滚不如靠筛 */}
@@ -211,7 +283,11 @@ export function SidebarContent({
 
         {!loading && filtered.length === 0 && !pendingVisible ? (
           <p className="px-2 py-3 text-xs text-muted-foreground">
-            {query.trim() ? "没有匹配的对话" : "还没有历史对话"}
+            {query.trim()
+              ? "没有匹配的对话"
+              : filter === "task"
+                ? "还没有任务对话"
+                : "还没有历史对话"}
           </p>
         ) : null}
 
@@ -220,6 +296,28 @@ export function SidebarContent({
           <ul className="mt-1 space-y-0.5">
             <PendingRow pending={pending} />
           </ul>
+        ) : null}
+
+        {/* 运行中任务置顶一组 */}
+        {runningItems.length > 0 ? (
+          <section className="mt-1">
+            <div className="flex items-center gap-1.5 px-2 py-1 text-3xs font-medium tracking-wider text-brand">
+              <Loader2 className="size-2.5 animate-spin" aria-hidden />
+              进行中
+            </div>
+            <ul className="space-y-0.5">
+              {runningItems.map((item) => (
+                <ConversationRow
+                  key={item.id}
+                  item={item}
+                  active={item.id === activeId}
+                  deleting={deletingId === item.id}
+                  onNavigate={onNavigate}
+                  onDelete={() => setPendingDelete(item)}
+                />
+              ))}
+            </ul>
+          </section>
         ) : null}
 
         {groups.map((group) => (
@@ -241,6 +339,12 @@ export function SidebarContent({
             </ul>
           </section>
         ))}
+
+        {truncated ? (
+          <p className="px-2 pt-2 text-3xs text-muted-foreground/70">
+            仅显示最近会话，更早的未列出
+          </p>
+        ) : null}
       </div>
 
       {/* 删除确认（替代 window.confirm）：显式选按钮，不因点空白而"看起来取消了"。 */}
@@ -275,6 +379,20 @@ function ConversationRow({
   onNavigate?: () => void;
   onDelete: () => void;
 }) {
+  const task = item.task;
+  const isTask = item.kind === "task";
+  const Icon = isTask ? taskKindIcon(task?.kind) : MessageSquare;
+  const inFlight = task !== null && isInFlightTaskStatus(task.status);
+  const pendingProposals =
+    task && task.status === "awaiting_review" ? task.pendingProposals : 0;
+  const statusLabel = task ? taskStatusMeta(task.status).label : null;
+
+  // 右槽内容：运行中 / 待签收数量优先于时间；悬停时统一让位给删除按钮。
+  const slotClass = cn(
+    "absolute inset-y-0 right-0 flex max-w-full items-center justify-end gap-1 truncate text-right text-3xs leading-4 transition-opacity",
+    deleting ? "opacity-0" : "group-hover/item:opacity-0",
+  );
+
   return (
     <li
       className={cn(
@@ -282,19 +400,33 @@ function ConversationRow({
         active ? "bg-card text-foreground shadow-panel" : "hover:bg-muted/50",
       )}
     >
-      <MessageSquare
-        className={cn(
-          "size-3.5 shrink-0",
-          active ? "text-brand" : "text-muted-foreground",
-        )}
-      />
+      <span className="relative shrink-0">
+        <Icon
+          className={cn(
+            "size-3.5",
+            active ? "text-brand" : "text-muted-foreground",
+          )}
+          aria-hidden
+        />
+        {isTask && task ? (
+          <span
+            className={cn(
+              "absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full ring-2",
+              active ? "ring-card" : "ring-background",
+              taskStatusDotClass(task.status),
+            )}
+            aria-hidden
+          />
+        ) : null}
+        {statusLabel ? <span className="sr-only">{statusLabel}</span> : null}
+      </span>
 
-      {/* 单行：标题 + 时间/删除。摘要不进列表——历史一多，两行文本会把
+      {/* 单行：标题 + 时间 / 状态 / 删除。摘要不进列表——历史一多，两行文本会把
           侧栏撑成一面"文字墙"；要看预览点进去即可。 */}
       <Link
         href={`/c/${item.id}`}
         onClick={onNavigate}
-        title={item.title}
+        title={statusLabel ? `${item.title} · ${statusLabel}` : item.title}
         className="min-w-0 flex-1"
       >
         <span className="block truncate text-xs font-medium">
@@ -302,17 +434,23 @@ function ConversationRow({
         </span>
       </Link>
 
-      {/* 时间与删除按钮叠在同一格里：平时显示时间，悬停淡出换成删除。
-          这样一行里不用为两个元素各留一列，窄栏也不会被挤成两截。 */}
+      {/* 状态 / 时间与删除按钮叠在同一格里：平时显示状态或时间，悬停淡出换成删除。
+          这样一行里不用为多个元素各留一列，窄栏也不会被挤成两截。 */}
       <span className="relative block h-4 w-14 shrink-0">
-        <span
-          className={cn(
-            "absolute right-0 top-0 max-w-[3.5rem] truncate text-right text-3xs leading-4 text-muted-foreground/70 transition-opacity group-hover/item:opacity-0",
-            deleting && "opacity-0",
-          )}
-        >
-          {formatRelativeTime(item.updatedAt)}
-        </span>
+        {inFlight ? (
+          <span className={cn(slotClass, "text-brand")}>
+            <Loader2 className="size-2.5 shrink-0 animate-spin" aria-hidden />
+            运行中
+          </span>
+        ) : pendingProposals > 0 ? (
+          <span className={cn(slotClass, "font-medium text-warning")}>
+            待签收 {pendingProposals}
+          </span>
+        ) : (
+          <span className={cn(slotClass, "text-muted-foreground/70")}>
+            {formatRelativeTime(item.updatedAt)}
+          </span>
+        )}
         <button
           type="button"
           onClick={onDelete}

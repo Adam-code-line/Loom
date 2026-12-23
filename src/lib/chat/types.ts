@@ -98,10 +98,32 @@ export interface ModelOption {
 }
 
 /**
+ * 会话类型（任务对话收敛方案 P1）：知识对话（chat） / 任务对话（task）。
+ * 首次派发任务成功即把当前会话单向升级为 task，由服务端统一写入口维护。
+ */
+export const CONVERSATION_KINDS = ["chat", "task"] as const;
+export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
+
+export function isConversationKind(value: unknown): value is ConversationKind {
+  return typeof value === "string" && (CONVERSATION_KINDS as readonly string[]).includes(value);
+}
+
+/** 左栏筛选值：全部 / 对话 / 任务。 */
+export type ConversationKindFilter = "all" | ConversationKind;
+
+/** 会话关联任务的摘要（左栏状态与置顶用；知识对话为 null）。 */
+export interface ConversationTaskSummary {
+  id: string;
+  kind: string;
+  status: string;
+  pendingProposals: number;
+}
+
+/**
  * 会话列表项：`GET /api/conversations` 的返回结构。
  *
- * 只带"列表够用"的字段（摘要、条数、活跃时间），不装整段消息——
- * 侧边栏要渲染几十上百条，把 messages 一起捞出来会白白拖慢首屏。
+ * 只带"列表够用"的字段（摘要、条数、活跃时间、类型与关联任务摘要），
+ * 不装整段消息——侧边栏要渲染几十上百条，把 messages 一起捞出来会白白拖慢首屏。
  */
 export interface ConversationSummary {
   id: string;
@@ -113,6 +135,10 @@ export interface ConversationSummary {
   messageCount: number;
   /** 最后一条消息的截断文本，用作卡片摘要。 */
   preview: string;
+  /** 会话类型：知识对话 / 任务对话。 */
+  kind: ConversationKind;
+  /** 本会话关联任务的摘要（优先进行中 / 待签收 / 失败，否则最近一条）。 */
+  task: ConversationTaskSummary | null;
 }
 
 export interface ModelCatalog {

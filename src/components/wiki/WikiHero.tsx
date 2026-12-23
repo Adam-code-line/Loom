@@ -106,9 +106,8 @@ function BriefPanel({ brief, className }: { brief: WikiBriefView; className?: st
             {brief.isToday ? null : (
               <QuickDispatch
                 kind="daily_brief"
-                source="wiki"
-                busyLabel="正在生成今日上下文…"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 bg-card px-2.5 py-1 text-2xs font-medium text-foreground transition hover:border-brand/40 disabled:opacity-60"
+                prompt="帮我刷新今天的上下文简报。"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/12 bg-card px-2.5 py-1 text-2xs font-medium text-foreground transition hover:border-brand/40"
               >
                 刷新
               </QuickDispatch>
@@ -122,9 +121,7 @@ function BriefPanel({ brief, className }: { brief: WikiBriefView; className?: st
           </p>
           <QuickDispatch
             kind="daily_brief"
-            source="wiki"
-            busyLabel="正在生成今日上下文…"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90"
           >
             生成今日上下文
           </QuickDispatch>

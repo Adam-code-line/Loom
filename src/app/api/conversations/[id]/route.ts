@@ -35,6 +35,7 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       title: row.title,
       providerId: row.providerId,
       modelId: row.modelId,
+      kind: row.kind === "task" ? "task" : "chat",
       createdAt: row.createdAt.getTime(),
       updatedAt: row.updatedAt.getTime(),
     },

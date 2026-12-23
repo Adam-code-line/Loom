@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ChatMessage } from "@/lib/chat/types";
 import {
   conversationKey,
-  conversationsKey,
+  conversationsRootKey,
   type ConversationPayload,
 } from "@/lib/queries/conversation";
 
@@ -147,7 +147,7 @@ export function useConversationSync(options: {
           // 会话在这一刻已经存在了，列表就该在这里出现它——不要等消息保存完。
           // 以前只挂在"整轮成功"之后，于是消息那步一失败，侧边栏里就看不到
           // 这条其实已经建好的会话（库里却已经躺着一个没有消息的空会话）。
-          void queryClient.invalidateQueries({ queryKey: conversationsKey() });
+          void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
         }
 
         const res = await fetch(`/api/conversations/${targetId}/messages`, {
@@ -155,7 +155,11 @@ export function useConversationSync(options: {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ messages }),
         });
-        const data = (await res.json()) as { error?: string; title?: string };
+        const data = (await res.json()) as {
+          error?: string;
+          title?: string;
+          kind?: string;
+        };
         if (!res.ok) {
           throw new Error(data.error ?? `保存消息失败（HTTP ${res.status}）`);
         }
@@ -178,6 +182,11 @@ export function useConversationSync(options: {
                 title: data.title ?? prev?.conversation.title ?? "新对话",
                 providerId,
                 modelId,
+                // 首轮派发任务后服务端会把会话升级为 task；以它为准，不回退。
+                kind:
+                  data.kind === "task"
+                    ? "task"
+                    : (prev?.conversation.kind ?? "chat"),
                 // 新建的会话没有 prev；补齐成"此刻"，让切回来时元信息是完整的。
                 createdAt: prev?.conversation.createdAt ?? Date.now(),
                 updatedAt: Date.now(),
@@ -188,7 +197,7 @@ export function useConversationSync(options: {
 
           // 整轮保存成功后还要再刷一次列表：服务端生成的标题、最后一条消息
           // 的预览都在这一刻才定下来（创建会话那次刷新时它们还没有）。
-          void queryClient.invalidateQueries({ queryKey: conversationsKey() });
+          void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
         }
 
         // 签名登记与补存判断**不能挂在 cancelled 上**：dev 的 StrictMode 会把
@@ -262,7 +271,7 @@ export function useConversationSync(options: {
         (prev) => (prev ? { ...prev, messages: [] } : prev),
       );
       // 列表里的预览还写着清空前的最后一条消息，一起刷掉。
-      void queryClient.invalidateQueries({ queryKey: conversationsKey() });
+      void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

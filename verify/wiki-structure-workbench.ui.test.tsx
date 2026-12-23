@@ -180,11 +180,12 @@ describe("目录结构工作台批量归入", () => {
 });
 
 /**
- * 「让 AI 整理」入口（方案 §七 L1）：下发 wiki_organize 任务，
- * 产出的是待签收提案——按钮本身不调结构写接口。
+ * 「让 AI 整理」入口（方案 §七 L1；P1 派发入口收敛）：
+ * 不再由页面直接下发 wiki_organize，而是带着指令跳对话，由对话模型派发；
+ * 产出仍是待签收提案——入口本身不调结构写接口、也不调建任务接口。
  */
 describe("工作台「让 AI 整理」入口", () => {
-  test("点击后只下发 wiki_organize 任务，并提示去任务台签收", async () => {
+  test("改为带着指令跳对话，不在页面里直接派发任务", async () => {
     await act(async () => {
       root.render(
         <WikiIndexStructure
@@ -194,23 +195,14 @@ describe("工作台「让 AI 整理」入口", () => {
       );
     });
 
-    const button = Array.from(container.querySelectorAll("button")).find(
+    const link = Array.from(container.querySelectorAll("a")).find(
       (item) => item.textContent?.trim() === "让 AI 整理",
     );
-    expect(button).toBeDefined();
-
-    await act(async () => {
-      button!.click();
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [string, { body: string }];
-    expect(url).toBe("/api/agent/tasks");
-    expect(JSON.parse(init.body)).toEqual({ kind: "wiki_organize", source: "wiki" });
-    expect(container.textContent).toContain("已下发");
+    expect(link).toBeDefined();
+    const href = link!.getAttribute("href") ?? "";
+    expect(href.startsWith("/c/new?q=")).toBe(true);
+    expect(decodeURIComponent(href)).toContain("整理一下知识区的索引结构");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

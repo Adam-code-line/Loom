@@ -213,9 +213,9 @@ export function KnowledgeSidebar({
             <SidebarLink
               href="/today"
               icon={<ListTodo className="size-3.5" />}
-              label="任务台"
+              label="工作台"
               count={badges.pendingProposals}
-              title={`体检、签收（${badges.pendingProposals}）、收件箱整理（${badges.inboxDrafts}）、过期主题重编译都在任务台`}
+              title={`待签收（${badges.pendingProposals}）、收件箱整理（${badges.inboxDrafts}）与任务历史都在工作台；派发任务请在对话里说`}
             />
           </SidebarGroup>
         </nav>

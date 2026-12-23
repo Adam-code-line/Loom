@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/db";
 import { jsonError, readJson, route } from "@/lib/api";
+import { attachTaskToConversation } from "@/lib/agent/conversation-link";
+import { taskIdsFromMessages } from "@/lib/chat/agent-task";
 import {
   deriveBlockRows,
   messageWriteData,
@@ -47,7 +49,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   // 归属校验：往别人会话里写消息 = 会话不存在。
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, ownerId: user.id },
-    select: { id: true, title: true },
+    select: { id: true, title: true, kind: true },
   });
   if (!conversation) {
     return jsonError(`会话不存在：${conversationId}`, 404);
@@ -97,6 +99,17 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     });
   }
 
+  // 任务对话分流（P1）：消息带 task meta 时把当前会话单向升级为任务会话，
+  // 并回绑任务发起会话（/c/new 首轮派发时工具执行早于会话落库，这里是兜底）。
+  const taskIds = taskIdsFromMessages(incoming);
+  for (const taskId of taskIds) {
+    await attachTaskToConversation({
+      ownerId: user.id,
+      conversationId,
+      taskId,
+    });
+  }
+
   // 会话标题在首条用户消息落库时自动生成，之后不再覆盖（用户可能已经手动改过）。
   let title = conversation.title;
   if (title === "新对话") {
@@ -116,5 +129,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     data: { updatedAt: new Date() },
   });
 
-  return Response.json({ ok: true, title });
+  const kind =
+    conversation.kind === "task" || taskIds.length > 0 ? "task" : "chat";
+  return Response.json({ ok: true, title, kind });
 });

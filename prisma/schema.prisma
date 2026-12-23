@@ -191,15 +191,20 @@ model Conversation {
   title      String    @default("新对话")
   providerId String
   modelId    String
+  /// 会话类型（任务对话收敛方案 P1）：chat | task。首次派发任务即单向升级为 task，
+  /// 由 src/lib/agent/conversation-link.ts 唯一写入。
+  kind       String    @default("chat")
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   messages   Message[]
+  tasks      AgentTask[]
   ownerId    String
   owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   // 项目列表按最近活跃排序，这是唯一的查询模式。
   @@index([updatedAt])
   @@index([ownerId, updatedAt])
+  @@index([ownerId, kind, updatedAt])
 }
 
 /// 一条消息。content 是"原始文本"，是唯一的事实来源；
@@ -803,6 +808,10 @@ model AgentTask {
   /// 被哪条重跑任务取代：重试旧任务后写入新任务 id。旧任务保留原终态（审计不断），
   /// 但不再计入活跃 / 待处理，只留在历史区展示为「已重试」。
   supersededByTaskId String?
+  /// 发起该任务的会话（任务对话分流 P1）。/c/new 首轮派发时会话尚未落库，
+  /// 由消息同步按 Message.meta.task 回填；删除会话只解绑，不删任务。
+  conversationId     String?
+  conversation       Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   startedAt   DateTime?
   finishedAt  DateTime?
   createdAt   DateTime @default(now())
@@ -812,6 +821,7 @@ model AgentTask {
   @@index([ownerId, status, createdAt])
   @@index([status, createdAt])
   @@index([source, createdAt])
+  @@index([conversationId, createdAt])
   // 注意：daily_brief / lint_audit 的部分唯一索引（ownerId, kind）无法用 Prisma
   // 语法表达，由 migration 20261206140000_agent_task_dedupe 维护；
   // 代码口径见 src/lib/agent/queue.ts 的 DEDUPE_KINDS。

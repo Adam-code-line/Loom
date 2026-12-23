@@ -31,6 +31,7 @@ export async function loadConversation(
       title: row.title,
       providerId: row.providerId,
       modelId: row.modelId,
+      kind: row.kind === "task" ? "task" : "chat",
       createdAt: row.createdAt.getTime(),
       updatedAt: row.updatedAt.getTime(),
     },

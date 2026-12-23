@@ -112,7 +112,7 @@ export function WikiRail({
             />
           </ul>
           <p className="mt-1.5 text-3xs leading-relaxed text-muted-foreground">
-            草稿与过期主题在任务台处理；待生成主题 = 还没有主题页的标签簇（点「生成主题」新建）。
+            草稿与过期主题在工作台处理；待生成主题 = 还没有主题页的标签簇（点「生成主题」新建）。
           </p>
 
           {/* 待并入只在这里出现：有候选才挂载，零命中时不留空行。 */}

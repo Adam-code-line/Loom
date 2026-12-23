@@ -1,4 +1,9 @@
-import type { ChatMessage, ConversationSummary } from "@/lib/chat/types";
+import type {
+  ChatMessage,
+  ConversationKind,
+  ConversationKindFilter,
+  ConversationSummary,
+} from "@/lib/chat/types";
 
 /**
  * 会话取数的 queryKey 与客户端取数函数。
@@ -12,6 +17,8 @@ export type ConversationMeta = {
   title: string;
   providerId: string;
   modelId: string;
+  /** 会话类型（知识对话 / 任务对话）：任务对话分流方案 P1。 */
+  kind: ConversationKind;
   createdAt: number;
   updatedAt: number;
 };
@@ -46,18 +53,39 @@ export async function fetchConversation(
   return (await res.json()) as ConversationPayload;
 }
 
-/** 侧边栏的对话列表。整份列表一个 key——列表不分页，也就不需要按页缓存。 */
-export function conversationsKey(): readonly ["conversations"] {
-  return ["conversations"] as const;
+/** 侧边栏的对话列表：按「全部 / 对话 / 任务」筛选分别缓存（同一个根前缀便于整体失效）。 */
+export function conversationsKey(
+  filter: ConversationKindFilter = "all",
+): readonly ["conversations", ConversationKindFilter] {
+  return ["conversations", filter] as const;
+}
+
+/** 列表缓存的根前缀：任何写入后用它 invalidate，覆盖所有筛选视图。 */
+export const conversationsRootKey = ["conversations"] as const;
+
+export interface ConversationListResult {
+  conversations: ConversationSummary[];
+  /** 是否还有更早的会话没在本次列表中（§7.2-17：上限要在 UI 诚实标注）。 */
+  truncated: boolean;
 }
 
 export async function fetchConversations(
+  filter: ConversationKindFilter = "all",
   signal?: AbortSignal,
-): Promise<ConversationSummary[]> {
-  const res = await fetch("/api/conversations", { signal });
+): Promise<ConversationListResult> {
+  const res = await fetch(
+    `/api/conversations${filter === "all" ? "" : `?kind=${filter}`}`,
+    { signal },
+  );
   if (!res.ok) {
     throw new Error("历史对话加载失败");
   }
-  const data = (await res.json()) as { conversations?: ConversationSummary[] };
-  return data.conversations ?? [];
+  const data = (await res.json()) as {
+    conversations?: ConversationSummary[];
+    truncated?: boolean;
+  };
+  return {
+    conversations: data.conversations ?? [],
+    truncated: Boolean(data.truncated),
+  };
 }

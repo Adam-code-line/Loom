@@ -1,4 +1,4 @@
-import type { ChatStreamStatus, ChatTaskRef } from "./types";
+import type { ChatMessage, ChatStreamStatus, ChatTaskRef } from "./types";
 
 /**
  * 对话 → 后台任务的状态回流（docs/05-对话与Agent/对话与Agent边界收敛方案.md D1）。
@@ -38,4 +38,17 @@ export function taskRefFromStatus(
     label: status.label,
     goal: status.goal,
   };
+}
+
+/**
+ * 从消息列表里取出附带的任务 id（去重）。
+ * 消息同步（P1）据它回绑 AgentTask.conversationId 并把会话标为任务会话。
+ */
+export function taskIdsFromMessages(messages: readonly ChatMessage[]): string[] {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    const id = message.task?.id;
+    if (typeof id === "string" && id.length > 0) ids.add(id);
+  }
+  return [...ids];
 }

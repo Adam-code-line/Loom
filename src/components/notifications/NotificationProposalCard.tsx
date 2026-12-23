@@ -64,7 +64,7 @@ export function NotificationProposalCard({ proposal }: { proposal: ProposalItem 
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       if (action === "accept") {
         toast.success(
-          data.status === "stale" ? "提案已失效，可在任务台重跑" : `已接受：${proposal.kindLabel}`,
+          data.status === "stale" ? "提案已失效，可在工作台重跑" : `已接受：${proposal.kindLabel}`,
         );
       } else {
         toast.success("已拒绝");

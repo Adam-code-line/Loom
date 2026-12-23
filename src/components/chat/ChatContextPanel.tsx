@@ -121,7 +121,7 @@ export function ChatContextPanel({
                 href="/today?view=all"
                 className="transition hover:text-foreground"
               >
-                任务台 →
+                全部任务 →
               </Link>
             </div>
           </div>
@@ -142,7 +142,7 @@ export function ChatContextPanel({
             <>
               {activeTasks.length === 0 ? (
                 <p className="px-1.5 py-2 text-2xs text-muted-foreground">
-                  当前没有活跃任务。可以在对话里让 AI 派发，或去任务台发起。
+                  当前没有活跃任务。在对话里让 AI 帮你整理，任务会显示在对话里。
                 </p>
               ) : (
                 <ul className="mt-1 space-y-0.5">
@@ -153,7 +153,7 @@ export function ChatContextPanel({
               )}
               {board.truncated.active ? (
                 <p className="px-1.5 pt-1 text-3xs text-muted-foreground/70">
-                  仅显示前 {board.active.length} 条活跃任务，其余请到任务台查看。
+                  仅显示前 {board.active.length} 条活跃任务，其余请到工作台查看。
                 </p>
               ) : null}
 
@@ -173,7 +173,7 @@ export function ChatContextPanel({
                   </ul>
                   {board.truncated.recent ? (
                     <p className="px-1.5 pb-1.5 text-3xs text-muted-foreground/70">
-                      仅显示最近 {board.recent.length} 条，其余请到任务台查看。
+                      仅显示最近 {board.recent.length} 条，其余请到工作台查看。
                     </p>
                   ) : null}
                 </details>

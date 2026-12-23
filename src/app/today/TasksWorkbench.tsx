@@ -4,7 +4,6 @@ import { ProposalReview, type PendingProposalView } from "@/components/tasks/Pro
 import { StaleProposalList, type StaleProposalItem } from "@/components/tasks/StaleProposalList";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
-import { TaskComposer } from "@/components/tasks/TaskComposer";
 import { TaskRerunButton } from "@/components/tasks/TaskRerunButton";
 import { taskStatusDotClass } from "@/components/tasks/task-status-visual";
 import { prisma } from "@/lib/db";
@@ -261,13 +260,6 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
             </span>
           ))}
         </div>
-
-        <section className="mt-8">
-          <h2 className="text-sm font-semibold tracking-tight text-foreground">模板任务</h2>
-          <div className="mt-3">
-            <TaskComposer inboxCount={signals.inboxCount} />
-          </div>
-        </section>
 
         {/* 审阅固定在任务状态之前：签收引发的完成 / 归档不会推动当前操作区。 */}
         <section id="review" className="mt-8 scroll-mt-4" aria-labelledby="work-review">

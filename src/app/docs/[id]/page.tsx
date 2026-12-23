@@ -261,8 +261,8 @@ export default async function DocPage({
         {/* 待签收提案（A2）：AI 想改这篇哪里，就地签收；diff 预览在任务台。 */}
         <DocProposalStrip proposals={docProposals} />
 
-        {/* 内联 Agent（B3）：在阅读上下文里直接体检 / 补链 / 摘要（只派任务，产出仍是提案）。 */}
-        {canEdit ? <DocAgentActions docId={doc.id} /> : null}
+        {/* 内联 Agent（B3）：在阅读上下文里带着指令去对话（P1 派发入口收敛，产出仍是提案）。 */}
+        {canEdit ? <DocAgentActions docId={doc.id} docTitle={doc.title} /> : null}
 
         {/* 待裁决入口（F2）：本页有「待确认」/ 行内待确认标记时提示，不自动改正文。 */}
         {docAdjudications.length > 0 ? (

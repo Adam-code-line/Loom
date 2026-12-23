@@ -8,6 +8,7 @@
 import { buildChatSystemPrompt } from "../src/lib/chat/system-prompt";
 import {
   taskFrameFromToolMeta,
+  taskIdsFromMessages,
   taskRefFromStatus,
 } from "../src/lib/chat/agent-task";
 
@@ -17,11 +18,45 @@ const withTools = buildChatSystemPrompt("帮我整理一下收件箱", true);
 const withoutTools = buildChatSystemPrompt("帮我整理一下收件箱", false);
 
 check(
-  "有工具的轮次：提示词同时讲 wiki_upsert 与 dispatch_task",
+  "有工具的轮次：提示词同时讲 wiki_upsert 与 dispatch_task（含整理索引）",
   withTools.includes("wiki_upsert") &&
     withTools.includes("dispatch_task") &&
-    withTools.includes("待签收提案"),
+    withTools.includes("待签收提案") &&
+    withTools.includes("整理索引结构"),
   withTools.slice(-600),
+);
+
+check(
+  "消息同步能从 task meta 里取出待回绑的任务 id（去重）",
+  (() => {
+    const ids = taskIdsFromMessages([
+      {
+        id: "m1",
+        role: "assistant",
+        content: "",
+        task: {
+          id: "task_a",
+          kind: "inbox_triage",
+          label: "收件箱整理",
+          goal: "整理",
+        },
+      },
+      {
+        id: "m2",
+        role: "assistant",
+        content: "",
+        task: { id: "task_a", kind: "inbox_triage", label: "收件箱整理", goal: "整理" },
+      },
+      {
+        id: "m3",
+        role: "assistant",
+        content: "",
+        task: { id: "task_b", kind: "wiki_organize", label: "整理索引", goal: "整理" },
+      },
+      { id: "m4", role: "user", content: "普通消息" },
+    ]);
+    return ids.length === 2 && ids.includes("task_a") && ids.includes("task_b");
+  })(),
 );
 
 check(

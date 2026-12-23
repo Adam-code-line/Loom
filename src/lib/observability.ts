@@ -52,6 +52,11 @@ export type LoomEvent =
    * 只记数量、模式统计与 docId，不记文档正文（可观测性规矩）。
    */
   | "chat.doc_refs"
+  /**
+   * 会话归类与任务绑定（任务对话分流 P1）：chat → task 单向升级与任务回绑。
+   * outcome: bound / promoted（正常留痕）或 failed（不挡任务，消息同步会兜底回填）。
+   */
+  | "conversation.task_link"
   /** emit_component：成功产出 / props 校验失败 / blockKind 未注册。 */
   | "component.emit"
   /** 围栏解析失败 → 退化成源码文本（静默降级的计数点）。 */
@@ -525,6 +530,9 @@ function defaultLevel(
     case "agent.proposal.docKind_dropped":
       // 提案端与白名单脱节是缺陷信号，丢弃本身是静默降级：必须看得见。
       return "warn";
+    case "conversation.task_link":
+      // 正常归类 / 回绑是低频正常路径；绑定失败要看得见（虽由消息同步兜底）。
+      return outcome === "failed" ? "warn" : "debug";
     case "doc.patch.field_denied":
       // 权限拒绝发生在正常路径之外（UI 没按字段授权收口）：必须看得见。
       return "warn";

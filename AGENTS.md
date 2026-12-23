@@ -106,6 +106,7 @@ pnpm db:push / db:migrate      # 本地同步 schema（生产禁 push，先备�
 # 验证与探测
 pnpm demo                      # 临时公网演示（cloudflared 隧道，见 scripts/demo.ps1）
 pnpm env:check -- .env         # .env 格式 + 生产必需项检查（不吐值，见部署规范化 §4.10）
+pnpm deploy:local deploy       # 本机一键发布当前 HEAD（status / logs / rollback [id]；见 ECS 运维记录 §5）
 pnpm agent:smoke / agent:a1..a4  # Agent 各阶段冒烟
 pnpm agent:worker --once / agent:worker:watch  # 单轮跑一条 / 迭代 agent 代码时 watch 自动重载（见 §3.3）
 pnpm mcp:server / mcp:smoke    # MCP 出口与端到端验证
@@ -419,7 +420,7 @@ Agent 编排（任务/提案/签收）、智库能力层与感知层、网页剪
 | `docs/05-对话与Agent/对话右栏上下文面板方案.md` | 动对话右栏 Tab / 后台任务 / 对话产出与来源 / 文档引用前 |
 | `docs/05-对话与Agent/MCP服务端方案.md`（+ 外部使用与集成） | 动 `src/lib/mcp/*` / `/api/mcp` 前 |
 | `docs/06-工程与基础设施/领域口径单一来源修复方案.md` | 动文档分类 / 任务状态 / 提案状态 / 指标 / 上限语义前 |
-| `docs/06-工程与基础设施/部署规范化与自动化方案.md` | 动 CI / 发布流程 / 备份 / `/api/health` / 监控告警前（现状缺口、`ops/` 部署物、CD 与回滚设计、实施批次；**P0–P3 已实施；P2 workflow 首次实测待 GitHub Secrets；人工待办见 §十**） |
+| `docs/06-工程与基础设施/部署规范化与自动化方案.md` | 动 CI / 发布流程 / 备份 / `/api/health` / 监控告警前（现状缺口、`ops/` 部署物、CD 与回滚设计、实施批次；**P0–P3 已实施；2026-12-22 首次 Actions 发布成功；人工待办见 §十**） |
 | `docs/06-工程与基础设施/依赖清单与引入标准.md` | 写新功能想造轮子 / 引依赖前（B2/B3） |
 | `docs/06-工程与基础设施/技术难点与踩坑记录.md` | 排查历史问题前 |
 | `docs/06-工程与基础设施/主题色与明暗模式.md` | 动配色 / 图表 / SVG 颜色前 |

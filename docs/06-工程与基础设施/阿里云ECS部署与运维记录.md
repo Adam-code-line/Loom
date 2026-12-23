@@ -46,7 +46,7 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 
 | 组件 | 位置 / 说明 |
 | --- | --- |
-| 代码 | `/opt/loom/releases/<ts>-<sha7>/`（保留最近 3 份），`current` 软链指向当前版本。2026-12-22 21:05 起线上为 release `20261222-204156-7b8b3a6`（commit `7b8b3a67…`，P1 部署规范化）；更新走 `loom-deploy release <sha> --tar <tar>`（§5），服务器仍不能直连 GitHub（tar 由本机/Actions 传入） |
+| 代码 | `/opt/loom/releases/<ts>-<sha7>/`（保留最近 3 份），`current` 软链指向当前版本。线上为 release `20261222-213618-80ff69a`（commit `80ff69a…`，P3；2026-12-22 21:36 由 GitHub Actions 首次自动发布成功）；更新走本机 `pnpm deploy:local deploy` 或 Actions `deploy.yml`（§5），服务器仍不能直连 GitHub（tar 由本机/Actions 传入） |
 | 数据与配置 | `/opt/loom/shared/`：`.env`（chmod 600，含 `LOOM_DATA_DIR=/opt/loom/shared/data`）、`docker-compose.override.yml`、`data/uploads`、`backups/`、`logs/`、`bin/`（`loom-deploy`/`smoke.sh`/`backup.sh`/`verify-restore.sh`）、`deploy-log.ndjson`、`git-history/`（旧 git 仓库） |
 | 数据库 | 仓库 `docker-compose.yml`（同步到 `shared/docker-compose.yml`）+ 服务器本地 `shared/docker-compose.override.yml`（强随机密码、端口改绑 `127.0.0.1:5433`，override 用 `!override` 替换端口）；数据在 named volume `loom-pgdata` |
 | 环境变量 | `/opt/loom/shared/.env`（chmod 600），清单见 §4 |
@@ -246,11 +246,15 @@ journalctl -u loom-worker -f                # worker 日志
 # 重启
 systemctl restart loom-web loom-worker
 
-# 更新代码（人工兜底；服务器连不上 GitHub，仍由本机传 tar；CD 待 P2 接 Actions）
-# 本机：
-git archive --format=tar <sha> -o /tmp/loom-<sha>.tar
-scp -i ~/.ssh/loom_ecs /tmp/loom-<sha>.tar root@39.106.61.71:/tmp/
-# 服务器（setsid 脱离会话后台跑，约 20+ 分钟；脚本自带 install/env-check/build/migrate/切换/重启/health/冒烟）
+# 更新代码（本机一键；需本机 ~/.ssh/loom_deploy，默认走受限账号 loom-deploy）
+# deploy 只发布已提交的 commit（默认 HEAD）；会自动打包上传、轮询远端日志、打印 health
+pnpm deploy:local deploy            # 发布当前 HEAD
+pnpm deploy:local deploy <sha>      # 发布指定 commit
+pnpm deploy:local status            # 当前版本 / releases / 服务 / 公网 health
+pnpm deploy:local logs              # 最近发布记录（deploy-log.ndjson）
+pnpm deploy:local rollback          # 回滚上一版本；rollback <release-id> 指定切回
+
+# 服务器端等价手工命令（CI 与本地脚本最终都调用它；约 20+ 分钟）
 setsid nohup env LOOM_PUBLIC_URL=http://39.106.61.71 /opt/loom/shared/bin/loom-deploy release <sha> \
   --tar /tmp/loom-<sha>.tar --source manual > /tmp/deploy.log 2>&1 < /dev/null &
 tail -f /tmp/deploy.log

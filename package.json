@@ -10,6 +10,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "env:check": "tsx scripts/check-env.ts",
+    "deploy:local": "tsx scripts/deploy.ts",
     "verify": "vitest run --config vitest.fast.config.ts",
     "verify:all": "vitest run",
     "verify:3d": "vitest run \"verify/scene3d-blocks.test.ts\" \"verify/world-session.test.ts\" \"verify/world-session.ui.test.tsx\" \"verify/canvas-op-editor.test.ts\" \"verify/canvas-color.test.ts\"",

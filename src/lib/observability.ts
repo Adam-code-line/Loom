@@ -53,6 +53,11 @@ export type LoomEvent =
    */
   | "chat.doc_refs"
   /**
+   * 任务会话上下文注入（任务对话收敛方案 P3）：注入成功记结构（字数），
+   * 失败只记原因；注入失败不打断对话。
+   */
+  | "chat.task_context"
+  /**
    * 会话归类与任务绑定（任务对话分流 P1）：chat → task 单向升级与任务回绑。
    * outcome: bound / promoted（正常留痕）或 failed（不挡任务，消息同步会兜底回填）。
    */
@@ -535,6 +540,8 @@ function defaultLevel(
     case "agent.proposal.docKind_dropped":
       // 提案端与白名单脱节是缺陷信号，丢弃本身是静默降级：必须看得见。
       return "warn";
+    case "chat.task_context":
+      return outcome === "error" ? "warn" : "debug";
     case "agent.task_event_failed":
       // 事件旁路写入失败：任务照常跑，但时间线会缺行，必须能被看见。
       return "warn";

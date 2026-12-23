@@ -18,6 +18,7 @@ import { ensureTurnStore } from "@/lib/observability-node";
 import { MAX_TOOL_STEPS, runTool } from "@/lib/chat/tool-runner";
 import { registerWikiTool } from "@/lib/wiki/wiki-tool";
 import { registerAgentTool } from "@/lib/agent/chat-tool";
+import { loadTaskConversationContext } from "@/lib/agent/task-chat-context.server";
 import {
   isRetrievalTool,
   registerRetrievalTools,
@@ -379,6 +380,35 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
               logEvent(
                 "context.inject",
                 { outcome: "error", reason: (e as Error).message.slice(0, 160) },
+                "warn",
+              );
+            }
+          }
+
+          // 任务对话上下文（任务对话收敛方案 P3）：会话已是任务对话时，把本会话
+          // 最近任务的摘要与提案清单追加进 system，供追问与生成跟进任务；知识
+          // 对话按 kind 直接跳过（loader 内判定），注入失败不打断对话、只留痕。
+          if (params.conversationId) {
+            try {
+              const taskSection = await loadTaskConversationContext({
+                ownerId: user.id,
+                conversationId: params.conversationId,
+              });
+              if (taskSection) {
+                messages = appendSystemSection(messages, taskSection);
+                logEvent("chat.task_context", {
+                  outcome: "injected",
+                  chars: taskSection.length,
+                });
+              }
+            } catch (e) {
+              logEvent(
+                "chat.task_context",
+                {
+                  outcome: "error",
+                  reason:
+                    e instanceof Error ? e.message.slice(0, 160) : "unknown",
+                },
                 "warn",
               );
             }

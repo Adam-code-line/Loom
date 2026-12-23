@@ -22,7 +22,9 @@ check(
   withTools.includes("wiki_upsert") &&
     withTools.includes("dispatch_task") &&
     withTools.includes("待签收提案") &&
-    withTools.includes("整理索引结构"),
+    withTools.includes("整理索引结构") &&
+    withTools.includes("跟进任务") &&
+    withTools.includes("不能代签"),
   withTools.slice(-600),
 );
 

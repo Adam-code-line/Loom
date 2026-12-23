@@ -503,6 +503,53 @@ check(
     mismatched.length === 0,
     `不一致：${mismatched.join("、")}`,
   );
+
+  check(
+    "预算下限守卫：所有注册 kind 四维预算齐全且不低于基线（新增 kind 缺预算会失败）",
+    TASK_KINDS.every((k) => {
+      const b = DEFAULT_BUDGETS[k];
+      return (
+        Boolean(b) &&
+        b.maxSteps >= 1 &&
+        b.maxTokens >= 50_000 &&
+        b.maxContextTokens >= 8_000 &&
+        b.maxCompletionTokens >= 1_000 &&
+        b.timeoutMs >= 60_000 &&
+        // 累计预算至少覆盖 maxSteps 的基础步成本（每步不少于 3k 等效 token）
+        b.maxTokens >= b.maxSteps * 3_000
+      );
+    }),
+  );
+
+  check(
+    "缓存命中字段在适配层归一化：OpenAI / DeepSeek / Anthropic 三类口径都被解析",
+    (() => {
+      const openai = readFileSync("src/lib/llm/providers/openai-compatible.ts", "utf8");
+      const anthropic = readFileSync("src/lib/llm/providers/anthropic.ts", "utf8");
+      return (
+        openai.includes("prompt_tokens_details") &&
+        openai.includes("prompt_cache_hit_tokens") &&
+        openai.includes("cachedTokens") &&
+        anthropic.includes("cache_read_input_tokens") &&
+        anthropic.includes("cache_creation_input_tokens") &&
+        anthropic.includes("cachedTokens")
+      );
+    })(),
+  );
+
+  check(
+    "预算提示追加在消息尾部（不改 system，保住前缀缓存）；prefix 顺序 system → user",
+    (() => {
+      const runner = readFileSync("src/lib/agent/runner.ts", "utf8");
+      const prompts = readFileSync("src/lib/agent/prompts.ts", "utf8");
+      return (
+        !runner.includes("system: buildBudgetNotice") &&
+        !runner.includes('role: "system", content: buildBudgetNotice') &&
+        runner.includes('role: "user", content: buildBudgetNotice') &&
+        prompts.indexOf('role: "system"') < prompts.indexOf('role: "user"')
+      );
+    })(),
+  );
 }
 
 /* ── 3. 预算解析（JSON 覆盖默认值，坏值不许崩） ───────────────── */
@@ -523,7 +570,17 @@ check(
   "parseBudget：部分覆盖只改指定键",
   (() => {
     const b = parseBudget(JSON.stringify({ maxSteps: 3 }), "custom");
-    return b.maxSteps === 3 && b.maxTokens === DEFAULT_BUDGETS.custom.maxTokens;
+    const c = parseBudget(
+      JSON.stringify({ maxContextTokens: 12_000, maxCompletionTokens: 2_000 }),
+      "custom",
+    );
+    return (
+      b.maxSteps === 3 &&
+      b.maxTokens === DEFAULT_BUDGETS.custom.maxTokens &&
+      c.maxContextTokens === 12_000 &&
+      c.maxCompletionTokens === 2_000 &&
+      c.maxSteps === DEFAULT_BUDGETS.custom.maxSteps
+    );
   })(),
 );
 

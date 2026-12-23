@@ -126,7 +126,7 @@ model AgentTask {
   goal        String
   /// 作用域：{ folderId?, tag?, docIds?, inboxOnly?, sinceDays? } 的 JSON
   scope       String   @default("{}")
-  /// 预算：{ maxDocs, maxSteps, maxTokens, timeoutMs } 的 JSON
+  /// 预算：{ maxDocs, maxSteps, maxTokens, maxContextTokens, maxCompletionTokens, timeoutMs } 的 JSON
   budget      String   @default("{}")
   /// queued | running | awaiting_review | done | failed | canceled
   status      String   @default("queued")
@@ -312,7 +312,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 - **输入**：`inbox=true` 的草稿（对话定稿 + wiki_upsert 产物）。
 - **步骤**：读摘要/标签 → 建议标题、标签、目录 → 找出跨篇重复（merge 建议，仅提示不自动并）。
 - **产出**：每篇 1 条 `propose_tags` / `propose_move` / `edit_doc`(标题)；重复候选进摘要。
-- **预算**：maxDocs 20 · maxSteps 10 · maxTokens 80k · 5 分钟。
+- **预算**：maxDocs 20 · maxSteps 10 · 累计计费预算 120k（上下文水位 20k / 单步输出 4k）· 5 分钟。
 - **为什么先做**：不产出新知识、风险最低；且它是"从对话到体系"的第一道闸，
   能把 Wiki 整理产物从"堆在收件箱"推进到"可检索的正式文档"。
 
@@ -324,7 +324,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 - **步骤**：规则清单已由服务端预计算注入 → Agent 只负责"生成修复提案"与"写报告"。
 - **产出**：《体检报告 YYYY-MM-DD》`propose_new_doc`（统计表 + 问题清单 + 建议；默认经
   `autoFinalizeReport` 自动入库为正式文档，关闭 `autoFileReports` 时回到待签收提案）+ 修复提案。
-- **预算**：maxDocs 200（元数据）· maxSteps 12 · 200k · 5 分钟（maxTokens 按每步重发的输入+输出累计；12 步基线输入约 100k，2026-12-23 从 60k 上调，见 §九）。
+- **预算**：maxDocs 200（元数据）· maxSteps 12 · 累计计费预算 200k（上下文水位 24k / 单步输出 8k）· 5 分钟（口径与软预算见 §九）。
 - **注意**：体检永不自动改已有数据（修复仍逐条签收；批 3 只放开固定报告入库）；
   报告本身就是理念一的兑现——给人看的页面。
 
@@ -335,7 +335,7 @@ if (claimed.count === 0) continue; // 被别人抢了
   今天值得关注 / 3 个待决问题 / 相关文档（真实 docId 引用）/ 建议动作（整理或编译）。
 - **产出**：`propose_new_doc`（标题「今日上下文 2026-12-03」，建议置顶；默认经 `autoFinalizeReport`
   自动入库为正式文档，关闭 `autoFileReports` 时回到待签收提案）。
-- **预算**：maxDocs 30 · maxSteps 12 · 80k · 8 分钟。
+- **预算**：maxDocs 30 · maxSteps 12 · 累计计费预算 150k（上下文水位 20k / 单步输出 6k）· 8 分钟。
 - **为什么是旗舰**：README 的"早上打开电脑拿到今天需要的上下文"就是它；引用必须来自真实检索，
   编不出东西就明确说"今天没有新的上下文"。
 
@@ -344,7 +344,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 - **输入**：主题（自然语言）或 scope；候选 = 向量近邻 + 标签 + 图谱边（cite/tag/similar）。
 - **步骤**：聚类 → 大纲（写进任务进度）→ 逐节读源 → 分节综合（每节列 sourceDocIds 引用）→
   并入已有主题页（`propose_edit`）或新建（`propose_new_doc`, docKind=synthesis）。
-- **预算**：maxDocs 20 源 · maxSteps 24 · 150k · 15 分钟；超预算宁可少编译几节并标「待续」。
+- **预算**：maxDocs 20 源 · maxSteps 24 · 累计计费预算 200k（上下文水位 24k / 单步输出 8k）· 15 分钟；超预算宁可少编译几节并标「待续」。
 - **与 wiki_upsert 的关系**：后者保持"对话内一句话轻整理"；本任务是批量重编译，
   产物仍走同一套段落去重（overlap 0.7），不新建存储。
 
@@ -416,22 +416,29 @@ pending ──accept──▶ accepted（appliedDocId 回填）
    写操作只产提案（爆炸半径 = 一条可拒绝的提案）。
 4. **预算**（默认值可按 kind 覆盖）：
 
-| kind | maxDocs | maxSteps | maxTokens | timeout |
-| --- | --- | --- | --- | --- |
-| inbox_triage | 20 | 10 | 80k | 5 min |
-| lint_audit | 200（元数据） | 12 | 200k | 5 min |
-| daily_brief | 30 | 12 | 80k | 8 min |
-| wiki_compile | 20 | 24 | 150k | 15 min |
+| kind | maxDocs | maxSteps | maxTokens（累计计费） | maxContextTokens | maxCompletionTokens | timeout |
+| --- | --- | --- | --- | --- | --- | --- |
+| inbox_triage | 20 | 10 | 120k | 20k | 4k | 5 min |
+| lint_audit | 200（元数据） | 12 | 200k | 24k | 8k | 5 min |
+| daily_brief | 30 | 12 | 150k | 20k | 6k | 8 min |
+| wiki_compile | 20 | 24 | 200k | 24k | 8k | 15 min |
+| wiki_organize | 200 | 12 | 100k | 20k | 6k | 5 min |
+| custom | 20 | 10 | 100k | 20k | 4k | 5 min |
 
-   超预算 → `failed` + reason（**不静默截断**）；任务 token 用量落 `AgentTask.output.stats`。
-   **token 口径**：`stats.tokens` 是每步 `inputTokens + outputTokens` 的累计——每一步都会把
-   系统提示、工具 schema、预计算素材与历史工具结果重新发一遍，所以上下文越长、步数越多，
-   累计增长越快；预算必须按"步数 × 单步上下文"校准（lint_audit 曾因 60k 只够 4 步而在 78k 处失败）。
+   **四个维度分工**（详见 `docs/05-对话与Agent/Agent任务预算与上下文治理方案.md`）：
+   `maxSteps` 确定性硬停止；`maxContextTokens` 单步输入水位（超 60% 触发步间裁剪）；
+   `maxCompletionTokens` 透传 provider `max_tokens`；`maxTokens` 为**累计等效计费 token 软预算**
+   （`billableTokens = (input - cached) + cached * 0.25 + output`，`stats.tokens` 兼容字段 = billable）。
+   **软预算分档**：70% 尾部注入提醒、85% 进入 wrap-up（提示强制收尾 + 工具层拒绝
+   `read_doc mode=full`）、95% 或剩余不足收尾预留直接确定性结算；上下文字段落 `AgentTask.output.stats`。
    **重跑预算**：`rerunTask` / `rerunTaskFromProposal` 不继承旧任务行里已落库的旧预算，
    统一取当前 kind 默认预算（否则调大默认值后重跑仍按旧上限失败）。
-   **软着陆**：`lint_audit` / `daily_brief` 的固定报告已自动入库（记 `output.deliverableDocId`）
-   或已有提案时，预算/超时/后续失败按「部分完成」收场（有 pending 提案 → `awaiting_review`，
-   否则 `done`），不再出现"报告已入库但任务显示失败"；零产出仍 `failed`。
+   **软着陆**：任何 kind 只要固定报告已入库（`output.deliverableDocId`）或已有提案，
+   预算/超时/后续失败按「部分完成」收场（`output.partialReason` 结构化；有 pending 提案 →
+   `awaiting_review`，否则 `done`），任务卡 / 详情 / 工作台 / 右栏统一显示「部分完成」徽章；
+   零产出仍 `failed`。
+   **上下文治理**：`read_doc mode=full` 同任务按区间去重 + 最多 2 篇 / 30k 字符配额；
+   步间确定性裁剪把较早全文结果换桩摘要（保留最近 2 条与基础前缀）。
 5. **并发与幂等**：同 owner 任务串行；同一文档的 pending edit 提案只留最新（旧的 superseded）；
    定时任务按 (kind, date) 去重。
 6. **审计**：任务全生命周期落库；提案与拒绝原因可追溯；事件只记结构不记正文。
@@ -447,6 +454,10 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 | `agent.task.queued` | kind, trigger, scopeKeys | 谁在派任务 |
 | `agent.task.started` | kind, docs, steps0 | 预计算规模 |
 | `agent.step` | taskId, tool, outcome, tokens, step | 卡在哪一步 |
+| `agent.step.usage` | kind, step, input, cached, output, billable, total | 单步计费分项与缓存命中（校准预算） |
+| `agent.budget.warn` / `agent.budget.soft_limit` | kind, step, tokens, remaining, ratio | 是否进入提醒 / wrap-up 收尾 |
+| `agent.context.pruned` | kind, step, omitted, saved, before, after | 步间裁剪触发频率与节省量 |
+| `agent.task.partial` | kind, reason, proposals, step, tokens | 部分完成软着陆原因分布 |
 | `agent.task.finished` | kind, proposals, steps, tokens, ms | 单任务成本分布 |
 | `agent.task.failed` | kind, reason, step | 失败原因 top |
 | `agent.proposal.created` | kind, targetKind | 提案结构分布 |

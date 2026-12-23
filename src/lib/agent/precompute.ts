@@ -202,8 +202,8 @@ export async function precompute(
     lines.push("", ...folderLines(folderRows));
     lines.push(
       "",
-      `预算：最多 ${budget.maxSteps} 步 / ${budget.maxTokens} token` +
-        "（token 按每步重发的输入+输出累计，read_doc 全文会随步数反复计费）；" +
+      `预算：最多 ${budget.maxSteps} 步 / 累计计费 token 预算 ${budget.maxTokens}` +
+        "（每步重发的输入+输出都会计入，缓存命中按折扣折算；达到水位会提醒收尾）；" +
         "第一步先 propose_new_doc 落报告，修复提案宁少勿滥，最多 read_doc 全文 2 篇。",
     );
     return { docs: docs.length, text: lines.join("\n"), report: deterministic };
@@ -365,7 +365,7 @@ export async function precompute(
     }
     lines.push(
       "",
-      `预算：最多 ${budget.maxSteps} 步 / ${budget.maxTokens} token；` +
+      `预算：最多 ${budget.maxSteps} 步 / 累计计费 token 预算 ${budget.maxTokens}；` +
         "编译不完整个簇时，先把已读部分写成标注覆盖范围的主题页，summary 里标「部分完成：待续主题 X」。",
     );
     return { docs: docs.length, text: lines.join("\n") };

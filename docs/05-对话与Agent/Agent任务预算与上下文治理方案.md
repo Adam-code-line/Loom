@@ -1,6 +1,6 @@
 # Agent 任务预算与上下文治理方案
 
-> 状态：进行中（2026-12-23 评审通过，待拍板事项已确认，按 P0–P3 分批次实施；P4 按需触发）。记录日期：2026-12-23。
+> 状态：已实施（2026-12-23 评审通过，P0–P3 已落地；P4 按需触发，长期演进见 §九）。记录日期：2026-12-23。
 > 定位：把 Agent 任务从「累计 token 硬失败」升级为「**步数护栏 + 软预算 + 优雅收尾 + 上下文治理**」，
 > 解决库越用越大后 `budget_tokens` 频繁失败、产出已落库任务却显示失败的问题。
 >
@@ -249,13 +249,13 @@ interface TaskStats {
 
 ## 五、分批实施计划
 
-| 批次 | 内容 | 改动面 | 验收 |
+| 批次 | 内容 | 改动面 | 状态 |
 | --- | --- | --- | --- |
-| **P0 观测与口径** | `TaskStats` 拆 input/cached/output/billable；适配层解析缓存字段；每步 `agent.step.usage` 事件；纯函数 `computeBudgetState` 与单测 | `src/lib/llm/*`、`src/lib/agent/runner.ts`、`types.ts`、`observability` | 事件日志可看到每步三项 token 与缓存命中；现有行为不变；`validate` 通过 |
-| **P1 软预算与收尾** | 70/85/95 分档提示与 wrap-up；预留收尾；`finalizeTask` 统一收口；`partialReason` 结构化；收尾步禁用高消耗工具 | `runner.ts`、`definitions.ts`、`tools.ts`、任务详情 / 任务卡 UI | 模拟预算耗尽：有报告/提案时落 `done` 或 `awaiting_review` 且带「部分完成」；零产出仍 `failed`；不出现"报告已入库但任务失败" |
-| **P2 上下文治理** | `read_doc` 同任务去重 + 全文配额；步间确定性裁剪（桩摘要/保留最近 K 条）；`agent.context.pruned`；压缩触发估算 | `tools.ts`、`runner.ts`（步前裁剪）、新增纯函数模块 | 多步任务累计 token 增长明显放缓；旧全文被省略不丢骨架与提案依据；单测覆盖裁剪规则 |
-| **P3 缓存与校准** | 固定前缀稳定性检查与适配层缓存校验；按 P0 数据校准各 kind 预算表；文档 / 索引同步；详细 `prompt.picks` 无需改 | 各适配、`definitions.ts`、文档 | 各 kind 预算下限测试通过；缓存命中后 billable 正确下降 |
-| **P4（按需触发）** | LLM 摘要压缩 / 大任务子上下文隔离 | `runner.ts` + 一个新的摘要 prompt | 仅当 P2 实测仍有超水位任务时启动，不提前做 |
+| **P0 观测与口径** | `TaskStats` 拆 input/cached/output/billable；适配层解析缓存字段；每步 `agent.step.usage` 事件；纯函数 `computeBudgetState` 与单测 | `src/lib/llm/*`、`src/lib/agent/budget.ts`、`runner.ts`、`types.ts`、`observability` | ✅ 已实施 |
+| **P1 软预算与收尾** | 70/85/95 分档提示与 wrap-up；预留收尾；`finalizeTask` 统一收口；`partialReason` 结构化；收尾步禁用高消耗工具；四处 UI 徽章 | `runner.ts`、`tools.ts`、`types.ts`、`results.ts`、任务详情 / 任务卡 / 工作台 / 右栏 | ✅ 已实施 |
+| **P2 上下文治理** | `read_doc` 同任务去重 + 全文配额；步间确定性裁剪（桩摘要/保留最近 K 条）；`agent.context.pruned`；压缩触发估算；预算字段落地 | `tools.ts`、`runner.ts`（步前裁剪）、`context.ts`、`definitions.ts`、`queue.ts` | ✅ 已实施 |
+| **P3 缓存与校准** | 固定前缀稳定性检查与适配层缓存校验；按 §4.7 校准各 kind 预算表；预算下限守卫；文档 / 索引同步 | `definitions.ts`、`verify/agent.test.ts`、`AGENTS.md`、`docs/README.md` | ✅ 已实施 |
+| **P4（按需触发）** | LLM 摘要压缩 / 大任务子上下文隔离 | `runner.ts` + 一个新的摘要 prompt | 暂缓（触发条件未满足） |
 
 ---
 
@@ -304,3 +304,30 @@ interface TaskStats {
 | 本地 token 估算库 | 字符估算纯函数（`budget.ts`） | 实测估算偏差导致裁剪误触发率明显偏高 | 估算函数独立导出，可替换为 `js-tiktoken` 而不改 runner |
 
 > 迁移时按《依赖清单与引入标准》登记；任何迁移不得破坏「Agent 永不直接改定稿文档」红线。
+
+---
+
+## 十、实施记录（2026-12-23）
+
+- **P0**：新增纯函数模块 `src/lib/agent/budget.ts`（`estimateTokens` / `billableTokens` /
+  `applyStepUsage` / `computeBudgetState` / `buildBudgetNotice`）；`StreamChunk.usage` 增加
+  `cachedTokens`，OpenAI 兼容层解析 `prompt_tokens_details.cached_tokens` 与
+  `prompt_cache_hit_tokens`，Anthropic 跨 `message_start` / `message_delta` 合并输入与缓存命中；
+  runner 每步落 `agent.step.usage`（step 级 input/cached/output/billable + total）；
+  `TaskStats.tokens` 保持 = `billableTokens` 兼容编译每日上限等旧消费端。
+- **P1**：runner 在每次调模型前用 `computeBudgetState` 判水位（70% 提醒 / 85% wrap-up / 95% 或
+  不足收尾预留直接结算），提醒以 **user 消息追加在尾部**（不改 system，保前缀缓存）；
+  wrap-up 时 `state.wrapUp = true`，`read_doc mode=full` 在工具层被拒绝；
+  `finalize(reason)` 统一收口（任何 kind 有 deliverable 或提案即软着陆，零产出仍 failed）；
+  `TaskOutput.partialReason` 经 `status` 接口 / task-board / 任务详情 / 对话任务卡 / 右栏透传，
+  四处统一渲染「部分完成」徽章。
+- **P2**：新增 `src/lib/agent/context.ts`（`planFullRead` 区间去重 + 篇数 2 / 字符 30k 配额；
+  `pruneFullReadResults` 在估算上下文超 `maxContextTokens * 60%` 时把较早全文结果换桩摘要，
+  保留最近 2 条与基础前缀；前缀本身超水位时跳过并留痕）；runner 接入步前裁剪与
+  `agent.context.pruned` 事件；`streamChat` 透传 `maxCompletionTokens`；
+  `TaskBudget` 增加 `maxContextTokens` / `maxCompletionTokens`（`queue.ts` 落库、`parseBudget` 兼容）。
+- **P3**：六类 kind 预算按 §4.7 表落定（含 `wiki_organize` 100k/20k）；`verify/agent.test.ts`
+  增加预算下限守卫、适配层缓存字段归一化断言、前缀稳定性断言与 `parseBudget` 新字段覆盖用例；
+  `Agent编排方案.md`、`AGENTS.md` §10、`docs/README.md` 同步状态与预算表。
+- **未做 / 按需**：P4（LLM 摘要压缩 / 子上下文隔离）保持按需触发，未提前引入；
+  §九 的 Redis / Agent 框架迁移仅为预留边界声明，本轮无新增依赖、无数据库迁移。

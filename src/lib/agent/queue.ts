@@ -4,6 +4,7 @@ import { logEvent } from "@/lib/observability";
 import { checkAgentModel, resolveAgentModel } from "./model";
 import { wakeAgentWorker } from "./wakeup";
 import { COMPILE_INFLIGHT_TASK_STATUSES, IN_FLIGHT_TASK_STATUSES } from "./task-status";
+import { clampTaskEventSummary, type TaskEventType } from "./task-events";
 import {
   DEFAULT_BUDGETS,
   MAX_ATTEMPTS,
@@ -369,6 +370,7 @@ export async function requeueStaleTasks(now: number = Date.now()): Promise<numbe
           reason: "lease_expired",
           attempts: task.attempts,
         });
+        await appendTaskEvent(task.id, "finish", "失败：租约过期");
       }
       continue;
     }
@@ -398,6 +400,37 @@ export async function updateTaskProgress(taskId: string, stats: TaskStats): Prom
 }
 
 /**
+ * 追加一条任务事件（任务对话收敛方案 P2）：给对话任务卡的步骤时间线用。
+ *
+ * 落库序号在任务内递增（单 worker 串行 + 终态互斥，正常情况下不会并发冲突）。
+ * 事件是旁路：写失败不打断任务主流程，但必须留痕（可观测性规矩）。
+ */
+export async function appendTaskEvent(
+  taskId: string,
+  type: TaskEventType,
+  summary: string,
+): Promise<void> {
+  const text = clampTaskEventSummary(summary);
+  if (!text) return;
+  try {
+    const last = await prisma.agentTaskEvent.findFirst({
+      where: { taskId },
+      orderBy: { ordinal: "desc" },
+      select: { ordinal: true },
+    });
+    await prisma.agentTaskEvent.create({
+      data: { taskId, ordinal: (last?.ordinal ?? 0) + 1, type, summary: text },
+    });
+  } catch (e) {
+    logEvent("agent.task_event_failed", {
+      taskId: taskId.slice(0, 8),
+      type,
+      reason: e instanceof Error ? e.message.slice(0, 120) : "unknown",
+    });
+  }
+}
+
+/**
  * 收尾：running → done / awaiting_review。
  * 用 updateMany 而不是 update：任务若已被取消（或租约被收回），不覆盖终态。
  */
@@ -406,7 +439,7 @@ export async function finishAgentTask(
   status: "done" | "awaiting_review",
   output: TaskOutput,
 ): Promise<void> {
-  await prisma.agentTask.updateMany({
+  const done = await prisma.agentTask.updateMany({
     where: { id: taskId, status: "running" },
     data: {
       status,
@@ -415,6 +448,14 @@ export async function finishAgentTask(
       finishedAt: new Date(),
     },
   });
+  if (done.count === 1) {
+    await appendTaskEvent(
+      taskId,
+      "finish",
+      output.summary?.trim() ||
+        (status === "awaiting_review" ? "完成，等待签收" : "完成"),
+    );
+  }
 }
 
 /**
@@ -458,7 +499,7 @@ export async function failAgentTask(
       return;
     }
   }
-  await prisma.agentTask.updateMany({
+  const failed = await prisma.agentTask.updateMany({
     where: { id: taskId, status: "running" },
     data: {
       status: "failed",
@@ -467,4 +508,7 @@ export async function failAgentTask(
       finishedAt: new Date(),
     },
   });
+  if (failed.count === 1) {
+    await appendTaskEvent(taskId, "finish", `失败：${reason}`);
+  }
 }

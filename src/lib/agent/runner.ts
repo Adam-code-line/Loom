@@ -10,7 +10,8 @@ import { precompute } from "./precompute";
 import { createAgentProposal } from "./proposals";
 import { autoFinalizeReport } from "./finalize";
 import { buildTaskMessages } from "./prompts";
-import { failAgentTask, finishAgentTask, updateTaskProgress } from "./queue";
+import { appendTaskEvent, failAgentTask, finishAgentTask, updateTaskProgress } from "./queue";
+import { summarizeStepEvent } from "./task-events";
 import { buildAgentTools, type AgentRunState } from "./tools";
 import {
   FINISH_TOOL,
@@ -278,6 +279,15 @@ async function execute(
     });
     // 进度落库（任务台轮询用）：每一步一行，不随 token 刷。
     await updateTaskProgress(task.id, { ...stats, ms: Date.now() - startedAt });
+    // 步骤时间线（对话任务卡用）：只记步号与动作摘要，不记入参与正文。
+    await appendTaskEvent(
+      task.id,
+      "step",
+      summarizeStepEvent(
+        step,
+        calls.map((call) => call.name),
+      ),
+    );
 
     if (stats.tokens > budget.maxTokens) {
       await settle("budget_tokens");

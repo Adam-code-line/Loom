@@ -1,6 +1,7 @@
 import { jsonError, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/db";
+import { appendTaskEvent } from "@/lib/agent/queue";
 import { logEvent } from "@/lib/observability";
 
 /**
@@ -24,6 +25,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   });
   if (done.count === 1) {
     logEvent("agent.task.canceled", { taskId: id.slice(0, 8) });
+    await appendTaskEvent(id, "finish", "已取消");
     return Response.json({ ok: true });
   }
 

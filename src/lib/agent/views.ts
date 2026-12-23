@@ -42,6 +42,35 @@ export interface ProposalTargetDoc {
   content: string;
 }
 
+/**
+ * 收集一批提案要查标题 / 正文的文档 id（目标文档 + 合并来源 + 索引结构引用）。
+ * 工作台、任务详情与对话任务卡的提案装配共用这一份，别各自再扫一遍 payload。
+ */
+export function collectProposalDocIds(
+  rows: ReadonlyArray<{ kind: string; targetDocId: string | null; payload: string }>,
+): string[] {
+  const ids = new Set<string>();
+  const add = (id: string | null | undefined) => {
+    if (id) ids.add(id);
+  };
+  for (const row of rows) {
+    add(row.targetDocId);
+    const payload = parseProposalPayload(row.kind, row.payload);
+    if (!payload) continue;
+    if (row.kind === "merge") {
+      for (const id of (payload as MergePayload).sourceDocIds) add(id);
+    } else if (row.kind === "wiki_structure") {
+      const p = payload as WikiStructurePayload;
+      for (const move of p.moves) {
+        add(move.documentId);
+        add(move.parentId);
+      }
+      for (const create of p.creates) add(create.parentId);
+    }
+  }
+  return [...ids];
+}
+
 /** 默认完整 diff 的行数上限（超出才标记 truncated）。 */
 export const DEFAULT_MAX_DIFF_LINES = 2000;
 

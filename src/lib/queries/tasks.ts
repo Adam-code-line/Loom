@@ -1,9 +1,11 @@
+import type { PendingProposalView } from "@/components/tasks/ProposalReview";
+
 /**
- * 任务台卡片取数的 queryKey 与客户端取数函数（供对话右栏「上下文」Tab 用）。
+ * 任务取数的 queryKey 与客户端取数函数（对话右栏「上下文」Tab 与对话任务卡共用）。
  *
  * 这个模块**不能 import prisma**——它会被客户端组件引用。
  * 服务端读模型在 `lib/agent/work-overview.ts`（loadTaskBoardCards），
- * API 是 `GET /api/agent/tasks`，与任务台同一口径。
+ * API 是 `GET /api/agent/tasks`，与工作台同一口径。
  */
 
 export interface TaskBoardCard {
@@ -44,4 +46,64 @@ export async function fetchTaskBoard(signal?: AbortSignal): Promise<TaskBoardCar
   const data = (await res.json()) as { board?: TaskBoardCards };
   if (!data.board) throw new Error("任务进度加载失败");
   return data.board;
+}
+
+/** 任务事件（步骤时间线一行）：只含序号、类型与动作摘要。 */
+export interface TaskLiveEvent {
+  ordinal: number;
+  type: string;
+  summary: string;
+}
+
+/** 对话任务卡轻量状态（`GET /api/agent/tasks/[id]/status`）。 */
+export interface TaskLiveStatus {
+  id: string;
+  kind: string;
+  goal: string;
+  status: string;
+  error: string | null;
+  summary: string | null;
+  /** 非空 = 已被重跑取代，卡片指向新任务。 */
+  supersededByTaskId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  finishedAt: number | null;
+  proposals: { total: number; pending: number };
+  events: TaskLiveEvent[];
+}
+
+export function taskStatusKey(taskId: string) {
+  return ["agent", "task", taskId, "status"] as const;
+}
+
+export function taskProposalsKey(taskId: string) {
+  return ["agent", "task", taskId, "proposals"] as const;
+}
+
+export async function fetchTaskStatus(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<TaskLiveStatus> {
+  const res = await fetch(`/api/agent/tasks/${taskId}/status`, {
+    signal,
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { task?: TaskLiveStatus };
+  if (!data.task) throw new Error("任务状态加载失败");
+  return data.task;
+}
+
+/** 任务待签收提案（按需拉取，不跟着状态轮询走）。 */
+export async function fetchTaskProposals(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<PendingProposalView[]> {
+  const res = await fetch(`/api/agent/tasks/${taskId}/proposals`, {
+    signal,
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { proposals?: PendingProposalView[] };
+  return data.proposals ?? [];
 }

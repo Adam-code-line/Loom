@@ -230,6 +230,11 @@ export type LoomEvent =
   | "agent.proposal.auto_applied"
   /** 简报 / 体检报告自动入库（提案简化方案 §4.5 / 拍板 4）：固定产物直接落正式文档，不占签收。 */
   | "agent.report.auto_filed"
+  /**
+   * 任务事件（步骤时间线）写入失败（任务对话收敛方案 P2）：事件是旁路，
+   * 写失败不打断任务，但必须留痕——否则对话任务卡的时间线缺失无从排查。
+   */
+  | "agent.task_event_failed"
   | "agent.proposal.rejected"
   | "agent.proposal.stale"
   /** 提案留存清理（B0）：超期 pending 转 stale / 历史删除的条数，低频巡检。 */
@@ -529,6 +534,9 @@ function defaultLevel(
       return "warn";
     case "agent.proposal.docKind_dropped":
       // 提案端与白名单脱节是缺陷信号，丢弃本身是静默降级：必须看得见。
+      return "warn";
+    case "agent.task_event_failed":
+      // 事件旁路写入失败：任务照常跑，但时间线会缺行，必须能被看见。
       return "warn";
     case "conversation.task_link":
       // 正常归类 / 回绑是低频正常路径；绑定失败要看得见（虽由消息同步兜底）。

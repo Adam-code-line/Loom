@@ -11,9 +11,12 @@ import { taskBoardKey } from "@/lib/queries/tasks";
 export function TaskRerunButton({
   taskId,
   label = "重试",
+  onRerun,
 }: {
   taskId: string;
   label?: string;
+  /** 自定义重跑后的处理（对话任务卡用它展示新任务链接）；不传沿用 router.refresh()。 */
+  onRerun?: (newTaskId: string) => void | Promise<void>;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -25,10 +28,17 @@ export function TaskRerunButton({
     setError(null);
     try {
       const res = await fetch(`/api/agent/tasks/${taskId}/rerun`, { method: "POST" });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        taskId?: string;
+      };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
-      router.refresh();
+      if (onRerun && data.taskId) {
+        await onRerun(data.taskId);
+      } else {
+        router.refresh();
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "重跑失败");
     } finally {

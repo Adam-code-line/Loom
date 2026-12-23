@@ -2,118 +2,314 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, ListTodo, Loader2, XCircle } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  XCircle,
+} from "lucide-react";
+import { toast } from "sonner";
 
+import { ProposalReviewList } from "@/components/tasks/ProposalReview";
+import { TaskRerunButton } from "@/components/tasks/TaskRerunButton";
+import { taskStatusDotClass } from "@/components/tasks/task-status-visual";
+import { taskKindIcon } from "@/components/tasks/task-kind-visual";
 import type { ChatTaskRef } from "@/lib/chat/types";
-import { isInFlightTaskStatus, taskStatusMeta } from "@/lib/agent/task-status";
+import {
+  RERUNNABLE_TASK_STATUSES,
+  isInFlightTaskStatus,
+  taskStatusMeta,
+} from "@/lib/agent/task-status";
+import { conversationsRootKey } from "@/lib/queries/conversation";
+import {
+  fetchTaskProposals,
+  fetchTaskStatus,
+  taskBoardKey,
+  taskProposalsKey,
+  taskStatusKey,
+} from "@/lib/queries/tasks";
+import { cn } from "@/lib/utils";
 
 /**
- * 对话内任务卡（docs/05-对话与Agent/对话与Agent边界收敛方案.md D1）。
+ * 对话内任务工作卡（边界方案 D1 的派发通知 → 任务对话收敛方案 P2）。
  *
- * 派发成功后才出现：显示任务类型与目标，给「看进度 / 去签收」两个出口。
- * B2 起从 Message.meta 恢复，并轮询轻量状态接口——只拉状态与提案数，
- * 不把提案正文带进对话。终态（done / failed / canceled）停止轮询。
- * 卡片不是块——正文仍是模型说的话，它是挂在消息上的状态附属物。
+ * Qoder 式任务卡：把一次后台任务的完整生命周期收在消息里——
+ *   - 运行中：步骤时间线（第几步、做了什么）、排队时可取消；
+ *   - 完成后：摘要 + 内嵌待签收提案（复用工作台的 ProposalReviewList，可逐条/批量签收）；
+ *   - 失败 / 取消 / 过期：原因 + 重跑入口（重跑留在原会话，见 rerun.ts）。
+ *
+ * 数据两条接口分开：状态轻量、运行中短轮询（2.5s，页面隐藏由 Query 暂停）；
+ * 提案正文按需拉取，不跟着轮询走。卡片仍挂在 Message.meta 上，不是块——
+ * 不改变块协议，也不绕过提案制（签收走既有审阅接口，模型不代签）。
  */
 
-interface TaskLiveStatus {
-  status: string;
-  error: string | null;
-  proposals: { total: number; pending: number };
-}
+const POLL_MS = 2500;
 
 export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
-  const [live, setLive] = useState<TaskLiveStatus | null>(null);
-  const [offline, setOffline] = useState(false);
+  const queryClient = useQueryClient();
+  const [canceling, setCanceling] = useState(false);
+  const [rerunTaskId, setRerunTaskId] = useState<string | null>(null);
 
+  const statusQuery = useQuery({
+    queryKey: taskStatusKey(task.id),
+    queryFn: ({ signal }) => fetchTaskStatus(task.id, signal),
+    // 只有仍在后台跑（含排队）才继续轮询；终态停下来，别让历史消息一直打点。
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return !status || isInFlightTaskStatus(status) ? POLL_MS : false;
+    },
+  });
+  const live = statusQuery.data ?? null;
+  const status = live?.status ?? "";
+  const inFlight = !live || isInFlightTaskStatus(status);
+  const pending = live?.proposals.pending ?? 0;
+  const showProposals =
+    live !== null && status === "awaiting_review" && pending > 0;
+
+  const proposalsQuery = useQuery({
+    queryKey: taskProposalsKey(task.id),
+    queryFn: ({ signal }) => fetchTaskProposals(task.id, signal),
+    enabled: showProposals,
+  });
+
+  // 状态 / 待签收数变化 → 同步左栏会话摘要与工作台任务板（同一份任务状态，不用两套口径）。
+  const liveStatus = live?.status ?? null;
+  const livePending = live ? live.proposals.pending : 0;
   useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const controller = new AbortController();
+    if (!liveStatus) return;
+    void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
+    void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
+  }, [liveStatus, livePending, queryClient]);
 
-    async function load() {
-      try {
-        const res = await fetch(`/api/agent/tasks/${task.id}/status`, {
-          signal: controller.signal,
-          cache: "no-store",
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { task?: TaskLiveStatus };
-        if (cancelled || !data.task) return;
-        setLive(data.task);
-        setOffline(false);
-        // 只有还在跑的才继续轮询；终态停下来，别让历史消息一直打点。
-        if (isInFlightTaskStatus(data.task.status)) {
-          timer = setTimeout(load, 5000);
-        }
-      } catch {
-        // 离线 / 接口异常：保留上次状态，不再自动重试（刷新页面会重新拉）。
-        if (!cancelled) setOffline(true);
-      }
+  async function cancelQueued() {
+    setCanceling(true);
+    try {
+      const res = await fetch(`/api/agent/tasks/${task.id}/cancel`, {
+        method: "POST",
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      toast.success("已取消排队中的任务");
+      await queryClient.refetchQueries({ queryKey: taskStatusKey(task.id) });
+      void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
+      void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "取消失败");
+    } finally {
+      setCanceling(false);
     }
-
-    void load();
-    return () => {
-      cancelled = true;
-      controller.abort();
-      if (timer) clearTimeout(timer);
-    };
-  }, [task.id]);
+  }
 
   const label = task.label || task.kind || "后台任务";
-  const status = live?.status ?? "";
-  const pending = live?.proposals.pending ?? 0;
-  const active = !live || isInFlightTaskStatus(status);
+  const KindIcon = taskKindIcon(task.kind);
+  const statusLabel = live ? taskStatusMeta(status).label : "已派发";
   const failed = status === "failed";
   const expired = status === "expired";
   const canceled = status === "canceled";
-  const finished = status === "done" || status === "awaiting_review";
-  const statusLabel = live ? taskStatusMeta(status).label : "已派发";
+  const events = live?.events ?? [];
+  const rerunTarget = rerunTaskId ?? live?.supersededByTaskId ?? null;
+  const canRerun =
+    live !== null &&
+    rerunTarget === null &&
+    (RERUNNABLE_TASK_STATUSES as readonly string[]).includes(status);
 
   return (
-    <div className="mb-2 rounded-xl border border-brand/25 bg-brand/[0.04] px-3.5 py-3">
+    <div className="mb-2 rounded-2xl border border-brand/25 bg-brand/[0.04] px-3.5 py-3">
       <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-foreground">
-        {active ? (
+        {inFlight ? (
           <Loader2 className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />
         ) : failed || expired ? (
           <XCircle className="size-3.5 shrink-0 text-destructive" aria-hidden />
         ) : (
           <CheckCircle2 className="size-3.5 shrink-0 text-brand" aria-hidden />
         )}
-        <ListTodo className="hidden size-3.5 shrink-0 text-brand sm:block" aria-hidden />
+        <KindIcon className="size-3.5 shrink-0 text-brand" aria-hidden />
         <span>已派发「{label}」</span>
-        <span className="rounded-full border border-foreground/12 bg-card px-1.5 py-0.5 text-3xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1 rounded-full border border-foreground/12 bg-card px-1.5 py-0.5 text-3xs font-normal text-muted-foreground">
+          {live ? (
+            <span
+              className={cn(
+                "size-1.5 rounded-full",
+                taskStatusDotClass(status),
+              )}
+              aria-hidden
+            />
+          ) : null}
           {statusLabel}
-          {finished && pending > 0 ? ` · ${pending} 条待签收` : ""}
+          {live && live.proposals.pending > 0
+            ? ` · ${live.proposals.pending} 条待签收`
+            : ""}
         </span>
-        <Link
-          href={
-            pending > 0 || status === "awaiting_review"
-              ? `/tasks/${task.id}#review`
-              : `/tasks/${task.id}`
-          }
-          className="ml-auto inline-flex items-center gap-1 text-2xs font-medium text-brand underline-offset-2 hover:underline"
-        >
-          {pending > 0 || status === "awaiting_review" ? "去签收" : "看进度"}
-          <ArrowRight className="size-3" aria-hidden />
-        </Link>
+        <div className="ml-auto flex items-center gap-2">
+          {status === "queued" ? (
+            <button
+              type="button"
+              disabled={canceling}
+              onClick={() => void cancelQueued()}
+              className="inline-flex items-center gap-1 rounded-lg border border-foreground/12 px-2 py-0.5 text-3xs font-normal text-muted-foreground transition hover:border-destructive/40 hover:text-destructive disabled:cursor-wait disabled:opacity-60"
+            >
+              {canceling ? <Loader2 className="size-3 animate-spin" /> : null}
+              取消
+            </button>
+          ) : null}
+          <Link
+            href={`/tasks/${task.id}`}
+            className="inline-flex items-center gap-1 text-2xs font-medium text-brand underline-offset-2 hover:underline"
+          >
+            任务详情
+            <ArrowRight className="size-3" aria-hidden />
+          </Link>
+        </div>
       </div>
+
       {task.goal ? (
         <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
           {task.goal}
         </p>
       ) : null}
-      <p className="mt-1 text-3xs text-muted-foreground/70">
-        {failed && live?.error
-          ? `失败：${live.error.slice(0, 120)}`
-          : expired
-            ? "已过期；可到任务页重新生成。"
-            : canceled
-              ? "已取消。"
-              : offline
-                ? "状态暂时取不到；任务仍在后台，稍后刷新即可。"
-                : "后台运行；完成后产出待签收提案，不会直接改文档。"}
-      </p>
+
+      {/* 步骤时间线：每步一行，只写动作摘要（不刷 token 流）。 */}
+      {events.length > 0 ? (
+        <ol className="mt-2.5 space-y-1 border-l border-brand/20 pl-3">
+          {events.map((event) => (
+            <li
+              key={event.ordinal}
+              className={cn(
+                "relative text-2xs leading-relaxed",
+                event.type === "finish"
+                  ? "text-foreground/80"
+                  : "text-muted-foreground",
+              )}
+            >
+              <span
+                className={cn(
+                  "absolute -left-[17px] top-1.5 size-1.5 rounded-full",
+                  event.type === "finish" ? "bg-brand" : "bg-brand/40",
+                )}
+                aria-hidden
+              />
+              {event.summary}
+            </li>
+          ))}
+          {inFlight ? (
+            <li className="relative flex items-center gap-1.5 text-2xs text-brand">
+              <span
+                className="absolute -left-[17px] top-1.5 size-1.5 rounded-full bg-brand motion-safe:animate-pulse"
+                aria-hidden
+              />
+              <Loader2 className="size-2.5 animate-spin" aria-hidden />
+              继续处理中…
+            </li>
+          ) : null}
+        </ol>
+      ) : inFlight ? (
+        <p className="mt-2 flex items-center gap-1.5 text-2xs text-muted-foreground">
+          <Loader2 className="size-3 animate-spin text-brand" aria-hidden />
+          后台运行中，稍后会自动刷新进度。
+        </p>
+      ) : null}
+
+      {/* 完成摘要 */}
+      {live && !inFlight && live.summary ? (
+        <p className="mt-2 rounded-lg border border-foreground/10 bg-card/60 px-2.5 py-1.5 text-2xs leading-relaxed text-foreground/80">
+          {live.summary}
+        </p>
+      ) : null}
+
+      {/* 失败 / 取消 / 过期：说明 + 重跑（留在原会话） */}
+      {failed || expired || canceled ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-2xs">
+          <span className="text-muted-foreground">
+            {failed
+              ? `失败：${(live?.error ?? "未知原因").slice(0, 120)}`
+              : expired
+                ? "已过期；可以重新派发。"
+                : "已取消。"}
+          </span>
+          {rerunTarget ? (
+            <Link
+              href={`/tasks/${rerunTarget}`}
+              className="inline-flex items-center gap-1 font-medium text-brand underline-offset-2 hover:underline"
+            >
+              已重新派发 · 查看新任务
+              <ArrowRight className="size-3" aria-hidden />
+            </Link>
+          ) : canRerun ? (
+            <TaskRerunButton
+              taskId={task.id}
+              label="重新派发"
+              onRerun={async (newTaskId) => {
+                setRerunTaskId(newTaskId);
+                toast.success("已重新派发任务");
+                await queryClient.refetchQueries({
+                  queryKey: taskStatusKey(task.id),
+                });
+                void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
+                void queryClient.invalidateQueries({
+                  queryKey: conversationsRootKey,
+                });
+              }}
+            />
+          ) : null}
+          <Link
+            href={`/tasks/${task.id}`}
+            className="text-muted-foreground transition hover:text-foreground"
+          >
+            查看历史
+          </Link>
+        </div>
+      ) : null}
+
+      {statusQuery.isError && !live ? (
+        <p className="mt-2 text-3xs text-muted-foreground/70">
+          状态暂时取不到；任务仍在后台，稍后刷新页面即可。
+        </p>
+      ) : null}
+
+      {/* 待签收提案：内嵌审阅（复用工作台的提案列表，签收后列表与状态一起刷新） */}
+      {showProposals ? (
+        <div className="mt-3 border-t border-foreground/8 pt-2.5">
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-2xs font-medium text-foreground">
+              待签收提案 · {pending} 条
+            </p>
+            <p className="text-3xs text-muted-foreground/70">
+              签收前不会改动文档
+            </p>
+          </div>
+          {proposalsQuery.isPending ? (
+            <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
+              <Loader2 className="size-3 animate-spin" />
+              正在加载提案…
+            </p>
+          ) : proposalsQuery.isError ? (
+            <p className="text-2xs text-destructive">
+              提案加载失败，可到任务详情查看。
+            </p>
+          ) : (
+            <ProposalReviewList
+              proposals={proposalsQuery.data ?? []}
+              groupByTask={false}
+              emptyState={null}
+              onChanged={async () => {
+                await Promise.all([
+                  queryClient.refetchQueries({
+                    queryKey: taskProposalsKey(task.id),
+                  }),
+                  queryClient.refetchQueries({
+                    queryKey: taskStatusKey(task.id),
+                  }),
+                ]);
+                void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
+                void queryClient.invalidateQueries({
+                  queryKey: conversationsRootKey,
+                });
+              }}
+            />
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

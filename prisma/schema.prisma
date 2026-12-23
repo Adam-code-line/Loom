@@ -817,6 +817,7 @@ model AgentTask {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   proposals   AgentProposal[]
+  events      AgentTaskEvent[]
 
   @@index([ownerId, status, createdAt])
   @@index([status, createdAt])
@@ -825,6 +826,25 @@ model AgentTask {
   // 注意：daily_brief / lint_audit 的部分唯一索引（ownerId, kind）无法用 Prisma
   // 语法表达，由 migration 20261206140000_agent_task_dedupe 维护；
   // 代码口径见 src/lib/agent/queue.ts 的 DEDUPE_KINDS。
+}
+
+/// 任务事件：任务运行期间的可读步骤时间线（任务对话收敛方案 P2）。
+///
+/// 给对话任务卡与未来任务页展示"第几步、做了什么"用——只记结构与动作摘要，
+/// 不记文档正文/模型输出全文。步数由任务预算上限约束，天然有界，不做裁剪。
+model AgentTaskEvent {
+  id        String    @id @default(cuid())
+  taskId    String
+  task      AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// 任务内递增序号（从 1 开始）：增量轮询游标与排序依据。
+  ordinal   Int
+  /// step（一步动作摘要） | finish（终态摘要：完成 / 失败 / 取消）
+  type      String
+  /// 单行摘要（截断到 240 字）。
+  summary   String
+  createdAt DateTime  @default(now())
+
+  @@unique([taskId, ordinal])
 }
 
 /// Agent 提案：一条待签收的变更意图（docs/Agent编排方案.md §4.2）。

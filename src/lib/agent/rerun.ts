@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 
+import { attachTaskToConversation } from "./conversation-link";
 import { createAgentTask } from "./queue";
 import { supersedePendingOfTask } from "./proposals";
 import { ReviewError } from "./review";
@@ -66,6 +67,14 @@ export async function rerunTaskFromProposal(
     providerId: task.providerId,
     modelId: task.modelId,
   });
+  if (task.conversationId) {
+    // 重跑留在原任务的发起会话里：左栏任务摘要与后续追问都能接上。
+    await attachTaskToConversation({
+      ownerId,
+      conversationId: task.conversationId,
+      taskId: created.id,
+    });
+  }
   await markTaskSuperseded(task, created.id);
   return { taskId: created.id, kind };
 }
@@ -106,6 +115,14 @@ export async function rerunTask(
     providerId: task.providerId,
     modelId: task.modelId,
   });
+  if (task.conversationId) {
+    // 重跑留在原任务的发起会话里：左栏任务摘要与后续追问都能接上。
+    await attachTaskToConversation({
+      ownerId,
+      conversationId: task.conversationId,
+      taskId: created.id,
+    });
+  }
   await markTaskSuperseded(task, created.id);
   return { taskId: created.id, kind };
 }

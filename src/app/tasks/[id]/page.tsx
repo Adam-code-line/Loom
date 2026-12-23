@@ -33,7 +33,7 @@ import {
 import { proposalStatusMeta } from "@/lib/agent/proposal-status";
 import { describeTaskResult, taskHasNoOutput } from "@/lib/agent/results";
 import { taskStatusMeta } from "@/lib/agent/task-status";
-import { toPendingProposalView } from "@/lib/agent/views";
+import { collectProposalDocIds, toPendingProposalView } from "@/lib/agent/views";
 
 /**
  * 任务详情 /tasks/[id]（优化建议 §3.4，B2）。
@@ -68,30 +68,8 @@ export default async function TaskDetailPage({
     loadVisibility(user.id),
   ]);
 
-  const targetIds = [
-    ...new Set(proposals.map((row) => row.targetDocId).filter((x): x is string => Boolean(x))),
-  ];
-  const mergeSourceIds = proposals
-    .filter((row) => row.kind === "merge")
-    .flatMap((row) => {
-      const payload = parseProposalPayload(row.kind, row.payload) as MergePayload | null;
-      return payload?.sourceDocIds ?? [];
-    });
-  // 索引结构调整提案引用的是索引 / 主题文档 id：审阅时要能看懂"谁移到哪"。
-  const structureDocIds = proposals
-    .filter((row) => row.kind === "wiki_structure")
-    .flatMap((row) => {
-      const payload = parseProposalPayload(row.kind, row.payload) as WikiStructurePayload | null;
-      if (!payload) return [];
-      return [
-        ...payload.moves.flatMap((move) => [
-          move.documentId,
-          ...(move.parentId ? [move.parentId] : []),
-        ]),
-        ...payload.creates.flatMap((create) => (create.parentId ? [create.parentId] : [])),
-      ];
-    });
-  const docLookupIds = [...new Set([...targetIds, ...mergeSourceIds, ...structureDocIds])];
+  // 目标文档 + 合并来源 + 索引结构引用：与工作台 / 对话任务卡共用同一份收集逻辑。
+  const docLookupIds = collectProposalDocIds(proposals);
   const docById = await loadVisibleDocSnippets(vis, docLookupIds);
   const folderPathOf = (fid: string | null): string =>
     fid

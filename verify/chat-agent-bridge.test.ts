@@ -34,6 +34,7 @@ check(
         id: "m1",
         role: "assistant",
         content: "",
+        createdAt: 0,
         task: {
           id: "task_a",
           kind: "inbox_triage",
@@ -45,15 +46,17 @@ check(
         id: "m2",
         role: "assistant",
         content: "",
+        createdAt: 0,
         task: { id: "task_a", kind: "inbox_triage", label: "收件箱整理", goal: "整理" },
       },
       {
         id: "m3",
         role: "assistant",
         content: "",
+        createdAt: 0,
         task: { id: "task_b", kind: "wiki_organize", label: "整理索引", goal: "整理" },
       },
-      { id: "m4", role: "user", content: "普通消息" },
+      { id: "m4", role: "user", content: "普通消息", createdAt: 0 },
     ]);
     return ids.length === 2 && ids.includes("task_a") && ids.includes("task_b");
   })(),

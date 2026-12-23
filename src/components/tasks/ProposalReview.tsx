@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -93,12 +93,38 @@ interface ProposalGroup {
   items: PendingProposalView[];
 }
 
+/**
+ * 工作台 / 任务详情的待签收审阅区（默认进入：签收成功后 `router.refresh()` 让 RSC 重取）。
+ * 实际渲染与交互都在 `ProposalReviewList`，对话任务卡共用同一份（P2）。
+ */
 export function ProposalReview({
   proposals,
   groupByTask = true,
 }: {
   proposals: PendingProposalView[];
   groupByTask?: boolean;
+}) {
+  return <ProposalReviewList proposals={proposals} groupByTask={groupByTask} />;
+}
+
+/**
+ * 可复用的待签收提案列表（工作台 / 任务详情 / 对话任务工作卡共用）。
+ *
+ * `onChanged` 不传时沿用 RSC 页面的 `router.refresh()`；对话任务卡没有 RSC 数据，
+ * 传入自己的刷新回调（重取任务提案 / 状态接口）即可，签收流程与文案保持一套。
+ */
+export function ProposalReviewList({
+  proposals,
+  groupByTask = true,
+  onChanged,
+  emptyState,
+}: {
+  proposals: PendingProposalView[];
+  groupByTask?: boolean;
+  /** 签收 / 拒绝 / 批量签收后调用（参数是已处理的提案 id）；不传则 router.refresh()。 */
+  onChanged?: (processedIds: string[]) => void | Promise<void>;
+  /** 空列表时渲染什么；`null` 表示完全不渲染。不传显示默认空态提示。 */
+  emptyState?: ReactNode;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -121,11 +147,23 @@ export function ProposalReview({
   }, [proposals, groupByTask]);
 
   async function refreshAfterExit(ids: string[]) {
-    setLeavingIds((current) => new Set([...current, ...ids]));
-    if (ids.length > 0 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      await new Promise((resolve) => setTimeout(resolve, 200));
+    if (ids.length > 0) {
+      setLeavingIds((current) => new Set([...current, ...ids]));
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
     }
-    router.refresh();
+    if (onChanged) {
+      await onChanged(ids);
+      // 非 RSC 场景组件不会重挂：刷完数据后清掉退出态，剩下的项恢复可操作。
+      setLeavingIds((current) => {
+        const next = new Set(current);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    } else {
+      router.refresh();
+    }
   }
 
   async function act(
@@ -201,10 +239,13 @@ export function ProposalReview({
   }
 
   if (proposals.length === 0) {
+    if (emptyState === null) return null;
     return (
-      <div className="rounded-xl border border-dashed border-foreground/15 px-3 py-3 text-xs text-muted-foreground">
-        没有待签收的提案。下发一个任务，AI 的整理结果会出现在这里。
-      </div>
+      emptyState ?? (
+        <div className="rounded-xl border border-dashed border-foreground/15 px-3 py-3 text-xs text-muted-foreground">
+          没有待签收的提案。在对话里让 AI 整理一下，结果会出现在这里。
+        </div>
+      )
     );
   }
 

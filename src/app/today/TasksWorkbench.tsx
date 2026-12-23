@@ -17,7 +17,6 @@ import {
 } from "@/lib/agent/types";
 import {
   parseProposalPayload,
-  type MergePayload,
   type WikiStructurePayload,
   type NewDocPayload,
 } from "@/lib/agent/proposals";
@@ -34,7 +33,7 @@ import {
   taskStatusMeta,
 } from "@/lib/agent/task-status";
 import { describeTaskResult, taskHasNoOutput } from "@/lib/agent/results";
-import { toPendingProposalView } from "@/lib/agent/views";
+import { collectProposalDocIds, toPendingProposalView } from "@/lib/agent/views";
 
 /**
  * 工作台「全部任务」视图（B5：由原 /tasks 抽出）。
@@ -112,35 +111,8 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
 
   // 目标文档标题：只查**当前仍可见**的（提案生成后被撤权的，标题也不该再露出来）。
   const vis = await loadVisibility(ownerId);
-  const targetIds = [
-    ...new Set(
-      [...pendingRows, ...staleRows]
-        .map((row) => row.targetDocId)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  ];
-  // 合并提案的来源不是 targetDocId，单独收集标题（审阅时要知道合并了哪几篇）。
-  const mergeSourceIds = pendingRows
-    .filter((row) => row.kind === "merge")
-    .flatMap((row) => {
-      const payload = parseProposalPayload(row.kind, row.payload) as MergePayload | null;
-      return payload?.sourceDocIds ?? [];
-    });
-  // 索引结构调整提案引用的是索引 / 主题文档 id：审阅时要能看懂"谁移到哪"。
-  const structureDocIds = pendingRows
-    .filter((row) => row.kind === "wiki_structure")
-    .flatMap((row) => {
-      const payload = parseProposalPayload(row.kind, row.payload) as WikiStructurePayload | null;
-      if (!payload) return [];
-      return [
-        ...payload.moves.flatMap((move) => [
-          move.documentId,
-          ...(move.parentId ? [move.parentId] : []),
-        ]),
-        ...payload.creates.flatMap((create) => (create.parentId ? [create.parentId] : [])),
-      ];
-    });
-  const docLookupIds = [...new Set([...targetIds, ...mergeSourceIds, ...structureDocIds])];
+  // 目标文档 + 合并来源 + 索引结构引用：与任务详情 / 对话任务卡共用同一份收集逻辑。
+  const docLookupIds = collectProposalDocIds([...pendingRows, ...staleRows]);
   const docById = await loadVisibleDocSnippets(vis, docLookupIds);
   const docTitleById = new Map([...docById].map(([id, doc]) => [id, doc.title]));
 

@@ -1,0 +1,268 @@
+// @vitest-environment jsdom
+/**
+ * 对话内任务工作卡（任务对话收敛方案 P2）。
+ *
+ * 锁用户可见的三件事：
+ *   1. 排队中可取消，取消后有终态回显；
+ *   2. 运行中展示步骤时间线（来自 status.events），不拉提案；
+ *   3. 待签收时内嵌提案审阅（复用 ProposalReviewList），签收后按 onChanged 重取状态与提案。
+ */
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {} }),
+}));
+
+vi.mock("next/link", async () => {
+  const React = await import("react");
+  return {
+    default: ({
+      children,
+      href,
+      ...props
+    }: {
+      children: React.ReactNode;
+      href: string;
+    }) => React.createElement("a", { href, ...props }, children),
+  };
+});
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: vi.fn(),
+    info: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+  },
+}));
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import { ChatTaskCard } from "../src/components/chat/ChatTaskCard";
+import type { PendingProposalView } from "../src/components/tasks/ProposalReview";
+
+const TASK = {
+  id: "t1",
+  kind: "inbox_triage",
+  label: "收件箱整理",
+  goal: "整理收件箱里的草稿",
+};
+
+const liveTask = (overrides: Record<string, unknown> = {}) => ({
+  id: "t1",
+  kind: "inbox_triage",
+  goal: "整理收件箱里的草稿",
+  status: "queued",
+  error: null,
+  summary: null,
+  supersededByTaskId: null,
+  createdAt: 1,
+  updatedAt: 2,
+  finishedAt: null,
+  proposals: { total: 0, pending: 0 },
+  events: [],
+  ...overrides,
+});
+
+const PROPOSAL: PendingProposalView = {
+  id: "p1",
+  kind: "tag_suggestions",
+  rationale: "给草稿补上主题标签",
+  timeLabel: "刚刚",
+  taskId: "t1",
+  taskLabel: "收件箱整理",
+  taskGoal: "整理收件箱里的草稿",
+  lowRisk: true,
+  docTitle: "一篇草稿",
+  tags: { add: ["收件箱"], remove: [] },
+};
+
+let container: HTMLDivElement;
+let root: Root;
+let queryClient: QueryClient;
+let fetchMock: ReturnType<typeof vi.fn>;
+
+async function flush() {
+  for (let i = 0; i < 6; i += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  }
+}
+
+function jsonResponse(body: unknown, ok = true) {
+  return Promise.resolve({
+    ok,
+    status: ok ? 200 : 500,
+    json: () => Promise.resolve(body),
+  });
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+    true;
+  if (!window.matchMedia) {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  }
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.error).mockClear();
+});
+
+afterEach(async () => {
+  await act(async () => {
+    root.unmount();
+  });
+  queryClient.clear();
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+describe("对话任务工作卡", () => {
+  test("排队中可取消，取消后回显终态", async () => {
+    let canceled = false;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/agent/tasks/t1/status") {
+        return jsonResponse({
+          task: liveTask(canceled ? { status: "canceled" } : { status: "queued" }),
+        });
+      }
+      if (url === "/api/agent/tasks/t1/cancel" && init?.method === "POST") {
+        canceled = true;
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse({}, false);
+    });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ChatTaskCard task={TASK} />
+        </QueryClientProvider>,
+      );
+    });
+    await flush();
+
+    expect(container.textContent).toContain("已派发「收件箱整理」");
+    const cancelButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "取消",
+    );
+    expect(cancelButton).toBeDefined();
+
+    await act(async () => {
+      cancelButton!.click();
+    });
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/agent/tasks/t1/cancel",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(toast.success).toHaveBeenCalledWith("已取消排队中的任务");
+    expect(container.textContent).toContain("已取消。");
+    // 排队中不会去拉提案。
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      "/api/agent/tasks/t1/proposals",
+      expect.anything(),
+    );
+  });
+
+  test("待签收时展示步骤时间线并内嵌提案，可直接签收", async () => {
+    let accepted = false;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/agent/tasks/t1/status") {
+        if (!accepted) {
+          return jsonResponse({
+            task: liveTask({
+              status: "awaiting_review",
+              summary: "整理了 2 篇草稿，产出 1 条标签建议",
+              proposals: { total: 1, pending: 1 },
+              events: [
+                { ordinal: 1, type: "step", summary: "第 1 步 · 翻阅文档清单" },
+                { ordinal: 2, type: "step", summary: "第 2 步 · 整理标签建议" },
+                { ordinal: 3, type: "finish", summary: "整理完成，等待签收" },
+              ],
+            }),
+          });
+        }
+        return jsonResponse({
+          task: liveTask({
+            status: "done",
+            summary: "整理了 2 篇草稿，产出 1 条标签建议",
+            proposals: { total: 1, pending: 0 },
+            events: [
+              { ordinal: 1, type: "step", summary: "第 1 步 · 翻阅文档清单" },
+              { ordinal: 2, type: "step", summary: "第 2 步 · 整理标签建议" },
+              { ordinal: 3, type: "finish", summary: "整理完成，等待签收" },
+            ],
+          }),
+        });
+      }
+      if (url === "/api/agent/tasks/t1/proposals") {
+        return jsonResponse({ proposals: accepted ? [] : [PROPOSAL] });
+      }
+      if (url === "/api/agent/proposals/p1/accept" && init?.method === "POST") {
+        accepted = true;
+        return jsonResponse({ ok: true, status: "accepted" });
+      }
+      return jsonResponse({}, false);
+    });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ChatTaskCard task={TASK} />
+        </QueryClientProvider>,
+      );
+    });
+    await flush();
+
+    // 时间线 + 摘要 + 内嵌提案
+    expect(container.textContent).toContain("第 1 步 · 翻阅文档清单");
+    expect(container.textContent).toContain("整理完成，等待签收");
+    expect(container.textContent).toContain("整理了 2 篇草稿，产出 1 条标签建议");
+    expect(container.textContent).toContain("待签收提案 · 1 条");
+    expect(container.textContent).toContain("给草稿补上主题标签");
+
+    const acceptButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "接受",
+    );
+    expect(acceptButton).toBeDefined();
+
+    await act(async () => {
+      acceptButton!.click();
+    });
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/agent/proposals/p1/accept",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(toast.success).toHaveBeenCalledWith("提案已签收");
+    // 签收后按 onChanged 重取了提案与状态：列表清空，任务归档。
+    expect(container.textContent).not.toContain("待签收提案 · 1 条");
+    expect(container.textContent).toContain("完成");
+  });
+});

@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
+import type { OutputRevealInput } from "@/lib/chat/output-reveal";
 
 import type { PendingConversation } from "./SidebarContent";
 import type { DocSidebarTab, DocSidebarViewProps } from "./doc-sidebar-tabs";
@@ -28,6 +29,11 @@ export interface ChatWorkspaceValue {
   openMobileDocSidebar: (tab?: DocSidebarTab) => void;
   /** 右栏受控视图（Tab / 产出选中 / 自动打开偏好 / 新产出红点）。 */
   docSidebarView: DocSidebarViewProps;
+  /**
+   * 展示当前会话的新产出：桌面展开右栏到「产出」并预览；窄屏弹提示条 + 红点；
+   * 按 docId 去重（同一文档只自动提示一次），不抢输入焦点。
+   */
+  revealOutput: (input: OutputRevealInput) => void;
   /** 当前会话 id：`/c/new` 首条消息落库后由页面回报（replaceState 不走路由）。 */
   setActiveConversationId: (id: string | null) => void;
   /** 左栏顶部的新会话占位行。 */

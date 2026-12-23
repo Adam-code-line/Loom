@@ -1,7 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import { logEvent } from "@/lib/observability";
+import { useMediaQuery } from "@/lib/hooks/use-media-query";
+import {
+  loadOutputAutoOpenPref,
+  loadSeenOutputIds,
+  markOutputIdsSeen,
+  newOutputRefs,
+  saveOutputAutoOpenPref,
+  type OutputRevealInput,
+} from "@/lib/chat/output-reveal";
+import {
+  conversationOutputsKey,
+  fetchConversationOutputs,
+  fetchDocument,
+} from "@/lib/queries/documents";
+import type { ConversationSource } from "@/lib/chat/conversation-sources";
 
 import { ChatSidebar } from "./ChatSidebar";
 import { ChatDocSidebar } from "./ChatDocSidebar";
@@ -10,7 +29,6 @@ import {
   type ChatWorkspaceValue,
 } from "./chat-workspace-context";
 import type { DocSidebarTab, DocSidebarViewProps } from "./doc-sidebar-tabs";
-import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import type { PendingConversation } from "./SidebarContent";
 
 /** 桌面端侧边栏展开状态的本地存储键。 */
@@ -19,8 +37,8 @@ const SIDEBAR_STORAGE_KEY = "loom:chat-sidebar-open";
 /** 桌面端文档侧栏展开状态的本地存储键。 */
 const DOC_SIDEBAR_STORAGE_KEY = "loom:chat-doc-sidebar-open";
 
-/** 新产出自动在右栏打开的本地偏好键（默认开启）。 */
-const OUTPUT_AUTO_OPEN_STORAGE_KEY = "loom:chat-output-auto-open";
+/** 本轮新产出列表行「新」点最多记多少个 docId。 */
+const NEW_OUTPUT_IDS_LIMIT = 30;
 
 /**
  * 聊天工作台：挂在 `/c` layout 上，**不随 `/c/<id>` 参数变化重挂**。
@@ -31,8 +49,9 @@ const OUTPUT_AUTO_OPEN_STORAGE_KEY = "loom:chat-output-auto-open";
  * 预览滚动位置都会跟着丢；放到 layout 后它们在整个 `/c/*` 生命周期内常驻。
  *
  * 页面（ChatPanel）通过 `ChatWorkspaceContext` 回报当前会话 id 与新会话占位行。
- * 右栏的 Tab / 产出选中 / 自动打开偏好同样收在这里：悬浮 tab、侧栏头部与
- * 后续的「新产出自动弹出」共用同一份受控状态。
+ * 右栏的 Tab / 产出选中 / 自动打开偏好收在这里；「新产出自动弹出」也在这里：
+ * 监听当前会话的产出一览做差集（首次只建基线不弹），与任务卡的过渡触发
+ * 汇到同一个 `revealOutput`（按 docId 去重、桌面展开不回写展开偏好、窄屏只提示）。
  */
 export function ChatWorkspace({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -46,6 +65,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   const [outputDocId, setOutputDocId] = useState<string | null>(null);
   const [outputAutoOpen, setOutputAutoOpen] = useState(true);
   const [hasNewOutput, setHasNewOutput] = useState(false);
+  const [newOutputIds, setNewOutputIds] = useState<string[]>([]);
   const [reportedId, setReportedId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingConversation | null>(null);
   const [conversationSources, setConversationSources] = useState<ConversationSource[]>([]);
@@ -55,8 +75,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
     if (stored !== null) setSidebarOpen(stored === "1");
     const storedDoc = window.localStorage.getItem(DOC_SIDEBAR_STORAGE_KEY);
     if (storedDoc !== null) setDocSidebarOpen(storedDoc === "1");
-    const storedAutoOpen = window.localStorage.getItem(OUTPUT_AUTO_OPEN_STORAGE_KEY);
-    if (storedAutoOpen !== null) setOutputAutoOpen(storedAutoOpen !== "0");
+    setOutputAutoOpen(loadOutputAutoOpenPref());
     setPrefsLoaded(true);
   }, []);
 
@@ -77,10 +96,14 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
         ? pathname.slice(3)
         : null;
   const activeId = pathId ?? reportedId;
+  const activeIdRef = useRef<string | null>(activeId);
+  activeIdRef.current = activeId;
 
-  // 切换会话时清掉上一段对话的产出选中态，避免右栏残留旧文档预览。
+  // 切换会话时清掉上一段对话的产出选中态与新产出标记，避免右栏残留旧文档。
   useEffect(() => {
     setOutputDocId(null);
+    setHasNewOutput(false);
+    setNewOutputIds([]);
   }, [activeId]);
 
   const toggleSidebar = useCallback(() => setSidebarOpen((prev) => !prev), []);
@@ -94,7 +117,10 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
 
   const changeOutputDocId = useCallback((id: string | null) => {
     setOutputDocId(id);
-    if (id) setHasNewOutput(false);
+    if (id) {
+      setHasNewOutput(false);
+      setNewOutputIds((prev) => prev.filter((item) => item !== id));
+    }
   }, []);
 
   /**
@@ -133,12 +159,173 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
 
   const changeOutputAutoOpen = useCallback((enabled: boolean) => {
     setOutputAutoOpen(enabled);
-    try {
-      window.localStorage.setItem(OUTPUT_AUTO_OPEN_STORAGE_KEY, enabled ? "1" : "0");
-    } catch {
-      // 偏好写失败只影响下次进入时的默认值。
-    }
+    saveOutputAutoOpenPref(enabled);
   }, []);
+
+  const outputAutoOpenRef = useRef(outputAutoOpen);
+  outputAutoOpenRef.current = outputAutoOpen;
+
+  // 窄屏判定（点「查看」/ 点击悬浮 tab 时走抽屉）；首帧按桌面处理，真实值挂载后同步。
+  const isDesktop = useMediaQuery("(min-width: 1024px)", true);
+  const isDesktopRef = useRef(isDesktop);
+  isDesktopRef.current = isDesktop;
+
+  // 当前会话产出一览：右栏「产出」Tab 与自动弹出检测共用同一缓存 / 读模型。
+  const outputsQuery = useQuery({
+    queryKey: conversationOutputsKey(activeId ?? ""),
+    queryFn: ({ signal }) => fetchConversationOutputs(activeId ?? "", signal),
+    enabled: Boolean(activeId),
+    staleTime: 0,
+  });
+  const outputsDataRef = useRef(outputsQuery.data ?? []);
+  outputsDataRef.current = outputsQuery.data ?? [];
+
+  /**
+   * 新产出统一收口：去重（按会话 sessionStorage）→ 开关 → 端形态。
+   * 桌面展开直接 set 状态不回写本地展开偏好；窄屏只弹提示条 + 红点，不弹抽屉。
+   */
+  const revealOutput = useCallback(
+    (input: OutputRevealInput) => {
+      const convId = activeIdRef.current;
+      const docTag = input.docId.slice(0, 8);
+      if (!convId) {
+        logEvent(
+          "chat.output_reveal",
+          { docId: docTag, source: input.source, outcome: "no_conversation" },
+          "debug",
+        );
+        return;
+      }
+      const convTag = convId.slice(0, 8);
+      const seen = loadSeenOutputIds(convId);
+      if (seen.has(input.docId)) {
+        logEvent(
+          "chat.output_reveal",
+          { conversationId: convTag, docId: docTag, source: input.source, outcome: "deduped" },
+          "debug",
+        );
+        return;
+      }
+      markOutputIdsSeen(convId, [input.docId]);
+
+      if (!outputAutoOpenRef.current) {
+        setNewOutputIds((prev) =>
+          prev.includes(input.docId)
+            ? prev
+            : [...prev, input.docId].slice(-NEW_OUTPUT_IDS_LIMIT),
+        );
+        setHasNewOutput(true);
+        logEvent("chat.output_reveal", {
+          conversationId: convTag,
+          docId: docTag,
+          source: input.source,
+          outcome: "disabled",
+        });
+        return;
+      }
+
+      if (isDesktopRef.current) {
+        setNewOutputIds((prev) => prev.filter((id) => id !== input.docId));
+        changeDocSidebarTab("outputs");
+        setOutputDocId(input.docId);
+        setDocSidebarOpen(true);
+        logEvent("chat.output_reveal", {
+          conversationId: convTag,
+          docId: docTag,
+          source: input.source,
+          outcome: "opened",
+        });
+        return;
+      }
+
+      // 窄屏：提示条 + 红点，点击再打开抽屉定位到该文档。
+      setNewOutputIds((prev) =>
+        prev.includes(input.docId)
+          ? prev
+          : [...prev, input.docId].slice(-NEW_OUTPUT_IDS_LIMIT),
+      );
+      setHasNewOutput(true);
+      logEvent("chat.output_reveal", {
+        conversationId: convTag,
+        docId: docTag,
+        source: input.source,
+        outcome: "toast",
+      });
+
+      const knownTitle =
+        input.title ?? outputsDataRef.current.find((doc) => doc.id === input.docId)?.title ?? null;
+      const openFromToast = () => {
+        // 会话已切走时不在别的会话里打开旧产出。
+        if (activeIdRef.current !== convId) return;
+        changeDocSidebarTab("outputs");
+        setOutputDocId(input.docId);
+        setMobileDocSidebarOpen(true);
+        setHasNewOutput(false);
+        setNewOutputIds((prev) => prev.filter((id) => id !== input.docId));
+      };
+      const notify = (title: string | null) => {
+        if (activeIdRef.current !== convId) return;
+        toast(title ? `《${title}》已生成` : "新产出已生成", {
+          description: "在右侧栏「产出」查看",
+          action: { label: "查看", onClick: openFromToast },
+        });
+      };
+      if (knownTitle) {
+        notify(knownTitle);
+      } else {
+        // 任务卡触发时可能还拿不到标题：取一次文档详情，失败退回通用文案。
+        void fetchDocument(input.docId)
+          .then((doc) => notify(doc.title))
+          .catch(() => notify(null));
+      }
+    },
+    [changeDocSidebarTab],
+  );
+
+  // 产出一览差集检测：首次只建基线，此后出现新 docId 才提示（覆盖签收 / 整理等写入路径）。
+  const outputsWatcherRef = useRef<{
+    conversationId: string | null;
+    known: Set<string>;
+    seeded: boolean;
+  }>({ conversationId: null, known: new Set<string>(), seeded: false });
+
+  useEffect(() => {
+    if (!activeId) return;
+    const data = outputsQuery.data;
+    const watcher = outputsWatcherRef.current;
+
+    if (watcher.conversationId !== activeId) {
+      outputsWatcherRef.current = {
+        conversationId: activeId,
+        known: new Set((data ?? []).map((doc) => doc.id)),
+        seeded: Boolean(data),
+      };
+      return;
+    }
+    if (!data) return;
+    if (!watcher.seeded) {
+      // 冷启动基线：本会话已有的产出都算「已知」，不弹。
+      watcher.seeded = true;
+      for (const doc of data) watcher.known.add(doc.id);
+      return;
+    }
+    const fresh = newOutputRefs(watcher.known, data);
+    for (const doc of data) watcher.known.add(doc.id);
+    if (fresh.length === 0) return;
+
+    // 同一批只自动弹最新一份（列表按更新时间倒序）；其余在列表标「新」点。
+    const [latest, ...rest] = fresh;
+    if (rest.length > 0) {
+      setNewOutputIds((prev) => {
+        const next = [...prev];
+        for (const doc of rest) {
+          if (!next.includes(doc.id)) next.push(doc.id);
+        }
+        return next.slice(-NEW_OUTPUT_IDS_LIMIT);
+      });
+    }
+    revealOutput({ docId: latest.id, source: "outputs_diff", title: latest.title });
+  }, [activeId, outputsQuery.data, revealOutput]);
 
   const docSidebarView = useMemo<DocSidebarViewProps>(
     () => ({
@@ -147,6 +334,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       outputDocId,
       onOutputDocChange: changeOutputDocId,
       hasNewOutput,
+      newOutputIds,
       outputAutoOpen,
       onOutputAutoOpenChange: changeOutputAutoOpen,
     }),
@@ -156,6 +344,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       outputDocId,
       changeOutputDocId,
       hasNewOutput,
+      newOutputIds,
       outputAutoOpen,
       changeOutputAutoOpen,
     ],
@@ -171,6 +360,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       closeDocSidebar,
       openMobileDocSidebar,
       docSidebarView,
+      revealOutput,
       setActiveConversationId: setReportedId,
       setPending,
       conversationSources,
@@ -185,6 +375,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       closeDocSidebar,
       openMobileDocSidebar,
       docSidebarView,
+      revealOutput,
       conversationSources,
     ],
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -32,6 +32,7 @@ import {
   taskStatusKey,
 } from "@/lib/queries/tasks";
 import { cn } from "@/lib/utils";
+import { useOptionalChatWorkspace } from "./chat-workspace-context";
 
 /**
  * 对话内任务工作卡（边界方案 D1 的派发通知 → 任务对话收敛方案 P2）。
@@ -51,6 +52,10 @@ const POLL_MS = 2500;
 
 export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
   const queryClient = useQueryClient();
+  // 可选：独立挂载（单测 / 预览）时没有工作台上下文，只是不做右栏联动。
+  const workspace = useOptionalChatWorkspace();
+  const revealOutput = workspace?.revealOutput;
+  const previousStatusRef = useRef<string | null>(null);
   const [canceling, setCanceling] = useState(false);
   const [rerunTaskId, setRerunTaskId] = useState<string | null>(null);
 
@@ -77,6 +82,7 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
   });
 
   // 状态 / 待签收数 / 产出变化 → 同步左栏会话摘要、工作台任务板与对话产出。
+  // 观察到「在跑 → 终态且交付了文档」时联动右栏自动弹出（刷新后首次即终态不触发）。
   const liveStatus = live?.status ?? null;
   const livePending = live ? live.proposals.pending : 0;
   const liveDeliverable = live?.deliverableDocId ?? null;
@@ -84,7 +90,18 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
     if (!liveStatus) return;
     invalidateTaskCaches(queryClient);
     if (liveDeliverable) invalidateDocCaches(queryClient);
-  }, [liveStatus, livePending, liveDeliverable, queryClient]);
+    const previous = previousStatusRef.current;
+    previousStatusRef.current = liveStatus;
+    if (
+      previous !== null &&
+      isInFlightTaskStatus(previous) &&
+      !isInFlightTaskStatus(liveStatus) &&
+      liveDeliverable &&
+      revealOutput
+    ) {
+      revealOutput({ docId: liveDeliverable, source: "task_deliverable" });
+    }
+  }, [liveStatus, livePending, liveDeliverable, queryClient, revealOutput]);
 
   async function cancelQueued() {
     setCanceling(true);
@@ -311,6 +328,8 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
               emptyState={null}
               onChanged={async () => {
                 invalidateTaskCaches(queryClient, task.id);
+                // 签收新建文档后让「产出」Tab / 自动弹出检测看到新文档。
+                invalidateDocCaches(queryClient);
                 await Promise.all([
                   queryClient.refetchQueries({
                     queryKey: taskProposalsKey(task.id),

@@ -58,6 +58,12 @@ export type LoomEvent =
    */
   | "chat.task_context"
   /**
+   * 对话产出右栏联动（docs/05-对话与Agent/对话产出右栏联动方案.md）：
+   * outcome = opened / toast / disabled / deduped / no_conversation。
+   * 只记会话与 docId 截断、触发来源，不记文档内容。
+   */
+  | "chat.output_reveal"
+  /**
    * 会话归类与任务绑定（任务对话分流 P1）：chat → task 单向升级与任务回绑。
    * outcome: bound / promoted（正常留痕）或 failed（不挡任务，消息同步会兜底回填）。
    */

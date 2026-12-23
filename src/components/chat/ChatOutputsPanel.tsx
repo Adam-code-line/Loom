@@ -27,12 +27,15 @@ export function ChatOutputsPanel({
   onSelect,
   autoOpen,
   onAutoOpenChange,
+  newOutputIds = [],
 }: {
   conversationId: string | null;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   autoOpen: boolean;
   onAutoOpenChange: (enabled: boolean) => void;
+  /** 新产生、尚未点开的产出 id：列表行显示「新」点。 */
+  newOutputIds?: readonly string[];
 }) {
   const outputQuery = useQuery({
     queryKey: conversationOutputsKey(conversationId ?? ""),
@@ -109,7 +112,12 @@ export function ChatOutputsPanel({
       ) : (
         <ul className="mt-1 space-y-0.5">
           {outputs.map((doc) => (
-            <OutputRow key={doc.id} doc={doc} onOpen={() => onSelect(doc.id)} />
+            <OutputRow
+              key={doc.id}
+              doc={doc}
+              isNew={newOutputIds.includes(doc.id)}
+              onOpen={() => onSelect(doc.id)}
+            />
           ))}
         </ul>
       )}
@@ -124,7 +132,15 @@ function outputMetaLabel(doc: DocSummary): string | null {
   return label && label !== "未分类" ? label : null;
 }
 
-function OutputRow({ doc, onOpen }: { doc: DocSummary; onOpen: () => void }) {
+function OutputRow({
+  doc,
+  isNew,
+  onOpen,
+}: {
+  doc: DocSummary;
+  isNew: boolean;
+  onOpen: () => void;
+}) {
   const kindLabel = outputMetaLabel(doc);
   return (
     <li className="group relative flex items-start gap-2 rounded-lg px-1.5 py-2 transition-colors hover:bg-foreground/[0.04]">
@@ -141,6 +157,13 @@ function OutputRow({ doc, onOpen }: { doc: DocSummary; onOpen: () => void }) {
         )}
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
+            {isNew ? (
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-brand"
+                aria-label="新产出"
+                title="本次对话新产生"
+              />
+            ) : null}
             <span className="truncate text-xs font-medium text-foreground">{doc.title}</span>
             {kindLabel ? (
               <span className="shrink-0 rounded-full bg-foreground/[0.05] px-1.5 py-0.5 text-3xs text-muted-foreground">

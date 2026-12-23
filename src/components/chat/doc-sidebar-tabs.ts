@@ -29,6 +29,8 @@ export interface DocSidebarViewProps {
   onOutputDocChange: (id: string | null) => void;
   /** 有新产出但尚未查看：产出 Tab / 悬浮 tab 上显示红点。 */
   hasNewOutput: boolean;
+  /** 本轮新产生、尚未点开过的产出 docId（列表行标「新」点）。 */
+  newOutputIds: readonly string[];
   /** 新产出是否自动在右栏打开（本地偏好）。 */
   outputAutoOpen: boolean;
   onOutputAutoOpenChange: (enabled: boolean) => void;

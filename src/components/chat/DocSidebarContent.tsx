@@ -234,6 +234,7 @@ export function DocSidebarContent({
           onSelect={view.onOutputDocChange}
           autoOpen={view.outputAutoOpen}
           onAutoOpenChange={view.onOutputAutoOpenChange}
+          newOutputIds={view.newOutputIds}
         />
       ) : selectedId ? (
         <DocPreviewPane docId={selectedId} onBack={() => setSelectedId(null)} />

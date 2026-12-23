@@ -178,7 +178,12 @@ export function parseTaskScope(raw: string | null | undefined): TaskScope {
 export interface TaskBudget {
   maxDocs: number;
   maxSteps: number;
+  /** 累计等效计费 token 软预算（billableTokens）。 */
   maxTokens: number;
+  /** 单步输入上下文水位（触发裁剪 / 收尾）。 */
+  maxContextTokens: number;
+  /** 单步输出上限（透传 provider max_tokens）。 */
+  maxCompletionTokens: number;
   timeoutMs: number;
 }
 
@@ -198,6 +203,8 @@ export function parseBudget(raw: string | null | undefined, kind: TaskKind): Tas
     maxDocs: pick("maxDocs"),
     maxSteps: pick("maxSteps"),
     maxTokens: pick("maxTokens"),
+    maxContextTokens: pick("maxContextTokens"),
+    maxCompletionTokens: pick("maxCompletionTokens"),
     timeoutMs: pick("timeoutMs"),
   };
 }

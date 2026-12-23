@@ -56,7 +56,14 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "propose_move",
       FINISH,
     ],
-    budget: { maxDocs: 20, maxSteps: 10, maxTokens: 80_000, timeoutMs: 5 * 60_000 },
+    budget: {
+      maxDocs: 20,
+      maxSteps: 10,
+      maxTokens: 120_000,
+      maxContextTokens: 20_000,
+      maxCompletionTokens: 4_000,
+      timeoutMs: 5 * 60_000,
+    },
     card: {
       title: "整理收件箱",
       description:
@@ -98,7 +105,14 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     ],
     // maxTokens 按累计输入+输出计：每步都会重发完整上下文，12 步的基线输入就接近 100k，
     // 再加上 read_doc 全文（每篇最多 20k 字符）会随步数重复计费，60k 只够 4 步左右。
-    budget: { maxDocs: 200, maxSteps: 12, maxTokens: 200_000, timeoutMs: 5 * 60_000 },
+    budget: {
+      maxDocs: 200,
+      maxSteps: 12,
+      maxTokens: 200_000,
+      maxContextTokens: 24_000,
+      maxCompletionTokens: 8_000,
+      timeoutMs: 5 * 60_000,
+    },
     card: {
       title: "跑一次文档体检",
       description:
@@ -139,7 +153,14 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     defaultGoal:
       "生成今天的《今日上下文》：按服务端给出的素材整理最近值得关注的变更、待决问题与建议动作，编不出内容就如实说明。",
     tools: ["list_docs", "read_doc", "search_docs", "get_related", "propose_new_doc", FINISH],
-    budget: { maxDocs: 30, maxSteps: 12, maxTokens: 80_000, timeoutMs: 8 * 60_000 },
+    budget: {
+      maxDocs: 30,
+      maxSteps: 12,
+      maxTokens: 150_000,
+      maxContextTokens: 20_000,
+      maxCompletionTokens: 6_000,
+      timeoutMs: 8 * 60_000,
+    },
     card: {
       title: "生成今日上下文",
       description:
@@ -178,7 +199,14 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "propose_edit",
       FINISH,
     ],
-    budget: { maxDocs: 20, maxSteps: 24, maxTokens: 150_000, timeoutMs: 15 * 60_000 },
+    budget: {
+      maxDocs: 20,
+      maxSteps: 24,
+      maxTokens: 200_000,
+      maxContextTokens: 24_000,
+      maxCompletionTokens: 8_000,
+      timeoutMs: 15 * 60_000,
+    },
     card: {
       title: "编译主题页",
       description:
@@ -215,7 +243,14 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     defaultGoal:
       "整理我的知识区索引结构：把未归入的主题放进合适的索引、纠正明显放错的层级，必要时提议新建少量索引；全部以一条结构调整提案等我签收。",
     tools: ["list_docs", "read_doc", "search_docs", "get_related", "propose_wiki_structure", FINISH],
-    budget: { maxDocs: 200, maxSteps: 12, maxTokens: 60_000, timeoutMs: 5 * 60_000 },
+    budget: {
+      maxDocs: 200,
+      maxSteps: 12,
+      maxTokens: 100_000,
+      maxContextTokens: 20_000,
+      maxCompletionTokens: 6_000,
+      timeoutMs: 5 * 60_000,
+    },
     card: {
       title: "让 AI 整理索引",
       description:
@@ -256,7 +291,14 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "propose_links",
       FINISH,
     ],
-    budget: { maxDocs: 20, maxSteps: 10, maxTokens: 60_000, timeoutMs: 5 * 60_000 },
+    budget: {
+      maxDocs: 20,
+      maxSteps: 10,
+      maxTokens: 100_000,
+      maxContextTokens: 20_000,
+      maxCompletionTokens: 4_000,
+      timeoutMs: 5 * 60_000,
+    },
     card: null,
     guide: [
       "这是一个通用任务，按用户目标自由完成。可用工具：",

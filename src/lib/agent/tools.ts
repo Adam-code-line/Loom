@@ -23,6 +23,7 @@ import {
 } from "./proposals";
 import { applyMove, applyTagChange } from "./metadata-apply";
 import { autoFinalizeReport } from "./finalize";
+import { emptyFullReadBudget, planFullRead } from "./context";
 import { FINISH_TOOL, TOOLS_BY_KIND, type TaskKind } from "./types";
 
 /**
@@ -54,6 +55,8 @@ export interface AgentRunState {
   deliverable?: { docId: string; title: string };
   /** 预算进入 wrap-up 收尾阶段（方案 §4.3）：工具层直接拒绝高消耗的 read_doc mode=full。 */
   wrapUp?: boolean;
+  /** 全文读取账本（方案 §4.5 第一层）：同任务去重区间 + 篇数 / 字符配额。 */
+  readBudget?: import("./context").FullReadBudget;
 }
 
 interface TaskRef {
@@ -204,8 +207,20 @@ function readDocTool(
             `\n（要看正文用 mode=full）\n<<<END>>>`,
         };
       }
-      const offset = args.offset ?? 0;
-      const body = doc.content.slice(offset, offset + MAX_READ_CHARS);
+      const check = planFullRead({
+        budget: state.readBudget ?? emptyFullReadBudget(),
+        docId: doc.id,
+        title: doc.title,
+        contentLength: doc.content.length,
+        offset: args.offset ?? 0,
+        maxChars: MAX_READ_CHARS,
+      });
+      if (!check.ok) {
+        return { text: check.text };
+      }
+      state.readBudget = check.next;
+      const offset = check.offset;
+      const body = doc.content.slice(offset, check.end);
       const rest = doc.content.length - offset - body.length;
       const tail = rest > 0 ? `\n…（已截断，剩余 ${rest} 字符，用 offset=${offset + body.length} 继续）` : "";
       return { text: `${head}\n${body}${tail}\n<<<END>>>` };

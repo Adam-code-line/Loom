@@ -192,6 +192,11 @@ export async function createAgentTask(input: CreateAgentTaskInput): Promise<Crea
     maxDocs: positiveOr(input.budget?.maxDocs, base.maxDocs),
     maxSteps: positiveOr(input.budget?.maxSteps, base.maxSteps),
     maxTokens: positiveOr(input.budget?.maxTokens, base.maxTokens),
+    maxContextTokens: positiveOr(input.budget?.maxContextTokens, base.maxContextTokens),
+    maxCompletionTokens: positiveOr(
+      input.budget?.maxCompletionTokens,
+      base.maxCompletionTokens,
+    ),
     timeoutMs: positiveOr(input.budget?.timeoutMs, base.timeoutMs),
   };
 

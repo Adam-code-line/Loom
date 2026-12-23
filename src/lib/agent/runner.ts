@@ -14,6 +14,7 @@ import { isReportTaskKind } from "./reports";
 import { appendTaskEvent, failAgentTask, finishAgentTask, updateTaskProgress } from "./queue";
 import { summarizeStepEvent } from "./task-events";
 import { applyStepUsage, buildBudgetNotice, cacheWeightFor, computeBudgetState, emptyTaskStats } from "./budget";
+import { pruneFullReadResults, type PruneCandidate } from "./context";
 import { buildAgentTools, type AgentRunState } from "./tools";
 import {
   FINISH_TOOL,
@@ -257,6 +258,9 @@ async function execute(
   const ctx: AgentToolContext = { ownerId: task.ownerId, taskId: task.id, taskKind: kind };
   let messages = buildTaskMessages({ kind, goal: task.goal, scope }, precomputed.text);
   const cacheWeight = cacheWeightFor(task.providerId);
+  /** 本次任务里 read_doc mode=full 的工具结果（步间裁剪候选）。 */
+  const fullReadCandidates: PruneCandidate[] = [];
+  let warnedBaseLimit = false;
 
   let idle = 0;
   /** 已注入的预算水位（单调只升）：提示只注入一次，且放消息尾部保住前缀缓存（方案 §4.6）。 */
@@ -300,6 +304,32 @@ async function execute(
       messages = [...messages, { role: "user", content: buildBudgetNotice("wrapup", budgetState) }];
     }
 
+    // 上下文治理（方案 §4.5 第二层）：步前确定性裁剪较早的全文读取结果。
+    const prune = pruneFullReadResults({
+      messages,
+      toolDefs: defs,
+      maxContextTokens: budget.maxContextTokens,
+      candidates: fullReadCandidates,
+    });
+    if (prune.omitted > 0 || (prune.skipped === "base_exceeds_limit" && !warnedBaseLimit)) {
+      if (prune.skipped === "base_exceeds_limit") warnedBaseLimit = true;
+      messages = prune.messages;
+      const prunedIds = new Set(prune.prunedToolCallIds);
+      for (const c of fullReadCandidates) {
+        if (c.message.toolCallId && prunedIds.has(c.message.toolCallId)) c.pruned = true;
+      }
+      logEvent("agent.context.pruned", {
+        taskId: task.id.slice(0, 8),
+        kind,
+        step,
+        omitted: prune.omitted,
+        saved: prune.savedTokens,
+        before: prune.before,
+        after: prune.after,
+        ...(prune.skipped ? { skipped: prune.skipped } : {}),
+      });
+    }
+
     let text = "";
     const calls: ToolCallRequest[] = [];
     // 本步 usage 快照（供应商在收尾帧一次性给出，多帧时取最新快照，不重复累加）。
@@ -309,6 +339,8 @@ async function execute(
         model: task.modelId,
         messages,
         tools: defs,
+        // 单步输出上限（方案 §4.1）：透传 provider 的 max_tokens。
+        maxTokens: budget.maxCompletionTokens,
         // 超时信号下到 Provider（fetch 层），挂住的请求在时限内自己断。
         signal: AbortSignal.timeout(remaining),
       });
@@ -383,7 +415,24 @@ async function execute(
       const result = await runTool(call, ctx, (name) => tools.get(name));
       if (call.name === FINISH_TOOL && state.finish) finished = true;
       if ("text" in result) {
-        toolMessages.push({ role: "tool", content: result.text, toolCallId: call.id });
+        const toolMessage: ChatMessage = { role: "tool", content: result.text, toolCallId: call.id };
+        toolMessages.push(toolMessage);
+        if (call.name === "read_doc") {
+          const args = call.args as { docId?: string; mode?: string } | undefined;
+          const docId = args?.docId;
+          if (
+            args?.mode === "full" &&
+            docId &&
+            result.text.includes("<<<DOC") &&
+            state.readBudget?.docs[docId]
+          ) {
+            fullReadCandidates.push({
+              message: toolMessage,
+              docId,
+              title: state.readBudget.docs[docId].title,
+            });
+          }
+        }
       }
     }
     if (finished) {

@@ -55,6 +55,15 @@ import {
   estimateTokens,
   wrapUpReserve,
 } from "../src/lib/agent/budget";
+import {
+  KEEP_RECENT_FULL_READS,
+  MAX_FULL_READ_CHARS,
+  MAX_FULL_READ_DOCS,
+  emptyFullReadBudget,
+  fullReadStub,
+  planFullRead,
+  pruneFullReadResults,
+} from "../src/lib/agent/context";
 import { scopeFilters } from "../src/lib/agent/scope";
 import { toPendingProposalView } from "../src/lib/agent/views";
 import {
@@ -468,23 +477,29 @@ check(
 /* ── 2. 预算表（方案 §9-4 的口径，改这里 = 改全局） ───────────── */
 
 {
-  const expect: Record<string, [number, number, number, number]> = {
-    inbox_triage: [20, 10, 80_000, 5 * 60_000],
-    lint_audit: [200, 12, 200_000, 5 * 60_000],
-    daily_brief: [30, 12, 80_000, 8 * 60_000],
-    wiki_compile: [20, 24, 150_000, 15 * 60_000],
-    wiki_organize: [200, 12, 60_000, 5 * 60_000],
-    custom: [20, 10, 60_000, 5 * 60_000],
+  const expect: Record<string, [number, number, number, number, number, number]> = {
+    inbox_triage: [20, 10, 120_000, 20_000, 4_000, 5 * 60_000],
+    lint_audit: [200, 12, 200_000, 24_000, 8_000, 5 * 60_000],
+    daily_brief: [30, 12, 150_000, 20_000, 6_000, 8 * 60_000],
+    wiki_compile: [20, 24, 200_000, 24_000, 8_000, 15 * 60_000],
+    wiki_organize: [200, 12, 100_000, 20_000, 6_000, 5 * 60_000],
+    custom: [20, 10, 100_000, 20_000, 4_000, 5 * 60_000],
   };
   const mismatched = TASK_KINDS.filter((k) => {
     const b = DEFAULT_BUDGETS[k];
-    const [d, s, t, ms] = expect[k];
+    const [d, s, t, ctx, out, ms] = expect[k];
     return (
-      !b || b.maxDocs !== d || b.maxSteps !== s || b.maxTokens !== t || b.timeoutMs !== ms
+      !b ||
+      b.maxDocs !== d ||
+      b.maxSteps !== s ||
+      b.maxTokens !== t ||
+      b.maxContextTokens !== ctx ||
+      b.maxCompletionTokens !== out ||
+      b.timeoutMs !== ms
     );
   });
   check(
-    "五个 kind 的默认预算与方案 §9-4 一致",
+    "六个 kind 的默认预算与预算治理方案 §4.7 一致（含上下文水位与单步输出上限）",
     mismatched.length === 0,
     `不一致：${mismatched.join("、")}`,
   );
@@ -626,6 +641,148 @@ check(
       runner.includes("state.wrapUp = true") &&
       tools.includes("state.wrapUp") &&
       tools.includes("已禁止再调用 read_doc mode=full")
+    );
+  })(),
+);
+
+check(
+  "P2 接线：runner 步前裁剪、透传单步输出上限；read_doc 走配额账本",
+  (() => {
+    const runner = readFileSync("src/lib/agent/runner.ts", "utf8");
+    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    return (
+      runner.includes("pruneFullReadResults(") &&
+      runner.includes('logEvent("agent.context.pruned"') &&
+      runner.includes("maxTokens: budget.maxCompletionTokens") &&
+      runner.includes("fullReadCandidates") &&
+      tools.includes("planFullRead(") &&
+      tools.includes("state.readBudget") &&
+      tools.includes("emptyFullReadBudget()")
+    );
+  })(),
+);
+
+/* ── 3.6 上下文治理（P2：去重 / 配额 / 步间裁剪） ─────────────── */
+
+check(
+  "read_doc 全文去重与配额：重复区间返回桩、超篇数/字符配额拒绝",
+  (() => {
+    let budget = emptyFullReadBudget();
+    const read = (docId: string, offset: number, contentLength: number) =>
+      planFullRead({
+        budget,
+        docId,
+        title: `文档${docId}`,
+        contentLength,
+        offset,
+        maxChars: 20_000,
+      });
+    const first = read("a", 0, 8_000);
+    if (!first.ok) return false;
+    budget = first.next;
+    const dup = read("a", 0, 8_000);
+    const cont = read("a", 8_000, 11_000);
+    if (!cont.ok) return false;
+    budget = cont.next;
+    const second = read("b", 0, 8_000);
+    if (!second.ok) return false;
+    budget = second.next;
+    const third = read("c", 0, 8_000);
+    const firstLong = planFullRead({
+      budget: emptyFullReadBudget(),
+      docId: "x",
+      title: "长文",
+      contentLength: 50_000,
+      offset: 0,
+      maxChars: 20_000,
+    });
+    if (!firstLong.ok) return false;
+    const charLimited = planFullRead({
+      budget: firstLong.next,
+      docId: "x",
+      title: "长文",
+      contentLength: 50_000,
+      offset: 20_000,
+      maxChars: 20_000,
+    });
+    return (
+      !dup.ok &&
+      dup.reason === "duplicate" &&
+      dup.text.includes("不重复返回") &&
+      cont.ok &&
+      cont.offset === 8_000 &&
+      cont.chars === 3_000 &&
+      budget.docs.a.ranges.length === 1 &&
+      budget.docs.a.ranges[0].end === 11_000 &&
+      !third.ok &&
+      third.reason === "doc_quota" &&
+      third.text.includes(`最多 ${MAX_FULL_READ_DOCS} 篇`) &&
+      !charLimited.ok &&
+      charLimited.reason === "char_quota" &&
+      charLimited.text.includes(`最多 ${MAX_FULL_READ_CHARS} 字符`)
+    );
+  })(),
+);
+
+check(
+  "步间裁剪：超 60% 水位时较早全文换桩摘要，保留最近 K 条与基础前缀",
+  (() => {
+    const makeLong = (docId: string) => `<<<DOC docId=${docId}>>>\n${"正文内容".repeat(1500)}\n<<<END>>>`;
+    const old = { role: "tool" as const, content: makeLong("old"), toolCallId: "c1" };
+    const mid = { role: "tool" as const, content: makeLong("mid"), toolCallId: "c2" };
+    const recent = { role: "tool" as const, content: makeLong("recent"), toolCallId: "c3" };
+    const messages = [
+      { role: "system" as const, content: "系统提示" },
+      { role: "user" as const, content: "任务素材" },
+      { role: "assistant" as const, content: "" },
+      old,
+      mid,
+      recent,
+    ];
+    const candidates = [
+      { message: old, docId: "old", title: "旧文档" },
+      { message: mid, docId: "mid", title: "中段文档" },
+      { message: recent, docId: "recent", title: "新文档" },
+    ];
+    const pruned = pruneFullReadResults({
+      messages,
+      toolDefs: [],
+      maxContextTokens: 1_000,
+      candidates,
+    });
+    const oldMsg = pruned.messages[3];
+    const midMsg = pruned.messages[4];
+    const recentMsg = pruned.messages[5];
+    const under = pruneFullReadResults({
+      messages,
+      toolDefs: [],
+      maxContextTokens: 1_000_000,
+      candidates,
+    });
+    const baseTooLarge = pruneFullReadResults({
+      messages: [
+        { role: "system", content: "系".repeat(5_000) },
+        { role: "user", content: "任".repeat(5_000) },
+        old,
+      ],
+      toolDefs: [],
+      maxContextTokens: 1_000,
+      candidates: [{ message: old, docId: "old", title: "旧文档" }],
+    });
+    return (
+      pruned.omitted === 1 &&
+      pruned.prunedToolCallIds.includes("c1") &&
+      oldMsg.content === fullReadStub("旧文档", "old") &&
+      midMsg.content === mid.content &&
+      recentMsg.content === recent.content &&
+      pruned.messages[0].content === "系统提示" &&
+      pruned.messages[1].content === "任务素材" &&
+      pruned.savedTokens > 0 &&
+      under.skipped === "under_threshold" &&
+      under.omitted === 0 &&
+      baseTooLarge.skipped === "base_exceeds_limit" &&
+      baseTooLarge.omitted === 0 &&
+      KEEP_RECENT_FULL_READS === 2
     );
   })(),
 );

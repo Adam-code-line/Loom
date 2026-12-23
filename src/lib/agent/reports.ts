@@ -26,3 +26,8 @@ export function isAutoFileableReport(
   const expected = AUTO_FILE_REPORT_DOC_KIND[taskKind];
   return expected !== null && expected === docKind;
 }
+
+/** 是否固定报告任务（体检 / 简报）：即使预算提前耗尽，已落库的报告也让任务软着陆。 */
+export function isReportTaskKind(taskKind: TaskKind): boolean {
+  return AUTO_FILE_REPORT_DOC_KIND[taskKind] !== null;
+}

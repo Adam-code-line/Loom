@@ -50,6 +50,8 @@ export const MAX_READ_CHARS = 20_000;
 /** 单次任务内的运行态：finish_task 把收尾信息写到这里，runner 据此终结任务。 */
 export interface AgentRunState {
   finish?: { summary: string; proposalIds: string[] };
+  /** 本次任务自动入库的固定报告（体检报告 / 简报）：结算与任务输出共用。 */
+  deliverable?: { docId: string; title: string };
 }
 
 interface TaskRef {
@@ -69,7 +71,7 @@ export function buildAgentTools(task: TaskRef, state: AgentRunState): Map<string
     readDocTool(task),
     searchDocsTool(task),
     getRelatedTool(task),
-    proposeNewDocTool(task),
+    proposeNewDocTool(task, state),
     proposeMergeTool(task),
     proposeTagsTool(task),
     proposeMoveTool(task),
@@ -331,7 +333,10 @@ function getRelatedTool(task: TaskRef): ToolSpec<{ docId: string; limit: number 
  * propose_new_doc：新建一篇正式文档的建议。
  * 接受时走 review.ts 的 createDoc 路径（拍板 ②：审阅即转正，inbox=false）。
  */
-function proposeNewDocTool(task: TaskRef): ToolSpec<{
+function proposeNewDocTool(
+  task: TaskRef,
+  state: AgentRunState,
+): ToolSpec<{
   title: string;
   content: string;
   tags: string[];
@@ -383,6 +388,7 @@ function proposeNewDocTool(task: TaskRef): ToolSpec<{
         },
       });
       if (filed.status === "created") {
+        state.deliverable = { docId: filed.docId, title: args.title };
         return {
           text:
             `已自动入库为正式文档《${args.title}》（${filed.docId}），无需签收；` +

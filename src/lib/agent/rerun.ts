@@ -5,7 +5,7 @@ import { createAgentTask } from "./queue";
 import { supersedePendingOfTask } from "./proposals";
 import { ReviewError } from "./review";
 import { RERUNNABLE_TASK_STATUSES } from "./task-status";
-import { parseBudget, parseTaskScope, type TaskKind, type TaskSource } from "./types";
+import { parseTaskScope, type TaskKind, type TaskSource } from "./types";
 
 const RERUNNABLE_STATUSES = new Set<string>(RERUNNABLE_TASK_STATUSES);
 
@@ -31,7 +31,8 @@ async function markTaskSuperseded(
  * 基于一条提案「重跑」它的来源任务（docs/05-对话与Agent/Agent编排优化建议.md §3.4，B2）。
  *
  * 场景：提案因 baseUpdatedAt 变化变成 stale——用户不想手动重建任务，
- * 点一下就用**同 kind / 目标 / 作用域 / 预算 / 模型**再跑一次。
+ * 点一下就用**同 kind / 目标 / 作用域 / 模型**再跑一次；预算取当前 kind 默认值，
+ * 不继承旧任务行里已落库的旧默认（否则调大默认预算后重跑仍会按旧上限失败）。
  *
  * 不修改旧提案：stale 是合法的历史（它确实过期了），新任务产出新提案，
  * 旧的留给清理策略。这样审计链清楚：过期 → 重跑 → 新提案签收。
@@ -61,7 +62,6 @@ export async function rerunTaskFromProposal(
     kind,
     goal: task.goal,
     scope: parseTaskScope(task.scope),
-    budget: parseBudget(task.budget, kind),
     trigger: "manual",
     source: "tasks",
     providerId: task.providerId,
@@ -83,7 +83,7 @@ export async function rerunTaskFromProposal(
  * 直接重跑一条任务（不依赖残留提案）。
  *
  * 场景：任务失败或超时过期，用户想"按原样再来一次"。复用同 kind / 目标 /
- * 作用域 / 预算 / 模型建一条新任务；旧任务保持原终态，但标记被新任务取代，
+ * 作用域 / 模型建一条新任务，预算取当前默认值；旧任务保持原终态，但标记被新任务取代，
  * 不再计入任务台活跃 / 待处理。与 `rerunTaskFromProposal` 同一口径：
  * 建新任务前先收敛旧 pending 提案（M9）。
  */
@@ -109,7 +109,6 @@ export async function rerunTask(
     kind,
     goal: task.goal,
     scope: parseTaskScope(task.scope),
-    budget: parseBudget(task.budget, kind),
     trigger: "manual",
     source: (task.source as TaskSource) || "tasks",
     providerId: task.providerId,

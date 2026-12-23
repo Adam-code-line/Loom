@@ -10,6 +10,7 @@ import { precompute } from "./precompute";
 import { createAgentProposal } from "./proposals";
 import { autoFinalizeReport } from "./finalize";
 import { buildTaskMessages } from "./prompts";
+import { isReportTaskKind } from "./reports";
 import { appendTaskEvent, failAgentTask, finishAgentTask, updateTaskProgress } from "./queue";
 import { summarizeStepEvent } from "./task-events";
 import { buildAgentTools, type AgentRunState } from "./tools";
@@ -71,8 +72,62 @@ async function execute(
   startedAt: number,
   stats: TaskStats,
 ): Promise<void> {
+  const state: AgentRunState = {};
+
+  /**
+   * 预算 / 超时 / 早期失败的软着陆（A4 扩展）：
+   *   - wiki_compile：允许多轮产出，已有提案 → 部分完成；
+   *   - lint_audit / daily_brief：固定报告已落库或已有提案 → 不把已完成的主产出标成失败。
+   * 零产出才照常 failed；其他 kind 一律失败，不粉饰完成度。
+   */
+  const finishPartial = async (reason: string): Promise<void> => {
+    const ms = Date.now() - startedAt;
+    const [proposals, pending] = await Promise.all([
+      prisma.agentProposal.count({ where: { taskId: task.id } }),
+      prisma.agentProposal.count({ where: { taskId: task.id, status: "pending" } }),
+    ]);
+    const deliverable = state.deliverable ?? null;
+    const causedByBudget =
+      reason === "timeout" || reason === "budget_tokens" || reason === "step_limit";
+    const cause = causedByBudget ? "预算耗尽" : "提前收尾";
+    const summary = deliverable
+      ? `部分完成（${cause}：${reason}）：《${deliverable.title}》已入库，其余修复提案未完成。`
+      : `部分完成（${cause}：${reason}）：已产出 ${proposals} 条提案，其余待续。`;
+    // 状态看「还有没有待签收」：跑动期间用户已签收完的话直接 done，不留幽灵任务。
+    await finishAgentTask(task.id, pending > 0 ? "awaiting_review" : "done", {
+      summary,
+      proposals,
+      stats: { ...stats, ms },
+      ...(deliverable ? { deliverableDocId: deliverable.docId } : {}),
+    });
+    logEvent("agent.task.partial", {
+      taskId: task.id.slice(0, 8),
+      kind,
+      reason,
+      proposals,
+      step: stats.steps,
+      tokens: stats.tokens,
+    });
+  };
+
+  const canSoftLand = async (): Promise<boolean> => {
+    if (kind === "wiki_compile") {
+      return (await prisma.agentProposal.count({ where: { taskId: task.id } })) > 0;
+    }
+    if (isReportTaskKind(kind)) {
+      if (state.deliverable) return true;
+      return (await prisma.agentProposal.count({ where: { taskId: task.id } })) > 0;
+    }
+    return false;
+  };
+
   const fail = async (reason: string): Promise<void> => {
     stats.ms = Date.now() - startedAt;
+    // 固定报告已落库后，任何后续失败都按「部分完成」收场，避免出现报告已入库但任务显示失败。
+    if (await canSoftLand()) {
+      await finishPartial(reason);
+      return;
+    }
     logEvent("agent.task.failed", {
       taskId: task.id.slice(0, 8),
       kind,
@@ -80,38 +135,15 @@ async function execute(
       step: stats.steps,
       tokens: stats.tokens,
     });
-    await failAgentTask(task.id, reason, { stats });
+    await failAgentTask(task.id, reason, {
+      stats,
+      ...(state.deliverable ? { deliverableDocId: state.deliverable.docId } : {}),
+    });
   };
 
-  /**
-   * 预算耗尽时的收场（A4）：wiki_compile 是唯一允许多轮产出、可以「部分完成」的 kind——
-   * 已产出提案 → 软着陆到 awaiting_review（提案仍可签收，不白烧预算）；
-   * 零提案 → 照常 failed。其他 kind 一律失败，不粉饰完成度。
-   */
   const settle = async (reason: "timeout" | "budget_tokens" | "step_limit"): Promise<void> => {
-    const proposals =
-      kind === "wiki_compile"
-        ? await prisma.agentProposal.count({ where: { taskId: task.id } })
-        : 0;
-    if (kind === "wiki_compile" && proposals > 0) {
-      const ms = Date.now() - startedAt;
-      // 状态看「还有没有待签收」：跑动期间用户已签收完的话直接 done，不留幽灵任务。
-      const pending = await prisma.agentProposal.count({
-        where: { taskId: task.id, status: "pending" },
-      });
-      await finishAgentTask(task.id, pending > 0 ? "awaiting_review" : "done", {
-        summary: `部分完成（预算耗尽：${reason}）：已产出 ${proposals} 条提案，其余待续。`,
-        proposals,
-        stats: { ...stats, ms },
-      });
-      logEvent("agent.task.partial", {
-        taskId: task.id.slice(0, 8),
-        kind,
-        reason,
-        proposals,
-        step: stats.steps,
-        tokens: stats.tokens,
-      });
+    if (await canSoftLand()) {
+      await finishPartial(reason);
       return;
     }
     await fail(reason);
@@ -195,6 +227,7 @@ async function execute(
         summary: `模型不支持工具，已按确定性骨架自动入库《${report.title}》。`,
         proposals: 0,
         stats: { ...stats, ms },
+        deliverableDocId: filed.docId,
       });
       logEvent("agent.task.finished", {
         taskId: task.id.slice(0, 8),
@@ -224,7 +257,6 @@ async function execute(
     return;
   }
 
-  const state: AgentRunState = {};
   const tools = buildAgentTools({ id: task.id, ownerId: task.ownerId, kind }, state);
   const defs: ToolDefinition[] = [...tools.values()].map((t) => ({
     name: t.name,
@@ -326,7 +358,12 @@ async function execute(
         prisma.agentProposal.count({ where: { taskId: task.id, status: "pending" } }),
       ]);
       const status = pending > 0 ? "awaiting_review" : "done";
-      await finishAgentTask(task.id, status, { summary, proposals, stats: { ...stats, ms } });
+      await finishAgentTask(task.id, status, {
+        summary,
+        proposals,
+        stats: { ...stats, ms },
+        ...(state.deliverable ? { deliverableDocId: state.deliverable.docId } : {}),
+      });
       logEvent("agent.task.finished", {
         taskId: task.id.slice(0, 8),
         kind,

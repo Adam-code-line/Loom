@@ -200,6 +200,12 @@ export async function precompute(
       deterministic.content,
     ];
     lines.push("", ...folderLines(folderRows));
+    lines.push(
+      "",
+      `预算：最多 ${budget.maxSteps} 步 / ${budget.maxTokens} token` +
+        "（token 按每步重发的输入+输出累计，read_doc 全文会随步数反复计费）；" +
+        "第一步先 propose_new_doc 落报告，修复提案宁少勿滥，最多 read_doc 全文 2 篇。",
+    );
     return { docs: docs.length, text: lines.join("\n"), report: deterministic };
   }
 

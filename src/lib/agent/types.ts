@@ -315,6 +315,8 @@ export interface TaskOutput {
   summary?: string;
   proposals?: number;
   stats?: TaskStats;
+  /** 固定报告自动入库后的文档 id（体检报告 / 今日上下文），任务产出链接的唯一来源。 */
+  deliverableDocId?: string;
 }
 
 /* ------------------------------ 工具 ------------------------------ */
@@ -354,6 +356,12 @@ export const FINISH_TOOL = "finish_task";
 export interface AgentToolContext extends ToolExecContext {
   taskId: string;
   taskKind: TaskKind;
+}
+
+/** 从已解析的 output 取自动入库报告文档 id（工作台 / 详情 / 状态接口共用同一口径）。 */
+export function outputDeliverableDocId(output: Record<string, unknown>): string | null {
+  const value = output.deliverableDocId;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 /** 把坏 JSON 解析成"空对象"（JSON 列共用的防御性读法）。 */

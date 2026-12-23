@@ -459,7 +459,7 @@ check(
 {
   const expect: Record<string, [number, number, number, number]> = {
     inbox_triage: [20, 10, 80_000, 5 * 60_000],
-    lint_audit: [200, 12, 60_000, 5 * 60_000],
+    lint_audit: [200, 12, 200_000, 5 * 60_000],
     daily_brief: [30, 12, 80_000, 8 * 60_000],
     wiki_compile: [20, 24, 150_000, 15 * 60_000],
     wiki_organize: [200, 12, 60_000, 5 * 60_000],
@@ -599,11 +599,17 @@ check(
       const supersede = slice.indexOf("supersedePendingOfTask(task.id)");
       return supersede !== -1 && supersede < slice.indexOf("createAgentTask(");
     });
+    const runner = readFileSync("src/lib/agent/runner.ts", "utf8");
     return (
       queue.includes("decideLeaseReclaim(") &&
       queue.includes("attempts: true") &&
       queue.includes('error: "lease_expired"') &&
-      orderedPerFunction
+      orderedPerFunction &&
+      // 重跑不继承旧任务行里已落库的旧预算，统一取当前 kind 默认值。
+      !rerun.includes("parseBudget(task.budget") &&
+      // 固定报告已产出时，预算 / 超时 / 失败都按「部分完成」软着陆，不标失败。
+      runner.includes("isReportTaskKind(") &&
+      runner.includes("deliverableDocId: state.deliverable.docId")
     );
   })(),
 );
@@ -926,6 +932,8 @@ check(
       lint !== null &&
       lint.includes("体检报告") &&
       lint.includes("propose_edit") &&
+      lint.includes("第一步就用 propose_new_doc") &&
+      lint.includes("最多完整读 2 篇") &&
       brief !== null &&
       brief.includes("今日上下文") &&
       brief.includes("不要编造") &&

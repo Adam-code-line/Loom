@@ -324,7 +324,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 - **步骤**：规则清单已由服务端预计算注入 → Agent 只负责"生成修复提案"与"写报告"。
 - **产出**：《体检报告 YYYY-MM-DD》`propose_new_doc`（统计表 + 问题清单 + 建议；默认经
   `autoFinalizeReport` 自动入库为正式文档，关闭 `autoFileReports` 时回到待签收提案）+ 修复提案。
-- **预算**：maxDocs 200（元数据）· maxSteps 12 · 60k · 5 分钟。
+- **预算**：maxDocs 200（元数据）· maxSteps 12 · 200k · 5 分钟（maxTokens 按每步重发的输入+输出累计；12 步基线输入约 100k，2026-12-23 从 60k 上调，见 §九）。
 - **注意**：体检永不自动改已有数据（修复仍逐条签收；批 3 只放开固定报告入库）；
   报告本身就是理念一的兑现——给人看的页面。
 
@@ -419,11 +419,19 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 | kind | maxDocs | maxSteps | maxTokens | timeout |
 | --- | --- | --- | --- | --- |
 | inbox_triage | 20 | 10 | 80k | 5 min |
-| lint_audit | 200（元数据） | 12 | 60k | 5 min |
+| lint_audit | 200（元数据） | 12 | 200k | 5 min |
 | daily_brief | 30 | 12 | 80k | 8 min |
 | wiki_compile | 20 | 24 | 150k | 15 min |
 
    超预算 → `failed` + reason（**不静默截断**）；任务 token 用量落 `AgentTask.output.stats`。
+   **token 口径**：`stats.tokens` 是每步 `inputTokens + outputTokens` 的累计——每一步都会把
+   系统提示、工具 schema、预计算素材与历史工具结果重新发一遍，所以上下文越长、步数越多，
+   累计增长越快；预算必须按"步数 × 单步上下文"校准（lint_audit 曾因 60k 只够 4 步而在 78k 处失败）。
+   **重跑预算**：`rerunTask` / `rerunTaskFromProposal` 不继承旧任务行里已落库的旧预算，
+   统一取当前 kind 默认预算（否则调大默认值后重跑仍按旧上限失败）。
+   **软着陆**：`lint_audit` / `daily_brief` 的固定报告已自动入库（记 `output.deliverableDocId`）
+   或已有提案时，预算/超时/后续失败按「部分完成」收场（有 pending 提案 → `awaiting_review`，
+   否则 `done`），不再出现"报告已入库但任务显示失败"；零产出仍 `failed`。
 5. **并发与幂等**：同 owner 任务串行；同一文档的 pending edit 提案只留最新（旧的 superseded）；
    定时任务按 (kind, date) 去重。
 6. **审计**：任务全生命周期落库；提案与拒绝原因可追溯；事件只记结构不记正文。

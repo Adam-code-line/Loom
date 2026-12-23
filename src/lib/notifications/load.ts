@@ -68,6 +68,7 @@ export async function loadNotificationFeed(userId: string): Promise<BuiltFeed> {
       where: {
         ownerId: userId,
         status: { in: ["done", "failed"] },
+        supersededByTaskId: null,
         finishedAt: { gte: windowStart },
       },
       orderBy: { finishedAt: "desc" },
@@ -75,7 +76,11 @@ export async function loadNotificationFeed(userId: string): Promise<BuiltFeed> {
       select: TASK_SELECT,
     }),
     prisma.agentTask.count({
-      where: { ownerId: userId, status: { in: [...ACTIVE_TASK_STATUSES] } },
+      where: {
+        ownerId: userId,
+        status: { in: [...ACTIVE_TASK_STATUSES] },
+        supersededByTaskId: null,
+      },
     }),
     prisma.documentActivity.findMany({
       where: { targetId: userId },

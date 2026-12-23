@@ -176,7 +176,11 @@ export async function loadWorkOverview(
       },
     }),
     prisma.agentTask.findMany({
-      where: { ownerId, status: { in: [...ACTIVE_TASK_STATUSES] } },
+      where: {
+        ownerId,
+        status: { in: [...ACTIVE_TASK_STATUSES] },
+        supersededByTaskId: null,
+      },
       orderBy: { createdAt: "desc" },
       take: taskLimit,
       select: {
@@ -192,7 +196,11 @@ export async function loadWorkOverview(
     }),
     // 活跃任务列表有 take 上限；计数单独查全量，避免把截断结果当总数。
     prisma.agentTask.count({
-      where: { ownerId, status: { in: [...ACTIVE_TASK_STATUSES] } },
+      where: {
+        ownerId,
+        status: { in: [...ACTIVE_TASK_STATUSES] },
+        supersededByTaskId: null,
+      },
     }),
     loadAgentSignals(ownerId),
   ]);
@@ -235,6 +243,7 @@ const TASK_BOARD_SELECT = {
   budget: true,
   output: true,
   error: true,
+  supersededByTaskId: true,
   createdAt: true,
 } as const;
 
@@ -252,13 +261,24 @@ export async function loadTaskBoard(
 ): Promise<TaskBoard> {
   const [activeRows, recentRows, inFlightCount] = await Promise.all([
     prisma.agentTask.findMany({
-      where: { ownerId, status: { in: [...ACTIVE_TASK_STATUSES] } },
+      where: {
+        ownerId,
+        status: { in: [...ACTIVE_TASK_STATUSES] },
+        supersededByTaskId: null,
+      },
       orderBy: { createdAt: "desc" },
       take: limits.active + 1,
       select: TASK_BOARD_SELECT,
     }),
     prisma.agentTask.findMany({
-      where: { ownerId, status: { notIn: [...ACTIVE_TASK_STATUSES] } },
+      where: {
+        ownerId,
+        // 已重跑的失败任务保留原 status 但已被取代，归入历史而不是活跃。
+        OR: [
+          { status: { notIn: [...ACTIVE_TASK_STATUSES] } },
+          { supersededByTaskId: { not: null } },
+        ],
+      },
       orderBy: { createdAt: "desc" },
       take: limits.recent + 1,
       select: TASK_BOARD_SELECT,

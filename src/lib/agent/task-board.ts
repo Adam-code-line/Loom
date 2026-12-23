@@ -21,6 +21,8 @@ export interface TaskBoardTask {
   budget: string | null;
   output: string | null;
   error: string | null;
+  /** 非空 = 该任务已被这条新任务重跑取代（保留原终态，仅作历史展示）。 */
+  supersededByTaskId: string | null;
   createdAt: Date;
 }
 
@@ -50,6 +52,8 @@ export interface TaskBoardCard {
   goal: string;
   createdAt: number;
   error: string | null;
+  /** 非空 = 该任务已被重跑取代；UI 显示「已重试」且不再给重试入口。 */
+  supersededByTaskId: string | null;
   summary: string | null;
   proposals: number;
   steps: number;
@@ -91,6 +95,7 @@ export function buildTaskBoardCards(
       goal: task.goal,
       createdAt: task.createdAt.getTime(),
       error: task.error,
+      supersededByTaskId: task.supersededByTaskId,
       summary: typeof output.summary === "string" ? output.summary : null,
       proposals: typeof output.proposals === "number" ? output.proposals : 0,
       steps: stats.steps ?? 0,

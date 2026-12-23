@@ -28,6 +28,7 @@ const baseBoard: TaskBoard = {
       budget: JSON.stringify({ maxSteps: 12 }),
       output: JSON.stringify({ stats: { steps: 3, tokens: 100, ms: 900 } }),
       error: null,
+      supersededByTaskId: null,
       createdAt: new Date(1_000),
     },
     {
@@ -38,6 +39,7 @@ const baseBoard: TaskBoard = {
       budget: null,
       output: JSON.stringify({ summary: "整理完成", proposals: 2 }),
       error: null,
+      supersededByTaskId: null,
       createdAt: new Date(2_000),
     },
   ],
@@ -50,6 +52,7 @@ const baseBoard: TaskBoard = {
       budget: null,
       output: JSON.stringify({ summary: "简报已处理" }),
       error: null,
+      supersededByTaskId: null,
       createdAt: new Date(3_000),
     },
   ],
@@ -178,6 +181,7 @@ describe("任务台卡片共享映射", () => {
           budget: "not-json",
           output: "not-json",
           error: null,
+          supersededByTaskId: null,
           createdAt: new Date(4_000),
         },
       ],
@@ -195,6 +199,32 @@ describe("任务台卡片共享映射", () => {
       deliverableDocId: null,
     });
     expect(cards.active[0].stepLimit).toBeGreaterThan(0);
+  });
+
+  it("被重跑取代的旧任务保留取代标记，交给界面显示「已重试」", () => {
+    const cards = buildTaskBoardCards({
+      active: [],
+      recent: [
+        {
+          id: "old-failed",
+          kind: "wiki_organize",
+          status: "failed",
+          goal: "整理索引结构",
+          budget: null,
+          output: "{}",
+          error: "kind_not_implemented",
+          supersededByTaskId: "new-task",
+          createdAt: new Date(5_000),
+        },
+      ],
+      inFlightCount: 0,
+      truncated: { active: false, recent: false },
+    });
+    expect(cards.recent[0]).toMatchObject({
+      id: "old-failed",
+      status: "failed",
+      supersededByTaskId: "new-task",
+    });
   });
 });
 

@@ -65,6 +65,18 @@ describe("任务台读模型守卫", () => {
     expect(source).toContain("taskStatusMeta(");
     expect(source).not.toContain("const STATUS_LABELS");
   });
+
+  it("已重跑取代的旧失败任务退出待处理：重跑写入取代标记，任务台只把它们放历史", () => {
+    const rerun = readFileSync("src/lib/agent/rerun.ts", "utf8");
+    const overview = readFileSync("src/lib/agent/work-overview.ts", "utf8");
+    const workbench = readFileSync("src/app/today/TasksWorkbench.tsx", "utf8");
+    expect(rerun).toContain("supersededByTaskId: newTaskId");
+    expect(rerun).toContain("await markTaskSuperseded(task, created.id)");
+    expect(overview).toContain("supersededByTaskId: null");
+    expect(overview).toContain("{ supersededByTaskId: { not: null } }");
+    expect(workbench).toContain('superseded ? "已重试"');
+    expect(workbench).toContain("!task.supersededByTaskId && isActiveTaskStatus(task.status)");
+  });
 });
 
 describe("任务台界面稳定性契约", () => {

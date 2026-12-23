@@ -176,10 +176,14 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
 
   const taskViews: TaskBoardCard[] = [...board.active, ...board.recent];
 
-  const activeTasks = taskViews.filter((task) => isActiveTaskStatus(task.status));
-  const archivedTasks = taskViews.filter((task) => !isActiveTaskStatus(task.status));
+  // 已重跑的失败任务保留原 status 但已被取代：只进历史区，不再算活跃 / 待处理。
+  const isLiveTask = (task: TaskBoardCard): boolean =>
+    !task.supersededByTaskId && isActiveTaskStatus(task.status);
+  const activeTasks = taskViews.filter(isLiveTask);
+  const archivedTasks = taskViews.filter((task) => !isLiveTask(task));
   // 活跃区再分两档：需要你动手的（待签收 / 失败）排最前，纯在跑的其次。
   const actionTasks = taskViews.filter((task) => {
+    if (task.supersededByTaskId) return false;
     const group = taskStatusMeta(task.status).group;
     return group === "review" || group === "recoverable";
   });
@@ -511,7 +515,8 @@ function TaskGroup({ title, tasks }: { title: string; tasks: TaskBoardCard[] }) 
  * 摘要、步骤、token 不再进列表——需要时点进详情看，列表只回答"这条要不要我管"。
  */
 function TaskRow({ task }: { task: TaskBoardCard }) {
-  const isFailed = task.status === "failed";
+  const superseded = Boolean(task.supersededByTaskId);
+  const isFailed = task.status === "failed" && !superseded;
   // 完成/待签收的任务显示"产出了什么"，而不是继续复述当初的目标。
   const result = describeTaskResult({
     kind: task.kind as Parameters<typeof describeTaskResult>[0]["kind"],
@@ -539,7 +544,7 @@ function TaskRow({ task }: { task: TaskBoardCard }) {
         <span className="flex items-baseline gap-2">
           <span className="truncate text-xs font-medium text-foreground">{task.kindLabel}</span>
           <span className="shrink-0 text-3xs text-muted-foreground">
-            {taskStatusMeta(task.status).label}
+            {superseded ? "已重试" : taskStatusMeta(task.status).label}
           </span>
         </span>
         <span
@@ -560,14 +565,14 @@ function TaskRow({ task }: { task: TaskBoardCard }) {
         <span className="hidden tabular-nums sm:inline">
           {formatRelativeTime(task.createdAt)}
         </span>
-        {task.status === "queued" ? <TaskCancelButton taskId={task.id} /> : null}
-        {task.status === "failed" || task.status === "expired" ? (
+        {task.status === "queued" && !superseded ? <TaskCancelButton taskId={task.id} /> : null}
+        {(task.status === "failed" || task.status === "expired") && !superseded ? (
           <TaskRerunButton
             taskId={task.id}
             label={task.status === "expired" ? "重新生成" : "重试"}
           />
         ) : null}
-        {noOutput ? <TaskRerunButton taskId={task.id} label="重新运行" /> : null}
+        {noOutput && !superseded ? <TaskRerunButton taskId={task.id} label="重新运行" /> : null}
       </div>
     </li>
   );

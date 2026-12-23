@@ -169,7 +169,7 @@ export default async function TaskDetailPage({
         title={`${KIND_LABELS[kind] ?? kind} · 详情`}
         titleExtra={
           <span className="shrink-0 rounded border border-foreground/15 px-1.5 py-0.5 text-3xs text-muted-foreground">
-            {taskStatusMeta(task.status).label}
+            {task.supersededByTaskId ? "已重试" : taskStatusMeta(task.status).label}
           </span>
         }
       />
@@ -204,9 +204,25 @@ export default async function TaskDetailPage({
             <span className="tabular-nums">
               {stats.tokens ?? 0} tok · {formatMs(stats.ms ?? 0)}
             </span>
-            {task.status === "queued" ? <TaskCancelButton taskId={task.id} /> : null}
-            {noOutput ? <TaskRerunButton taskId={task.id} label="重新运行" /> : null}
+            {task.status === "queued" && !task.supersededByTaskId ? (
+              <TaskCancelButton taskId={task.id} />
+            ) : null}
+            {noOutput && !task.supersededByTaskId ? (
+              <TaskRerunButton taskId={task.id} label="重新运行" />
+            ) : null}
           </div>
+
+          {task.supersededByTaskId ? (
+            <p className="mt-3 rounded-lg border border-foreground/10 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              此任务已被重跑取代，不再计入待处理。
+              <Link
+                href={`/tasks/${task.supersededByTaskId}`}
+                className="ml-1.5 font-medium text-brand hover:underline"
+              >
+                查看重试后的任务 →
+              </Link>
+            </p>
+          ) : null}
 
           {task.status === "failed" && task.error ? (
             <p className="mt-3 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-xs text-destructive">

@@ -800,6 +800,9 @@ model AgentTask {
   priority    Int      @default(0)
   /// 抢占该任务的 worker 标识（B4，多实例诊断用；单机为进程级 id）。
   leaseOwner  String?
+  /// 被哪条重跑任务取代：重试旧任务后写入新任务 id。旧任务保留原终态（审计不断），
+  /// 但不再计入活跃 / 待处理，只留在历史区展示为「已重试」。
+  supersededByTaskId String?
   startedAt   DateTime?
   finishedAt  DateTime?
   createdAt   DateTime @default(now())

@@ -1,6 +1,6 @@
 # Agent 任务预算与上下文治理方案
 
-> 状态：方案（评审稿，未实施）。记录日期：2026-12-23。
+> 状态：进行中（2026-12-23 评审通过，待拍板事项已确认，按 P0–P3 分批次实施；P4 按需触发）。记录日期：2026-12-23。
 > 定位：把 Agent 任务从「累计 token 硬失败」升级为「**步数护栏 + 软预算 + 优雅收尾 + 上下文治理**」，
 > 解决库越用越大后 `budget_tokens` 频繁失败、产出已落库任务却显示失败的问题。
 >
@@ -135,9 +135,12 @@ interface TaskStats {
 }
 ```
 
-- `cacheWeight` 可配置（默认按供应商折扣，如 0.25；无缓存信息时 `cachedTokens = 0`，退化为全价）；
-- 适配层解析各供应商缓存字段：OpenAI `prompt_tokens_details.cached_tokens`、
-  DeepSeek `prompt_cache_hit_tokens`、Anthropic `cache_read_input_tokens`（按现有 `LlmProvider` usage 结构透传）；
+- `cacheWeight` 统一取 `0.25`（拍板 ①），配置结构预留按 `providerId` 覆盖；
+  无缓存信息时 `cachedTokens = 0`，退化为全价；
+- 适配层解析各供应商缓存字段：OpenAI 兼容 `prompt_tokens_details.cached_tokens`、
+  DeepSeek `prompt_cache_hit_tokens`、Anthropic `cache_read_input_tokens`
+  （Anthropic 的缓存命中量在 `message_start` 帧，适配层需跨帧合并后在收尾帧统一透传，
+  不能只看 `message_delta`）；`StreamChunk.usage` 增加可选 `cachedTokens`；
 - 每步记录 `agent.step.usage` 事件（只记结构：`input/output/cached/billable`），用于校准预算而非只看总量。
 
 ### 4.3 软预算：分档提示 + 强制收尾
@@ -177,18 +180,25 @@ interface TaskStats {
 
 - **同一任务内读取去重**：`read_doc mode=full` 同 `docId` 只返回一次正文；再次请求返回
   「本任务已读过该文档，见上文 / 如需定位请传 offset」，不重复塞入 20k 字符；
+  去重与 `offset` 续读兼容：按 `docId` 记录已返回区间，**重复区间**返回桩摘要，
+  **新 `offset`** 继续返回并计入配额；
 - **全文读取配额**：每任务最多 `maxFullReadDocs`（建议 2）与 `maxFullReadChars`（建议 30k）；
   超限由工具层直接拒绝并说明原因（提示词里已经写了规则，但预算护栏必须在代码层兜底）；
-- **截断可控**：`read_doc` 保持 `offset / maxChars` 续读，避免无边界输出。
+- **截断可控**：`read_doc` 保持 `offset / maxChars` 续读，避免无边界输出；
+- **wrap-up 模式**：由 `runner` 通过工具闭包态开关下发，`read_doc mode=full` 直接拒绝并返回剩余预算。
 
 #### 第二层：步间上下文裁剪（确定性压缩）
 
 在步入模型前，若估算输入超过 `maxContextTokens` 的 60%：
 
+- 估算口径（拍板 ②）：**轻量字符估算纯函数**（中文按约 1 字 ≈ 1 token、ASCII 按约 4 字符 ≈ 1 token），
+  只用于触发裁剪与水位预判，**计费仍以 provider usage 为准**，不引入 `js-tiktoken`；
 - 将较早的 `read_doc` 全文结果替换为一行桩摘要：`[已读《标题》(docId)，全文已省略]`；
 - 规则：**保留最近 K 条工具结果**与**任何仍需用于 `propose_edit` 的最近全文**；
   已产生对应提案的文档全文可优先省略；
 - 不裁剪系统提示、当前任务指令、最新用户消息、固定报告骨架；
+- **安全兜底**：若「系统提示 + 工具 schema + 预计算素材」本身已超过 `maxContextTokens`，
+  不裁剪基础前缀（不能裁掉体检骨架 / 简报素材），跳过本轮裁剪并记录事件；
 - 记录 `agent.context.pruned`（省略条数 / 估算节省 token）。
 
 #### 第三层：摘要整理（可选的 LLM 压缩）
@@ -216,15 +226,17 @@ interface TaskStats {
          + 收尾预留
 ```
 
-| kind | maxSteps | 建议 `maxContextTokens` | 建议 `maxTokens` | 说明 |
-| --- | --- | --- | --- | --- |
-| `lint_audit` | 12 | 24k | 200k（现有） | 固定报告优先；全文最多 2 篇 |
-| `daily_brief` | 12 | 20k | 150k | 固定简报，读取量小 |
-| `inbox_triage` | 10 | 20k | 120k | 元数据为主，少读全文 |
-| `wiki_compile` | 24 | 24k | 200k | 长任务，依赖压缩 + 提案软着陆 |
-| `custom` | 10 | 20k | 100k | 用户自定义，按需 |
+| kind | maxSteps | `maxContextTokens` | `maxCompletionTokens` | `maxTokens` | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `lint_audit` | 12 | 24k | 8k | 200k | 固定报告优先；全文最多 2 篇 |
+| `daily_brief` | 12 | 20k | 6k | 150k | 固定简报，读取量小 |
+| `inbox_triage` | 10 | 20k | 4k | 120k | 元数据为主，少读全文 |
+| `wiki_compile` | 24 | 24k | 8k | 200k | 长任务，依赖压缩 + 提案软着陆 |
+| `custom` | 10 | 20k | 4k | 100k | 用户自定义，按需 |
+| `wiki_organize` | 12 | 20k | 6k | 100k | 索引素材全量给出，判断为主 |
 
-> 具体数值以 P0 采集的真实 `agent.step.usage` 分布微调；新增任务类型必须填齐四项预算并有测试校验下限。
+> 以上为拍板 ③ 的落地初稿（P3 按 P0 真实 `agent.step.usage` 分布微调）；新增任务类型必须填齐
+> 预算四项 + 两个水位上限，并有测试校验下限。
 
 ### 4.8 数据与接口影响
 
@@ -270,9 +282,25 @@ interface TaskStats {
 
 ---
 
-## 八、待拍板事项
+## 八、拍板结论（2026-12-23 已确认）
 
-1. `cacheWeight` 取统一值还是按供应商分别配置（建议先统一 0.25，按 P0 数据调整）；
-2. 是否引入 `js-tiktoken` 做步前估算（建议先用手写轻量估算 + provider usage 校准，确有偏差再引入）；
-3. 各 kind 的 `maxContextTokens` / 新 `maxTokens` 默认值以本方案 §4.7 为初稿，由 P0 实测后定稿；
-4. `partialReason` 是否需要在任务卡上以独立徽章展示（建议是，与完成状态区分）。
+1. **缓存折算**：统一 `cacheWeight = 0.25`，配置结构预留按 `providerId` 覆盖，P3 按实测数据再调；
+2. **步前估算**：轻量字符估算纯函数 + provider usage 校准，不引入 `js-tiktoken`；
+3. **预算默认值**：按 §4.7 表落定（含补上的 `wiki_organize` 100k / 20k 水位），守卫测试锁下限；
+4. **部分完成展示**：任务卡 / 任务详情 / 工作台 / 右栏**统一徽章**，结构化 `partialReason` 与产出链接并列展示。
+
+---
+
+## 九、长期演进与预留（Redis / Agent 框架）
+
+> 结论：**当前不引入 Redis 与通用 Agent 框架**；本方案所有新增能力保持「可替换边界」，
+> 等触发条件出现再迁移。不在本轮为假想需求预建抽象层（B4）。
+
+| 方向 | 当前做法 | 触发迁移的条件 | 本轮预留的边界 |
+| --- | --- | --- | --- |
+| 外部队列 / Redis | PostgreSQL 任务表 + 租约 + `LISTEN/NOTIFY` 唤醒 | 多实例 worker 需要分布式锁 / 跨进程限流 / 事件量超出单库轮询；或定时调度与去重需要跨实例一致 | 租约与队列判定收敛在 `src/lib/agent/queue.ts` + `types.ts` 纯函数，替换存储只改这一层 |
+| 事件总线 | `observability.ts` 单行 JSON + Sink | 需要实时推送 / 多消费者 / 跨服务订阅 | 所有 `agent.*` 事件经 `logEvent` 出口，换后端只改 Sink 不碰调用点 |
+| Agent 框架（LangGraph / Temporal 等） | `runner` 显式循环 + 纯函数预算/裁剪模块 | 需要长时多分支可恢复工作流、子 Agent 上下文隔离成为常态、跨任务共享状态机 | `AgentRunState` 与 `TaskStats` 保持 JSON 可序列化；预算状态与裁剪规则做成纯函数，未来可直接映射为图节点状态 |
+| 本地 token 估算库 | 字符估算纯函数（`budget.ts`） | 实测估算偏差导致裁剪误触发率明显偏高 | 估算函数独立导出，可替换为 `js-tiktoken` 而不改 runner |
+
+> 迁移时按《依赖清单与引入标准》登记；任何迁移不得破坏「Agent 永不直接改定稿文档」红线。

@@ -13,6 +13,7 @@ import { buildTaskMessages } from "./prompts";
 import { isReportTaskKind } from "./reports";
 import { appendTaskEvent, failAgentTask, finishAgentTask, updateTaskProgress } from "./queue";
 import { summarizeStepEvent } from "./task-events";
+import { applyStepUsage, cacheWeightFor, emptyTaskStats } from "./budget";
 import { buildAgentTools, type AgentRunState } from "./tools";
 import {
   FINISH_TOOL,
@@ -55,7 +56,7 @@ export async function runAgentTask(taskId: string): Promise<void> {
   const budget = parseBudget(task.budget, kind);
   const scope = parseTaskScope(task.scope);
   const startedAt = Date.now();
-  const stats: TaskStats = { steps: 0, tokens: 0, ms: 0 };
+  const stats: TaskStats = emptyTaskStats();
 
   // 任务内所有事件带同一个 turnId（与聊天同一套排查方式，方案 §10）。
   await withTurnContext(
@@ -265,6 +266,7 @@ async function execute(
   }));
   const ctx: AgentToolContext = { ownerId: task.ownerId, taskId: task.id, taskKind: kind };
   let messages = buildTaskMessages({ kind, goal: task.goal, scope }, precomputed.text);
+  const cacheWeight = cacheWeightFor(task.providerId);
 
   let idle = 0;
   for (let step = 1; step <= budget.maxSteps; step += 1) {
@@ -276,6 +278,8 @@ async function execute(
 
     let text = "";
     const calls: ToolCallRequest[] = [];
+    // 本步 usage 快照（供应商在收尾帧一次性给出，多帧时取最新快照，不重复累加）。
+    let stepUsage: { inputTokens?: number; cachedTokens?: number; outputTokens?: number } = {};
     try {
       const stream = await provider.streamChat({
         model: task.modelId,
@@ -287,7 +291,11 @@ async function execute(
       for await (const chunk of stream) {
         if (chunk.delta) text += chunk.delta;
         if (chunk.usage) {
-          stats.tokens += (chunk.usage.inputTokens ?? 0) + (chunk.usage.outputTokens ?? 0);
+          stepUsage = {
+            inputTokens: chunk.usage.inputTokens ?? 0,
+            cachedTokens: chunk.usage.cachedTokens ?? 0,
+            outputTokens: chunk.usage.outputTokens ?? 0,
+          };
         }
         if (chunk.toolCall) calls.push(chunk.toolCall);
       }
@@ -303,11 +311,22 @@ async function execute(
     }
 
     stats.steps = step;
+    const stepBillable = applyStepUsage(stats, stepUsage, cacheWeight);
     logEvent("agent.step", {
       taskId: task.id.slice(0, 8),
       step,
       tool: calls.map((c) => c.name).join(",") || "(none)",
       tokens: stats.tokens,
+    });
+    logEvent("agent.step.usage", {
+      taskId: task.id.slice(0, 8),
+      kind,
+      step,
+      input: stepUsage.inputTokens ?? 0,
+      cached: stepUsage.cachedTokens ?? 0,
+      output: stepUsage.outputTokens ?? 0,
+      billable: stepBillable,
+      total: stats.tokens,
     });
     // 进度落库（任务台轮询用）：每一步一行，不随 token 刷。
     await updateTaskProgress(task.id, { ...stats, ms: Date.now() - startedAt });

@@ -44,6 +44,16 @@ import {
   type NewDocPayload,
 } from "../src/lib/agent/proposals";
 import { TASK_DEFINITIONS, taskDefinition } from "../src/lib/agent/definitions";
+import {
+  DEFAULT_CACHE_WEIGHT,
+  applyStepUsage,
+  billableTokens,
+  cacheWeightFor,
+  computeBudgetState,
+  emptyTaskStats,
+  estimateTokens,
+  wrapUpReserve,
+} from "../src/lib/agent/budget";
 import { scopeFilters } from "../src/lib/agent/scope";
 import { toPendingProposalView } from "../src/lib/agent/views";
 import {
@@ -514,6 +524,79 @@ check(
       b.maxTokens === d.maxTokens &&
       b.maxDocs === 4 &&
       b.timeoutMs === d.timeoutMs
+    );
+  })(),
+);
+
+/* ── 3.5 预算口径（P0：分项计费、缓存折算、水位判定） ───────────── */
+
+check(
+  "billableTokens：缓存按权重折算、cached 截断到 input、缺省走统一权重",
+  (() => {
+    const full = billableTokens({ inputTokens: 1000, outputTokens: 100 });
+    const cached = billableTokens({ inputTokens: 1000, cachedTokens: 1000, outputTokens: 100 });
+    const dirty = billableTokens({ inputTokens: 100, cachedTokens: 999, outputTokens: 0 });
+    return (
+      DEFAULT_CACHE_WEIGHT === 0.25 &&
+      cacheWeightFor(undefined) === 0.25 &&
+      full === 1100 &&
+      cached === 350 &&
+      dirty === 25 &&
+      billableTokens({ inputTokens: 0, outputTokens: 0 }) === 0
+    );
+  })(),
+);
+
+check(
+  "applyStepUsage：累加分项，tokens 兼容字段等于 billableTokens",
+  (() => {
+    const stats = emptyTaskStats();
+    applyStepUsage(stats, { inputTokens: 1000, cachedTokens: 400, outputTokens: 100 }, 0.25);
+    applyStepUsage(stats, { inputTokens: 500, outputTokens: 50 }, 0.25);
+    return (
+      stats.steps === 0 &&
+      stats.inputTokens === 1500 &&
+      stats.cachedTokens === 400 &&
+      stats.outputTokens === 150 &&
+      stats.billableTokens === 1000 - 400 + 400 * 0.25 + 100 + 500 + 50 &&
+      stats.tokens === stats.billableTokens
+    );
+  })(),
+);
+
+check(
+  "estimateTokens：中文按字、其余按 4 字符估算（纯函数，不抛错）",
+  (() => {
+    return (
+      estimateTokens("") === 0 &&
+      estimateTokens("知识库") === 3 &&
+      estimateTokens("abcd") === 1 &&
+      estimateTokens("abcdefgh") === 2 &&
+      estimateTokens("知识库 abc") === 3 + 1
+    );
+  })(),
+);
+
+check(
+  "computeBudgetState：70/85/95 分档与收尾预留",
+  (() => {
+    const budget = { maxTokens: 100_000 };
+    const at = (used: number) => computeBudgetState({ billableTokens: used }, budget);
+    const reserve = wrapUpReserve(100_000);
+    return (
+      reserve === 5_000 &&
+      at(60_000).level === "ok" &&
+      at(70_000).level === "warn" &&
+      at(85_000).level === "wrapup" &&
+      at(95_000).level === "exhausted" &&
+      // 剩余不足收尾预留也算 exhausted（即便比例未到 95%）
+      computeBudgetState({ billableTokens: 96_001 }, budget).level === "exhausted" &&
+      // 小预算：收尾预留不超过预算一半，剩余不足即 exhausted
+      wrapUpReserve(1000) === 500 &&
+      computeBudgetState({ billableTokens: 500 }, { maxTokens: 1000 }).level === "exhausted" &&
+      // 兼容旧 stats（只有 tokens）：回退读 tokens
+      computeBudgetState({ tokens: 70_000 }, budget).level === "warn" &&
+      at(70_000).remaining === 30_000
     );
   })(),
 );
@@ -1222,6 +1305,10 @@ check(
     logEvent("agent.task.started", { taskId: "abcd1234" });
     logEvent("agent.step", { taskId: "abcd1234", outcome: "ok" });
     logEvent("agent.step", { taskId: "abcd1234", outcome: "error" });
+    logEvent("agent.step.usage", { taskId: "abcd1234", input: 100, cached: 50, output: 20, billable: 70 });
+    logEvent("agent.budget.warn", { taskId: "abcd1234", ratio: 0.72 });
+    logEvent("agent.budget.soft_limit", { taskId: "abcd1234", ratio: 0.86 });
+    logEvent("agent.context.pruned", { taskId: "abcd1234", omitted: 1, saved: 500 });
     logEvent("agent.task.failed", { taskId: "abcd1234" });
     logEvent("agent.task.finished", { taskId: "abcd1234" });
     logEvent("agent.proposal.stale", { proposalId: "p1" });
@@ -1244,6 +1331,10 @@ check(
       byLevel("agent.task.started", "debug") &&
       byLevel("agent.step", "debug") &&
       byLevel("agent.step", "warn") &&
+      byLevel("agent.step.usage", "debug") &&
+      byLevel("agent.budget.warn", "warn") &&
+      byLevel("agent.budget.soft_limit", "warn") &&
+      byLevel("agent.context.pruned", "debug") &&
       byLevel("agent.task.failed", "warn") &&
       byLevel("agent.task.finished", "debug") &&
       byLevel("agent.task.reviewed", "debug") &&

@@ -186,7 +186,14 @@ async function* openAICompatibleChunks(
           };
           finish_reason?: string | null;
         }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
+        usage?: {
+          prompt_tokens?: number;
+          completion_tokens?: number;
+          /** OpenAI / 网关口径：缓存命中是 prompt_tokens 的子集。 */
+          prompt_tokens_details?: { cached_tokens?: number };
+          /** DeepSeek 口径：缓存命中 token（同样是 prompt_tokens 的子集）。 */
+          prompt_cache_hit_tokens?: number;
+        };
       };
       const choice = json.choices?.[0];
       const delta = choice?.delta;
@@ -231,6 +238,8 @@ async function* openAICompatibleChunks(
 
       const done = finish === "stop" || finish === "length";
       if (done || usage) {
+        const cached =
+          usage?.prompt_tokens_details?.cached_tokens ?? usage?.prompt_cache_hit_tokens;
         yield {
           delta: "",
           done,
@@ -238,6 +247,7 @@ async function* openAICompatibleChunks(
             ? {
                 inputTokens: usage.prompt_tokens,
                 outputTokens: usage.completion_tokens,
+                ...(typeof cached === "number" && cached > 0 ? { cachedTokens: cached } : {}),
               }
             : undefined,
         };

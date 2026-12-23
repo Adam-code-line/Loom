@@ -227,6 +227,14 @@ export type LoomEvent =
   | "agent.task.started"
   /** 任务工具循环的一步：本轮调了哪些工具、累计 token。卡在哪一步靠它。 */
   | "agent.step"
+  /** 单步 usage 分项（预算治理方案 §4.2）：input / cached / output / billable，用于校准预算。 */
+  | "agent.step.usage"
+  /** 预算水位提醒（≥70%）：只记结构，不记正文（方案 §4.3）。 */
+  | "agent.budget.warn"
+  /** 进入 wrap-up 强制收尾（≥85%，方案 §4.3）。 */
+  | "agent.budget.soft_limit"
+  /** 步间上下文裁剪（方案 §4.5）：省略条数与估算节省 token。 */
+  | "agent.context.pruned"
   | "agent.task.finished"
   | "agent.task.failed"
   | "agent.proposal.created"
@@ -525,6 +533,15 @@ function defaultLevel(
     case "agent.step":
       // 正常步骤量大，debug；工具执行异常值得看见。
       return outcome === "error" ? "warn" : "debug";
+    case "agent.step.usage":
+      // 每步一条、量大且正常路径：debug，排查与校准按 kind 聚合。
+      return "debug";
+    case "agent.budget.warn":
+    case "agent.budget.soft_limit":
+      // 预算吃紧是"值得看见"的信号（任务即将收尾 / 可能降级）。
+      return "warn";
+    case "agent.context.pruned":
+      return "debug";
     case "agent.task.failed":
       // 任务失败是"静默不了"的路径：不静默截断、必须留痕（方案 §9-4）。
       return "warn";

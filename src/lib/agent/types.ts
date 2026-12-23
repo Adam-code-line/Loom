@@ -306,7 +306,12 @@ export function classifyStuckTasks(
 
 export interface TaskStats {
   steps: number;
+  /** 兼容字段 = billableTokens（编译每日上限等旧消费端读它）。 */
   tokens: number;
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  billableTokens: number;
   ms: number;
 }
 

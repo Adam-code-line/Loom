@@ -181,6 +181,8 @@ export interface StreamChunk {
   /** Optional usage summary, returned on the final chunk. */
   usage?: {
     inputTokens?: number;
+    /** 命中 prompt cache 的输入 token（inputTokens 的子集；缺失按 0 退化全价）。 */
+    cachedTokens?: number;
     outputTokens?: number;
   };
   /**

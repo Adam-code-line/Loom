@@ -96,26 +96,56 @@ async function* parseAnthropicSSE(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal | undefined,
 ): AsyncIterable<StreamChunk> {
+  // Anthropic 的输入与缓存命中量在 message_start（message.usage）里，
+  // 输出量在 message_delta；需要跨帧合并后在收尾帧统一透传（预算治理方案 §4.2）。
+  let inputTokens: number | undefined;
+  let cachedTokens = 0;
   for await (const data of parseSSE(body, signal)) {
     try {
       const json = JSON.parse(data) as {
         type?: string;
         delta?: { type?: string; text?: string; stop_reason?: string | null };
-        usage?: { input_tokens?: number; output_tokens?: number };
+        message?: {
+          usage?: {
+            input_tokens?: number;
+            cache_read_input_tokens?: number;
+            cache_creation_input_tokens?: number;
+            output_tokens?: number;
+          };
+        };
+        usage?: {
+          input_tokens?: number;
+          cache_read_input_tokens?: number;
+          output_tokens?: number;
+        };
       };
       if (json.type === "content_block_delta") {
         const text = json.delta?.text ?? "";
         if (text) yield { delta: text };
+      } else if (json.type === "message_start") {
+        const u = json.message?.usage;
+        if (u) {
+          // Anthropic 的 input_tokens 不含缓存部分；总输入 = 非缓存 + 缓存读 + 缓存写。
+          cachedTokens = u.cache_read_input_tokens ?? 0;
+          inputTokens =
+            (u.input_tokens ?? 0) +
+            cachedTokens +
+            (u.cache_creation_input_tokens ?? 0);
+        }
       } else if (json.type === "message_delta") {
         // message_delta 帧通常会带最终 usage，并在 stop_reason != null 时收尾。
         const stopReason = json.delta?.stop_reason;
+        const u = json.usage;
+        const mergedInput = u?.input_tokens ?? inputTokens;
+        const mergedCached = u?.cache_read_input_tokens ?? cachedTokens;
         yield {
           delta: "",
           done: stopReason != null,
-          usage: json.usage
+          usage: u
             ? {
-                inputTokens: json.usage.input_tokens,
-                outputTokens: json.usage.output_tokens,
+                inputTokens: mergedInput,
+                outputTokens: u.output_tokens,
+                ...(mergedCached > 0 ? { cachedTokens: mergedCached } : {}),
               }
             : undefined,
         };

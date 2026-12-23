@@ -21,11 +21,13 @@ import {
   isInFlightTaskStatus,
   taskStatusMeta,
 } from "@/lib/agent/task-status";
-import { conversationsRootKey } from "@/lib/queries/conversation";
+import type { TaskKind } from "@/lib/agent/types";
+import { describeTaskResult } from "@/lib/agent/results";
+import { invalidateDocCaches } from "@/lib/queries/documents";
 import {
   fetchTaskProposals,
   fetchTaskStatus,
-  taskBoardKey,
+  invalidateTaskCaches,
   taskProposalsKey,
   taskStatusKey,
 } from "@/lib/queries/tasks";
@@ -37,7 +39,8 @@ import { cn } from "@/lib/utils";
  * Qoder 式任务卡：把一次后台任务的完整生命周期收在消息里——
  *   - 运行中：步骤时间线（第几步、做了什么）、排队时可取消；
  *   - 完成后：摘要 + 内嵌待签收提案（复用工作台的 ProposalReviewList，可逐条/批量签收）；
- *   - 失败 / 取消 / 过期：原因 + 重跑入口（重跑留在原会话，见 rerun.ts）。
+ *   - 失败 / 取消 / 过期：原因 + 重跑入口（重跑留在原会话，见 rerun.ts）；
+ *   - 重跑后卡片自动切到新任务（状态 / 步骤 / 提案全部重置），旧任务仍可在历史里查看。
  *
  * 数据两条接口分开：状态轻量、运行中短轮询（2.5s，页面隐藏由 Query 暂停）；
  * 提案正文按需拉取，不跟着轮询走。卡片仍挂在 Message.meta 上，不是块——
@@ -73,14 +76,15 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
     enabled: showProposals,
   });
 
-  // 状态 / 待签收数变化 → 同步左栏会话摘要与工作台任务板（同一份任务状态，不用两套口径）。
+  // 状态 / 待签收数 / 产出变化 → 同步左栏会话摘要、工作台任务板与对话产出。
   const liveStatus = live?.status ?? null;
   const livePending = live ? live.proposals.pending : 0;
+  const liveDeliverable = live?.deliverableDocId ?? null;
   useEffect(() => {
     if (!liveStatus) return;
-    void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
-    void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
-  }, [liveStatus, livePending, queryClient]);
+    invalidateTaskCaches(queryClient);
+    if (liveDeliverable) invalidateDocCaches(queryClient);
+  }, [liveStatus, livePending, liveDeliverable, queryClient]);
 
   async function cancelQueued() {
     setCanceling(true);
@@ -91,9 +95,8 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       toast.success("已取消排队中的任务");
+      invalidateTaskCaches(queryClient, task.id);
       await queryClient.refetchQueries({ queryKey: taskStatusKey(task.id) });
-      void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
-      void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "取消失败");
     } finally {
@@ -108,11 +111,25 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
   const expired = status === "expired";
   const canceled = status === "canceled";
   const events = live?.events ?? [];
-  const rerunTarget = rerunTaskId ?? live?.supersededByTaskId ?? null;
+  // 已重跑（本地点击或刷新后读到取代标记）：卡片整体切到新任务，状态 / 步骤 / 提案重置。
+  const nextTaskId = rerunTaskId ?? live?.supersededByTaskId ?? null;
+  if (nextTaskId && nextTaskId !== task.id) {
+    return <ChatTaskCard key={nextTaskId} task={{ ...task, id: nextTaskId }} />;
+  }
   const canRerun =
     live !== null &&
-    rerunTarget === null &&
     (RERUNNABLE_TASK_STATUSES as readonly string[]).includes(status);
+  const result = live
+    ? describeTaskResult({
+        kind: task.kind as TaskKind,
+        status,
+        taskId: task.id,
+        pendingProposals: pending,
+        deliverableDocId: live.deliverableDocId,
+      })
+    : null;
+  const deliverableResult =
+    result && !result.href.startsWith(`/tasks/${task.id}`) ? result : null;
 
   return (
     <div className="mb-2 rounded-2xl border border-brand/25 bg-brand/[0.04] px-3.5 py-3">
@@ -210,11 +227,19 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
         </p>
       ) : null}
 
-      {/* 完成摘要 */}
+      {/* 完成摘要与已落库产出入口（体检报告 / 主题页 / 简报） */}
       {live && !inFlight && live.summary ? (
         <p className="mt-2 rounded-lg border border-foreground/10 bg-card/60 px-2.5 py-1.5 text-2xs leading-relaxed text-foreground/80">
           {live.summary}
         </p>
+      ) : null}
+      {live && !inFlight && deliverableResult ? (
+        <Link
+          href={deliverableResult.href}
+          className="mt-1.5 inline-flex items-center gap-1 text-2xs font-medium text-brand underline-offset-2 hover:underline"
+        >
+          {deliverableResult.cta} →
+        </Link>
       ) : null}
 
       {/* 失败 / 取消 / 过期：说明 + 重跑（留在原会话） */}
@@ -227,28 +252,14 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
                 ? "已过期；可以重新派发。"
                 : "已取消。"}
           </span>
-          {rerunTarget ? (
-            <Link
-              href={`/tasks/${rerunTarget}`}
-              className="inline-flex items-center gap-1 font-medium text-brand underline-offset-2 hover:underline"
-            >
-              已重新派发 · 查看新任务
-              <ArrowRight className="size-3" aria-hidden />
-            </Link>
-          ) : canRerun ? (
+          {canRerun ? (
             <TaskRerunButton
               taskId={task.id}
               label="重新派发"
               onRerun={async (newTaskId) => {
                 setRerunTaskId(newTaskId);
                 toast.success("已重新派发任务");
-                await queryClient.refetchQueries({
-                  queryKey: taskStatusKey(task.id),
-                });
-                void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
-                void queryClient.invalidateQueries({
-                  queryKey: conversationsRootKey,
-                });
+                invalidateTaskCaches(queryClient, task.id);
               }}
             />
           ) : null}
@@ -293,6 +304,7 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
               groupByTask={false}
               emptyState={null}
               onChanged={async () => {
+                invalidateTaskCaches(queryClient, task.id);
                 await Promise.all([
                   queryClient.refetchQueries({
                     queryKey: taskProposalsKey(task.id),
@@ -301,10 +313,6 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
                     queryKey: taskStatusKey(task.id),
                   }),
                 ]);
-                void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
-                void queryClient.invalidateQueries({
-                  queryKey: conversationsRootKey,
-                });
               }}
             />
           )}

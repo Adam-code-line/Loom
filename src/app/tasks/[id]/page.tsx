@@ -8,6 +8,7 @@ import {
   StaleProposalList,
   type StaleProposalItem,
 } from "@/components/tasks/StaleProposalList";
+import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
 import { TaskRerunButton } from "@/components/tasks/TaskRerunButton";
 import { prisma } from "@/lib/db";
@@ -18,6 +19,7 @@ import { redirectToLogin, sessionUser } from "@/lib/session";
 import {
   KIND_LABELS,
   PROPOSAL_KIND_LABELS,
+  outputDeliverableDocId,
   parseBudget,
   parseJsonObject,
   type ProposalKind,
@@ -32,7 +34,7 @@ import {
 } from "@/lib/agent/proposals";
 import { proposalStatusMeta } from "@/lib/agent/proposal-status";
 import { describeTaskResult, taskHasNoOutput } from "@/lib/agent/results";
-import { taskStatusMeta } from "@/lib/agent/task-status";
+import { isInFlightTaskStatus, taskStatusMeta } from "@/lib/agent/task-status";
 import { collectProposalDocIds, toPendingProposalView } from "@/lib/agent/views";
 
 /**
@@ -124,8 +126,12 @@ export default async function TaskDetailPage({
   const deliverableProposal =
     proposals.find((row) => row.status === "accepted" && row.kind === "new_doc" && row.appliedDocId) ??
     proposals.find((row) => row.status === "accepted" && (row.appliedDocId || row.targetDocId));
+  // 自动入库的报告记在任务 output 里（无提案），优先于已签收提案的兜底。
   const deliverableDocId =
-    deliverableProposal?.appliedDocId ?? deliverableProposal?.targetDocId ?? null;
+    outputDeliverableDocId(output) ??
+    deliverableProposal?.appliedDocId ??
+    deliverableProposal?.targetDocId ??
+    null;
   const result = describeTaskResult({
     kind,
     status: task.status,
@@ -142,6 +148,10 @@ export default async function TaskDetailPage({
 
   return (
     <AppShell>
+      {/* 运行中的任务详情自动刷新，避免停留页面看到旧进度 / 旧终态。 */}
+      <TaskAutoRefresh
+        active={!task.supersededByTaskId && isInFlightTaskStatus(task.status)}
+      />
       <AppHeader
         back={{ href: "/today?view=all", title: "回到工作台" }}
         title={`${KIND_LABELS[kind] ?? kind} · 详情`}

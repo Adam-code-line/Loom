@@ -61,6 +61,7 @@ const liveTask = (overrides: Record<string, unknown> = {}) => ({
   status: "queued",
   error: null,
   summary: null,
+  deliverableDocId: null,
   supersededByTaskId: null,
   createdAt: 1,
   updatedAt: 2,
@@ -264,5 +265,139 @@ describe("对话任务工作卡", () => {
     // 签收后按 onChanged 重取了提案与状态：列表清空，任务归档。
     expect(container.textContent).not.toContain("待签收提案 · 1 条");
     expect(container.textContent).toContain("完成");
+  });
+
+  test("已被重跑取代的旧任务：卡片跟随到新任务，不再保留旧失败状态", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/agent/tasks/t1/status") {
+        return jsonResponse({
+          task: liveTask({
+            status: "failed",
+            error: "budget_tokens",
+            supersededByTaskId: "t2",
+            events: [{ ordinal: 4, type: "finish", summary: "失败：budget_tokens" }],
+          }),
+        });
+      }
+      if (url === "/api/agent/tasks/t2/status") {
+        return jsonResponse({
+          task: liveTask({
+            id: "t2",
+            status: "queued",
+            events: [{ ordinal: 1, type: "step", summary: "第 1 步 · 翻阅文档清单" }],
+          }),
+        });
+      }
+      return jsonResponse({}, false);
+    });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ChatTaskCard task={TASK} />
+        </QueryClientProvider>,
+      );
+    });
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/agent/tasks/t2/status",
+      expect.anything(),
+    );
+    expect(container.textContent).toContain("第 1 步 · 翻阅文档清单");
+    expect(container.textContent).not.toContain("budget_tokens");
+    expect(container.textContent).not.toContain("查看历史");
+    expect(
+      Array.from(container.querySelectorAll("a")).some(
+        (a) => a.getAttribute("href") === "/tasks/t2",
+      ),
+    ).toBe(true);
+  });
+
+  test("固定报告已入库的任务显示完成并给出报告入口", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/agent/tasks/t1/status") {
+        return jsonResponse({
+          task: liveTask({
+            kind: "lint_audit",
+            status: "done",
+            summary: "部分完成：体检报告已入库",
+            deliverableDocId: "doc-report",
+          }),
+        });
+      }
+      return jsonResponse({}, false);
+    });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ChatTaskCard task={{ ...TASK, kind: "lint_audit", label: "文档体检" }} />
+        </QueryClientProvider>,
+      );
+    });
+    await flush();
+
+    expect(container.textContent).toContain("已完成");
+    expect(container.textContent).toContain("部分完成：体检报告已入库");
+    expect(container.textContent).toContain("查看报告");
+    expect(
+      Array.from(container.querySelectorAll("a")).some(
+        (a) => a.getAttribute("href") === "/docs/doc-report",
+      ),
+    ).toBe(true);
+  });
+
+  test("点击重新派发后卡片立即重置为新任务状态", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/agent/tasks/t1/status") {
+        return jsonResponse({
+          task: liveTask({
+            status: "failed",
+            error: "budget_tokens",
+            events: [{ ordinal: 4, type: "finish", summary: "失败：budget_tokens" }],
+          }),
+        });
+      }
+      if (url === "/api/agent/tasks/t1/rerun" && init?.method === "POST") {
+        return jsonResponse({ taskId: "t2", kind: "inbox_triage" });
+      }
+      if (url === "/api/agent/tasks/t2/status") {
+        return jsonResponse({ task: liveTask({ id: "t2", status: "queued" }) });
+      }
+      return jsonResponse({}, false);
+    });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ChatTaskCard task={TASK} />
+        </QueryClientProvider>,
+      );
+    });
+    await flush();
+
+    const rerunButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "重新派发",
+    );
+    expect(rerunButton).toBeDefined();
+
+    await act(async () => {
+      rerunButton!.click();
+    });
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/agent/tasks/t1/rerun",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(toast.success).toHaveBeenCalledWith("已重新派发任务");
+    expect(container.textContent).not.toContain("budget_tokens");
+    expect(container.textContent).not.toContain("重新派发");
+    expect(
+      Array.from(container.querySelectorAll("a")).some(
+        (a) => a.getAttribute("href") === "/tasks/t2",
+      ),
+    ).toBe(true);
   });
 });

@@ -21,7 +21,7 @@ import {
   type InformationalNotificationItem,
   type NotificationItem,
 } from "@/lib/notifications/feed";
-import { taskBoardKey } from "@/lib/queries/tasks";
+import { invalidateTaskCaches } from "@/lib/queries/tasks";
 
 /**
  * 全局通知中心（.trae/documents/通知中心与任务台轻量化_plan.md）。
@@ -150,7 +150,7 @@ export function NotificationBell() {
       if (failed > 0) toast.warning(message);
       else toast.success(message);
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
+      invalidateTaskCaches(queryClient);
       router.refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "批量签收失败");

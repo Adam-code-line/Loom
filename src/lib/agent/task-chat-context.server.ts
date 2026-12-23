@@ -24,7 +24,11 @@ export async function loadTaskConversationContext(input: {
   if (!conversation || conversation.kind !== "task") return null;
 
   const tasks = await prisma.agentTask.findMany({
-    where: { ownerId: input.ownerId, conversationId: input.conversationId },
+    where: {
+      ownerId: input.ownerId,
+      conversationId: input.conversationId,
+      supersededByTaskId: null,
+    },
     orderBy: { createdAt: "desc" },
     take: 3,
     select: {

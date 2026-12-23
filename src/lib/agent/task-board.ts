@@ -1,5 +1,6 @@
 import {
   KIND_LABELS,
+  outputDeliverableDocId,
   parseBudget,
   parseJsonObject,
   type TaskKind,
@@ -103,7 +104,8 @@ export function buildTaskBoardCards(
       tokens: stats.tokens ?? 0,
       ms: stats.ms ?? 0,
       pendingProposals: pendingCountByTask.get(task.id) ?? 0,
-      deliverableDocId: deliverableByTask.get(task.id) ?? null,
+      // 自动入库的报告直接记在任务 output 里（无提案），优先于已签收提案的兜底。
+      deliverableDocId: outputDeliverableDocId(output) ?? deliverableByTask.get(task.id) ?? null,
     };
   };
 

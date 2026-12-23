@@ -108,6 +108,7 @@ describe("P2 源码契约", () => {
     expect(card).toContain("refetchInterval");
     expect(card).toContain("isInFlightTaskStatus");
     expect(card).toContain("TaskRerunButton");
+    expect(card).toContain("supersededByTaskId");
     expect(card).toContain("/cancel");
 
     const review = read("src/components/tasks/ProposalReview.tsx");

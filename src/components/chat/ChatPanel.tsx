@@ -35,7 +35,7 @@ import {
 import { parseBlocks } from "@/lib/chat/blocks-parser";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { invalidateDocCaches } from "@/lib/queries/documents";
-import { taskBoardKey } from "@/lib/queries/tasks";
+import { invalidateTaskCaches } from "@/lib/queries/tasks";
 import {
   extractConversationSources,
   type ConversationSource,
@@ -146,7 +146,7 @@ function ChatStream({
   const streamStage = stream.streamStatus?.stage ?? null;
   useEffect(() => {
     if (streamStage === "task_dispatched") {
-      void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
+      invalidateTaskCaches(queryClient);
     } else if (streamStage === "wiki_upsert_done") {
       invalidateDocCaches(queryClient);
     }

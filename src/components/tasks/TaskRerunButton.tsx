@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, RotateCcw } from "lucide-react";
 
-import { taskBoardKey } from "@/lib/queries/tasks";
+import { invalidateTaskCaches } from "@/lib/queries/tasks";
 
 /** 重跑失败 / 已取消 / 已过期任务（按原 kind / 目标 / 预算再派一条）。 */
 export function TaskRerunButton({
@@ -15,7 +15,7 @@ export function TaskRerunButton({
 }: {
   taskId: string;
   label?: string;
-  /** 自定义重跑后的处理（对话任务卡用它展示新任务链接）；不传沿用 router.refresh()。 */
+  /** 自定义重跑后的处理（对话任务卡用它把卡片切到新任务）；不传沿用 router.refresh()。 */
   onRerun?: (newTaskId: string) => void | Promise<void>;
 }) {
   const router = useRouter();
@@ -33,7 +33,7 @@ export function TaskRerunButton({
         taskId?: string;
       };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
+      invalidateTaskCaches(queryClient, taskId);
       if (onRerun && data.taskId) {
         await onRerun(data.taskId);
       } else {

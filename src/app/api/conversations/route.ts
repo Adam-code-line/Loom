@@ -102,7 +102,12 @@ export const GET = route(async (req: Request): Promise<Response> => {
   const taskRows =
     conversationIds.length > 0
       ? await prisma.agentTask.findMany({
-          where: { ownerId: user.id, conversationId: { in: conversationIds } },
+          where: {
+          ownerId: user.id,
+          conversationId: { in: conversationIds },
+          // 已被重跑取代的旧任务不参与会话摘要挑选，避免旧失败状态盖过新任务。
+          supersededByTaskId: null,
+        },
           orderBy: { createdAt: "desc" },
           select: { id: true, kind: true, status: true, conversationId: true, createdAt: true },
         })

@@ -1,4 +1,7 @@
+import type { QueryClient } from "@tanstack/react-query";
+
 import type { PendingProposalView } from "@/components/tasks/ProposalReview";
+import { conversationsRootKey } from "./conversation";
 
 /**
  * 任务取数的 queryKey 与客户端取数函数（对话右栏「上下文」Tab 与对话任务卡共用）。
@@ -63,6 +66,8 @@ export interface TaskLiveStatus {
   status: string;
   error: string | null;
   summary: string | null;
+  /** 自动入库的固定报告文档 id（体检报告 / 今日上下文），用于卡片「查看报告」。 */
+  deliverableDocId: string | null;
   /** 非空 = 已被重跑取代，卡片指向新任务。 */
   supersededByTaskId: string | null;
   createdAt: number;
@@ -78,6 +83,20 @@ export function taskStatusKey(taskId: string) {
 
 export function taskProposalsKey(taskId: string) {
   return ["agent", "task", taskId, "proposals"] as const;
+}
+
+/**
+ * 任务状态变更后统一失效的缓存集合（所有入口共用一份，避免各处只刷新一半）：
+ *   - 任务台 / 对话右栏「后台任务」；
+ *   - 对话左栏会话摘要（含关联任务状态）；
+ *   - 指定任务的卡片状态（可选）。
+ */
+export function invalidateTaskCaches(queryClient: QueryClient, taskId?: string): void {
+  void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
+  void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
+  if (taskId) {
+    void queryClient.invalidateQueries({ queryKey: taskStatusKey(taskId) });
+  }
 }
 
 export async function fetchTaskStatus(

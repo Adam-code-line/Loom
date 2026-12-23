@@ -170,6 +170,36 @@ describe("任务台卡片共享映射", () => {
     expect(cards.truncated).toEqual({ active: false, recent: true });
   });
 
+  it("自动入库的报告（output.deliverableDocId）不依赖已签收提案也能成为任务产出", () => {
+    const cards = buildTaskBoardCards({
+      active: [],
+      recent: [
+        {
+          id: "t5",
+          kind: "lint_audit",
+          status: "done",
+          goal: "体检",
+          budget: null,
+          output: JSON.stringify({
+            summary: "部分完成：报告已入库",
+            stats: { steps: 3, tokens: 77936, ms: 2000 },
+            deliverableDocId: "doc-report",
+          }),
+          error: null,
+          supersededByTaskId: null,
+          createdAt: new Date(5_000),
+        },
+      ],
+      inFlightCount: 0,
+      truncated: { active: false, recent: false },
+    });
+    expect(cards.recent[0]).toMatchObject({
+      id: "t5",
+      status: "done",
+      deliverableDocId: "doc-report",
+    });
+  });
+
   it("损坏的 output / 缺失附加信息降级为空值，不抛错", () => {
     const cards = buildTaskBoardCards({
       active: [

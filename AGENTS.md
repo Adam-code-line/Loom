@@ -154,9 +154,10 @@ src/
 │   ├── chat/                    blocks-schema / blocks-parser / system-prompt / block-catalog …
 │   ├── agent/                   Agent 任务：types / queue / runner / proposals / review /
 │   │                            task-status（任务状态唯一来源）/ proposal-status（提案状态唯一来源）
-│   ├── documents/               taxonomy（文档分类唯一来源）/ list（列表读模型）/ compose / serialize / folders /
-│   │                            search / revisions / access（可见性闸）
-│   ├── wiki/                    主题页 / 索引页 / limits（取数上限唯一来源）
+│   ├── documents/               taxonomy（文档分类唯一来源）/ read（阅读口径）/ brief（简报判定）/
+│   │                            list（列表读模型）/ compose / serialize / folders / search / revisions / access（可见性闸）
+│   ├── wiki/                    主题页 / 索引页 / clustering（标签聚类与覆盖）/ membership-signal（写后归属端口）/ limits（取数上限唯一来源）
+│   ├── today/                   应用层读模型（Wiki 首页 / 今日上下文；允许组合 agent）
 │   ├── mcp/                     MCP 只读工具层（复用现有 lib）
 │   ├── observability.ts         结构化事件日志门面（logEvent / logEventOnce / installSink）
 │   ├── search/tokenize.ts       全项目唯一分词：中文词 + bigram
@@ -357,6 +358,9 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 19. **接收者只共编标题/正文**：`PATCH` 字段按 `PATCH_FIELD_SCOPE`（`documents/access.ts`）分流——
     `edit` 档只放 `title/content`；`pinned/inbox/folderId/tags/summary/docKind` 仅 owner（422 + 事件）。
     `docKind` 双白名单（`MANUAL_DOC_KINDS` / `AGENT_WRITABLE_DOC_KINDS`），`index` 只归索引生成器。
+20. **依赖方向单向**：agent 单向依赖 documents / wiki / context / mcp；这些模块与 `/docs` 页面不得
+    import `@/lib/agent/*`（写路径发 `wiki/membership-signal` 端口事件，应用装配放 `lib/today/*`；
+    守卫 `verify/agent-boundaries.test.ts`）。`lib/wiki` 等领域内的 Agent 元数据不复制第二份。
 
 ---
 

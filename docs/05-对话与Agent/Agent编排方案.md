@@ -126,7 +126,7 @@ model AgentTask {
   goal        String
   /// 作用域：{ folderId?, tag?, docIds?, inboxOnly?, sinceDays? } 的 JSON
   scope       String   @default("{}")
-  /// 预算：{ maxDocs, maxSteps, maxTokens, maxContextTokens, maxCompletionTokens, timeoutMs } 的 JSON
+  /// 预算：{ scanLimit, maxSteps, maxTokens, maxContextTokens, maxCompletionTokens, timeoutMs } 的 JSON
   budget      String   @default("{}")
   /// queued | running | awaiting_review | done | failed | canceled
   status      String   @default("queued")
@@ -312,7 +312,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 - **输入**：`inbox=true` 的草稿（对话定稿 + wiki_upsert 产物）。
 - **步骤**：读摘要/标签 → 建议标题、标签、目录 → 找出跨篇重复（merge 建议，仅提示不自动并）。
 - **产出**：每篇 1 条 `propose_tags` / `propose_move` / `edit_doc`(标题)；重复候选进摘要。
-- **预算**：maxDocs 20 · maxSteps 10 · 累计计费预算 120k（上下文水位 20k / 单步输出 4k）· 5 分钟。
+- **预算**：scanLimit 20 · maxSteps 10 · 累计计费预算 120k（上下文水位 20k / 单步输出 4k）· 5 分钟。
 - **为什么先做**：不产出新知识、风险最低；且它是"从对话到体系"的第一道闸，
   能把 Wiki 整理产物从"堆在收件箱"推进到"可检索的正式文档"。
 
@@ -324,7 +324,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 - **步骤**：规则清单已由服务端预计算注入 → Agent 只负责"生成修复提案"与"写报告"。
 - **产出**：《体检报告 YYYY-MM-DD》`propose_new_doc`（统计表 + 问题清单 + 建议；默认经
   `autoFinalizeReport` 自动入库为正式文档，关闭 `autoFileReports` 时回到待签收提案）+ 修复提案。
-- **预算**：maxDocs 200（元数据）· maxSteps 12 · 累计计费预算 200k（上下文水位 24k / 单步输出 8k）· 5 分钟（口径与软预算见 §九）。
+- **预算**：scanLimit 200（预计算取数上限）· maxSteps 12 · 累计计费预算 200k（上下文水位 24k / 单步输出 8k）· 5 分钟（口径与软预算见 §九）。
 - **注意**：体检永不自动改已有数据（修复仍逐条签收；批 3 只放开固定报告入库）；
   报告本身就是理念一的兑现——给人看的页面。
 
@@ -335,7 +335,7 @@ if (claimed.count === 0) continue; // 被别人抢了
   今天值得关注 / 3 个待决问题 / 相关文档（真实 docId 引用）/ 建议动作（整理或编译）。
 - **产出**：`propose_new_doc`（标题「今日上下文 2026-12-03」，建议置顶；默认经 `autoFinalizeReport`
   自动入库为正式文档，关闭 `autoFileReports` 时回到待签收提案）。
-- **预算**：maxDocs 30 · maxSteps 12 · 累计计费预算 150k（上下文水位 20k / 单步输出 6k）· 8 分钟。
+- **预算**：scanLimit 30 · maxSteps 12 · 累计计费预算 150k（上下文水位 20k / 单步输出 6k）· 8 分钟。
 - **为什么是旗舰**：README 的"早上打开电脑拿到今天需要的上下文"就是它；引用必须来自真实检索，
   编不出东西就明确说"今天没有新的上下文"。
 
@@ -344,7 +344,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 - **输入**：主题（自然语言）或 scope；候选 = 向量近邻 + 标签 + 图谱边（cite/tag/similar）。
 - **步骤**：聚类 → 大纲（写进任务进度）→ 逐节读源 → 分节综合（每节列 sourceDocIds 引用）→
   并入已有主题页（`propose_edit`）或新建（`propose_new_doc`, docKind=synthesis）。
-- **预算**：maxDocs 20 源 · maxSteps 24 · 累计计费预算 200k（上下文水位 24k / 单步输出 8k）· 15 分钟；超预算宁可少编译几节并标「待续」。
+- **预算**：scanLimit 200 源（与 precompute 实际扫描上限一致）· maxSteps 24 · 累计计费预算 200k（上下文水位 24k / 单步输出 8k）· 15 分钟；超预算宁可少编译几节并标「待续」。
 - **与 wiki_upsert 的关系**：后者保持"对话内一句话轻整理"；本任务是批量重编译，
   产物仍走同一套段落去重（overlap 0.7），不新建存储。
 
@@ -416,14 +416,19 @@ pending ──accept──▶ accepted（appliedDocId 回填）
    写操作只产提案（爆炸半径 = 一条可拒绝的提案）。
 4. **预算**（默认值可按 kind 覆盖）：
 
-| kind | maxDocs | maxSteps | maxTokens（累计计费） | maxContextTokens | maxCompletionTokens | timeout |
+| kind | scanLimit | maxSteps | maxTokens（累计计费） | maxContextTokens | maxCompletionTokens | timeout |
 | --- | --- | --- | --- | --- | --- | --- |
 | inbox_triage | 20 | 10 | 120k | 20k | 4k | 5 min |
-| lint_audit | 200（元数据） | 12 | 200k | 24k | 8k | 5 min |
+| lint_audit | 200 | 12 | 200k | 24k | 8k | 5 min |
 | daily_brief | 30 | 12 | 150k | 20k | 6k | 8 min |
-| wiki_compile | 20 | 24 | 200k | 24k | 8k | 15 min |
+| wiki_compile | 200 | 24 | 200k | 24k | 8k | 15 min |
 | wiki_organize | 200 | 12 | 100k | 20k | 6k | 5 min |
 | custom | 20 | 10 | 100k | 20k | 4k | 5 min |
+
+   `scanLimit` 只作为**预计算取数上限**（原 `maxDocs` 重命名，避免与"运行时触碰文档数配额"混淆；
+   历史行里的 `maxDocs` 键按同一含义兼容读取）。作用域字段按 kind 适用性校验：`wiki_organize`
+   不消费任何文档作用域，显式传入直接 422；`inboxOnly` 在 lint_audit / daily_brief / wiki_compile
+   的候选查询里统一生效（wiki_compile 只收正式文档，只看收件箱时素材如实说明无候选）。
 
    **四个维度分工**（详见 `docs/05-对话与Agent/Agent任务预算与上下文治理方案.md`）：
    `maxSteps` 确定性硬停止；`maxContextTokens` 单步输入水位（超 60% 触发步间裁剪）；
@@ -657,7 +662,7 @@ pending ──accept──▶ accepted（appliedDocId 回填）
   超预算时任务诚实标"部分完成"。
 
 > **A4 实施记录（2026-12-03，验收全绿，`pnpm agent:a4` 可复跑）**：
-> - 聚类在预计算里做完（`lib/agent/clusters.ts` 的纯函数 `clusterByTags`，不花 token）：
+> - 聚类在预计算里做完（`lib/wiki/clustering.ts` 的纯函数 `clusterByTags`，不花 token）：
 >   人工标签 ∪ AI 标签，归一（去空白 + 小写）后按标签成簇；**≥3 篇才成簇**、
 >   最多 8 簇、每簇最多列 10 篇（按最近更新）；一篇可进多簇；
 > - 工具子集 = 读 + 两条写路：`propose_new_doc`（新建，docKind=synthesis）/

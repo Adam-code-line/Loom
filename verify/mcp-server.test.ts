@@ -23,7 +23,7 @@ import {
   MCP_TOOLS,
   MCP_TOPICS_LIMIT,
 } from "../src/lib/mcp/tools";
-import { MAX_READ_CHARS } from "../src/lib/agent/tools";
+import { MAX_READ_CHARS } from "../src/lib/documents/read";
 import { mcpToolDefs } from "../src/lib/mcp/server";
 import {
   MCP_TOKEN_PREFIX,
@@ -165,7 +165,7 @@ check(
       'from "@/lib/documents/taxonomy"',
     ),
 );
-check("read_doc 复用 agent 的 MAX_READ_CHARS（20k）", MAX_READ_CHARS === 20_000);
+check("read_doc 复用文档阅读口径的 MAX_READ_CHARS（20k）", MAX_READ_CHARS === 20_000);
 check(
   "read_doc 反链复用 loadBacklinks，不再自己拼 documentLink 查询",
   readFileSync("src/lib/mcp/tools.ts", "utf8").includes("loadBacklinks(") &&

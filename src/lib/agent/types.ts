@@ -1,12 +1,18 @@
 import type { ToolExecContext } from "@/lib/extensions/types";
 
-import { DEFAULT_BUDGETS, DEFAULT_GOALS, KIND_LABELS, TOOLS_BY_KIND } from "./definitions";
+import {
+  DEFAULT_BUDGETS,
+  DEFAULT_GOALS,
+  DEDUPE_KINDS,
+  KIND_LABELS,
+  TOOLS_BY_KIND,
+} from "./definitions";
 
 /**
- * 任务元数据（中文名 / 默认目标 / 默认预算 / 工具子集）统一由 definitions.ts
- * 持有——这里是 re-export，兼容既有调用点，也让"新增 kind 只改一处"成立。
+ * 任务元数据（中文名 / 默认目标 / 默认预算 / 工具子集 / 在飞去重）统一由
+ * definitions.ts 持有——这里是 re-export，兼容既有调用点，也让"新增 kind 只改一处"成立。
  */
-export { DEFAULT_BUDGETS, DEFAULT_GOALS, KIND_LABELS, TOOLS_BY_KIND };
+export { DEFAULT_BUDGETS, DEFAULT_GOALS, DEDUPE_KINDS, KIND_LABELS, TOOLS_BY_KIND };
 
 /**
  * Agent 任务的共享类型与纯函数（docs/05-对话与Agent/Agent编排方案.md §4/§5，A0）。
@@ -176,7 +182,12 @@ export function parseTaskScope(raw: string | null | undefined): TaskScope {
 
 /** 任务预算（AgentTask.budget 的解析结果）。超预算 → failed + reason，不静默截断。 */
 export interface TaskBudget {
-  maxDocs: number;
+  /**
+   * 预计算取数上限（扫描/展示的候选文档条数上限）。
+   * 单一含义：不做"本任务最多触碰 N 篇文档"的运行时文档配额（那是软预算与
+   * 全文读取账本的职责）；各 kind 的取值只影响预计算素材的截取范围。
+   */
+  scanLimit: number;
   maxSteps: number;
   /** 累计等效计费 token 软预算（billableTokens）。 */
   maxTokens: number;
@@ -199,8 +210,14 @@ export function parseBudget(raw: string | null | undefined, kind: TaskKind): Tas
     const v = obj[key];
     return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : base[key];
   };
+  // 历史行里存的是旧的 maxDocs 键：按取数上限同一含义读取，避免已有任务回退默认值。
+  const legacyScanLimit = obj.maxDocs;
+  const scanLimit =
+    typeof legacyScanLimit === "number" && Number.isFinite(legacyScanLimit) && legacyScanLimit > 0
+      ? Math.floor(legacyScanLimit)
+      : pick("scanLimit");
   return {
-    maxDocs: pick("maxDocs"),
+    scanLimit,
     maxSteps: pick("maxSteps"),
     maxTokens: pick("maxTokens"),
     maxContextTokens: pick("maxContextTokens"),

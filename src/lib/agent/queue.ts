@@ -1,12 +1,17 @@
+import { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 
 import { checkAgentModel, resolveAgentModel } from "./model";
+import { unsupportedScopeFields } from "./scope";
 import { wakeAgentWorker } from "./wakeup";
 import { COMPILE_INFLIGHT_TASK_STATUSES, IN_FLIGHT_TASK_STATUSES } from "./task-status";
 import { clampTaskEventSummary, type TaskEventType } from "./task-events";
 import {
   DEFAULT_BUDGETS,
+  DEDUPE_KINDS,
+  KIND_LABELS,
   MAX_ATTEMPTS,
   decideLeaseReclaim,
   isLeaseExpired,
@@ -54,14 +59,13 @@ export interface CreateAgentTaskInput {
 }
 
 /**
- * 需要去重的任务类型：同一 owner + kind 同时最多一条 queued / running。
- *
- * 简报 / 体检按 owner+kind 去重（见下）；wiki_compile 按 **owner + tag** 去重
- * （见 findActiveWikiCompile）——同一标签簇同时只允许一条在途编译，防止用户
- * 连点「并入/生成主题」烧两次预算、产出互相竞争的提案。自定义任务不去重。
+ * 在飞去重口径（`DEDUPE_KINDS` 由 definitions.ts 唯一定义）：
+ *   - daily_brief / lint_audit 按 owner+kind 去重（同一 owner + kind 同时最多一条在飞）；
+ *   - wiki_compile 按 **owner + tag** 去重（见 findActiveWikiCompile）——同一标签簇
+ *     同时只允许一条在途编译，防止用户连点「并入/生成主题」烧两次预算、产出互相竞争的提案；
+ *   - 自定义任务不去重。
  * 与数据库里的部分唯一索引（migration 20261206140000_agent_task_dedupe）同一口径。
  */
-export const DEDUPE_KINDS: readonly TaskKind[] = ["daily_brief", "lint_audit"];
 
 /** wiki_compile 在途状态：已下发但还没签收/落定（提案待签收也算在途）。 */
 export const WIKI_COMPILE_INFLIGHT_STATUSES = COMPILE_INFLIGHT_TASK_STATUSES;
@@ -74,22 +78,30 @@ function wikiCompileScopeTag(scopeJson: string): string | null {
   }
 }
 
-/** 同 owner + tag 的在途 wiki_compile（tag 级去重用）。 */
+/**
+ * 同 owner + tag 的在途 wiki_compile（tag 级去重用）。
+ *
+ * scope 是 JSON 字符串列：判定下沉到 SQL（`scope::jsonb ->> 'tag'`），不再
+ * `take 50` 后回内存过滤（违反 §7.2-17：固定 take 不是业务全集，在途多时会漏判）。
+ * 比较前 btrim：解析口径（parseTaskScope）会 trim 标签。
+ */
 async function findActiveWikiCompile(ownerId: string, tag: string) {
-  const tasks = await prisma.agentTask.findMany({
-    where: {
-      ownerId,
-      kind: "wiki_compile",
-      status: { in: [...WIKI_COMPILE_INFLIGHT_STATUSES] },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-  });
-  return tasks.find((t) => wikiCompileScopeTag(t.scope) === tag) ?? null;
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "AgentTask"
+    WHERE "ownerId" = ${ownerId}
+      AND "kind" = 'wiki_compile'
+      AND "status" IN (${Prisma.join([...WIKI_COMPILE_INFLIGHT_STATUSES])})
+      AND btrim("scope"::jsonb ->> 'tag') = ${tag.trim()}
+    ORDER BY "createdAt" DESC
+    LIMIT 1
+  `;
+  if (rows.length === 0) return null;
+  return prisma.agentTask.findUnique({ where: { id: rows[0].id } });
 }
 
 /** 当前 owner 所有在途 wiki_compile 的 tag 集合（UI 显示「处理中…」用）。 */
 export async function getInFlightWikiCompileTags(ownerId: string): Promise<Set<string>> {
+  // 不设固定 take：在飞编译受 tag 级去重约束，数量有界；固定 take 会让 UI 漏标。
   const tasks = await prisma.agentTask.findMany({
     where: {
       ownerId,
@@ -97,7 +109,6 @@ export async function getInFlightWikiCompileTags(ownerId: string): Promise<Set<s
       status: { in: [...WIKI_COMPILE_INFLIGHT_STATUSES] },
     },
     select: { scope: true },
-    take: 100,
   });
   const tags = new Set<string>();
   for (const t of tasks) {
@@ -141,6 +152,16 @@ export async function createAgentTask(input: CreateAgentTaskInput): Promise<Crea
   const goal = input.goal.trim();
   if (!goal) throw new Error("任务目标不能为空");
   if (goal.length > 2000) throw new Error("任务目标过长（上限 2000 字符）");
+
+  // 作用域适用性校验（批 1）：不支持的字段显式传了就拒绝（API 映射 422），
+  // 不再静默忽略——那会让提示词声明的作用域与预计算实际范围不一致。
+  const unsupported = unsupportedScopeFields(input.kind, input.scope ?? {});
+  if (unsupported.length > 0) {
+    throw new Error(
+      `任务类型「${KIND_LABELS[input.kind]}」不支持作用域字段：${unsupported.join("、")}` +
+        "（该任务按全量范围运行，请去掉这些参数后重试）",
+    );
+  }
 
   if (isDedupedKind(input.kind)) {
     const existing = await findActiveTask(input.ownerId, input.kind);
@@ -189,7 +210,7 @@ export async function createAgentTask(input: CreateAgentTaskInput): Promise<Crea
   // 预算落库即定死：默认值打底，显式覆盖只接受正数（坏值回退默认，读侧还有一层 parseBudget）。
   const base = DEFAULT_BUDGETS[input.kind];
   const budget: TaskBudget = {
-    maxDocs: positiveOr(input.budget?.maxDocs, base.maxDocs),
+    scanLimit: positiveOr(input.budget?.scanLimit, base.scanLimit),
     maxSteps: positiveOr(input.budget?.maxSteps, base.maxSteps),
     maxTokens: positiveOr(input.budget?.maxTokens, base.maxTokens),
     maxContextTokens: positiveOr(input.budget?.maxContextTokens, base.maxContextTokens),

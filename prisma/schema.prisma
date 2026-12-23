@@ -786,7 +786,7 @@ model AgentTask {
   goal        String
   /// 作用域：{ folderId?, tag?, docIds?, inboxOnly?, sinceDays? } 的 JSON
   scope       String   @default("{}")
-  /// 预算：{ maxDocs, maxSteps, maxTokens, timeoutMs } 的 JSON
+  /// 预算：{ scanLimit, maxSteps, maxTokens, maxContextTokens, maxCompletionTokens, timeoutMs } 的 JSON
   budget      String   @default("{}")
   /// queued | running | awaiting_review | done | failed | canceled | expired
   status      String   @default("queued")

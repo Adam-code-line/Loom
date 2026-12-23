@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { MAX_READ_CHARS, outlineOf } from "@/lib/agent/tools";
+import { MAX_READ_CHARS, outlineOf } from "@/lib/documents/read";
 import { buildContextPack } from "@/lib/chat/context-pack";
 import { parseStringArray } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";

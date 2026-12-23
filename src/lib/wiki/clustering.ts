@@ -3,6 +3,10 @@
  * 同标签 ≥ 3 篇才算候选主题。纯函数，不碰 IO——runner 负责查库喂数据，
  * verify 直测这里。
  *
+ * 归属：标签聚类与覆盖判定是 Wiki / 文档领域能力（`lib/wiki/topics.ts` 与
+ * Agent 的 `wiki_compile` 共用），所以放在 `lib/wiki`，由 Agent 单向依赖，
+ * 不再反向 import Agent。
+ *
  * 口径（实施时自决，方案只写了"聚类 → 大纲 → 分节"）：
  *   - 标签归一 trim + 小写（与 mergeTags 同口径），空标签丢弃；
  *   - 一篇文档可进多个簇（挂多标签是常态，不选边）；

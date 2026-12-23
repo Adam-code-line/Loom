@@ -26,17 +26,33 @@ export function agentPreamble(): string {
   ].join("\n");
 }
 
-/** 作用域的人话描述（进 prompt；空 scope 说清默认范围）。 */
-export function describeScope(scope: TaskScope): string {
+/** 空 scope 时各 kind 的默认作用域说明（与 precompute 的实际范围一致）。 */
+const DEFAULT_SCOPE_LABELS: Record<TaskKind, string> = {
+  inbox_triage: "收件箱草稿",
+  lint_audit: "本人可见且有写权限的文档",
+  daily_brief: "本人可见的全部文档",
+  wiki_compile: "本人可见的正式文档（草稿不参与编译）",
+  wiki_organize: "全部索引结构",
+  custom: "本人可见的全部文档",
+};
+
+/** 作用域的人话描述（进 prompt；空 scope 说清该 kind 的默认范围）。 */
+export function describeScope(scope: TaskScope, kind?: TaskKind): string {
   const parts: string[] = [];
-  if (scope.inboxOnly) parts.push("只看收件箱草稿");
+  if (scope.inboxOnly) {
+    parts.push(
+      kind === "wiki_compile"
+        ? "只看收件箱草稿（草稿不参与主题编译，本次不会有候选）"
+        : "只看收件箱草稿",
+    );
+  }
   if (scope.folderId) parts.push(`限定文件夹 ${scope.folderId}`);
   if (scope.tag) parts.push(`标签「${scope.tag}」`);
   if (scope.docIds?.length) parts.push(`指定文档：${scope.docIds.join("、")}`);
   if (scope.sinceDays) parts.push(`近 ${scope.sinceDays} 天`);
   return parts.length > 0
     ? `作用域：${parts.join("；")}。超出作用域的内容不要处理。`
-    : "作用域：默认（本人可见的全部文档）。";
+    : `作用域：默认（${kind ? DEFAULT_SCOPE_LABELS[kind] : "本人可见的全部文档"}）。`;
 }
 
 /** 每 kind 的玩法说明（工具怎么用、产出长什么样）。取自任务定义注册表。 */
@@ -59,7 +75,7 @@ export function buildTaskMessages(
       role: "user",
       content: [
         `任务目标：${task.goal}`,
-        describeScope(task.scope),
+        describeScope(task.scope, task.kind),
         "",
         "【库内概况（服务端预计算）】",
         precomputed,

@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/db";
+import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { MAX_FULL_READ_DOCS } from "@/lib/documents/read";
 import { lintWiki } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
 import { buildWikiStructureView, structureNodeMap } from "@/lib/wiki/index-structure";
 import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
+import { clusterByTags, type ClusterDoc } from "@/lib/wiki/clustering";
 import { documentTopicTags } from "@/lib/wiki/topics";
 import {
   AGENT_WRITABLE_DOC_KINDS,
@@ -12,7 +15,6 @@ import {
   TOPIC_DOC_KIND,
 } from "@/lib/documents/taxonomy";
 
-import { clusterByTags, type ClusterDoc } from "./clusters";
 import { scopeFilters } from "./scope";
 import type { TaskBudget, TaskKind, TaskScope } from "./types";
 
@@ -65,7 +67,7 @@ export async function precompute(
       prisma.document.findMany({
         where: { AND: [visible, { inbox: true }, ...scopeFilters(scope)] },
         orderBy: { updatedAt: "desc" },
-        take: budget.maxDocs,
+        take: budget.scanLimit,
         select: {
           id: true,
           title: true,
@@ -89,10 +91,10 @@ export async function precompute(
       );
     } else {
       lines.push(
-        `【收件箱清单】共 ${inboxDocs.length} 篇（按最近更新，最多处理 ${budget.maxDocs} 篇）`,
+        `【收件箱清单】共 ${inboxDocs.length} 篇（按最近更新，最多处理 ${budget.scanLimit} 篇）`,
         "docId | 标题 | 更新时间 | 类型 | 标签 | 摘要",
         ...inboxDocs.map((d) => {
-          const tags = parseTags(d.tags).join(",") || "—";
+          const tags = parseStringArray(d.tags).join(",") || "—";
           const summary = d.summary ? d.summary.replace(/\s+/g, " ").slice(0, 120) : "（暂无摘要）";
           return `${d.id} | ${d.title} | ${d.updatedAt.toISOString().slice(0, 10)} | ${
             d.docKind || "未分类"
@@ -111,7 +113,7 @@ export async function precompute(
     const docs = await prisma.document.findMany({
       where: { AND: [docVisibleWhere(visibility, "edit"), ...scopeFilters(scope)] },
       orderBy: { updatedAt: "desc" },
-      take: budget.maxDocs,
+      take: budget.scanLimit,
       select: {
         id: true,
         title: true,
@@ -159,7 +161,7 @@ export async function precompute(
       ghostByDoc.set(link.sourceId, list);
     }
     // 引用失效要按**全局存在性**判定：源文档可能不在本次范围内（甚至在别的用户库里）。
-    const allSourceIds = [...new Set(docs.flatMap((d) => parseTags(d.sourceDocIds)))];
+    const allSourceIds = [...new Set(docs.flatMap((d) => parseStringArray(d.sourceDocIds)))];
     const existingIds = allSourceIds.length
       ? new Set(
           (
@@ -177,15 +179,15 @@ export async function precompute(
       ownerId: d.ownerId,
       inbox: d.inbox,
       docKind: d.docKind,
-      tags: parseTags(d.tags),
+      tags: parseStringArray(d.tags),
       sourceConversationId: d.sourceConversationId,
-      sourceMessageIds: parseTags(d.sourceMessageIds),
+      sourceMessageIds: parseStringArray(d.sourceMessageIds),
       shared: Boolean(d.shareId && d.publishedAt) || sharedIds.has(d.id),
       semanticsStatus: d.semanticsStatus,
       semanticsHash: d.semanticsHash,
       derivedHash: d.derivedHash,
       content: d.content,
-      sourceDocIds: parseTags(d.sourceDocIds),
+      sourceDocIds: parseStringArray(d.sourceDocIds),
       ghostLinkTitles: ghostByDoc.get(d.id) ?? [],
       docEmbedding: parseEmbedding(d.docEmbedding),
     }));
@@ -204,7 +206,7 @@ export async function precompute(
       "",
       `预算：最多 ${budget.maxSteps} 步 / 累计计费 token 预算 ${budget.maxTokens}` +
         "（每步重发的输入+输出都会计入，缓存命中按折扣折算；达到水位会提醒收尾）；" +
-        "第一步先 propose_new_doc 落报告，修复提案宁少勿滥，最多 read_doc 全文 2 篇。",
+        `第一步先 propose_new_doc 落报告，修复提案宁少勿滥，最多 read_doc 全文 ${MAX_FULL_READ_DOCS} 篇。`,
     );
     return { docs: docs.length, text: lines.join("\n"), report: deterministic };
   }
@@ -220,7 +222,7 @@ export async function precompute(
           AND: [visible, ...scopeFilters(scope), { updatedAt: { gte: since } }],
         },
         orderBy: { updatedAt: "desc" },
-        take: budget.maxDocs,
+        take: budget.scanLimit,
         select: {
           id: true,
           title: true,
@@ -284,7 +286,7 @@ export async function precompute(
         ],
       },
       orderBy: { updatedAt: "desc" },
-      take: 200,
+      take: budget.scanLimit,
       select: {
         id: true,
         title: true,
@@ -298,7 +300,7 @@ export async function precompute(
     const syntheses = await prisma.document.findMany({
       where: { AND: [visible, { docKind: TOPIC_DOC_KIND, inbox: false }] },
       orderBy: { updatedAt: "desc" },
-      take: 200,
+      take: budget.scanLimit,
       select: {
         id: true,
         title: true,
@@ -311,7 +313,7 @@ export async function precompute(
       id: d.id,
       title: d.title,
       // 有效标签（人工 ∪ AI 自动采用）。
-      tags: parseTags(d.tags),
+      tags: parseStringArray(d.tags),
       summary: d.summary ?? undefined,
       updatedAt: d.updatedAt.getTime(),
     }));
@@ -320,14 +322,17 @@ export async function precompute(
       id: s.id,
       title: s.title,
       tags: documentTopicTags({ tags: s.tags }),
-      sourceIds: parseTags(s.sourceDocIds),
+      sourceIds: parseStringArray(s.sourceDocIds),
     }));
 
     const lines: string[] = [];
     if (clusters.length === 0) {
       lines.push(
-        `【主题页编译素材】可见的正式文档 ${docs.length} 篇，但同主题文档不足 3 篇——没有可编译的候选簇。` +
-          "直接 finish_task 如实说明，不要硬凑主题页。",
+        scope.inboxOnly
+          ? "【主题页编译素材】作用域限定收件箱草稿，但草稿尚未定稿、不参与主题编译——没有可编译的候选文档。" +
+              "直接 finish_task 如实说明，不要硬凑主题页。"
+          : `【主题页编译素材】可见的正式文档 ${docs.length} 篇，但同主题文档不足 3 篇——没有可编译的候选簇。` +
+              "直接 finish_task 如实说明，不要硬凑主题页。",
       );
     } else {
       lines.push(
@@ -359,7 +364,7 @@ export async function precompute(
       lines.push(
         "【已有主题页】（覆盖关系已按标签标在上方各簇里：已被覆盖的簇只能并入，不要新建重复页）",
         ...syntheses.map(
-          (s) => `- ${s.id} | ${s.title} | 来源 ${parseTags(s.sourceDocIds).length} 篇`,
+          (s) => `- ${s.id} | ${s.title} | 来源 ${parseStringArray(s.sourceDocIds).length} 篇`,
         ),
       );
     }
@@ -405,10 +410,10 @@ export async function precompute(
       lines.push("【未归入主题】没有未归入的主题——只需要检查是否有明显放错层级的节点。");
     } else {
       lines.push(
-        `【未归入主题】共 ${view.unplaced.length} 个（按现有顺序，最多处理 ${budget.maxDocs} 个）：`,
+        `【未归入主题】共 ${view.unplaced.length} 个（按现有顺序，最多处理 ${budget.scanLimit} 个）：`,
         "id | 标题 | 来源数",
         ...view.unplaced
-          .slice(0, budget.maxDocs)
+          .slice(0, budget.scanLimit)
           .map((node) => `${node.id} | ${node.title} | ${node.count}`),
       );
       lines.push(
@@ -678,16 +683,6 @@ export function clusterCoverageNote(
       "全部已声明且结论未过期时无需动作。",
   );
   return lines;
-}
-
-/** 草稿行的 JSON 数组列（tags / sourceDocIds）安全解析。 */
-function parseTags(raw: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
 }
 
 /** 代表向量列（docEmbedding）安全解析；坏了返回 null（重复判定退回仅标题）。 */

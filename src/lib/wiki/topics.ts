@@ -10,7 +10,7 @@
  *   - 弱归属（待并入）= 与正式主题页主题标签（排除伪标签「主题页」）有交集、
  *     但没被任何主题页声明为来源的正式文档；一篇文档只计入一个主主题；
  *   - 未归档 = 强/弱归属都不命中的正式文档；
- *   - 待编译 = 既有标签聚类（`lib/agent/clusters.ts`）里还没有主题页覆盖的簇。
+ *   - 待编译 = 既有标签聚类（`lib/wiki/clustering.ts`）里还没有主题页覆盖的簇。
  *
  * JSON 列（tags / sourceDocIds）可能还是原始字符串，也允许调用方
  * 直接传数组——与 `lib/wiki/graph.ts` 的读法保持一致。
@@ -22,7 +22,7 @@ import {
   normalizeClusterTag,
   uncoveredClusters,
   type ClusterDoc,
-} from "@/lib/agent/clusters";
+} from "@/lib/wiki/clustering";
 import { normalizeTag } from "@/lib/documents/tags";
 import { markdownToPlainText } from "@/lib/format";
 

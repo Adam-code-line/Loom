@@ -1,4 +1,3 @@
-import { getInFlightWikiCompileTags } from "@/lib/agent/queue";
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { markdownToPlainText } from "@/lib/format";
@@ -39,8 +38,6 @@ export interface TopicIndexBundle {
   folders: Array<{ id: string; name: string; parentId: string | null }>;
   /** 哪些列表因上限被截断；UI 必须诚实标注，不能把数组长度当总数。 */
   truncated: WikiIndexTruncated;
-  /** 在途 wiki_compile 的 tag 集合（仅 withInFlight 时填充）：右栏按钮显示「处理中…」。 */
-  inFlightCompileTags?: string[];
 }
 
 /** 索引页在 Wiki 维护区的展示态。 */
@@ -125,7 +122,6 @@ function toInput(row: DocRow): TopicDocInput {
 }
 
 export interface LoadTopicIndexOptions {
-  withInFlight?: boolean;
   /**
    * 首次回填 / 影子校验：读业务全集，不使用展示上限。
    * 页面仍走默认路径（带 take + truncated），不得用全集替代展示口径。
@@ -137,7 +133,7 @@ export async function loadTopicIndex(
   ownerId: string,
   opts: LoadTopicIndexOptions = {},
 ): Promise<TopicIndexBundle> {
-  const [synthesisRowsRaw, docRowsRaw, indexRowsRaw, folderRows, lastCompile, prefs, inFlightTags] =
+  const [synthesisRowsRaw, docRowsRaw, indexRowsRaw, folderRows, lastCompile, prefs] =
     await Promise.all([
       prisma.document.findMany({
         where: { ownerId, docKind: TOPIC_DOC_KIND },
@@ -170,8 +166,6 @@ export async function loadTopicIndex(
     }),
     // 自动化档位（B6）：「关闭」时连「待并入」提示也不派生。
     getAgentPrefs(ownerId),
-    // 右栏「处理中…」态：opt-in，图谱/索引重建路径不加载。
-    opts.withInFlight ? getInFlightWikiCompileTags(ownerId) : Promise.resolve(new Set<string>()),
   ]);
 
   const synthesisRows = opts.full
@@ -273,7 +267,6 @@ export async function loadTopicIndex(
     topicLinks,
     folders: folderRows,
     truncated,
-    ...(opts.withInFlight ? { inFlightCompileTags: [...inFlightTags].sort() } : {}),
   };
 }
 

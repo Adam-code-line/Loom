@@ -1,4 +1,5 @@
 import { ensureExtensions } from "@/lib/extensions/loader";
+import { logEvent } from "@/lib/observability";
 
 import { cleanupAgentProposals, reconcileStuckTasks } from "./cleanup";
 import { dispatchDueCompileRequests } from "./compile-queue";
@@ -98,8 +99,13 @@ async function loop(state: WorkerState): Promise<void> {
         lastDispatch = now;
         try {
           await dispatchDueCompileRequests(now);
-        } catch {
-          // 队列侧抖动（或模型未配置）：下一个周期再试。
+        } catch (e) {
+          // 队列侧抖动（或模型未配置）：下一个周期再试（旁路失败必须留痕）。
+          logEvent("agent.worker", {
+            outcome: "sweep_error",
+            job: "compile_dispatch",
+            message: errorMessage(e),
+          });
         }
       }
       // 确定性并入兜底（每日）：只补来源声明，不花 token；失败下一轮再来。
@@ -107,22 +113,37 @@ async function loop(state: WorkerState): Promise<void> {
         lastAutoMerge = now;
         try {
           await autoMergeAllOwners();
-        } catch {
+        } catch (e) {
           // 并入是旁路：失败不影响任务抢占。
+          logEvent("agent.worker", {
+            outcome: "sweep_error",
+            job: "auto_merge",
+            message: errorMessage(e),
+          });
         }
       }
       if (now - lastCleanup >= CLEANUP_SWEEP_MS) {
         lastCleanup = now;
         try {
           await cleanupAgentProposals(now);
-        } catch {
+        } catch (e) {
           // 清理是旁路：失败不阻塞抢占（下个周期再试）。
+          logEvent("agent.worker", {
+            outcome: "sweep_error",
+            job: "proposal_cleanup",
+            message: errorMessage(e),
+          });
         }
         try {
           // 卡在待签收、但提案已全部处理/超期的任务，收敛到 done / expired。
           await reconcileStuckTasks(now);
-        } catch {
+        } catch (e) {
           // 同上：收敛失败不影响任务抢占。
+          logEvent("agent.worker", {
+            outcome: "sweep_error",
+            job: "task_reconcile",
+            message: errorMessage(e),
+          });
         }
       }
       // 单循环没有并发，忙集恒空；参数保留给将来"单进程多协程"。
@@ -136,14 +157,20 @@ async function loop(state: WorkerState): Promise<void> {
       backoff = woken ? POLL_MS : Math.min(backoff * 2, POLL_MAX_MS);
     } catch (e) {
       // 库连不上等基础设施问题：退避后继续（这条路径不进任务事件——
-      // 它不属于任何任务；排查看进程日志）。
+      // 它不属于任何任务；事件与进程日志都留痕）。
+      logEvent("agent.worker", {
+        outcome: "loop_error",
+        message: errorMessage(e),
+      });
       // eslint-disable-next-line no-console
-      console.warn(
-        "[loom][agent] worker 轮询失败：" + (e instanceof Error ? e.message : String(e)),
-      );
+      console.warn("[loom][agent] worker 轮询失败：" + errorMessage(e));
       // 基础设施抖动：等一个较长的间隔，但有新任务时仍可被立即唤醒。
       await waitForWork(POLL_MS * 3);
       backoff = POLL_MS;
     }
   }
+}
+
+function errorMessage(e: unknown): string {
+  return (e instanceof Error ? e.message : String(e)).slice(0, 200);
 }

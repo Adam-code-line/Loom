@@ -58,13 +58,18 @@ import {
 import {
   KEEP_RECENT_FULL_READS,
   MAX_FULL_READ_CHARS,
-  MAX_FULL_READ_DOCS,
   emptyFullReadBudget,
   fullReadStub,
   planFullRead,
   pruneFullReadResults,
 } from "../src/lib/agent/context";
-import { scopeFilters } from "../src/lib/agent/scope";
+import {
+  SCOPE_APPLICABLE,
+  SCOPE_FIELDS,
+  scopeFilters,
+  unsupportedScopeFields,
+} from "../src/lib/agent/scope";
+import { MAX_FULL_READ_DOCS, outlineOf } from "../src/lib/documents/read";
 import { toPendingProposalView } from "../src/lib/agent/views";
 import {
   agentPreamble,
@@ -72,9 +77,9 @@ import {
   describeScope,
   kindGuide,
 } from "../src/lib/agent/prompts";
-import { buildAgentTools, outlineOf } from "../src/lib/agent/tools";
+import { buildAgentTools } from "../src/lib/agent/tools";
 import { isAutoFileableReport } from "../src/lib/agent/reports";
-import { clusterByTags, uncoveredClusters } from "../src/lib/agent/clusters";
+import { clusterByTags, uncoveredClusters } from "../src/lib/wiki/clustering";
 import { clusterCoverageNote } from "../src/lib/agent/precompute";
 import {
   INBOX_BACKLOG_MIN,
@@ -82,7 +87,7 @@ import {
   cappedCount,
   deriveSignals,
 } from "../src/lib/agent/signals";
-import { briefPayloadWhere, isBriefPayload } from "../src/lib/agent/brief";
+import { briefPayloadWhere, isBriefPayload } from "../src/lib/documents/brief";
 import {
   DEFAULT_BRIEF_AT,
   DEFAULT_LINT_AT,
@@ -366,6 +371,42 @@ check(
   })(),
 );
 
+check(
+  "scopeFilters：inboxOnly 翻译为收件箱过滤（lint / daily / wiki_compile 等共用同一口径）",
+  (() => {
+    const onlyInbox = scopeFilters({ inboxOnly: true });
+    const combined = scopeFilters({ inboxOnly: true, tag: "x" });
+    return (
+      onlyInbox.length === 1 &&
+      JSON.stringify(onlyInbox) === JSON.stringify([{ inbox: true }]) &&
+      combined.length === 2 &&
+      combined.some((f) => f.inbox === true) &&
+      combined.some((f) => (f.tags as { contains?: string } | undefined)?.contains === '"x"')
+    );
+  })(),
+);
+
+check(
+  "scope 适用性：wiki_organize 不接受任何作用域字段，其余 kind 支持全部字段（含 inboxOnly）",
+  (() => {
+    const allScope = {
+      inboxOnly: true,
+      folderId: "f1",
+      tag: "t",
+      docIds: ["d1"],
+      sinceDays: 3,
+    };
+    const otherKinds = TASK_KINDS.filter((kind) => kind !== "wiki_organize");
+    return (
+      SCOPE_APPLICABLE.wiki_organize.length === 0 &&
+      SCOPE_FIELDS.every((field) => unsupportedScopeFields("wiki_organize", allScope).includes(field)) &&
+      unsupportedScopeFields("wiki_organize", {}).length === 0 &&
+      otherKinds.every((kind) => unsupportedScopeFields(kind, allScope).length === 0) &&
+      TASK_KINDS.every((kind) => SCOPE_APPLICABLE[kind] !== undefined)
+    );
+  })(),
+);
+
 /* ── 1.7 审阅与拒绝（B2） ─────────────────────────────────────── */
 
 check(
@@ -481,7 +522,8 @@ check(
     inbox_triage: [20, 10, 120_000, 20_000, 4_000, 5 * 60_000],
     lint_audit: [200, 12, 200_000, 24_000, 8_000, 5 * 60_000],
     daily_brief: [30, 12, 150_000, 20_000, 6_000, 8 * 60_000],
-    wiki_compile: [20, 24, 200_000, 24_000, 8_000, 15 * 60_000],
+    // wiki_compile 的 scanLimit 与 precompute 实际取数上限一致（200 篇正式文档）。
+    wiki_compile: [200, 24, 200_000, 24_000, 8_000, 15 * 60_000],
     wiki_organize: [200, 12, 100_000, 20_000, 6_000, 5 * 60_000],
     custom: [20, 10, 100_000, 20_000, 4_000, 5 * 60_000],
   };
@@ -490,7 +532,7 @@ check(
     const [d, s, t, ctx, out, ms] = expect[k];
     return (
       !b ||
-      b.maxDocs !== d ||
+      b.scanLimit !== d ||
       b.maxSteps !== s ||
       b.maxTokens !== t ||
       b.maxContextTokens !== ctx ||
@@ -588,14 +630,17 @@ check(
   "parseBudget：负数 / 0 / 字符串 / 小数都不合法（回退默认、合法值取整）",
   (() => {
     const b = parseBudget(
-      JSON.stringify({ maxSteps: -1, maxTokens: "很多", maxDocs: 4.9, timeoutMs: 0 }),
+      JSON.stringify({ maxSteps: -1, maxTokens: "很多", scanLimit: 4.9, timeoutMs: 0 }),
       "custom",
     );
     const d = DEFAULT_BUDGETS.custom;
+    // 历史行里的 maxDocs 键按同一含义读取（迁移前已入库的任务不回退默认值）。
+    const legacy = parseBudget(JSON.stringify({ maxDocs: 7 }), "custom");
     return (
       b.maxSteps === d.maxSteps &&
       b.maxTokens === d.maxTokens &&
-      b.maxDocs === 4 &&
+      b.scanLimit === 4 &&
+      legacy.scanLimit === 7 &&
       b.timeoutMs === d.timeoutMs
     );
   })(),
@@ -1242,6 +1287,15 @@ check(
   describeScope({}).includes("默认") &&
     describeScope({ inboxOnly: true, tag: "x", sinceDays: 3 }).includes("标签「x」") &&
     describeScope({ folderId: "f", docIds: ["d1"] }).includes("限定文件夹 f"),
+);
+
+check(
+  "describeScope：按 kind 说明默认范围；wiki_compile 只看收件箱时如实说明不会有候选",
+  describeScope({}, "wiki_organize").includes("全部索引结构") &&
+    describeScope({}, "inbox_triage").includes("收件箱草稿") &&
+    describeScope({ inboxOnly: true }, "wiki_compile").includes("不会有候选") &&
+    describeScope({ inboxOnly: true }, "lint_audit").includes("只看收件箱草稿") &&
+    !describeScope({ inboxOnly: true }, "lint_audit").includes("不会有候选"),
 );
 
 check(

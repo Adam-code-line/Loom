@@ -4,7 +4,7 @@ import { logEvent } from "@/lib/observability";
 
 import { briefDocWhere } from "@/lib/documents/taxonomy";
 
-import { briefPayloadWhere } from "./brief";
+import { briefPayloadWhere } from "@/lib/documents/brief";
 import { createAgentTask } from "./queue";
 import { DEFAULT_GOALS } from "./types";
 

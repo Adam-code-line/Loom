@@ -30,7 +30,7 @@ import { buildSearchText } from "@/lib/search/tokenize";
 import type { SemanticsStatus } from "@/lib/documents/types";
 import type { ChatMessage } from "@/lib/extensions/types";
 import { stripInlineImages } from "@/lib/documents/images";
-import { notifyMembership } from "@/lib/agent/compile-signal";
+import { emitMembershipSignal } from "@/lib/wiki/membership-signal";
 import { ingestDocument } from "./ingest";
 import { contentHash } from "@/lib/wiki/content-hash";
 
@@ -254,7 +254,7 @@ async function runSemanticsOutcome(docId: string): Promise<SemanticsOutcome> {
   await updateDocumentDerived(docId, data);
 
   // 标签真的变了 → 重跑一次归属判定（唯一命中自动补来源 / 并列进编译队列）。
-  if (addedTags.length > 0) notifyMembership(fresh.ownerId, docId, "tags");
+  if (addedTags.length > 0) emitMembershipSignal(fresh.ownerId, docId, "tags");
   logEvent("context.summary", { outcome: "ok", provider: model.providerId, model: model.model });
   return "ok";
 }

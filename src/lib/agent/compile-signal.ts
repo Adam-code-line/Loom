@@ -1,6 +1,10 @@
 import { logEvent } from "@/lib/observability";
 import { getAgentPrefs } from "@/lib/preferences/server";
 import { evaluateDocMembership } from "@/lib/wiki/membership";
+import {
+  onMembershipSignal,
+  type MembershipReason,
+} from "@/lib/wiki/membership-signal";
 import { appendSourceDocIds } from "@/lib/wiki/sources";
 
 import { enqueueCompileRequest } from "./compile-queue";
@@ -8,9 +12,9 @@ import { enqueueCompileRequest } from "./compile-queue";
 /**
  * L0 归属信号 → L1 自动编译入队（主题页编译一致性方案 §5.2–§5.4，B6）。
  *
- * 为什么放在 agent 层而不是 wiki/membership：
- *   判定（membership）是 wiki 的派生语义，入队与自动化档位是 Agent 的职责。
- *   写入点只需要调用 `notifyMembership()` 一行，分层方向保持 wiki ← agent。
+ * 分层方向：Agent 订阅 Wiki 的「文档写后归属信号」（`wiki/membership-signal`），
+ * 写入点（路由 / 语义流水线 / 本层）只发信号，不认识 Agent。本模块在加载时
+ * 注册订阅者，`instrumentation.ts` 负责启动期把 Agent 层带起来。
  *
  * 行为（档位「自动整理」= propose）：
  *   1. 判定 + 一条 `wiki.membership` 日志（无论档位，可审计）；
@@ -20,7 +24,7 @@ import { enqueueCompileRequest } from "./compile-queue";
  *   4. **永不抛错**：失败只留痕，不阻塞文档写入。
  */
 
-export type MembershipReason = "published" | "import" | "tags" | "proposal";
+export type { MembershipReason };
 
 /** 写入点用的入口：判定 + 日志 +（自动整理档位）补来源或多候选入编译队列。 */
 export async function evaluateMembershipSignal(
@@ -79,3 +83,13 @@ export function notifyMembership(
 ): void {
   void evaluateMembershipSignal(ownerId, docId, reason);
 }
+
+/**
+ * 把 Agent 订阅者挂到 Wiki 的归属信号端口上（幂等）。
+ * 模块加载时自动执行；instrumentation 启动期 import 本模块即完成注册。
+ */
+export function registerMembershipSignalSubscriber(): void {
+  onMembershipSignal(evaluateMembershipSignal);
+}
+
+registerMembershipSignalSubscriber();

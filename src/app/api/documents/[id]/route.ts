@@ -19,7 +19,7 @@ import { deleteDocumentWithAttachments } from "@/lib/documents/delete";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { ensureIndexPage } from "@/lib/wiki/ensure-index";
 import { autoPlaceUnplacedTopics } from "@/lib/wiki/index-navigation";
-import { notifyMembership } from "@/lib/agent/compile-signal";
+import { emitMembershipSignal } from "@/lib/wiki/membership-signal";
 import { logEvent } from "@/lib/observability";
 import { parseTags, reconcileManualTagEdit, sameTagSet } from "@/lib/documents/tags";
 
@@ -278,7 +278,7 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     // L0 归属（B5）：转正 / 标签真的变了 → 判定一次（只记日志，不写来源）。
     const tagsChanged = nextTags !== null && !sameTagSet(parseTags(current.tags), nextTags);
     if (row.inbox === false && (becamePublished || tagsChanged)) {
-      notifyMembership(row.ownerId, row.id, becamePublished ? "published" : "tags");
+      emitMembershipSignal(row.ownerId, row.id, becamePublished ? "published" : "tags");
     }
     // 活动流（§5.2 写入点）：接收者改了正文 → 通知 owner。owner 自己编辑
     // 不发（target === actor 跳过）；标题等元信息变更不进活动流（太碎）。

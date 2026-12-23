@@ -43,6 +43,19 @@ export async function register() {
     console.error("[loom] failed to install log sink:", err);
   }
 
+  // 归属信号订阅：Agent 侧订阅 Wiki 的文档写后信号（依赖方向 agent → wiki）。
+  // 订阅表在 globalThis 上，这里尽早加载 Agent 模块完成注册；即便注册晚于
+  // 首次写入，订阅缺失时信号自然丢弃，不影响写入本身。
+  try {
+    const { registerMembershipSignalSubscriber } = await import(
+      "./src/lib/agent/compile-signal"
+    );
+    registerMembershipSignalSubscriber();
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error("[loom] failed to register membership signal subscriber:", err);
+  }
+
   // Agent worker：生产跑独立进程（scripts/agent-worker.ts），开发期内嵌在
   // dev server 里省一个终端（docs/Agent编排方案.md §5.2 拍板 ⑤）。
   // LOOM_AGENT_INLINE=0 可关掉；只认 NODE_ENV !== "production"，别用

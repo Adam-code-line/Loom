@@ -1,3 +1,6 @@
+import { MAX_FULL_READ_DOCS } from "@/lib/documents/read";
+import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
+
 import type { TaskBudget, TaskKind } from "./types";
 
 /**
@@ -39,6 +42,12 @@ export interface TaskDefinition {
 /** 所有 kind 都必须含收尾工具（没有它任务不算完成）。 */
 const FINISH = "finish_task";
 
+/**
+ * 需要按 owner + kind 在飞去重的任务类型（简报 / 体检）。
+ * 队列建任务与清理收敛共用这一份（不再各写一遍同样的列表）。
+ */
+export const DEDUPE_KINDS: readonly TaskKind[] = ["daily_brief", "lint_audit"];
+
 export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
   inbox_triage: {
     kind: "inbox_triage",
@@ -57,7 +66,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       FINISH,
     ],
     budget: {
-      maxDocs: 20,
+      scanLimit: 20,
       maxSteps: 10,
       maxTokens: 120_000,
       maxContextTokens: 20_000,
@@ -106,7 +115,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     // maxTokens 按累计输入+输出计：每步都会重发完整上下文，12 步的基线输入就接近 100k，
     // 再加上 read_doc 全文（每篇最多 20k 字符）会随步数重复计费，60k 只够 4 步左右。
     budget: {
-      maxDocs: 200,
+      scanLimit: 200,
       maxSteps: 12,
       maxTokens: 200_000,
       maxContextTokens: 24_000,
@@ -140,7 +149,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "   - 空壳主题页 / 重复主题页 → propose_links（相关主题互链）或 propose_edit（合并要点）；",
       "   - 语义过期不归你修（内容是好的，重生成即可）——只在报告里建议。",
       "read_doc 纪律：**只有写 propose_edit 时才允许 read_doc mode=full**（newContent 必须是全文）；",
-      "本次任务最多完整读 2 篇；同一篇不要重复读；不需要 edit 的文档一律不读全文。",
+      `本次任务最多完整读 ${MAX_FULL_READ_DOCS} 篇；同一篇不要重复读；不需要 edit 的文档一律不读全文。`,
       "写 propose_edit 之前必须先 read_doc mode=full 拿到完整正文：newContent 是**全文**，不是片段；",
       "每篇文档最多 1 条 edit 提案。修复提案只针对【体检报告骨架】里列出的文档。",
       "最后必须 finish_task，proposalIds 填本次创建的全部提案 id（自动入库的报告不是提案，不要写进去）。",
@@ -154,7 +163,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "生成今天的《今日上下文》：按服务端给出的素材整理最近值得关注的变更、待决问题与建议动作，编不出内容就如实说明。",
     tools: ["list_docs", "read_doc", "search_docs", "get_related", "propose_new_doc", FINISH],
     budget: {
-      maxDocs: 30,
+      scanLimit: 30,
       maxSteps: 12,
       maxTokens: 150_000,
       maxContextTokens: 20_000,
@@ -200,7 +209,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       FINISH,
     ],
     budget: {
-      maxDocs: 20,
+      scanLimit: 200,
       maxSteps: 24,
       maxTokens: 200_000,
       maxContextTokens: 24_000,
@@ -244,7 +253,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "整理我的知识区索引结构：把未归入的主题放进合适的索引、纠正明显放错的层级，必要时提议新建少量索引；全部以一条结构调整提案等我签收。",
     tools: ["list_docs", "read_doc", "search_docs", "get_related", "propose_wiki_structure", FINISH],
     budget: {
-      maxDocs: 200,
+      scanLimit: 200,
       maxSteps: 12,
       maxTokens: 100_000,
       maxContextTokens: 20_000,
@@ -264,10 +273,10 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "工作要求：",
       "1. moves 只处理「放错位置 / 未归入」的主题：documentId 必须是素材里真实出现的主题 id，",
       "   parentId 必须是素材【索引清单】里的索引 id（放进根传 null）；不要在索引之间来回倒腾。",
-      "2. creates 只在某个语义簇的未归入主题达到 3 篇及以上时才考虑；标题用能概括该簇的短名词（≤ 20 字）；",
+      `2. creates 只在某个语义簇的未归入主题达到 ${WIKI_STRUCTURE_PROPOSAL_LIMITS.candidateMinTopics} 篇及以上时才考虑；标题用能概括该簇的短名词（≤ 20 字）；`,
       "   新建的索引 parentId 也只能是素材里的索引 id 或 null，不允许挂到本次新建的索引下。",
       "3. 标了 locked 的节点**不要动**（提案会跳过它，别浪费名额）。",
-      "4. 规模上限：moves ≤ 20、creates ≤ 8；宁少勿滥，没有值得改的就如实说明并 finish_task。",
+      `4. 规模上限：moves ≤ ${WIKI_STRUCTURE_PROPOSAL_LIMITS.maxMoves}、creates ≤ ${WIKI_STRUCTURE_PROPOSAL_LIMITS.maxCreates}；宁少勿滥，没有值得改的就如实说明并 finish_task。`,
       "5. 索引正文保持为空是设计：不要在提案里写索引正文，索引页的目录由统一树渲染。",
       "6. 最后必须 finish_task，proposalIds 填本次创建的提案 id（没有提案就传空数组并说明原因）。",
     ].join("\n"),
@@ -292,7 +301,7 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       FINISH,
     ],
     budget: {
-      maxDocs: 20,
+      scanLimit: 20,
       maxSteps: 10,
       maxTokens: 100_000,
       maxContextTokens: 20_000,

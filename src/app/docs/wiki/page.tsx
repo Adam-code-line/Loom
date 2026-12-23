@@ -4,21 +4,12 @@ import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { AppShell } from "@/components/layout/AppShell";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiHome } from "@/components/wiki/WikiHome";
-import type { WikiBriefView } from "@/components/wiki/types";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
-import { prisma } from "@/lib/db";
-import { getWikiSeenAt } from "@/lib/notifications/cursor";
 import { redirectToLogin, sessionUser } from "@/lib/session";
-import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
-import { briefDocWhere } from "@/lib/documents/taxonomy";
-import { isBriefPayload } from "@/lib/agent/brief";
-import { pickDuplicateBriefProposalIds } from "@/lib/agent/cleanup";
-import { parseProposalPayload, type NewDocPayload } from "@/lib/agent/proposals";
+import { loadWikiHome } from "@/lib/today/wiki-home";
 import { parseWikiQuery, buildIndexSections, findWikiSection, SECTION_ALL_KEY } from "@/lib/wiki/navigation";
 import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
-import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
-import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { loadWikiSectionUpdates, loadWikiSinceLastVisit } from "@/lib/wiki/updates";
 
 /**
@@ -32,11 +23,6 @@ import { loadWikiSectionUpdates, loadWikiSinceLastVisit } from "@/lib/wiki/updat
  */
 export const dynamic = "force-dynamic";
 
-const BRIEF_PENDING_LIMIT = 50;
-import { IN_FLIGHT_TASK_STATUSES } from "@/lib/agent/task-status";
-
-const DEDUPE_ACTIVE_STATUSES = IN_FLIGHT_TASK_STATUSES;
-
 export default async function WikiPage({
   searchParams,
 }: {
@@ -46,99 +32,12 @@ export default async function WikiPage({
   if (!user) return redirectToLogin("/docs/wiki");
 
   const params = await searchParams;
-  const now = Date.now();
-  const todayStart = new Date(now);
-  todayStart.setHours(0, 0, 0, 0);
 
-  const [
-    bundle,
-    briefProposalRows,
-    briefDoc,
-    activeBriefTasks,
-    badges,
-    navigation,
-    wikiSeenAt,
-  ] =
-    await Promise.all([
-      loadTopicIndex(user.id, { withInFlight: true }),
-      prisma.agentProposal.findMany({
-        where: { ownerId: user.id, status: "pending", kind: "new_doc" },
-        orderBy: { createdAt: "asc" },
-        take: BRIEF_PENDING_LIMIT,
-        select: { id: true, payload: true, createdAt: true },
-      }),
-      prisma.document.findFirst({
-        where: {
-          ownerId: user.id,
-          ...briefDocWhere(),
-        },
-        orderBy: { updatedAt: "desc" },
-        select: { id: true, title: true, summary: true, content: true, updatedAt: true },
-      }),
-      prisma.agentTask.findMany({
-        where: {
-          ownerId: user.id,
-          kind: "daily_brief",
-          status: { in: [...DEDUPE_ACTIVE_STATUSES] },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-        select: { id: true, status: true, createdAt: true },
-      }),
-      loadKnowledgeBadges(user.id),
-      // 主目录与阅读左栏共用同一棵树：首页不再从分类另建一套层级。
-      loadWikiIndexTree(user.id),
-      getWikiSeenAt(user.id),
-    ]);
+  const { bundle, brief, duplicateBriefCount, badges, navigation, wikiSeenAt } =
+    await loadWikiHome(user.id);
   const index = bundle.index;
   const indexNav = buildWikiIndexNav(navigation);
   const sections = buildIndexSections(indexNav, index.topics);
-
-  // ── 今日上下文：在飞 → 待签收 → 已定稿 → 空 ──
-  const briefProposals = briefProposalRows.flatMap((row) => {
-    const payload = parseProposalPayload("new_doc", row.payload) as NewDocPayload | null;
-    if (!payload || !isBriefPayload(payload)) return [];
-    return [{ row, payload }];
-  });
-  const latestBrief = briefProposals.at(-1) ?? null;
-  const activeBrief = activeBriefTasks[0] ?? null;
-
-  let brief: WikiBriefView = { state: "empty" };
-  if (activeBrief) {
-    brief = {
-      state: "active",
-      taskId: activeBrief.id,
-      taskStatus: activeBrief.status,
-      isToday: activeBrief.createdAt.getTime() >= todayStart.getTime(),
-    };
-  } else if (latestBrief) {
-    brief = {
-      state: "pending",
-      title: latestBrief.payload.title,
-      preview: markdownToPlainText(latestBrief.payload.content, 320),
-      timeLabel: formatRelativeTime(latestBrief.row.createdAt.getTime()),
-      isToday: latestBrief.row.createdAt.getTime() >= todayStart.getTime(),
-    };
-  } else if (briefDoc) {
-    brief = {
-      state: "doc",
-      title: briefDoc.title,
-      preview: markdownToPlainText(briefDoc.summary || briefDoc.content, 320),
-      timeLabel: formatRelativeTime(briefDoc.updatedAt.getTime()),
-      docId: briefDoc.id,
-      isToday: briefDoc.updatedAt.getTime() >= todayStart.getTime(),
-    };
-  }
-
-  const duplicateBriefCount =
-    Math.max(0, activeBriefTasks.length - 1) +
-    pickDuplicateBriefProposalIds(
-      briefProposals.map(({ row }) => ({
-        id: row.id,
-        payload: row.payload,
-        createdAt: row.createdAt,
-      })),
-    ).length;
 
   const query = parseWikiQuery(params, sections, index.categories);
   logWikiQueryFallback("home", query);

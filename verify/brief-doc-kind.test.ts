@@ -10,7 +10,7 @@
 import { check } from "./_harness";
 
 import { AUTO_DOC_KINDS, BRIEF_TITLE_PREFIX, DOC_KINDS, isBriefDoc } from "../src/lib/documents/taxonomy";
-import { isBriefPayload } from "../src/lib/agent/brief";
+import { isBriefPayload } from "../src/lib/documents/brief";
 import { shouldAdoptAiDocKind } from "../src/lib/context/semantics";
 
 check(

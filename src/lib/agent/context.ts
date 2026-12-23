@@ -1,3 +1,4 @@
+import { MAX_FULL_READ_DOCS } from "@/lib/documents/read";
 import type { ChatMessage, ToolDefinition } from "@/lib/extensions/types";
 
 import { estimateTokens } from "./budget";
@@ -13,8 +14,6 @@ import { estimateTokens } from "./budget";
  * 前缀本身已超水位时跳过裁剪并留痕，不许裁掉体检骨架 / 简报素材。
  */
 
-/** 每任务最多完整读取的文档篇数。 */
-export const MAX_FULL_READ_DOCS = 2;
 /** 每任务完整读取的字符总配额。 */
 export const MAX_FULL_READ_CHARS = 30_000;
 /** 触发步间裁剪的上下文水位占比（相对于 maxContextTokens）。 */

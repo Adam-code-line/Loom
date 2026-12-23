@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { MAX_READ_CHARS, outlineOf } from "@/lib/documents/read";
 import { AGENT_WRITABLE_DOC_KINDS } from "@/lib/documents/taxonomy";
 import { logEvent } from "@/lib/observability";
 import { getAgentPrefs } from "@/lib/preferences/server";
@@ -21,7 +22,7 @@ import {
   createAgentProposal,
   filterLinkSuggestions,
 } from "./proposals";
-import { applyMove, applyTagChange } from "./metadata-apply";
+import { applyMove, applyTagChange, loadEditableDoc } from "./metadata-apply";
 import { autoFinalizeReport } from "./finalize";
 import { emptyFullReadBudget, planFullRead } from "./context";
 import { FINISH_TOOL, TOOLS_BY_KIND, type TaskKind } from "./types";
@@ -44,9 +45,6 @@ import { FINISH_TOOL, TOOLS_BY_KIND, type TaskKind } from "./types";
  *     偏好 `autoApplyLowRisk` 开启时直接落库（`metadata-apply.ts`），不产提案；
  *     正文变更永远是提案，且标签只增不删。
  */
-
-/** full 模式单次读取上限：长文分页，防止一次把预算烧在正文上。 */
-export const MAX_READ_CHARS = 20_000;
 
 /** 单次任务内的运行态：finish_task 把收尾信息写到这里，runner 据此终结任务。 */
 export interface AgentRunState {
@@ -86,18 +84,6 @@ export function buildAgentTools(task: TaskRef, state: AgentRunState): Map<string
     finishTool(task, state),
   ];
   return new Map(all.filter((t) => allowed.includes(t.name)).map((t) => [t.name, t]));
-}
-
-/** 写提案的目标文档必须对本用户开放 edit 角色（方案 §九-2：写提案要求 edit）。 */
-async function editVisibleDoc(
-  ownerId: string,
-  docId: string,
-): Promise<{ id: string; title: string; content: string; updatedAt: Date } | null> {
-  const visibility = await loadVisibility(ownerId);
-  return prisma.document.findFirst({
-    where: { AND: [{ id: docId }, docVisibleWhere(visibility, "edit")] },
-    select: { id: true, title: true, content: true, updatedAt: true },
-  });
 }
 
 /* ------------------------------ list_docs ------------------------------ */
@@ -146,18 +132,6 @@ function listDocsTool(task: TaskRef): ToolSpec<{ limit: number; inboxOnly?: bool
 }
 
 /* ------------------------------ read_doc ------------------------------ */
-
-/** 从 markdown 里提取标题结构（outline 模式；也是 verify 的纯函数入口）。 */
-export function outlineOf(content: string): string {
-  const lines = content.split("\n");
-  const heads = lines
-    .map((line, i) => ({ line: line.trim(), no: i + 1 }))
-    .filter((h) => /^#{1,4}\s+/.test(h.line));
-  if (heads.length === 0) {
-    return "（没有标题结构：全文是一段连续内容，可用 mode=full 阅读）";
-  }
-  return heads.map((h) => `行 ${h.no}  ${h.line}`).join("\n");
-}
 
 function readDocTool(
   task: TaskRef,
@@ -592,7 +566,7 @@ function proposeTagsTool(task: TaskRef): ToolSpec<{
         }
         // conflict（并发改了标签）：降级成提案让用户签收。
       }
-      const doc = await editVisibleDoc(task.ownerId, args.docId);
+      const doc = await loadEditableDoc(task.ownerId, args.docId);
       if (!doc) {
         return {
           text: `找不到文档或你没有写权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,
@@ -671,7 +645,7 @@ function proposeMoveTool(task: TaskRef): ToolSpec<{
         }
         // conflict（自动路径基本不会走到）：降级成提案让用户签收。
       }
-      const doc = await editVisibleDoc(task.ownerId, args.docId);
+      const doc = await loadEditableDoc(task.ownerId, args.docId);
       if (!doc) {
         return {
           text: `找不到文档或你没有写权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,
@@ -745,7 +719,7 @@ function proposeEditTool(task: TaskRef): ToolSpec<{
       rationale: z.string().trim().min(1).max(300).describe("为什么提这个修改（一句话）"),
     }),
     execute: async (args) => {
-      const doc = await editVisibleDoc(task.ownerId, args.docId);
+      const doc = await loadEditableDoc(task.ownerId, args.docId);
       if (!doc) {
         return {
           text: `找不到文档或你没有写权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,
@@ -811,7 +785,7 @@ function proposeLinksTool(task: TaskRef): ToolSpec<{
       rationale: z.string().trim().min(1).max(300).describe("为什么提这个建议（一句话）"),
     }),
     execute: async (args) => {
-      const doc = await editVisibleDoc(task.ownerId, args.docId);
+      const doc = await loadEditableDoc(task.ownerId, args.docId);
       if (!doc) {
         return {
           text: `找不到文档或你没有写权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,

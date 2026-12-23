@@ -1,11 +1,11 @@
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
 
-import { isBriefPayload } from "./brief";
+import { isBriefPayload } from "@/lib/documents/brief";
 import { STALE_PROPOSAL_STATUSES } from "./proposal-status";
 import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import { IN_FLIGHT_TASK_STATUSES } from "./task-status";
-import { classifyStuckTasks, type StuckTaskInput, type TaskKind } from "./types";
+import { classifyStuckTasks, DEDUPE_KINDS, type StuckTaskInput } from "./types";
 
 /**
  * 提案留存清理（docs/05-对话与Agent/Agent编排优化建议.md §3.7，B0）。
@@ -71,8 +71,6 @@ export async function cleanupAgentProposals(
 }
 
 /* ------------------------ 简报 / 体检：在飞去重与历史重复收敛 ------------------------ */
-
-const DEDUPE_TASK_KINDS: readonly TaskKind[] = ["daily_brief", "lint_audit"];
 
 export interface BriefDedupResult {
   canceledTasks: number;
@@ -161,7 +159,7 @@ export async function dedupeBriefArtifacts(
     prisma.agentTask.findMany({
       where: {
         ownerId,
-        kind: { in: [...DEDUPE_TASK_KINDS] },
+        kind: { in: [...DEDUPE_KINDS] },
         status: { in: [...IN_FLIGHT_TASK_STATUSES] },
       },
       select: { id: true, kind: true, status: true, createdAt: true },

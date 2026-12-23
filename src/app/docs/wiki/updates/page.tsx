@@ -28,7 +28,8 @@ import {
   updatesHref,
 } from "@/lib/wiki/navigation";
 import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
-import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
+import { loadKnowledgeBadges } from "@/lib/wiki/load";
+import { loadTopicIndexView } from "@/lib/today/wiki-home";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 import { WIKI_INDEX_LIMITS } from "@/lib/wiki/limits";
 import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
@@ -71,7 +72,7 @@ export default async function WikiUpdatesPage({
   if (!user) return redirectToLogin("/docs/wiki/updates");
 
   const [bundle, badges, navigation] = await Promise.all([
-    loadTopicIndex(user.id, { withInFlight: true }),
+    loadTopicIndexView(user.id),
     loadKnowledgeBadges(user.id),
     loadWikiIndexTree(user.id),
   ]);

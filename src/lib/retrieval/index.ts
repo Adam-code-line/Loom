@@ -20,9 +20,11 @@
 
 export { searchTokens } from "./query";
 export { fuseRanks } from "./fuse";
-export { CHUNKS_PER_DOC, FUSION_POOL, RRF_K, VECTOR_K } from "./limits";
+export { CHUNKS_PER_DOC, FUSION_POOL, RERANK_CANDIDATES, RERANK_TOP, RRF_K, VECTOR_K } from "./limits";
 export { searchAllDocumentIds, searchDocumentIds } from "./recall";
 export type { DocSearchFilters, DocSearchOptions, DocSearchResult } from "./recall";
+export { rerankDocumentIds, rerankEnabled } from "./rerank";
+export type { RerankCandidate } from "./rerank";
 export {
   ensurePgVector,
   persistChunkVectors,
@@ -33,6 +35,7 @@ export {
 export type { ChunkHit, RelatedDocHit } from "./vector-store";
 export { buildContextPack } from "./pack";
 export {
+  CITATION_QUOTE_CHARS,
   clipFullPage,
   contextPackBudgetChars,
   DOC_LINE_BUDGET,
@@ -40,4 +43,10 @@ export {
   renderContextPack,
   wikiFullPageRatio,
 } from "./pack-render";
-export type { ContextPack, ContextPackCitation, PackSource } from "./pack-render";
+export type {
+  ContextPack,
+  ContextPackCitation,
+  ContextPackCitationChunk,
+  PackChunk,
+  PackSource,
+} from "./pack-render";

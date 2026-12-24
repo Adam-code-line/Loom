@@ -270,7 +270,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 
 所有静默路径打事件：`src/lib/observability.ts`，一行一条 JSON，`grep "[loom]"` 可读。
 事件语义稳定（`chat.tools` / `tool.call` / `component.describe` / `component.emit` / `block.degraded` /
-`prompt.picks` / `mcp.*` / `wiki.clip`），改名要连 `verify/observability.test.ts` 一起改。
+`prompt.picks` / `retrieval.rerank` / `mcp.*` / `wiki.clip`），改名要连 `verify/observability.test.ts` 一起改。
 
 四条硬规矩：只记结构与原因不记内容；服务端常开、客户端仅开发模式；流式反复解析用 `logEventOnce`；
 换日志后端只改 sink。详见 `docs/06-工程与基础设施/可观测性方案.md`。
@@ -404,6 +404,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 新对话首轮回答完突然闪回空对话、侧栏多出新对话 | Next 15 会同步 `replaceState` 进 `usePathname()`：`/c/new → /c/<id>` 后任何 `key={pathname}` 都会重挂 ChatPanel；`PageTransition` 用 `pageTransitionKey` 把 `/c/*` 归一（守卫 `verify/chat-new-conversation-remount.test.ts`） |
 | 剪藏只拿到站点介绍 / 页脚短文本 | Next.js 流式 SSR 把正文包在 `<div hidden id="S:N">` 里（`$RC` 脚本才移除 hidden），Readability 会整块删掉；剪藏先放行被点名的壳再提取，过弱则回退 `<article>/<main>` → JSON-LD，相对 URL 要绝对化（`src/lib/wiki/clip.ts`，守卫 `verify/wiki-clip.test.ts`） |
 | 自然语言问句搜不到任何文档 / 对话上下文总是 `docs=0` | 向量候选回查**不能带查询词条件**（`tsquery`）：语义相似但字面不命中的文档会被整片过滤，混合检索退化成"词法重排"。筛选走 `filterSql`、查询词走 `lexicalSql`（`retrieval/recall.ts`）；度量 `pnpm eval:retrieval`，守卫 `verify/retrieval-eval.test.ts` |
+| 打开 `LOOM_RERANK` 后每次检索几十秒 / 重排总 `empty_output` | 重排模型**必须显式配 `RETRIEVAL_RERANK_MODEL` 且用快模型**：旗舰思考模型 12 条候选实测 40s+（预算耗在 reasoning、content 为空）。没配就跳过是设计行为（`retrieval/rerank.ts`，事件 `retrieval.rerank`），不要加"随便取默认模型"的兜底 |
 
 ---
 

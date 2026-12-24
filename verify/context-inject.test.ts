@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 
 import { decideContextIntent } from "../src/lib/chat/context-intent";
-import { renderContextPack, PACK_HEADER, DOC_LINE_BUDGET, clipFullPage, type PackSource } from "../src/lib/retrieval/pack-render";
+import { renderContextPack, PACK_HEADER, DOC_LINE_BUDGET, CITATION_QUOTE_CHARS, clipFullPage, type PackSource } from "../src/lib/retrieval/pack-render";
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { blockExampleJson } from "../src/lib/chat/block-examples";
 import { ensureExtensions } from "../src/lib/extensions/loader";
@@ -58,7 +58,10 @@ function sourceOf(id: string, chunkLen: number, chunkCount = 2): PackSource {
     docKind: "note",
     tags: ["测试"],
     summary: `${id} 的摘要文本`,
-    chunks: Array.from({ length: chunkCount }, (_, i) => `${id} 片段${i} `.padEnd(chunkLen, "内容")),
+    chunks: Array.from({ length: chunkCount }, (_, i) => ({
+      seq: i,
+      text: `${id} 片段${i} `.padEnd(chunkLen, "内容"),
+    })),
   };
 }
 
@@ -72,6 +75,8 @@ describe("renderContextPack", () => {
     expect(pack.text).toContain("【用户上下文】");
     expect(pack.text).toContain("docId=a");
     expect(pack.text).toContain("《文档 a》");
+    // A3：片段行带 seq，模型才可能把它抄进 source 块的 chunkSeq。
+    expect(pack.text).toContain("片段[seq=0]：");
   });
 
   it("超预算：丢片段（droppedChunks > 0），骨架行仍在", () => {
@@ -139,14 +144,14 @@ describe("renderContextPack", () => {
     const pack = renderContextPack([wiki], 8000);
     expect(pack.text).toContain("全文：");
     expect(pack.text).toContain("分层定价更适合当前规模");
-    expect(pack.text).not.toContain("片段：");
+    expect(pack.text).not.toContain("片段[seq=");
     expect(pack.docIds).toEqual(["w"]);
   });
 
   it("P2-1 未标记 full 的编译页仍走片段（未命中回归）", () => {
     const wiki = { ...sourceOf("w", 50), docKind: "synthesis", wiki: true };
     const pack = renderContextPack([wiki], 8000);
-    expect(pack.text).toContain("片段：");
+    expect(pack.text).toContain("片段[seq=");
     expect(pack.text).not.toContain("全文：");
   });
 
@@ -159,6 +164,48 @@ describe("renderContextPack", () => {
     expect(clipped).toContain("已截断");
     // 预算充足时原样返回，不画蛇添足。
     expect(clipFullPage(content, 8000)).toBe(content);
+  });
+});
+
+// ── 2b. 引用到片段（A3）──────────────────────────────────────────
+describe("citations（A3）", () => {
+  it("每篇引用带 docId/标题/wiki，refs 给出实际进入正文的片段 seq 与摘录", () => {
+    const pack = renderContextPack([sourceOf("a", 50), sourceOf("b", 50)], 8000);
+    expect(pack.citations.map((item) => item.docId)).toEqual(["a", "b"]);
+    const first = pack.citations[0];
+    expect(first.chunks).toBe(2);
+    expect(first.refs.map((ref) => ref.seq)).toEqual([0, 1]);
+    expect(first.refs[0].quote).toContain("a 片段0");
+    expect(first.wiki).toBe(false);
+  });
+
+  it("被预算裁掉的片段不进入 refs（引用不能指向没注入的段落）", () => {
+    // 三篇各 1000 字的片段，预算只够骨架与很少片段 → 必然有 droppedChunks。
+    const pack = renderContextPack(
+      [sourceOf("a", 1000, 2), sourceOf("b", 1000, 2)],
+      PACK_HEADER.length + 400,
+    );
+    expect(pack.droppedChunks).toBeGreaterThan(0);
+    const injected = pack.citations.reduce((sum, item) => sum + item.refs.length, 0);
+    expect(injected).toBeLessThan(pack.citations.reduce((sum, item) => sum + item.chunks, 0));
+  });
+
+  it("整页编译页不产生片段 refs，但仍如实标注附带的片段数", () => {
+    const full = "## 结论\n分层定价更适合当前规模。\n";
+    const wiki = { ...sourceOf("w", 50), docKind: "synthesis", wiki: true, full };
+    const pack = renderContextPack([wiki], 8000);
+    expect(pack.citations[0].wiki).toBe(true);
+    expect(pack.citations[0].refs).toEqual([]);
+    expect(pack.citations[0].chunks).toBe(2);
+  });
+
+  it("摘录折叠空白并截断（引用卡片不是正文）", () => {
+    const long = { ...sourceOf("c", 50), chunks: [{ seq: 3, text: `${"很长".repeat(200)}` }] };
+    const pack = renderContextPack([long], 8000);
+    const quote = pack.citations[0].refs[0].quote;
+    expect(quote.endsWith("…")).toBe(true);
+    expect(quote.length).toBeLessThanOrEqual(CITATION_QUOTE_CHARS + 1);
+    expect(quote).not.toContain("\n");
   });
 });
 
@@ -205,5 +252,25 @@ describe("source 块", () => {
       '```source\n{"kind":"source","id":"s3","title":"x","docId":"d3","level":"page"}\n```',
     );
     expect(invalid.some((b) => b.kind === "source")).toBe(false);
+  });
+
+  it("chunkSeq（A3）：可省略、可填非负整数，负数/小数被拒", () => {
+    const without = parseBlocks(
+      '```source\n{"kind":"source","id":"s1","title":"Q3 规划","docId":"d1"}\n```',
+    );
+    expect(without.some((b) => b.kind === "source")).toBe(true);
+
+    const withChunk = parseBlocks(
+      '```source\n{"kind":"source","id":"s2","title":"Q3 规划","docId":"d1","chunkSeq":2}\n```',
+    );
+    const block = withChunk.find((b) => b.kind === "source") as unknown as Record<string, unknown>;
+    expect(block.chunkSeq).toBe(2);
+
+    for (const value of ["-1", "1.5"]) {
+      const bad = parseBlocks(
+        `\`\`\`source\n{"kind":"source","id":"s3","title":"x","docId":"d1","chunkSeq":${value}}\n\`\`\``,
+      );
+      expect(bad.some((b) => b.kind === "source"), value).toBe(false);
+    }
   });
 });

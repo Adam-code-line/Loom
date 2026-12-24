@@ -1,6 +1,6 @@
 # 对标 WeKnora、screenpipe 与第二大脑方法论的补全与重构方向
 
-> 状态：**进行中**（批 0「A1 检索评测闭环」、批 1「R1 检索链收口」已实施 2026-12-24；批 2–6 未开始）
+> 状态：**进行中**（批 0「A1 检索评测闭环」、批 1「R1 检索链收口」、批 2「A2 重排 + A3 片段引用」已实施 2026-12-24；批 3–6 未开始）
 >
 > 调研日期：2026-12-24。对标对象：`Tencent/WeKnora` v0.9.1（MIT）、`screenpipe`（source-available）、
 > Karpathy LLM Wiki（第二大脑）方法论。
@@ -151,7 +151,9 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 - **代价**：一次标注 + 一个脚本；零新依赖、零 schema 变更。
 - **红线与守卫**：只读、不写库；指标计算用纯函数并由 `verify/retrieval-metrics.test.ts` 锁口径（§7.2-14）。
 
-### A2 · 重排与查询改写（P1）
+### A2 · 重排与查询改写（P1，重排已实施）
+
+> 已实施：重排（见 §七 批 2）。查询改写未做——先看重排的指标收益，再决定是否值得多一次模型调用。
 
 - **来源**：WeKnora 的 rerank；业界通用做法。
 - **现状缺口**：`fuseRanks` 之后直接取前 N 组装，没有二次判断"这段真的相关吗"。
@@ -164,7 +166,10 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 - **红线与守卫**：检索仍在服务端、仍带可见性谓词（`docVisibleWhere`），不得先查后判；
   事件 `retrieval.rerank`（记候选数 / 采纳数 / 耗时，不记正文，§5.9）。
 
-### A3 · 引用到片段（P1）
+### A3 · 引用到片段（P1，已实施）
+
+> 已实施：citations 带 `refs`、`source` 块带 `chunkSeq`、阅读页 `?chunk=` 定位高亮（见 §七 批 2）。
+> 提案证据区展示引用片段暂缓到批 4（需要先有可挂证据的来源关系表）。
 
 - **来源**：WeKnora `ChunkRefs` + `read_document(query / offset / context)`；Karpathy「每条结论可溯源」。
 - **现状缺口**：`ContextPackCitation` 带 `chunks: number`（数量），但人看到的引用只到"《某文档》"；
@@ -292,7 +297,7 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 | --- | --- | --- | --- | --- |
 | 批 0 | A1 评测闭环 | 黄金集 + `pnpm eval:retrieval` + 指标守卫 | 基线数字写进本文附件；改一处参数能看到指标变化 | 无 |
 | 批 1 ✅ | R1 检索链收口 | `src/lib/retrieval/*`（纯搬不改 + 唯一入口） | 调用点收敛、`verify` 全绿、指标不回归 | 批 0 |
-| 批 2 | A2 重排 + A3 片段引用 | 可选重排开关 + 引用带 `chunkSeq/quote` | 开关默认关时行为完全不变；开时指标提升可量化 | 批 1 |
+| 批 2 ✅ | A2 重排 + A3 片段引用 | 可选重排开关 + 引用带 `chunkSeq/quote` | 开关默认关时行为完全不变；开时指标提升可量化 | 批 1 |
 | 批 3 | A4 体检闭环 | `WikiIssue` + 三档处理 + L0 直落与撤销 | 一条死链可自动清理并整批撤销；正文零自动改动 | 无（可与批 2 并行） |
 | 批 4 | R2 + A5 | 来源关系表 + PDF/DOCX 解析器 | 上传 PDF 进 Inbox；来源 join 查询替代 JSON 扫描 | 批 1 |
 | 批 5 | A7 + A8 | 画像文档 + 用户可写任务 | 自定义任务只能读自己作用域内的文档；只产提案 | 批 3 |
@@ -349,6 +354,49 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 
 **守卫同步**：`verify/team-collab.test.ts`（六条读路径过闸）、`verify/doc-tags.test.ts`、
 `verify/doc-semantics.test.ts`、`verify/mcp-server.test.ts` 的静态扫描路径改指向 `retrieval/*`。
+
+### 实施记录 · 批 2（2026-12-24，A2 重排 + A3 片段引用）
+
+| 交付 | 位置 | 说明 |
+| --- | --- | --- |
+| 重排（可选） | `src/lib/retrieval/rerank.ts` | 融合序之后对前 12 条候选做一次 LLM 编号打分，取前 5 条置顶，其余保持原相对顺序（**集合不增不减**，分页与 total 语义不变）；开关 `LOOM_RERANK`（默认关），模型 `RETRIEVAL_RERANK_MODEL` 可选 |
+| 重排接入点 | `src/lib/retrieval/recall.ts` | `fuseRanks` 之后、分页之前；开关关闭时零额外查询、零模型调用（默认行为完全不变） |
+| 重排失败降级 | 同上 + `retrieval.rerank` 事件 | 无模型 → skip；坏输出 / 超时 / 异常 → 原序返回并置 warn；只记候选数 / 置顶数 / 耗时 / 原因，不记内容 |
+| 评测开关 | `scripts/eval-retrieval.ts` | `pnpm eval:retrieval -- --rerank` 强制打开重排，基线快照记录 `rerank` 标志——"开比关好"必须用 A1 指标证明 |
+| 引用到片段 | `src/lib/retrieval/pack-render.ts` | `PackSource.chunks` 从 `string[]` 升为 `{seq,text}[]`；`ContextPackCitation` 新增 `refs: {seq,quote}[]`（**只含实际进入正文的片段**，预算裁掉的不算） |
+| 包内 seq 标记 | 同上 | 片段行改成 `片段[seq=N]：…`，包头教模型"引用具体片段时带 chunkSeq，原样抄这个数字" |
+| 来源块 | `src/lib/chat/blocks-schema.ts` + `SourceBlock.tsx` | `source` 块新增可选 `chunkSeq`；带 seq 时链到 `/docs/<id>?chunk=<seq>`，没带仍链整篇（定位失败不能变死链） |
+| 阅读页定位 | `src/lib/documents/chunk-locate.ts` + `components/docs/ChunkFocus.tsx` | `?chunk=<seq>` 按当前正文**确定性重算**片段（`chunkDocument`），先摊开引用原文，再用引文匹配（与评论高亮同一套工具）在正文高亮；文档改过则如实说"未定位到原句"，不硬猜 |
+| 外部出口 | `src/lib/mcp/tools.ts` + `/api/external/context` | `get_context` 的 citations 带上 `refs`（seq + 摘录）；REST 形态随 `pack.citations` 自动透出 |
+
+**默认关的承诺**：`recall` 只在 `rerankEnabled()` 为真时才查候选元数据、发模型调用；
+`pnpm eval:retrieval` 在未给 `--rerank` 时指标与批 1 完全一致。
+
+**实测（2026-12-24，同一库 20 条黄金集，K=10，`RETRIEVAL_RERANK_MODEL=deepseek/deepseek-flash`）**：
+
+| 指标 | 重排关 | 重排开 |
+| --- | --- | --- |
+| recall@10 | 86.3% | 86.3% |
+| 命中率 | 90.0% | 90.0% |
+| MRR | 0.681 | **0.821** |
+| 空结果率 | 0.0% | 0.0% |
+| 单次重排耗时 | — | 1.5–6.1s（20 次里 1 次空输出回退） |
+
+结论：重排改善的是**名次**（MRR +20%），不改变召回上界——剩下 2 条未命中是"文档不在
+候选池 / 字面完全不命中"，要靠查询改写或索引页治理，不是重排能解决的。因此**默认保持关**：
+每轮对话会触发两次相关度检索，开着重排等于每轮多 3–12s 延迟，收益（排序更好）还撑不起这个代价。
+
+**一个必须记住的坑**：重排模型**必须显式配置**且必须是快模型。默认兜底会取到旗舰思考模型，
+实测 12 条候选要 40s+（思考 token 吃满预算，最终 `content` 为空）——所以
+`rerankModelConfigured()` 没配就跳过（`retrieval.rerank` 记 `no_model`），不做"随便找个模型"的兜底。
+
+**暂缓（同批 A3 的一小段）**：提案证据区展示被引用片段原文——现有提案载荷里没有检索证据
+（工具层只回传摘录，不落提案），要做得先改工具结果与 `proposal-defs` 的载荷契约，
+与批 4 的 R2（来源关系表 + 证据挂载点）同源，放到批 4 一起做，避免只做出"有字段没人填"的半截。
+
+**守卫**：`verify/retrieval-rerank.test.ts`（开关语义 / 提示词形状 / 编号解析 / 落位不增不减）、
+`verify/doc-chunk-focus.test.ts`（seq 回查稳定 / 摘录折叠 / 越界返回 null）、
+`verify/context-inject.test.ts` 扩 `citations（A3）` 四例与 source 块 `chunkSeq` 校验。
 
 ---
 

@@ -591,6 +591,13 @@ export const SourceBlockSchema = z.object({
     .enum(["wiki", "raw"])
     .optional()
     .describe("来源层级：主题页/索引页（标了「编译知识」）填 wiki，其余填 raw"),
+  chunkSeq: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(999)
+    .optional()
+    .describe("引用的是具体片段时填片段序号（从【用户上下文】片段行开头的 seq= 原样抄），可省略"),
 });
 
 // === 10. degraded 块（解析器内部产物，模型不直接产出） ===

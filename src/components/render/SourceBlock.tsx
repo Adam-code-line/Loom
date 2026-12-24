@@ -13,10 +13,13 @@ import type { SourceBlockT } from "@/lib/chat/blocks-schema";
  * 伪造的 docId 本来就该点出"查无此文"。
  */
 export function SourceBlock({ block }: { block: SourceBlockT }) {
-  const { title, docId, level } = block;
+  const { title, docId, level, chunkSeq } = block;
+  // 引用到片段（A3）：带 seq 时链到阅读页的 ?chunk=，落地就高亮那一段；
+  // 没带（或文档已改）时仍链到整篇——引用不能因为定位失败而变成死链。
+  const href = typeof chunkSeq === "number" ? `/docs/${docId}?chunk=${chunkSeq}` : `/docs/${docId}`;
   return (
     <a
-      href={`/docs/${docId}`}
+      href={href}
       className="my-2 flex max-w-md items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
       title={`查看来源文档：${title}`}
     >

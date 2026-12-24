@@ -4,6 +4,7 @@
  *   pnpm eval:retrieval                  # 默认 K=10，自动取文档最多的 owner
  *   pnpm eval:retrieval -- --owner=<id>  # 指定 owner
  *   pnpm eval:retrieval -- --k=5         # 改 K
+ *   pnpm eval:retrieval -- --rerank      # 强制打开 A2 重排（等价 LOOM_RERANK=1）
  *   pnpm eval:retrieval -- --save        # 额外写一份基线快照，用于改动前后对比
  *
  * 为什么不进 verify：它连库、调 embedding，属于"涉及数据库操作的验收"，
@@ -21,7 +22,7 @@ import process from "node:process";
 import { embeddingAvailable } from "../src/lib/context/embedding";
 import { prisma } from "../src/lib/db";
 import { docVisibleWhere, loadVisibility } from "../src/lib/documents/access";
-import { searchDocumentIds } from "../src/lib/retrieval";
+import { rerankEnabled, searchDocumentIds } from "../src/lib/retrieval";
 import { resolveGoldenCases } from "../src/lib/retrieval/golden";
 import {
   DEFAULT_EVAL_K,
@@ -75,6 +76,9 @@ function printCase(result: CaseResult, titles: Map<string, string>): void {
 }
 
 async function main(): Promise<void> {
+  // A2 重排默认关；评测要证明"开比关好"必须能强制打开（也可直接设 LOOM_RERANK=1）。
+  if (hasFlag("rerank")) process.env.LOOM_RERANK = "1";
+
   const rawK = Number(argValue("k") ?? DEFAULT_EVAL_K);
   if (!Number.isFinite(rawK) || rawK <= 0) throw new Error(`--k 必须是正整数，收到：${argValue("k")}`);
   const k = Math.floor(rawK);
@@ -92,6 +96,13 @@ async function main(): Promise<void> {
   console.log(`库内可见文档  ${docs.length} 篇`);
   console.log(`owner         ${ownerId.slice(0, 6)}…（可用 --owner 指定）`);
   console.log(`向量路        ${embeddingAvailable() ? "可用（混合检索）" : "不可用 —— 本次只测词法路，指标不代表线上"}`);
+  console.log(
+    `重排          ${
+      rerankEnabled()
+        ? `开（模型 ${process.env.RETRIEVAL_RERANK_MODEL ?? "未配置 → 跳过"}）`
+        : "关（--rerank 可强制打开）"
+    }`,
+  );
   console.log(`黄金集        ${RETRIEVAL_GOLDEN.length} 条，K=${k}`);
   console.log("");
 
@@ -146,6 +157,7 @@ async function main(): Promise<void> {
       generatedAt: new Date().toISOString(),
       k,
       embedding: embeddingAvailable() ? "hybrid" : "lexical-only",
+      rerank: rerankEnabled(),
       library: { docs: docs.length },
       summary,
       cases: results,

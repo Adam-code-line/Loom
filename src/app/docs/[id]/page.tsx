@@ -4,6 +4,7 @@ import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { ReaderFrame } from "@/components/knowledge/ReaderFrame";
 import { AppShell } from "@/components/layout/AppShell";
+import { ChunkFocus } from "@/components/docs/ChunkFocus";
 import { DocAgentActions } from "@/components/docs/DocAgentActions";
 import { DocEditor } from "@/components/docs/DocEditor";
 import { DocMetaCard } from "@/components/docs/DocMetaCard";
@@ -23,6 +24,7 @@ import { loadDocPendingAdjudications } from "@/lib/wiki/adjudication-load";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, effectiveDocRole, loadVisibility } from "@/lib/documents/access";
 import { loadBacklinks } from "@/lib/documents/backlinks";
+import { locateDocChunk } from "@/lib/documents/chunk-locate";
 import { isIndexDoc, isTopicDoc } from "@/lib/documents/taxonomy";
 import {
   loadFolderReaderNav,
@@ -71,10 +73,14 @@ function externalSourceMeta(sourceType: string, sourceUrl: string) {
 
 export default async function DocPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  /** A3 引用到片段：`?chunk=<seq>` 从对话里的来源卡片跳进来。 */
+  searchParams: Promise<{ chunk?: string | string[] }>;
 }) {
   const { id } = await params;
+  const query = await searchParams;
   // 可见性过滤（团队协作 §四）：别人的文档按"不存在"处理——共享给我的可见。
   // 会话失效（cookie 过期 / 换库后的旧 cookie）→ 送登录页而非 404，保证可恢复。
   const user = await sessionUser();
@@ -103,6 +109,11 @@ export default async function DocPage({
   }
 
   const doc = toDoc(row);
+  // 引用片段（A3）：seq 按当前正文重算（切分确定性）。文档改过 / seq 不合法
+  // 时返回 null——只展示引用条是不行的（没有原文可高亮），宁可不渲染。
+  const rawChunkSeq = Array.isArray(query.chunk) ? query.chunk[0] : query.chunk;
+  const focusChunk =
+    rawChunkSeq === undefined ? null : locateDocChunk(doc.content, Number(rawChunkSeq));
   const isOwner = row.ownerId === user.id;
   // 有效角色（P1 角色收敛）：决定页面渲染哪些写控件。**只管 UI**——服务端
   // 各写路由的 edit/owner 闸不依赖它（藏按钮不算权限，§七末行）。
@@ -244,6 +255,10 @@ export default async function DocPage({
           右页边由 DocEditor 的右栏接管（评论或本页信息）。 */}
       <div className="xl:pr-72">
         <DocTitle id={doc.id} title={doc.title} readOnly={!canEdit} />
+
+        {/* 引用片段（A3）：从对话来源卡片带 ?chunk= 进来时，先给出被引用的原文，
+            再尝试在正文里高亮定位；定位失败不影响阅读。 */}
+        {focusChunk ? <ChunkFocus seq={focusChunk.seq} quote={focusChunk.quote} /> : null}
 
         {/* AI 语义面板（P0）：摘要 / 类型。标签由 AI 自动采用，不在这里确认。
             owner-only：摘要/类型是整理字段，重生成接口本身也只认 owner。 */}

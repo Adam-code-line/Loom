@@ -357,12 +357,13 @@ export function registerBuiltinBlocks(): void {
     kind: "source",
     label: "引用来源",
     description:
-      "回答引用了用户的历史文档时，在回复末尾用它声明来源（标题 + docId，从【用户上下文】里抄）。没有【用户上下文】时不要发这个块。来源标了「编译知识」（主题页/索引页）时 level 填 wiki，其余填 raw。",
+      "回答引用了用户的历史文档时，在回复末尾用它声明来源（标题 + docId，从【用户上下文】里抄）。没有【用户上下文】时不要发这个块。来源标了「编译知识」（主题页/索引页）时 level 填 wiki，其余填 raw。引用的是具体片段时可带 chunkSeq（抄片段行的 seq= 数字）。",
     category: "custom",
     schema: SourceBlockSchema.omit({ kind: true, id: true }) as unknown as ZodTypeAny,
     example: {
       title: "Q3 产品规划",
       docId: "doc_x7k2m9",
+      chunkSeq: 2,
     },
     render: ({ payload }) => {
       const p = payload as SourceBlockT;

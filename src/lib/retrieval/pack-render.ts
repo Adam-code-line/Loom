@@ -17,7 +17,8 @@ export interface PackSource {
   docKind: string | null;
   tags: string[];
   summary: string | null;
-  chunks: string[];
+  /** 命中片段：seq 是 `DocumentChunk.seq`（A3 引用到片段要用它定位）。 */
+  chunks: PackChunk[];
   /**
    * 编译知识标记（智库实施方案 任务 0.2）：true = 这篇是主题页/索引页
    * （docKind ∈ index/synthesis 的检索命中，组包时置顶）。缺省按原始文档处理。
@@ -31,14 +32,29 @@ export interface PackSource {
   full?: string;
 }
 
+/** 一条命中片段：seq 与 `DocumentChunk.seq` 对齐（从检索层一路带上来）。 */
+export interface PackChunk {
+  seq: number;
+  text: string;
+}
+
 /** 组包结果：text 为 null 表示什么都不注（L0 空 / 预算挤不出）。 */
+export interface ContextPackCitationChunk {
+  /** 文档内片段序号（`DocumentChunk.seq`），对应 `/docs/<id>?chunk=<seq>`。 */
+  seq: number;
+  /** 片段原文摘录（供引用卡片展示；不是全文）。 */
+  quote: string;
+}
+
 export interface ContextPackCitation {
   docId: string;
   title: string;
   /** 是否编译知识（主题页/索引页）。 */
   wiki: boolean;
-  /** 该篇实际带入的命中片段数（被预算裁掉后为 0）。 */
+  /** 该篇**附带**的命中片段数（含被预算裁掉、未进正文的片段）。 */
   chunks: number;
+  /** 实际进入正文的片段（A3）：被预算裁掉的片段不会出现在这里。 */
+  refs: ContextPackCitationChunk[];
 }
 
 export interface ContextPack {
@@ -51,11 +67,14 @@ export interface ContextPack {
   /** 本次检索走的是混合还是纯词法（站外 get_context 如实标注）。 */
   mode?: "hybrid" | "lexical";
   /** 实际进入包内的来源清单（按渲染顺序，已剔除被预算丢掉的文档）。 */
-  citations?: ContextPackCitation[];
+  citations: ContextPackCitation[];
 }
 
 /** 文档级行（标题+类型+标签+摘要）的字符预算：超了也至少保骨架行。 */
 export const DOC_LINE_BUDGET = 220;
+
+/** 引用摘录的字符上限：够展示"是哪一段"，又不把引用卡片变成正文。 */
+export const CITATION_QUOTE_CHARS = 120;
 
 /**
  * 包预算（字符）。`CONTEXT_PACK_MAX_CHARS` 可调；中文按 ≈2 字符/token 保守换算，
@@ -111,7 +130,14 @@ export const PACK_HEADER =
   "【用户上下文】\n" +
   "以下是用户自己的历史文档里与本轮问题相关的内容（已按相关度排序）。回答相关问题时可以引用，" +
   "标注来源写成「来自《标题》」；这些是节选，不要复述全文。需要引用来源时，在回复末尾输出 source 块（见块清单说明）。\n" +
+  "片段行开头有 seq=…；引用的是具体片段时，在 source 块里带 chunkSeq（原样抄这个数字），用户就能直接跳到那一段。\n" +
   "标注「编译知识」的是已整理的主题页/索引页，结论以它们为准；引用它们时 source 块的 level 填 wiki，其余来源填 raw。\n";
+
+/** 引用摘录：折叠空白后截断（引用卡片要的是"哪一段"，不是整段原文）。 */
+export function clipCitationQuote(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > CITATION_QUOTE_CHARS ? `${flat.slice(0, CITATION_QUOTE_CHARS)}…` : flat;
+}
 
 /** 单条文档级的"骨架行"：《标题》（类型；标签）：摘要。 */
 function docLine(source: PackSource): string {
@@ -138,11 +164,20 @@ export function renderContextPack(sources: PackSource[], budgetChars: number): C
   const used = { droppedChunks: 0, droppedDocs: 0 };
   let budget = budgetChars - PACK_HEADER.length;
   if (budget <= 0) {
-    return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: sources.length };
+    return {
+      text: null,
+      docIds: [],
+      chars: 0,
+      droppedChunks: 0,
+      droppedDocs: sources.length,
+      citations: [],
+    };
   }
 
   const sections: string[] = [];
   const docIds: string[] = [];
+  /** A3：每篇实际带入正文的片段（预算裁掉的不算），引用卡片据此给出可跳转的 seq。 */
+  const refsByDoc = new Map<string, ContextPackCitationChunk[]>();
   for (const source of sources) {
     // 整篇起步成本（骨架行 + 溯源行）。
     const base = `${docLine(source)}\n  来源 docId=${source.docId}`;
@@ -176,14 +211,20 @@ export function renderContextPack(sources: PackSource[], budgetChars: number): C
     if (!usedFull) {
       for (const chunk of source.chunks.slice(0, CHUNKS_PER_DOC)) {
         const clipped =
-          chunk.length > DOC_LINE_BUDGET ? `${chunk.slice(0, DOC_LINE_BUDGET)}…` : chunk;
-        const text = `  片段：${clipped.replace(/\s+/g, " ")}`;
+          chunk.text.length > DOC_LINE_BUDGET
+            ? `${chunk.text.slice(0, DOC_LINE_BUDGET)}…`
+            : chunk.text;
+        // seq 前缀是 A3 的数据来源：模型要引用具体片段时原样抄这个数字。
+        const text = `  片段[seq=${chunk.seq}]：${clipped.replace(/\s+/g, " ")}`;
         if (text.length > remaining) {
           used.droppedChunks += 1;
           continue;
         }
         lines.push(text);
         remaining -= text.length;
+        const refs = refsByDoc.get(source.docId) ?? [];
+        refs.push({ seq: chunk.seq, quote: clipCitationQuote(chunk.text) });
+        refsByDoc.set(source.docId, refs);
       }
     }
 
@@ -194,13 +235,35 @@ export function renderContextPack(sources: PackSource[], budgetChars: number): C
   }
 
   if (docIds.length === 0) {
-    return { text: null, docIds: [], chars: 0, droppedChunks: 0, droppedDocs: sources.length };
+    return {
+      text: null,
+      docIds: [],
+      chars: 0,
+      droppedChunks: 0,
+      droppedDocs: sources.length,
+      citations: [],
+    };
   }
+  const byId = new Map(sources.map((source) => [source.docId, source]));
   return {
     text: PACK_HEADER + sections.join("\n"),
     docIds,
     chars: PACK_HEADER.length + sections.join("\n").length,
     droppedChunks: used.droppedChunks,
     droppedDocs: used.droppedDocs,
+    citations: docIds.flatMap((id) => {
+      const source = byId.get(id);
+      return source
+        ? [
+            {
+              docId: id,
+              title: source.title,
+              wiki: Boolean(source.wiki),
+              chunks: source.chunks.length,
+              refs: refsByDoc.get(id) ?? [],
+            },
+          ]
+        : [];
+    }),
   };
 }

@@ -143,7 +143,7 @@ export async function buildContextPack(
         tags: parseTags(doc.tags),
         summary: doc.summary,
         chunks: ((wikiSet.has(id) ? wikiSearch.chunks : search.chunks)?.[id] ?? []).map(
-          (c) => c.text,
+          (c) => ({ seq: c.seq, text: c.text }),
         ),
         wiki: wikiSet.has(id),
         full: id === fullPageId ? doc.content : undefined,
@@ -151,15 +151,5 @@ export async function buildContextPack(
     });
 
   const pack = renderContextPack(sources, options?.maxChars ?? contextPackBudgetChars());
-  const bySource = new Map(sources.map((source) => [source.docId, source]));
-  return {
-    ...pack,
-    mode,
-    citations: pack.docIds.flatMap((id) => {
-      const source = bySource.get(id);
-      return source
-        ? [{ docId: id, title: source.title, wiki: Boolean(source.wiki), chunks: source.chunks.length }]
-        : [];
-    }),
-  };
+  return { ...pack, mode };
 }

@@ -356,6 +356,15 @@ const getContextOutputShape = {
       title: z.string(),
       wiki: z.boolean(),
       chunks: z.number().int(),
+      /** A3：实际进入上下文的片段（seq 可拼到 `/docs/<docId>?chunk=<seq>` 定位）。 */
+      refs: z
+        .array(
+          z.object({
+            seq: z.number().int(),
+            quote: z.string(),
+          }),
+        )
+        .optional(),
     }),
   ),
   chars: z.number().int(),
@@ -597,7 +606,7 @@ export const MCP_TOOLS: McpToolDef[] = [
     name: "get_context",
     description:
       "一次拿到可直接放进回答的上下文包：按查询混合检索用户文档，编译知识（主题页/索引页）置顶，" +
-      "附 citations（来源 docId/标题/是否编译知识/命中片段数）与 mode（hybrid/lexical）。" +
+      "附 citations（来源 docId/标题/是否编译知识/命中片段数，refs 给片段 seq 与原文摘录）与 mode（hybrid/lexical）。" +
       "比 list→search→read 多跳更省轮次；需要完整原文再对 citations 里的 docId 调 read_doc。",
     shape: getContextShape,
     schema: getContextSchema,

@@ -20,3 +20,12 @@ export const RRF_K = 60;
 
 /** 每篇文档带几段命中片段（检索取片段与组包渲染同一口径）。 */
 export const CHUNKS_PER_DOC = 2;
+
+/**
+ * 重排候选窗口（A2）：只对融合序前 N 条做一次 LLM 打分。
+ * 窗口越大越准也越贵——按 A1 指标调，不要凭感觉加。
+ */
+export const RERANK_CANDIDATES = 12;
+
+/** 重排后取前 N 条置顶，其余候选保持原相对顺序（分页不受影响）。 */
+export const RERANK_TOP = 5;

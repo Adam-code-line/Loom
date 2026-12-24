@@ -208,6 +208,7 @@ const FENCE_DOCS: FenceDoc[] = [
     brief: "回答引用了用户文档时声明出处",
     rules: `- **只有出现【用户上下文】一节，或本轮通过检索工具（search_docs / read_doc / list_topics）读到过文档**，且回答确实用到了其中内容时，才在回复末尾发 source 块；两者都没有时永远不要发。
 - title 与 docId 从【用户上下文】或检索结果里原样抄，不要编造、不要改写。
+- 引用的是某条具体片段时带 chunkSeq：抄片段行开头的 seq= 数字；没给 seq 就不要填（不要猜）。
 - 回复引用了几篇就发几个 source 块，放在回复的最末尾。`,
   },
 ];

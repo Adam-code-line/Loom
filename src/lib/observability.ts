@@ -92,6 +92,12 @@ export type LoomEvent =
    */
   | "context.inject"
   /**
+   * A2 检索重排（docs/00-总览与理念/对标WeKnora与screenpipe的第二大脑补全方向.md §五 A2）：
+   * outcome = applied / skipped（no_model）/ fallback（unparsable / 调用异常）。
+   * 只记候选数、置顶数、耗时与原因，不记查询词与文档标题（可观测性规矩）。
+   */
+  | "retrieval.rerank"
+  /**
    * scene3d 可玩场景（G1，docs/02-3D与世界块/游戏块能力方案.md §四）的会话事件：
    * started / resumed / paused——回答"游戏是否真的被玩了"（比渲染率
    * 更诚实的指标）。由容器焦点状态迁移驱动，不节流。
@@ -606,6 +612,9 @@ function defaultLevel(
     case "mcp.search_mode":
       // 向量路降级成纯词法：召回变窄的信号，与 context.vector_fallback 同口径留痕。
       return outcome === "lexical" ? "warn" : "debug";
+    case "retrieval.rerank":
+      // 正常重排 / 无模型跳过是低频路径（debug）；坏输出与调用异常由调用点显式置 warn。
+      return "debug";
     case "mcp.auth":
       return outcome === "ok" ? "debug" : "warn";
     case "mcp.write":

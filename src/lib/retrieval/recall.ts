@@ -8,6 +8,7 @@ import { docVisibleSql, type Visibility } from "@/lib/documents/access";
 import { fuseRanks } from "./fuse";
 import { CHUNKS_PER_DOC, FUSION_POOL, VECTOR_K } from "./limits";
 import { searchTokens } from "./query";
+import { rerankDocumentIds } from "./rerank";
 import { searchChunkVectors, type ChunkHit } from "./vector-store";
 
 /**
@@ -264,7 +265,9 @@ export async function searchDocumentIds(
   }
 
   const fused = fuseRanks(lexicalPool, vectorDocIds);
-  const fusedIds = fused.map((entry) => entry.id);
+  // A2 重排（默认关，`LOOM_RERANK=1` 打开）：只重排前 RERANK_CANDIDATES 条，
+  // 集合不增不减，分页语义不变；失败 / 无模型时原样返回（见 rerank.ts）。
+  const fusedIds = await rerankDocumentIds(query, fused.map((entry) => entry.id));
   const fusedPage = fusedIds.slice(options.skip, options.skip + options.take);
   // 页面兜底：融合池翻尽后（skip 超出池子）退回词法页序。
   const ids = fusedPage.length > 0 ? fusedPage : pageIds;

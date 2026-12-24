@@ -475,7 +475,7 @@ export function InputBar({
             rows={1}
             placeholder="发消息…"
             disabled={disabled}
-            className={`chat-input-area block min-h-[44px] w-full flex-none resize-none overflow-y-auto border-0 bg-transparent px-3.5 pb-1 pt-3 text-sm leading-relaxed text-foreground outline-none transition-[height] duration-150 ease-out placeholder:text-muted-foreground focus:outline-none motion-reduce:transition-none ${
+            className={`chat-input-area block min-h-[64px] w-full flex-none resize-none overflow-y-auto border-0 bg-transparent px-3.5 pb-1 pt-3 text-sm leading-relaxed text-foreground outline-none transition-[height] duration-150 ease-out placeholder:text-muted-foreground focus:outline-none motion-reduce:transition-none ${
               scrollable ? "is-scrollable" : ""
             }`}
           />
@@ -485,7 +485,7 @@ export function InputBar({
               32px 控件同一水平中线，不再与文本基线纠缠。 */}
           <div
             data-testid="input-toolbar"
-            className="flex items-center gap-1 px-2 pb-2 pt-0.5"
+            className="flex items-center gap-1 border-t border-dashed border-foreground/[0.06] px-2 pb-2 pt-2"
           >
             <div className="flex min-w-0 items-center gap-1">
               <DropdownMenu>
@@ -496,7 +496,7 @@ export function InputBar({
                     type="button"
                     title="添加图片或文件"
                     aria-label="添加图片或文件"
-                    className="size-8 shrink-0 rounded-full border border-foreground/12 p-0 text-muted-foreground hover:border-foreground/25 hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:border-foreground/25 data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
+                    className="size-8 shrink-0 rounded-lg border border-foreground/12 p-0 text-muted-foreground hover:border-foreground/25 hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:border-foreground/25 data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
                   >
                     <Plus className="size-4" />
                   </Button>

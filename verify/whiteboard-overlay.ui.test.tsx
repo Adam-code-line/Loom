@@ -220,6 +220,9 @@ test("工具条位于输入区之后，且附件入口与发送都在工具条�
   expect(toolbar?.querySelector('button[aria-label="打开画板（画草图发给 AI）"]')).toBeTruthy();
   expect(toolbar?.querySelector('button[aria-label="清空当前对话"]')).toBeTruthy();
   expect(toolbar?.querySelector('button[aria-label="发送"]')).toBeTruthy();
+  // 视觉契约（对齐 Qoder）：输入区首屏即有呼吸感，工具条上方一条虚线分层。
+  expect(toolbar?.className).toContain("border-dashed");
+  expect(q("textarea")?.className).toContain("min-h-[64px]");
 });
 
 // 模型选择从顶栏搬进工具条（对齐 Qoder composer）：默认 Auto，且在发送按钮左侧。

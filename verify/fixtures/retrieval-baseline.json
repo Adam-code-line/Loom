@@ -1,0 +1,485 @@
+{
+  "generatedAt": "2026-12-24T05:46:10.334Z",
+  "k": 10,
+  "embedding": "hybrid",
+  "library": {
+    "docs": 22
+  },
+  "summary": {
+    "cases": 20,
+    "k": 10,
+    "recall": 0.8625,
+    "hitRate": 0.9,
+    "mrr": 0.68125,
+    "emptyRate": 0,
+    "misses": [
+      "技术分区下面都有什么",
+      "知识库的总索引在哪看"
+    ]
+  },
+  "cases": [
+    {
+      "query": "跨域到底在防谁",
+      "expected": [
+        "doc_ltgqac4f"
+      ],
+      "ranked": [
+        "doc_ltgqac4f",
+        "doc_f86jllb1",
+        "doc_xfn9j0uz",
+        "doc_womn8j87",
+        "doc_6vqnft3b",
+        "doc_u2kankko",
+        "doc_sko0zb3q",
+        "doc_n6nm9ev3",
+        "doc_apg0dui4",
+        "doc_vpifl1vo"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "预检请求的结果能缓存多久",
+      "expected": [
+        "doc_womn8j87"
+      ],
+      "ranked": [
+        "doc_womn8j87",
+        "doc_xfn9j0uz",
+        "doc_ltgqac4f",
+        "doc_mu488j26",
+        "doc_u2kankko",
+        "doc_6vqnft3b",
+        "doc_n6nm9ev3",
+        "doc_j4k2vxc3",
+        "doc_apg0dui4",
+        "doc_sko0zb3q"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "一次发太多请求怎么限制并发数",
+      "expected": [
+        "doc_n6nm9ev3"
+      ],
+      "ranked": [
+        "doc_n6nm9ev3",
+        "doc_apg0dui4",
+        "doc_6vqnft3b",
+        "doc_ltgqac4f",
+        "doc_womn8j87",
+        "doc_xfn9j0uz",
+        "doc_9gc7g2l8",
+        "doc_f86jllb1",
+        "doc_u2kankko",
+        "doc_mu488j26"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "流式输出该用 SSE 还是 WebSocket",
+      "expected": [
+        "doc_6vqnft3b"
+      ],
+      "ranked": [
+        "doc_6vqnft3b",
+        "doc_s65xhed0",
+        "doc_xfn9j0uz",
+        "doc_5uvtuj2c",
+        "doc_f86jllb1",
+        "doc_mu488j26",
+        "doc_n6nm9ev3",
+        "doc_u2kankko",
+        "doc_nckhqp53",
+        "doc_apg0dui4"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "有哪些原生 API 的高阶技巧",
+      "expected": [
+        "doc_nckhqp53"
+      ],
+      "ranked": [
+        "doc_nckhqp53",
+        "doc_s65xhed0",
+        "doc_xfn9j0uz",
+        "doc_5uvtuj2c",
+        "doc_vpifl1vo",
+        "doc_5p3lbg3i",
+        "doc_sko0zb3q",
+        "doc_mu488j26",
+        "doc_apg0dui4",
+        "doc_u2kankko"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "12 月 23 号那次体检发现了什么",
+      "expected": [
+        "doc_f86jllb1"
+      ],
+      "ranked": [
+        "doc_f86jllb1",
+        "doc_fbzgcfj2",
+        "doc_7l8fg0gd",
+        "doc_zv3xbcsp",
+        "doc_womn8j87",
+        "doc_u2kankko",
+        "doc_mu488j26",
+        "doc_apg0dui4",
+        "doc_vpifl1vo",
+        "doc_9gc7g2l8"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "孤儿文档和幽灵双链该怎么处理",
+      "expected": [
+        "doc_f86jllb1"
+      ],
+      "ranked": [
+        "doc_fbzgcfj2",
+        "doc_7l8fg0gd",
+        "doc_f86jllb1",
+        "doc_sko0zb3q",
+        "doc_u2kankko",
+        "doc_s65xhed0",
+        "doc_vpifl1vo",
+        "doc_apg0dui4",
+        "doc_9gc7g2l8",
+        "doc_zv3xbcsp"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 0.3333333333333333,
+      "firstHitRank": 3
+    },
+    {
+      "query": "前端这个主题下我整理过什么",
+      "expected": [
+        "doc_xfn9j0uz",
+        "doc_ltgqac4f",
+        "doc_n6nm9ev3",
+        "doc_nckhqp53"
+      ],
+      "ranked": [
+        "doc_5uvtuj2c",
+        "doc_s65xhed0",
+        "doc_f86jllb1",
+        "doc_xfn9j0uz",
+        "doc_nckhqp53",
+        "doc_sko0zb3q",
+        "doc_n6nm9ev3",
+        "doc_vpifl1vo",
+        "doc_apg0dui4",
+        "doc_mu488j26"
+      ],
+      "k": 10,
+      "recall": 0.75,
+      "hit": true,
+      "rr": 0.25,
+      "firstHitRank": 4
+    },
+    {
+      "query": "上下文系统的设计是怎么定的",
+      "expected": [
+        "doc_apg0dui4"
+      ],
+      "ranked": [
+        "doc_5p3lbg3i",
+        "doc_mu488j26",
+        "doc_zv3xbcsp",
+        "doc_apg0dui4",
+        "doc_sko0zb3q",
+        "doc_vpifl1vo",
+        "doc_f86jllb1",
+        "doc_u2kankko",
+        "doc_9gc7g2l8",
+        "doc_ltgqac4f"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 0.25,
+      "firstHitRank": 4
+    },
+    {
+      "query": "语义化和混合检索是怎么实现的",
+      "expected": [
+        "doc_mu488j26"
+      ],
+      "ranked": [
+        "doc_apg0dui4",
+        "doc_sko0zb3q",
+        "doc_mu488j26",
+        "doc_5p3lbg3i",
+        "doc_n6nm9ev3",
+        "doc_j4k2vxc3",
+        "doc_fbzgcfj2",
+        "doc_zv3xbcsp",
+        "doc_f86jllb1",
+        "doc_9gc7g2l8"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 0.3333333333333333,
+      "firstHitRank": 3
+    },
+    {
+      "query": "LLM Wiki 跟 RAG 是什么关系",
+      "expected": [
+        "doc_sko0zb3q"
+      ],
+      "ranked": [
+        "doc_sko0zb3q",
+        "doc_apg0dui4",
+        "doc_j4k2vxc3",
+        "doc_5p3lbg3i",
+        "doc_vpifl1vo",
+        "doc_u2kankko",
+        "doc_zv3xbcsp",
+        "doc_f86jllb1",
+        "doc_mu488j26",
+        "doc_fbzgcfj2"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "网页怎么剪藏进知识库",
+      "expected": [
+        "doc_u2kankko"
+      ],
+      "ranked": [
+        "doc_u2kankko",
+        "doc_sko0zb3q",
+        "doc_5uvtuj2c",
+        "doc_vpifl1vo",
+        "doc_nckhqp53",
+        "doc_j4k2vxc3",
+        "doc_apg0dui4",
+        "doc_xfn9j0uz",
+        "doc_s65xhed0",
+        "doc_mu488j26"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "知识图谱分主题层和文档层是怎么做的",
+      "expected": [
+        "doc_vpifl1vo"
+      ],
+      "ranked": [
+        "doc_vpifl1vo",
+        "doc_apg0dui4",
+        "doc_5p3lbg3i",
+        "doc_5uvtuj2c",
+        "doc_sko0zb3q",
+        "doc_zv3xbcsp",
+        "doc_mu488j26",
+        "doc_7l8fg0gd",
+        "doc_fbzgcfj2",
+        "doc_9gc7g2l8"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "通知中心太吵了想简化",
+      "expected": [
+        "doc_9gc7g2l8"
+      ],
+      "ranked": [
+        "doc_9gc7g2l8",
+        "doc_6vqnft3b",
+        "doc_apg0dui4",
+        "doc_mu488j26",
+        "doc_nckhqp53",
+        "doc_vpifl1vo",
+        "doc_j4k2vxc3",
+        "doc_sko0zb3q",
+        "doc_n6nm9ev3",
+        "doc_u2kankko"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "每天推给我的那份摘要是干什么的",
+      "expected": [
+        "doc_s65xhed0",
+        "doc_zv3xbcsp"
+      ],
+      "ranked": [
+        "doc_apg0dui4",
+        "doc_u2kankko",
+        "doc_mu488j26",
+        "doc_sko0zb3q",
+        "doc_9gc7g2l8",
+        "doc_vpifl1vo",
+        "doc_5p3lbg3i",
+        "doc_zv3xbcsp",
+        "doc_7l8fg0gd",
+        "doc_f86jllb1"
+      ],
+      "k": 10,
+      "recall": 0.5,
+      "hit": true,
+      "rr": 0.125,
+      "firstHitRank": 8
+    },
+    {
+      "query": "怎么开一场高效的会议",
+      "expected": [
+        "doc_j4k2vxc3"
+      ],
+      "ranked": [
+        "doc_j4k2vxc3",
+        "doc_zv3xbcsp",
+        "doc_vpifl1vo",
+        "doc_sko0zb3q",
+        "doc_nckhqp53",
+        "doc_apg0dui4",
+        "doc_s65xhed0",
+        "doc_9gc7g2l8",
+        "doc_xfn9j0uz",
+        "doc_ltgqac4f"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "画个太阳系场景，配色接近真实星系",
+      "expected": [
+        "doc_kiqa395z"
+      ],
+      "ranked": [
+        "doc_kiqa395z",
+        "doc_zv3xbcsp",
+        "doc_apg0dui4",
+        "doc_vpifl1vo",
+        "doc_sko0zb3q",
+        "doc_nckhqp53",
+        "doc_mu488j26",
+        "doc_n6nm9ev3",
+        "doc_9gc7g2l8",
+        "doc_fbzgcfj2"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 1,
+      "firstHitRank": 1
+    },
+    {
+      "query": "技术分区下面都有什么",
+      "expected": [
+        "doc_kes3ko1c"
+      ],
+      "ranked": [
+        "doc_vpifl1vo",
+        "doc_5p3lbg3i",
+        "doc_apg0dui4",
+        "doc_f86jllb1",
+        "doc_s65xhed0",
+        "doc_5uvtuj2c",
+        "doc_mu488j26",
+        "doc_9gc7g2l8",
+        "doc_xfn9j0uz",
+        "doc_sko0zb3q"
+      ],
+      "k": 10,
+      "recall": 0,
+      "hit": false,
+      "rr": 0,
+      "firstHitRank": null
+    },
+    {
+      "query": "知识库的总索引在哪看",
+      "expected": [
+        "doc_5uvtuj2c"
+      ],
+      "ranked": [
+        "doc_vpifl1vo",
+        "doc_apg0dui4",
+        "doc_u2kankko",
+        "doc_sko0zb3q",
+        "doc_f86jllb1",
+        "doc_7l8fg0gd",
+        "doc_fbzgcfj2",
+        "doc_j4k2vxc3",
+        "doc_mu488j26"
+      ],
+      "k": 10,
+      "recall": 0,
+      "hit": false,
+      "rr": 0,
+      "firstHitRank": null
+    },
+    {
+      "query": "那份体检报告里说的互链缺失是什么意思",
+      "expected": [
+        "doc_7l8fg0gd"
+      ],
+      "ranked": [
+        "doc_f86jllb1",
+        "doc_fbzgcfj2",
+        "doc_7l8fg0gd",
+        "doc_zv3xbcsp",
+        "doc_apg0dui4",
+        "doc_6vqnft3b",
+        "doc_womn8j87",
+        "doc_sko0zb3q",
+        "doc_ltgqac4f",
+        "doc_u2kankko"
+      ],
+      "k": 10,
+      "recall": 1,
+      "hit": true,
+      "rr": 0.3333333333333333,
+      "firstHitRank": 3
+    }
+  ]
+}

@@ -129,19 +129,14 @@ async function vectorDocRanking(
   return { docIds, hits };
 }
 
-/** 检索 where 的唯一拼装点：null = 无意义查询或空 id 集合（命中 0 篇）。 */
-function searchWhereSql(
-  query: string,
-  filters: DocSearchFilters,
-): { where: Prisma.Sql; tokens: string } | null {
-  const tokens = searchTokens(query);
-  if (!tokens) return null;
-  // 空 id 集合 = 命中 0 篇：不能退化成"不限"，也不能拼出 IN () 坏 SQL。
-  if (filters.docIds && filters.docIds.length === 0) return null;
-
-  const conditions: Prisma.Sql[] = [
-    Prisma.sql`to_tsvector('simple'::regconfig, "searchText") @@ plainto_tsquery('simple'::regconfig, ${tokens})`,
-  ];
+/**
+ * 筛选条件（与查询词无关）：可见性 / 草稿 / 目录 / 标签 / 类型 / 时间 / id 集合。
+ * 词法路与向量路都要，所以单独抽出来——**别把查询词条件混进来**：
+ * 向量召回是"语义相似"的结果，若回查时再要求 `tsquery` 命中，
+ * 口语化问句（每个词都必须出现）会把向量结果整片掐死，混合检索退化成"词法重排"。
+ */
+function filterSql(filters: DocSearchFilters): Prisma.Sql[] {
+  const conditions: Prisma.Sql[] = [];
   // 归属过滤（上线前准备方案 §1.3）：个人浏览只搜自己的文档。
   // 共享路（visibility）取代它：谓词进 SQL——"ownerId=我 OR 共享给我"（团队协作 §4.2）。
   if (filters.visibility) {
@@ -174,8 +169,37 @@ function searchWhereSql(
   if (filters.updatedAfter) {
     conditions.push(Prisma.sql`"updatedAt" >= ${filters.updatedAfter}`);
   }
+  return conditions;
+}
 
-  return { where: Prisma.join(conditions, " AND "), tokens };
+/** 词法条件：`simple` 配置 + 应用侧切好的空格 token（中文不分词，见文件头）。 */
+function lexicalSql(tokens: string): Prisma.Sql {
+  return Prisma.sql`to_tsvector('simple'::regconfig, "searchText") @@ plainto_tsquery('simple'::regconfig, ${tokens})`;
+}
+
+/** 检索 where 的唯一拼装点：null = 无意义查询或空 id 集合（命中 0 篇）。 */
+function searchWhereSql(
+  query: string,
+  filters: DocSearchFilters,
+): { where: Prisma.Sql; tokens: string } | null {
+  const tokens = searchTokens(query);
+  if (!tokens) return null;
+  // 空 id 集合 = 命中 0 篇：不能退化成"不限"，也不能拼出 IN () 坏 SQL。
+  if (filters.docIds && filters.docIds.length === 0) return null;
+
+  const where = Prisma.join([lexicalSql(tokens), ...filterSql(filters)], " AND ");
+  return { where, tokens };
+}
+
+/**
+ * 仅筛选、不含查询词——向量召回结果回查用。
+ * 向量路自带可见性谓词（`searchChunkVectors` 里 join Document），这里补的是
+ * 目录 / 标签 / 类型 / 时间这些**向量路不知道的筛选语义**；没有筛选条件时返回 null（不过滤）。
+ */
+function filterWhereSql(filters: DocSearchFilters): Prisma.Sql | null {
+  if (filters.docIds && filters.docIds.length === 0) return null;
+  const conditions = filterSql(filters);
+  return conditions.length > 0 ? Prisma.join(conditions, " AND ") : null;
 }
 
 /** faceted 计数用的全量命中 id：与 searchDocumentIds 同一 where，不分页、不走向量路。 */
@@ -245,12 +269,18 @@ export async function searchDocumentIds(
   }
 
   // 向量路只按可见性 + 非草稿过滤；folder/tag/docKind/updatedAfter 这些
-  // 词法侧条件必须在这里再收口一次——否则融合会把不符合筛选条件的文档
+  // 筛选条件必须在这里再收口一次——否则融合会把不符合筛选条件的文档
   // 拉回结果（例如 scope=topic 却混进普通文档，或 updatedAfter 之后明明
   // 没有更新却返回了旧文档）。向量候选 ≤ VECTOR_K，按 id 回查一次足够便宜。
-  if (vectorDocIds.length > 0) {
+  //
+  // **这里刻意不再带查询词条件**：向量召回本就与字面词无关，若回查时要求
+  // `tsquery` 命中，口语化问句会把向量结果整片过滤掉，混合检索等于白做
+  // （2026-12-24 由 `pnpm eval:retrieval` 实测发现：修复前 19/19 条自然语言
+  //  查询全为空结果）。
+  const filterWhere = filterWhereSql(filters);
+  if (vectorDocIds.length > 0 && filterWhere) {
     const allowedRows = await prisma.$queryRaw<Array<{ id: string }>>(
-      Prisma.sql`SELECT "id" FROM "Document" WHERE ${where} AND "id" IN (${Prisma.join(vectorDocIds)})`,
+      Prisma.sql`SELECT "id" FROM "Document" WHERE ${filterWhere} AND "id" IN (${Prisma.join(vectorDocIds)})`,
     );
     const allowed = new Set(allowedRows.map((row) => row.id));
     vectorDocIds = vectorDocIds.filter((id) => allowed.has(id));
@@ -274,7 +304,10 @@ export async function searchDocumentIds(
     if (list) chunks[id] = [...list].sort((a, b) => b.score - a.score).slice(0, CHUNKS_PER_DOC);
   }
 
-  // total 用词法计数：分页器要的是"大致规模"，融合序只影响前几页的排序
-  // （片段可能把词法外的文档拉进前几页——这正是混合检索的价值所在）。
-  return { ids, total: lexicalTotal, chunks };
+  // total 以词法计数为基线：分页器要的是"大致规模"，融合序只影响前几页的排序。
+  // 但向量路会把字面不命中的文档带回首页（这本就是混合检索的价值），此时纯词法计数
+  // 会是 0——列表页会出现"共 0 条却有内容"。所以至少取融合池大小：那是**至少**语义
+  // （池上限 FUSION_POOL），不是精确总数；与 §7.2-17"上限要诚实标注"同一思路。
+  const total = Math.max(lexicalTotal, fusedIds.length);
+  return { ids, total, chunks };
 }

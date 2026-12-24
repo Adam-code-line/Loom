@@ -112,6 +112,7 @@ pnpm agent:worker --once / agent:worker:watch  # 单轮跑一条 / 迭代 agent 
 pnpm mcp:server / mcp:smoke    # MCP 出口与端到端验证
 pnpm wiki:lint                 # Wiki 体检；wiki:links-backfill / wiki:index-rebuild 为一次性修复脚本
 pnpm ctx:check / probe:semantics / probe:vector / probe:sse  # 上下文与链路自检
+pnpm eval:retrieval            # 检索评测（黄金集 recall@K / MRR / 空结果率，改检索前后必跑）
 pnpm log:emit-stats <日志>     # 组件块成功率汇总（§5.9）
 UPDATE_GOLDEN=1 pnpm verify -- agent-golden  # 更新 Agent 确定性产物快照（体检/简报/聚类/大纲）
 ```
@@ -399,6 +400,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 左栏空间选择器只剩「全部主题」/ 旧 `?space=` 链接失效 | 空间已退役（2026-12-14）：分区 = 索引树**根节点子树**，切区用 `?idx=<根索引 id>`，分类只做分区内筛选；口径只在 `src/lib/wiki/navigation.ts`，不复活 Space/space API（详见 `docs/04-知识区与Wiki/索引即分区方案.md`） |
 | 新对话首轮回答完突然闪回空对话、侧栏多出新对话 | Next 15 会同步 `replaceState` 进 `usePathname()`：`/c/new → /c/<id>` 后任何 `key={pathname}` 都会重挂 ChatPanel；`PageTransition` 用 `pageTransitionKey` 把 `/c/*` 归一（守卫 `verify/chat-new-conversation-remount.test.ts`） |
 | 剪藏只拿到站点介绍 / 页脚短文本 | Next.js 流式 SSR 把正文包在 `<div hidden id="S:N">` 里（`$RC` 脚本才移除 hidden），Readability 会整块删掉；剪藏先放行被点名的壳再提取，过弱则回退 `<article>/<main>` → JSON-LD，相对 URL 要绝对化（`src/lib/wiki/clip.ts`，守卫 `verify/wiki-clip.test.ts`） |
+| 自然语言问句搜不到任何文档 / 对话上下文总是 `docs=0` | 向量候选回查**不能带查询词条件**（`tsquery`）：语义相似但字面不命中的文档会被整片过滤，混合检索退化成"词法重排"。筛选走 `filterSql`、查询词走 `lexicalSql`（`documents/search.ts`）；度量 `pnpm eval:retrieval`，守卫 `verify/retrieval-eval.test.ts` |
 
 ---
 
@@ -425,7 +427,7 @@ Agent 编排（任务/提案/签收）、智库能力层与感知层、网页剪
 | --- | --- |
 | `docs/00-总览与理念/项目计划书.md` | 新人入门第一份：定位、目标形态、红线 |
 | `docs/00-总览与理念/第二大脑能力补全方案.md` | 规划知识回流 / 主动推送 / 缺口发现 / 全量导出前（F1 知识回流、F2 待裁决队列已落地，F2 于 2026-12-17 简化为显式待确认一篇一判；F3–F4 待拍板） |
-| `docs/00-总览与理念/对标WeKnora与screenpipe的第二大脑补全方向.md` | 规划质量管理类优化前（检索评测闭环 / 重排 / 体检自愈 / 解析器注册表 / 记忆即文档 / 任务自定义；**方案未实施**） |
+| `docs/00-总览与理念/对标WeKnora与screenpipe的第二大脑补全方向.md` | 规划质量管理类优化前（检索评测闭环 / 重排 / 体检自愈 / 解析器注册表 / 记忆即文档 / 任务自定义；**批 0 评测已实施**，改检索前后跑 `pnpm eval:retrieval`） |
 | `docs/00-总览与理念/智库理念与LLM-Wiki融合.md` | 三条理念权威出处；做 AI 整理归档 / 主题页前必读 |
 | `docs/03-文档系统与协作/文档系统方案.md`（+ 写路径 / P2 两篇） | 动 `src/lib/documents/*` / `/api/documents` 前 |
 | `docs/03-文档系统与协作/文档标签自动采用与主题编译联动方案.md` | 动标签生成 / 采纳 / 删除 / 主题归属前（标签唯一口径 `documents/tags.ts`） |

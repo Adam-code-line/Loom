@@ -226,6 +226,15 @@ export type LoomEvent =
    */
   | "wiki.lint"
   /**
+   * 体检问题同步（批 3 A4）：lint_audit 每次把结果写进生命周期表，
+   * 记 opened / fixed / resolved / superseded 计数，不记原因文本与正文。
+   */
+  | "wiki.issue.sync"
+  /** 体检问题状态变更（人显式忽略 / 已处理 / 重开）：只记 from/to 与档位。 */
+  | "wiki.issue.status"
+  /** L0 低风险自动修复（批 3 A4）：只记尝试 / 修复 / 跳过数，不记文档内容。 */
+  | "wiki.issue.auto_fix"
+  /**
    * 知识区 URL 降级（docs/04-知识区与Wiki/索引即分区方案.md D7）：旧 `?space=`
    * 随空间退役被忽略、回落「全部」。出现即说明存量分享链接仍在流转，值得看见。
    */
@@ -505,6 +514,13 @@ function defaultLevel(
     case "wiki.index":
     case "wiki.import":
     case "wiki.lint":
+    case "wiki.issue.status":
+    case "wiki.issue.auto_fix":
+      // 体检与问题生命周期都是低频正常路径：debug 够用。
+      return "debug";
+    case "wiki.issue.sync":
+      // 同步失败会让问题清单静默失真，必须看得见。
+      return outcome === "error" ? "warn" : "debug";
     case "wiki.membership":
     case "wiki.compile.request":
     case "wiki.structure.auto":

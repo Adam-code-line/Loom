@@ -75,14 +75,53 @@ export type LintIssueKind =
   | "index_manual"
   | "page_schema";
 
+/**
+ * 体检类型的展示顺序与中文名（唯一来源）：脚本、报告骨架、问题清单页共用，
+ * 不在各消费端各写一份 `Record<string, string>`（B5 / §7.2-16 穷尽映射）。
+ */
+export const LINT_ISSUE_KINDS: readonly LintIssueKind[] = [
+  "orphan",
+  "semantic",
+  "dangling_source",
+  "ghost_link",
+  "empty_topic",
+  "duplicate_topic",
+  "missing_link",
+  "conflict_suspect",
+  "index_manual",
+  "page_schema",
+];
+
+export const LINT_ISSUE_KIND_LABELS: Record<LintIssueKind, string> = {
+  orphan: "孤儿文档",
+  semantic: "语义缺失",
+  dangling_source: "引用失效",
+  ghost_link: "幽灵双链",
+  empty_topic: "空壳主题页",
+  duplicate_topic: "重复主题页",
+  missing_link: "缺失互链",
+  conflict_suspect: "疑似矛盾",
+  index_manual: "索引页人工编辑",
+  page_schema: "主题页结构缺失",
+};
+
+/** 展示用标签：存储里读到未知 kind（旧数据）时原样显示，降级只在这里一处。 */
+export function lintIssueKindLabel(kind: string): string {
+  return (LINT_ISSUE_KIND_LABELS as Record<string, string>)[kind] ?? kind;
+}
+
 
 export interface LintIssue {
   kind: LintIssueKind;
   docId: string;
   title: string;
   ownerId: string;
+  /** 文档分类快照：分档要用（孤儿只有主题页可自动归位、幽灵双链只有索引页可重建）。 */
+  docKind: string;
   /** 人话原因列表（直接进报告与事件）。 */
   reasons: string[];
+  /** 成对问题（重复主题 / 缺失互链 / 疑似矛盾）的对端文档 id：稳定去重键的一半。 */
+  relatedDocId?: string;
   /** 仅 kind="dangling_source"：已不存在的源文档 id。 */
   missingDocIds?: string[];
 }
@@ -380,6 +419,7 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
         reasons: orphan,
       });
     }
@@ -390,6 +430,7 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
         reasons: semantic,
       });
     }
@@ -400,6 +441,7 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
         reasons: missing.map((id) => `引用的源文档不存在：${id}`),
         missingDocIds: missing,
       });
@@ -411,6 +453,7 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
         reasons: ghost,
       });
     }
@@ -421,6 +464,7 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
         reasons: empty,
       });
     }
@@ -431,6 +475,7 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
         reasons: indexManual,
       });
     }
@@ -441,6 +486,7 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
         reasons: schema,
       });
     }
@@ -463,6 +509,8 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
+        relatedDocId: counterpart.id,
         reasons: [`与《${counterpart.title}》（${counterpart.id}）疑似重复主题页（${scoreText}）`],
       });
     }
@@ -484,6 +532,8 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
+        relatedDocId: otherId,
         reasons: [
           `与《${otherTitle}》（${otherId}）${evidence}，但正文没有互链（建议在「## 相关主题」补 [[${otherTitle}]]）`,
         ],
@@ -504,6 +554,8 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docId: input.id,
         title: input.title,
         ownerId: input.ownerId,
+        docKind: input.docKind,
+        relatedDocId: otherId,
         reasons: [`与《${otherTitle}》（${otherId}）可能存在矛盾：${suspect.detail}`],
       });
     }

@@ -399,6 +399,9 @@ describe("lintWiki 汇总", () => {
       "empty_topic", // doc_6
     ]);
     expect(report.issues[2].missingDocIds).toEqual(["doc_gone"]);
+    // 生命周期分档要用分类快照：每条问题都带 docKind（见批 3 A4）。
+    expect(report.issues[0].docKind).toBe("note");
+    expect(report.issues[4].docKind).toBe("synthesis");
   });
 
   it("同一文档可同时中多条（孤儿 + 引用失效并存）", () => {
@@ -422,5 +425,8 @@ describe("lintWiki 汇总", () => {
     expect(dups[0].reasons[0]).toContain("《定价策略分析》");
     expect(dups[1].reasons[0]).toContain("《定价策略》");
     expect(dups[0].reasons[0]).toContain("仅按标题判断");
+    // 成对问题带对端 id：签名按它区分，不靠解析原因文案。
+    expect(dups[0].relatedDocId).toBe("doc_b");
+    expect(dups[1].relatedDocId).toBe("doc_a");
   });
 });

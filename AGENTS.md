@@ -270,7 +270,8 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 
 所有静默路径打事件：`src/lib/observability.ts`，一行一条 JSON，`grep "[loom]"` 可读。
 事件语义稳定（`chat.tools` / `tool.call` / `component.describe` / `component.emit` / `block.degraded` /
-`prompt.picks` / `retrieval.rerank` / `mcp.*` / `wiki.clip`），改名要连 `verify/observability.test.ts` 一起改。
+`prompt.picks` / `retrieval.rerank` / `mcp.*` / `wiki.clip` / `wiki.issue.sync|status|auto_fix`），
+改名要连 `verify/observability.test.ts` 一起改。
 
 四条硬规矩：只记结构与原因不记内容；服务端常开、客户端仅开发模式；流式反复解析用 `logEventOnce`；
 换日志后端只改 sink。详见 `docs/06-工程与基础设施/可观测性方案.md`。
@@ -379,6 +380,10 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
     `claimNextQueuedTask`（`FOR UPDATE SKIP LOCKED` + 忙集），不要再加第二套抢占路径。
     去重口径见 `DEDUPE_TASK_STATUSES`（含 awaiting_review），与迁移里的部分唯一索引同源。
     守卫 `verify/agent-batch3.test.ts`。
+23. **体检问题状态只走 `wiki/issues.ts`**：`WikiIssue` 的 `open / ignored / resolved / superseded`
+    只能由 `syncWikiIssues`（体检同步）或 `setWikiIssueStatus`（人显式操作，`ignored` 必须写原因）
+    迁移；分档唯一来源 `issues-pure.ts`（L0 只碰可逆元数据：孤儿归位 / 索引页重建，
+    正文永远走 L1 提案）。守卫 `verify/wiki-issue-lifecycle.test.ts`。
 
 ---
 
@@ -388,6 +393,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 
 | 症状 | 规则 |
 | --- | --- |
+| 体检报告看完就忘、同一问题每周重复出现 | 问题有生命周期：`WikiIssue` 按签名去重，`/docs/wiki/issues` 可忽略（写原因）/ 已处理；L0 只碰可逆元数据（§7.2-23） |
 | 扩展 `registerPack === undefined` | barrel 只导出无副作用 types/registry；框架内部用 `loader`，扩展作者用 `@/lib/extensions`（守卫 `verify/packs.ts`） |
 | 重发 / 刷新出重复消息或丢块 | 消息同步按 id upsert，必须幂等 |
 | 网关收到 `tools` 直接 400 | 启动阶段去掉工具重试一次并记住结论，不只靠 `supportsTools` 猜 |
@@ -431,7 +437,7 @@ Agent 编排（任务/提案/签收）、智库能力层与感知层、网页剪
 | --- | --- |
 | `docs/00-总览与理念/项目计划书.md` | 新人入门第一份：定位、目标形态、红线 |
 | `docs/00-总览与理念/第二大脑能力补全方案.md` | 规划知识回流 / 主动推送 / 缺口发现 / 全量导出前（F1 知识回流、F2 待裁决队列已落地，F2 于 2026-12-17 简化为显式待确认一篇一判；F3–F4 待拍板） |
-| `docs/00-总览与理念/对标WeKnora与screenpipe的第二大脑补全方向.md` | 规划质量管理类优化前（检索评测闭环 / 重排 / 体检自愈 / 解析器注册表 / 记忆即文档 / 任务自定义；**批 0 评测 + 批 1 检索链收口已实施**，改检索前后跑 `pnpm eval:retrieval`） |
+| `docs/00-总览与理念/对标WeKnora与screenpipe的第二大脑补全方向.md` | 规划质量管理类优化前（检索评测闭环 / 重排 / 体检自愈 / 解析器注册表 / 记忆即文档 / 任务自定义；**批 0–3 已实施**：评测、检索链收口、重排 + 片段引用、体检问题生命周期；改检索前后跑 `pnpm eval:retrieval`） |
 | `docs/00-总览与理念/智库理念与LLM-Wiki融合.md` | 三条理念权威出处；做 AI 整理归档 / 主题页前必读 |
 | `docs/03-文档系统与协作/文档系统方案.md`（+ 写路径 / P2 两篇） | 动 `src/lib/documents/*` / `/api/documents` 前 |
 | `docs/03-文档系统与协作/文档标签自动采用与主题编译联动方案.md` | 动标签生成 / 采纳 / 删除 / 主题归属前（标签唯一口径 `documents/tags.ts`） |

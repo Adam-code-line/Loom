@@ -116,7 +116,7 @@ async function execute(
     return;
   }
 
-  const precomputed = await precompute(ctx.ownerId, scope, kind, budget);
+  const precomputed = await precompute(ctx.ownerId, scope, kind, budget, { taskId: ctx.id });
   logEvent("agent.task.started", {
     taskId: ctx.id.slice(0, 8),
     kind,

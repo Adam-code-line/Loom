@@ -1,6 +1,7 @@
 # 对标 WeKnora、screenpipe 与第二大脑方法论的补全与重构方向
 
-> 状态：**进行中**（批 0「A1 检索评测闭环」、批 1「R1 检索链收口」、批 2「A2 重排 + A3 片段引用」已实施 2026-12-24；批 3–6 未开始）
+> 状态：**进行中**（批 0「A1 检索评测闭环」、批 1「R1 检索链收口」、批 2「A2 重排 + A3 片段引用」、
+> 批 3「A4 体检闭环」已实施 2026-12-24；批 4–6 未开始）
 >
 > 调研日期：2026-12-24。对标对象：`Tencent/WeKnora` v0.9.1（MIT）、`screenpipe`（source-available）、
 > Karpathy LLM Wiki（第二大脑）方法论。
@@ -298,7 +299,7 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 | 批 0 | A1 评测闭环 | 黄金集 + `pnpm eval:retrieval` + 指标守卫 | 基线数字写进本文附件；改一处参数能看到指标变化 | 无 |
 | 批 1 ✅ | R1 检索链收口 | `src/lib/retrieval/*`（纯搬不改 + 唯一入口） | 调用点收敛、`verify` 全绿、指标不回归 | 批 0 |
 | 批 2 ✅ | A2 重排 + A3 片段引用 | 可选重排开关 + 引用带 `chunkSeq/quote` | 开关默认关时行为完全不变；开时指标提升可量化 | 批 1 |
-| 批 3 | A4 体检闭环 | `WikiIssue` + 三档处理 + L0 直落与撤销 | 一条死链可自动清理并整批撤销；正文零自动改动 | 无（可与批 2 并行） |
+| 批 3 ✅ | A4 体检闭环 | `WikiIssue` + 三档处理 + L0 直落与撤销 | 一条死链可自动清理并整批撤销；正文零自动改动 | 无（可与批 2 并行） |
 | 批 4 | R2 + A5 | 来源关系表 + PDF/DOCX 解析器 | 上传 PDF 进 Inbox；来源 join 查询替代 JSON 扫描 | 批 1 |
 | 批 5 | A7 + A8 | 画像文档 + 用户可写任务 | 自定义任务只能读自己作用域内的文档；只产提案 | 批 3 |
 | 批 6 | A6 + 可观测面板 | RSS 订阅 + 检索/编译 trace（dev） | 订阅增量去重正确；一次检索能看完整链路 | 批 2 |
@@ -397,6 +398,43 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 **守卫**：`verify/retrieval-rerank.test.ts`（开关语义 / 提示词形状 / 编号解析 / 落位不增不减）、
 `verify/doc-chunk-focus.test.ts`（seq 回查稳定 / 摘录折叠 / 越界返回 null）、
 `verify/context-inject.test.ts` 扩 `citations（A3）` 四例与 source 块 `chunkSeq` 校验。
+
+---
+
+### 实施记录 · 批 3（2026-12-24，A4 体检闭环）
+
+| 交付 | 位置 | 说明 |
+| --- | --- | --- |
+| 问题表 | `prisma/schema.prisma` 的 `WikiIssue` + `prisma/migrations/20261224150000_wiki_issue_lifecycle/` | 一条问题 = owner + kind + 文档 + 对端（`signature` 唯一）；文档删除不设外键，置 `superseded` 留作历史 |
+| 分档 / 签名 / 状态机 | `src/lib/wiki/issues-pure.ts` | `ISSUE_TIER_BY_KIND` 穷尽映射；`classifyIssueTier` 按文档分类收窄；`ISSUE_STATUS_TRANSITIONS` 为唯一迁移表 |
+| 同步与状态入口 | `src/lib/wiki/issues.ts` | `syncWikiIssues`（幂等 upsert + 只对扫描范围判消失）与 `setWikiIssueStatus`（忽略必须写原因） |
+| L0 执行器 | `src/lib/wiki/issue-fix.ts` | 只复用 `autoPlaceUnplacedTopics`（归位，`WikiIndexChange` 可按 batchId 撤销）与 `ensureIndexPage`（索引页重建，尊重人改冻结） |
+| 接线 | `src/lib/agent/precompute.ts` + `runner.ts` | lint_audit 先跑 L0，再把结果交给同步入口；`taskId` 落 `lastTaskId`；提示词增加各档计数 |
+| 清单页 | `/docs/wiki/issues` + `/api/wiki/issues` | 按状态筛、按档位分组；动作只有忽略（写原因）/ 已处理 / 重新打开；右栏「维护」加入口 |
+| 守卫 | `verify/wiki-issue-lifecycle.test.ts`；扩 `verify/wiki-lint.test.ts` | 20 项：分档 / 签名 / 状态机 / 同步计划 / 静态边界（状态只走 `issues.ts`、L0 不碰正文） |
+
+**三档的实际落点**（与拍板 §九-3 一致：只碰可逆元数据）：
+
+| 档 | 问题类型 | 本次实现 |
+| --- | --- | --- |
+| L0 | 孤儿主题页 | 归入**唯一**匹配索引（`autoPlaceUnplacedTopics`），多候选 / 无匹配不猜 |
+| L0 | 索引页上的幽灵双链 | `ensureIndexPage` 重建派生正文；冻结 / `unchanged`（正文没变）都不算修好 |
+| L1 | 重复主题 / 页面结构 / 来源已删除 / 普通文档幽灵双链 / 缺失互链 | Agent 按既有 `propose_*` 产提案，逐条签收（正文永不自动改） |
+| L2 | 疑似矛盾 / 语义过期 / 空壳主题 / 索引页人工编辑 / 普通文档孤儿 | 只记录在清单与体检报告，不自动动 |
+
+**与方案原文的两处收窄（如实记录）**：
+
+1. **「死链清理 / 缺反向链接」不扩成正文改写**。普通文档正文里的 `[[X]]` 与缺失互链都要求
+   改正文，按 Agent 红线只能走 L1 提案；L0 的「死链清理」落地为**索引页重建**（索引页是派生
+   内容），「缺反向链接」落地为 `pnpm wiki:links-backfill` 幂等回填派生表（`DocumentLink` 不是
+   正文）。这样"自愈"不会变成"AI 改定稿文档"。
+2. **消失判定只在扫描范围内**。lint_audit 有扫描上限与作用域，未扫到的文档不能当成"已修复"；
+   只有本轮扫到且不再检出才置 `resolved`，文档确实被删才置 `superseded`——扫描范围之外的
+   问题保持原状（`planIssueSync` 的 `scannedDocIds` / `missingDocIds` 两个入参）。
+
+**默认行为**：`autoApplyLowRisk` 关闭时 L0 一项也不执行，问题照常进清单；
+人显式「忽略」过的问题不再自动修（忽略是"别管它"的承诺）。同步与修复失败都只打
+`wiki.issue.sync` / `wiki.issue.auto_fix` 事件，不阻塞体检报告生成。
 
 ---
 

@@ -276,6 +276,14 @@ export function WikiRail({
               <FolderTree className="size-3.5" aria-hidden />
               索引结构
             </Link>
+            <Link
+              href="/docs/wiki/issues"
+              className={`${TOOL_CLASS} col-span-2`}
+              title="体检发现的问题、分档与处理状态（忽略需写原因）"
+            >
+              <AlertCircle className="size-3.5" aria-hidden />
+              体检问题
+            </Link>
           </div>
         </KnowledgeRailSection>
     </KnowledgeRail>

@@ -17,7 +17,7 @@
 import { prisma } from "../src/lib/db";
 import { installSink, logEvent } from "../src/lib/observability";
 import { createPinoSink } from "../src/lib/observability-pino";
-import { lintWiki } from "../src/lib/wiki/lint";
+import { lintWiki, LINT_ISSUE_KINDS, LINT_ISSUE_KIND_LABELS } from "../src/lib/wiki/lint";
 import type { LintDocInput } from "../src/lib/wiki/lint";
 
 // 脚本独立进程，门面层的 sink 没人装：这里显式装一个 pino sink。与
@@ -29,32 +29,6 @@ import type { LintDocInput } from "../src/lib/wiki/lint";
 if (process.env.LOOM_LOG !== "0") {
   installSink(createPinoSink({ level: "debug", file: process.env.LOOM_LOG_FILE, sync: true }));
 }
-
-const KIND_LABELS: Record<string, string> = {
-  orphan: "孤儿",
-  semantic: "语义缺失",
-  dangling_source: "引用失效",
-  ghost_link: "幽灵双链",
-  empty_topic: "空壳主题页",
-  duplicate_topic: "重复主题页",
-  missing_link: "缺失互链",
-  conflict_suspect: "疑似矛盾",
-  index_manual: "索引页人工编辑",
-  page_schema: "主题页结构缺失",
-};
-
-const KIND_ORDER = [
-  "orphan",
-  "semantic",
-  "dangling_source",
-  "ghost_link",
-  "empty_topic",
-  "duplicate_topic",
-  "missing_link",
-  "conflict_suspect",
-  "index_manual",
-  "page_schema",
-] as const;
 
 /** docEmbedding 列（JSON 字符串）安全解析。 */
 function parseEmbedding(raw: string | null): number[] | null {
@@ -156,10 +130,10 @@ async function main(): Promise<void> {
       ` ｜ 索引人工编辑 ${counts.index_manual} ｜ 主题页结构 ${counts.page_schema}\n`,
   );
 
-  for (const kind of KIND_ORDER) {
+  for (const kind of LINT_ISSUE_KINDS) {
     const issues = report.issues.filter((i) => i.kind === kind);
     if (issues.length === 0) continue;
-    console.log(`── ${KIND_LABELS[kind]}（${issues.length}）──`);
+    console.log(`── ${LINT_ISSUE_KIND_LABELS[kind]}（${issues.length}）──`);
     for (const issue of issues) {
       console.log(`  ${issue.title}（${issue.docId.slice(0, 8)}）`);
       for (const reason of issue.reasons) console.log(`    - ${reason}`);

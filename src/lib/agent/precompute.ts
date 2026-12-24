@@ -2,8 +2,11 @@ import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { MAX_FULL_READ_DOCS } from "@/lib/documents/read";
-import { lintWiki } from "@/lib/wiki/lint";
+import { lintWiki, LINT_ISSUE_KINDS, LINT_ISSUE_KIND_LABELS } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
+import { applyLowRiskIssueFixes } from "@/lib/wiki/issue-fix";
+import { syncWikiIssues } from "@/lib/wiki/issues";
+import { toDetectedIssues } from "@/lib/wiki/issues-pure";
 import { buildWikiStructureView, structureNodeMap } from "@/lib/wiki/index-structure";
 import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
@@ -57,6 +60,7 @@ export async function precompute(
   scope: TaskScope,
   kind: TaskKind,
   budget: TaskBudget,
+  options?: { taskId?: string | null },
 ): Promise<PrecomputeResult> {
   const visibility = await loadVisibility(ownerId);
   const visible = docVisibleWhere(visibility, "view");
@@ -192,15 +196,34 @@ export async function precompute(
       docEmbedding: parseEmbedding(d.docEmbedding),
     }));
     const report = lintWiki(inputs, existingIds);
+    // 问题生命周期（批 3 A4）：先跑 L0 低风险修复（只是可逆元数据），
+    // 再按同步计划落库——状态迁移唯一入口在 wiki/issues.ts，预计算不自己改状态。
+    const detected = toDetectedIssues(report.issues);
+    const fixOutcome = await applyLowRiskIssueFixes({ ownerId, issues: detected });
+    const issueSync = await syncWikiIssues({
+      ownerId,
+      taskId: options?.taskId ?? null,
+      detected,
+      scannedDocIds: new Set(ids),
+      fixes: fixOutcome.fixes,
+    });
     // 确定性流水线（B4）：报告骨架在这里生成，模型只补总评与建议；
     // 无工具模型则直接整份采用（runner 的 deterministic 分支）。
     const deterministic = buildLintReport(report, currentDateLabel());
+    const tierCounts = { L0: 0, L1: 0, L2: 0 };
+    for (const issue of detected) tierCounts[issue.tier] += 1;
     const lines: string[] = [
       `【体检报告骨架】检查 ${report.checked} 篇（有写权限的文档），问题 ${report.issues.length} 项`,
       "（骨架由服务端确定性生成——统计与问题清单可直接采用；你补一句话总评与「建议下一步」，再用 propose_new_doc 落成《体检报告》。）",
       "",
       deterministic.content,
     ];
+    lines.push(
+      "",
+      `【问题生命周期】L0 可自动修复 ${tierCounts.L0} 项（本次已修 ${issueSync.fixed} 项）｜` +
+        `L1 需签收提案 ${tierCounts.L1} 项｜L2 只记录 ${tierCounts.L2} 项。` +
+        "完整清单在 /docs/wiki/issues；L0 只碰可逆元数据（归位可整批撤销），正文仍只产提案。",
+    );
     lines.push("", ...folderLines(folderRows));
     lines.push(
       "",
@@ -455,25 +478,12 @@ function currentDateLabel(now: Date = new Date()): string {
   ).padStart(2, "0")}`;
 }
 
-const LINT_KIND_LABELS: Record<string, string> = {
-  orphan: "孤儿文档",
-  semantic: "语义缺失",
-  dangling_source: "引用失效",
-  ghost_link: "幽灵双链",
-  empty_topic: "空壳主题页",
-  duplicate_topic: "重复主题页",
-  missing_link: "缺失互链",
-  conflict_suspect: "疑似矛盾",
-  index_manual: "索引页人工编辑",
-  page_schema: "主题页结构缺失",
-};
-
 /**
  * 体检报告骨架（B4）：六类问题的统计表 + 按类型分组的问题清单。
  * 纯确定性，不花 token；无工具模型直接采用，有工具模型在此基础上补总评/建议。
  */
 export function buildLintReport(report: LintReport, date: string): DeterministicReport {
-  const kinds = Object.keys(LINT_KIND_LABELS);
+  const kinds = LINT_ISSUE_KINDS;
   const countOf = (kind: string): number =>
     report.issues.filter((issue) => issue.kind === kind).length;
   const lines: string[] = [
@@ -485,7 +495,7 @@ export function buildLintReport(report: LintReport, date: string): Deterministic
     "",
     "| 问题类型 | 数量 |",
     "| --- | --- |",
-    ...kinds.map((kind) => `| ${LINT_KIND_LABELS[kind]} | ${countOf(kind)} |`),
+    ...kinds.map((kind) => `| ${LINT_ISSUE_KIND_LABELS[kind]} | ${countOf(kind)} |`),
     "",
   ];
   if (report.issues.length === 0) {
@@ -498,7 +508,7 @@ export function buildLintReport(report: LintReport, date: string): Deterministic
     for (const kind of kinds) {
       const list = report.issues.filter((issue) => issue.kind === kind);
       if (list.length === 0) continue;
-      lines.push(`### ${LINT_KIND_LABELS[kind]}（${list.length}）`, "");
+      lines.push(`### ${LINT_ISSUE_KIND_LABELS[kind]}（${list.length}）`, "");
       const remaining = SHOWN_LIMIT - shown;
       if (remaining <= 0) {
         lines.push(`- …本类其余 ${list.length} 项未列出`);

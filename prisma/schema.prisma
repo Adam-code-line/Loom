@@ -493,6 +493,45 @@ model WikiUpdate {
   @@index([ownerId, documentId, kind, createdAt])
 }
 
+/// 体检问题的生命周期（docs/00-总览与理念/对标WeKnora与screenpipe的第二大脑补全方向.md 批 3 A4）。
+///
+/// 一条问题 = owner + kind + 文档 + 对端（`signature` 唯一）。重跑体检按 signature
+/// 刷新而不是重复插入；状态迁移只走 `src/lib/wiki/issues.ts` 的统一入口。
+/// `documentId` 不设外键：文档删除后问题仍可作为历史线索，同步时置 superseded。
+/// `fixBatchId` 指向 `WikiIndexChange.batchId`，L0 自动修复可整批撤销。
+model WikiIssue {
+  id            String    @id @default(cuid())
+  ownerId       String
+  /// LintIssueKind（见 src/lib/wiki/lint.ts）
+  kind          String
+  /// 稳定去重键：kind + 文档 + 对端（/ 缺失来源集合），不随原因文案变化
+  signature     String
+  documentId    String
+  /// 文档标题快照（文档删除后仍可读）
+  title         String    @default("")
+  /// L0 直落 / L1 提案 / L2 只记录（唯一来源 src/lib/wiki/issues-pure.ts）
+  tier          String
+  /// open / ignored / resolved / superseded
+  status        String    @default("open")
+  /// 人话原因 JSON 数组：只存判据与对端，不复制正文
+  reasons       String    @default("[]")
+  /// 人显式忽略时的原因（状态机要求 ignored 必填）
+  ignoredReason String?
+  /// L0 自动修复的审计批次（WikiIndexChange.batchId）
+  fixBatchId    String?
+  /// 最近一次发现该问题的体检任务
+  lastTaskId    String?
+  firstSeenAt   DateTime  @default(now())
+  lastSeenAt    DateTime  @default(now())
+  resolvedAt    DateTime?
+  ignoredAt     DateTime?
+
+  @@unique([ownerId, signature])
+  @@index([ownerId, status, tier])
+  @@index([ownerId, documentId])
+  @@index([ownerId, lastSeenAt])
+}
+
 /// 待裁决记录（F2）：只保存"这条已裁决"的去重事实，不复制检测数据。
 /// key 由检测结果（docId + 段落摘录）确定性哈希，检测原文仍是唯一事实源。
 model WikiAdjudication {

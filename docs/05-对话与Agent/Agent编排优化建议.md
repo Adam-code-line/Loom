@@ -273,5 +273,5 @@
 - 新增任务类型：只在 `definitions.ts` 注册一个对象 + 在 `precompute.ts` 补一条分支。
 - 新增提案类型：`types.ts` 的 `PROPOSAL_KINDS` + `proposals.ts` 的 schema/parse + `review.ts` 签收分支 + `views.ts` 审阅视图 + `ProposalReview` 渲染。
 - DB 增量字段：**不要** `pnpm db:push`（会尝试删除 pgvector 列 `embeddingVec`），用 `prisma db execute` 执行 `ADD COLUMN IF NOT EXISTS`，再 `db:generate`。B4 的字段见 `prisma/sql/agent-task-b4.sql`。
-- 多实例：`LOOM_AGENT_SKIP_LOCKED=1` 启用 `FOR UPDATE SKIP LOCKED`（默认关）；瞬时故障（timeout / provider_error）自动重试一次，上限见 `types.ts` 的 `MAX_ATTEMPTS`。
+- 抢占统一为单条原子 SQL（`FOR UPDATE SKIP LOCKED` + 忙集排除，见 `task-machine.claimNextQueuedTask`，批 3 起无双路径）；瞬时故障（timeout / provider_error）自动重试一次，上限见 `types.ts` 的 `MAX_ATTEMPTS`。
 - 提交时显式 `git add` 本批文件；仓库有 3 个「幽灵 M」（`globals.css`、`blocknote-serialize.ts`、`doc-comments.test.ts`）不要提交。

@@ -4,6 +4,7 @@ import { logEvent } from "@/lib/observability";
 
 import { applyStepUsage } from "./budget";
 import type { TaskKind, TaskStats } from "./types";
+import { classifyFailure } from "./types";
 
 type AgentProvider = NonNullable<ReturnType<typeof getProvider>>;
 
@@ -52,6 +53,7 @@ export async function runModelStep(input: ModelStepInput): Promise<ModelStepResu
   const calls: ToolCallRequest[] = [];
   // 本步 usage 快照（供应商在收尾帧一次性给出，多帧时取最新快照，不重复累加）。
   let stepUsage: { inputTokens?: number; cachedTokens?: number; outputTokens?: number } = {};
+  const stepStartedAt = Date.now();
   try {
     const stream = await provider.streamChat({
       model: modelId,
@@ -74,10 +76,22 @@ export async function runModelStep(input: ModelStepInput): Promise<ModelStepResu
       if (chunk.toolCall) calls.push(chunk.toolCall);
     }
   } catch (e) {
+    const ms = Date.now() - stepStartedAt;
     const isTimeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-    if (isTimeout) return { ok: false, reason: "timeout" };
-    const message = e instanceof Error ? e.message : String(e);
-    return { ok: false, reason: `provider_error: ${message.slice(0, 120)}` };
+    const reason = isTimeout
+      ? "timeout"
+      : `provider_error: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`;
+    // 失败也要有耗时与错误分类（批 3）：否则「慢在哪一步 / 哪类错」只能靠猜。
+    logEvent("agent.step", {
+      taskId: taskId.slice(0, 8),
+      kind,
+      step,
+      outcome: isTimeout ? "timeout" : "provider_error",
+      errorClass: classifyFailure(reason).class,
+      ms,
+      tokens: stats.tokens,
+    });
+    return { ok: false, reason };
   }
 
   stats.steps = step;
@@ -87,6 +101,7 @@ export async function runModelStep(input: ModelStepInput): Promise<ModelStepResu
     step,
     tool: calls.map((c) => c.name).join(",") || "(none)",
     tokens: stats.tokens,
+    ms: Date.now() - stepStartedAt,
   });
   logEvent("agent.step.usage", {
     taskId: taskId.slice(0, 8),

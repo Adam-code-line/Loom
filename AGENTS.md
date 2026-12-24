@@ -120,6 +120,7 @@ pnpm log:emit-stats <日志>     # 组件块成功率汇总（§5.9）
 - `DATABASE_URL` 放 `.env`；放错的表现是 `db:migrate` 报"环境变量找不到"而 `pnpm dev` 正常。
 - 本机安全删除守卫会拦 `pnpm add` 的 `node_modules` 替换 → 失败先跑 `pnpm db:generate` 恢复 Prisma 客户端（§8）。
 - 后台任务：`pnpm dev` 默认内嵌启动 worker；改 Agent 本地联调单轮用 `pnpm agent:worker --once`。**迭代 `src/lib/agent/**` 时内嵌 worker 不参与 HMR**，请用 `LOOM_AGENT_INLINE=0 pnpm dev` + `pnpm agent:worker:watch`（tsx watch 改码自动重载），否则会出现「新加的 kind 报 `kind_not_implemented`」（见 §8）。
+- 同进程并发：`LOOM_AGENT_CONCURRENCY`（默认 1，上限 4）。调大后多个协程共享 `busyOwners`（同 owner 仍串行），抢占用统一 SQL `FOR UPDATE SKIP LOCKED`，不再有 `LOOM_AGENT_SKIP_LOCKED` 开关。
 
 ---
 
@@ -368,6 +369,11 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
     时间线），路由与库函数不得再手写 `prisma.agentTask.updateMany({ status })`；提案类型的
     label / risk / requiresTargetDoc / schema / 摘要只在 `agent/proposal-defs.ts` 登记。
     守卫 `verify/agent-batch2.test.ts`。
+22. **取消是协作式、抢占是原子的**：取消 running 任务只写 `cancelRequestedAt`，由 runner 在
+    启动与每步前检查后自行退场（已产提案保留）；不得在路由里硬改 running 状态。抢占统一走
+    `claimNextQueuedTask`（`FOR UPDATE SKIP LOCKED` + 忙集），不要再加第二套抢占路径。
+    去重口径见 `DEDUPE_TASK_STATUSES`（含 awaiting_review），与迁移里的部分唯一索引同源。
+    守卫 `verify/agent-batch3.test.ts`。
 
 ---
 

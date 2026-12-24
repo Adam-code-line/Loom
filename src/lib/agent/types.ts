@@ -239,8 +239,76 @@ export const MAX_ATTEMPTS = 2;
  * 是否值得自动重试（B4）：只对基础设施抖动（超时 / provider 报错）重试，
  * 任务内容类失败（预算耗尽、缺工具、空转）重跑也是同样结果，不重试。
  */
+/* ------------------------------ 失败原因（批 3：结构化分类） ------------------------------ */
+
+/**
+ * 任务失败原因枚举（结构化，替换"自由字符串前缀约定"）。
+ *
+ * 落库的 `AgentTask.error` 仍是字符串（兼容历史行），但代码里统一用这里的枚举
+ * 表达"为什么失败"；分类决定是否自动重试、以及任务台如何归因。
+ */
+export const AGENT_FAILURE_REASONS = [
+  "timeout",
+  "provider_error",
+  "budget_tokens",
+  "step_limit",
+  "idle_no_tools",
+  "model_no_tools",
+  "model_missing",
+  "provider_missing",
+  "kind_not_implemented",
+  "canceled_by_user",
+  "lease_expired",
+  "proposal_error",
+  "missing_finish",
+  "unknown",
+] as const;
+export type AgentFailureReason = (typeof AGENT_FAILURE_REASONS)[number];
+
+/** 失败分类：transient 才自动重试一次；其余直接终态（内容类不该反复烧钱）。 */
+export type FailureClass = "transient" | "budget" | "content" | "config";
+
+export const FAILURE_CLASS: Record<AgentFailureReason, FailureClass> = {
+  timeout: "transient",
+  provider_error: "transient",
+  budget_tokens: "budget",
+  step_limit: "budget",
+  idle_no_tools: "content",
+  model_no_tools: "config",
+  model_missing: "config",
+  provider_missing: "config",
+  kind_not_implemented: "config",
+  canceled_by_user: "content",
+  lease_expired: "transient",
+  proposal_error: "content",
+  missing_finish: "content",
+  unknown: "content",
+};
+
+/** 把落库的自由字符串归一到枚举（`provider_error: …` / `proposal_error: …` 走前缀）。 */
+export function normalizeFailureReason(reason: string): AgentFailureReason {
+  if ((AGENT_FAILURE_REASONS as readonly string[]).includes(reason)) {
+    return reason as AgentFailureReason;
+  }
+  if (reason.startsWith("provider_error")) return "provider_error";
+  if (reason.startsWith("proposal_error")) return "proposal_error";
+  return "unknown";
+}
+
+export function classifyFailure(reason: string): {
+  reason: AgentFailureReason;
+  class: FailureClass;
+} {
+  const normalized = normalizeFailureReason(reason);
+  return { reason: normalized, class: FAILURE_CLASS[normalized] };
+}
+
+/**
+ * 是否瞬时故障（自动重排队一次）。
+ * 判定走 `classifyFailure`——不再用前缀字符串各自猜（批 3 起唯一口径）。
+ */
 export function isRetriableFailure(reason: string): boolean {
-  return reason === "timeout" || reason.startsWith("provider_error");
+  return classifyFailure(reason).class === "transient";
 }
 
 /**

@@ -266,6 +266,7 @@ export type LoomEvent =
   | "agent.proposal.docKind_dropped"
   /** 人工取消（只能撤 queued；running 靠租约回收，方案 §5.2）。 */
   | "agent.task.canceled"
+  | "agent.task.cancel_requested"
   /** 命中在飞去重（B5）：重复点击没有新建任务，直接复用已有行。 */
   | "agent.task.deduped"
   /** 历史重复清理（B5）：取消多余在飞任务 / 取代同日旧简报提案的条数。 */
@@ -589,6 +590,7 @@ function defaultLevel(
     case "agent.proposal.rejected":
     case "agent.proposal.cleaned":
     case "agent.task.canceled":
+    case "agent.task.cancel_requested":
     case "agent.task.deduped":
     case "agent.brief.deduped":
     case "agent.schedule.fired":

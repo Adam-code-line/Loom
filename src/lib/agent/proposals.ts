@@ -162,31 +162,47 @@ export async function createAgentProposal(
       })
     : null;
 
-  if (input.targetDocId) {
-    await prisma.agentProposal.updateMany({
-      where: {
-        ownerId: input.ownerId,
-        targetDocId: input.targetDocId,
-        kind: input.kind,
-        status: "pending",
-      },
-      data: { status: "superseded", reviewedAt: new Date() },
+  /**
+   * supersede + create 放在同一事务里（批 3）：否则并发签收/重跑时会出现
+   * 「旧提案刚被取代、新提案还没写入」的空窗，或两条 pending 短暂并存。
+   * 数据库另有部分唯一索引（ownerId, targetDocId, kind WHERE pending）兜底；
+   * 命中唯一冲突（并发插入）时整段重跑一次——这次 supersede 能清掉对方那条。
+   */
+  const createInTx = () =>
+    prisma.$transaction(async (tx) => {
+      if (input.targetDocId) {
+        await tx.agentProposal.updateMany({
+          where: {
+            ownerId: input.ownerId,
+            targetDocId: input.targetDocId,
+            kind: input.kind,
+            status: "pending",
+          },
+          data: { status: "superseded", reviewedAt: new Date() },
+        });
+      }
+      return tx.agentProposal.create({
+        data: {
+          taskId: input.taskId,
+          ownerId: input.ownerId,
+          kind: input.kind,
+          targetDocId: input.targetDocId ?? null,
+          baseUpdatedAt:
+            typeof input.baseUpdatedAt === "number" ? BigInt(input.baseUpdatedAt) : null,
+          payload: JSON.stringify(input.payload),
+          rationale: input.rationale.trim().slice(0, 300),
+        },
+        select: { id: true },
+      });
     });
-  }
 
-  const row = await prisma.agentProposal.create({
-    data: {
-      taskId: input.taskId,
-      ownerId: input.ownerId,
-      kind: input.kind,
-      targetDocId: input.targetDocId ?? null,
-      baseUpdatedAt:
-        typeof input.baseUpdatedAt === "number" ? BigInt(input.baseUpdatedAt) : null,
-      payload: JSON.stringify(input.payload),
-      rationale: input.rationale.trim().slice(0, 300),
-    },
-    select: { id: true },
-  });
+  let row: { id: string };
+  try {
+    row = await createInTx();
+  } catch (e) {
+    if (!isPendingUniqueViolation(e)) throw e;
+    row = await createInTx();
+  }
 
   // 活动流合流：只对"别人的文档"通知所有者；自己的文档不吵自己。
   if (input.targetDocId && targetDoc && targetDoc.ownerId !== input.ownerId) {
@@ -204,6 +220,14 @@ export async function createAgentProposal(
     targetKind: input.targetDocId ? "doc" : "none",
   });
   return row;
+}
+
+/**
+ * 提案 pending 唯一索引冲突（并发插入同 owner + target + kind 的 pending）。
+ * 只认 P2002；其它错误照常抛出（不掩盖真实故障）。
+ */
+function isPendingUniqueViolation(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
 }
 
 /**

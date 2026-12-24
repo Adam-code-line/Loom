@@ -77,5 +77,19 @@ export const COMPILE_INFLIGHT_TASK_STATUSES: readonly TaskStatus[] = TASK_STATUS
   },
 );
 
+/**
+ * 去重口径的「已占位」状态（批 3，拍板 3）：在跑 + 待签收。
+ *
+ * 手动连点体检 / 简报时，已有的待签收任务就是同一份产出，再排一条只会产出
+ * 两份互相竞争的提案——所以去重必须覆盖 awaiting_review。
+ * 与数据库部分唯一索引（migration 20261224100000）同一口径。
+ */
+export const DEDUPE_TASK_STATUSES: readonly TaskStatus[] = TASK_STATUSES.filter(
+  (status) => {
+    const group = TASK_STATUS_META[status].group;
+    return group === "in_flight" || group === "review";
+  },
+);
+
 /** 允许重新生成 / 重试的终态。 */
 export const RERUNNABLE_TASK_STATUSES: readonly TaskStatus[] = ["failed", "canceled", "expired"];

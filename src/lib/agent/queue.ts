@@ -5,9 +5,9 @@ import { logEvent } from "@/lib/observability";
 
 import { checkAgentModel, resolveAgentModel } from "./model";
 import { unsupportedScopeFields } from "./scope";
-import { transitionTask } from "./task-machine";
+import { claimNextQueuedTask, transitionTask } from "./task-machine";
 import { wakeAgentWorker } from "./wakeup";
-import { COMPILE_INFLIGHT_TASK_STATUSES, IN_FLIGHT_TASK_STATUSES } from "./task-status";
+import { COMPILE_INFLIGHT_TASK_STATUSES, DEDUPE_TASK_STATUSES } from "./task-status";
 
 export { appendTaskEvent } from "./task-timeline";
 import {
@@ -129,10 +129,10 @@ export type CreatedAgentTask = Awaited<ReturnType<typeof prisma.agentTask.create
   deduped: boolean;
 };
 
-/** 找一条同 owner + kind 的在飞任务（queued / running）。 */
+/** 找一条同 owner + kind 的已占位任务（在跑 / 待签收，口径见 DEDUPE_TASK_STATUSES）。 */
 async function findActiveTask(ownerId: string, kind: TaskKind) {
   return prisma.agentTask.findFirst({
-    where: { ownerId, kind, status: { in: [...IN_FLIGHT_TASK_STATUSES] } },
+    where: { ownerId, kind, status: { in: [...DEDUPE_TASK_STATUSES] } },
     orderBy: { createdAt: "desc" },
   });
 }
@@ -177,8 +177,7 @@ export async function createAgentTask(input: CreateAgentTaskInput): Promise<Crea
     }
   }
 
-  // wiki_compile 按 tag 去重：同一标签簇已有在途任务（含待签收）时不再新建，
-  // 直接复用已有任务并标 deduped——避免连点「并入/生成主题」产生重复提案。
+  // wiki_compile 按 tag 去重：同一标签簇已有在途任务（含待签收）时不再新建，  // 直接复用已有任务并标 deduped——避免连点「并入/生成主题」产生重复提案。
   if (input.kind === "wiki_compile" && input.scope?.tag) {
     const existing = await findActiveWikiCompile(input.ownerId, input.scope.tag);
     if (existing) {
@@ -277,87 +276,20 @@ function positiveOr(value: number | undefined, fallback: number): number {
 }
 
 /**
- * 抢占一条 queued 任务并置 running。
+ * 抢占一条 queued 任务并置 running（批 3：统一 SQL 抢占，唯一实现在 task-machine）。
  *
  * busyOwners 是调用方（worker）的内存忙集；DB 里的 running 再兜一层——
  * 覆盖"上一个 worker 还活着但内存忙集已丢"（比如被重启过一半）的情况。
  *
  * 排序：priority 大的先跑，同优先级按入队时间（B4）。
  * 抢占时 attempts +1 并写入 leaseOwner（多实例诊断，B4）。
- *
- * 多实例：设 `LOOM_AGENT_SKIP_LOCKED=1` 时改走 `FOR UPDATE SKIP LOCKED`
- * （PostgreSQL 原生队列，天然让多个 worker 各抢各的；默认关闭）。
  * 返回抢占后的最新行；没有可跑的返回 null。
  */
 export async function claimNextTask(
   busyOwners: ReadonlySet<string>,
   workerId?: string,
 ) {
-  if (process.env.LOOM_AGENT_SKIP_LOCKED === "1") {
-    return claimWithSkipLocked(workerId);
-  }
-
-  // 一次取一小批候选：候选里跳过"owner 忙"的，找到第一条真能抢的。
-  const candidates = await prisma.agentTask.findMany({
-    where: { status: "queued" },
-    orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
-    take: 10,
-    select: { id: true, ownerId: true },
-  });
-  for (const candidate of candidates) {
-    if (busyOwners.has(candidate.ownerId)) continue;
-    const running = await prisma.agentTask.count({
-      where: { ownerId: candidate.ownerId, status: "running" },
-    });
-    if (running > 0) continue;
-    const claimed = await transitionTask({
-      taskId: candidate.id,
-      from: ["queued"],
-      to: "running",
-      data: {
-        startedAt: new Date(),
-        leaseOwner: workerId ?? null,
-        attempts: { increment: 1 },
-      },
-    });
-    if (claimed) {
-      return prisma.agentTask.findUnique({ where: { id: candidate.id } });
-    }
-  }
-  return null;
-}
-
-/**
- * 多实例抢占（B4）：`FOR UPDATE SKIP LOCKED` 在事务里锁住一条候选再更新。
- * `NOT EXISTS` 保证同一 owner 不会有两个任务并发（与单机忙集同一语义）。
- * 锁在事务提交时释放，候选之外的 worker 直接跳到下一条，不互相等待。
- */
-async function claimWithSkipLocked(workerId?: string) {
-  return prisma.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<{ id: string }[]>`
-      SELECT t.id FROM "AgentTask" t
-      WHERE t.status = 'queued'
-        AND NOT EXISTS (
-          SELECT 1 FROM "AgentTask" r
-          WHERE r."ownerId" = t."ownerId" AND r.status = 'running'
-        )
-      ORDER BY t.priority DESC, t."createdAt" ASC
-      LIMIT 1
-      FOR UPDATE SKIP LOCKED
-    `;
-    if (rows.length === 0) return null;
-    const id = rows[0].id;
-    await tx.agentTask.update({
-      where: { id },
-      data: {
-        status: "running",
-        startedAt: new Date(),
-        leaseOwner: workerId ?? null,
-        attempts: { increment: 1 },
-      },
-    });
-    return tx.agentTask.findUnique({ where: { id } });
-  });
+  return claimNextQueuedTask(busyOwners, workerId);
 }
 
 /**
@@ -424,9 +356,25 @@ export async function requeueStaleTasks(now: number = Date.now()): Promise<numbe
 
 /** 进度落库（任务台轮询用）：只更新 output.stats，不碰终态。 */
 export async function updateTaskProgress(taskId: string, stats: TaskStats): Promise<void> {
+  // 按子键合并写（批 3）：只更新 stats，不覆盖 output 里的其它子键（summary /
+  // deliverableDocId / partialReason 等已落库的内容）。
+  const row = await prisma.agentTask.findUnique({
+    where: { id: taskId },
+    select: { output: true, status: true },
+  });
+  if (!row || row.status !== "running") return;
+  let prev: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(row.output);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      prev = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // 脏 JSON：当作空对象，progress 仍可写（终态 output 会整体覆盖）。
+  }
   await prisma.agentTask.updateMany({
     where: { id: taskId, status: "running" },
-    data: { output: JSON.stringify({ stats }) },
+    data: { output: JSON.stringify({ ...prev, stats }) },
   });
 }
 

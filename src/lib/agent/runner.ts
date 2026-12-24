@@ -19,6 +19,7 @@ import { createRunLedger, type ReadPolicy, type RunContext } from "./run-context
 import { IDLE_LIMIT, createReadPolicy, planBudgetStep } from "./run-policy";
 import { runModelStep } from "./run-loop";
 import { createRunFinalizer } from "./run-finalize";
+import { cancelRunningTask, isTaskCancelRequested } from "./task-machine";
 import {
   FINISH_TOOL,
   isImplementedKind,
@@ -92,6 +93,12 @@ async function execute(
 
   if (!isImplementedKind(kind)) {
     await finalizer.finalize("kind_not_implemented");
+    return;
+  }
+
+  // 协作式取消（批 3）：抢占后、动手前先看有没有取消请求（用户可能连点取消）。
+  if (await isTaskCancelRequested(ctx.id)) {
+    await cancelRunningTask(ctx.id);
     return;
   }
 
@@ -198,6 +205,11 @@ async function execute(
   /** 已注入的预算水位（单调只升）：提示只注入一次，且放消息尾部保住前缀缓存（方案 §4.6）。 */
   let announcedLevel: "ok" | "warn" | "wrapup" = "ok";
   for (let step = 1; step <= budget.maxSteps; step += 1) {
+    // 协作式取消（批 3）：请求取消后在本步之前退出；已产提案与时间线都保留。
+    if (await isTaskCancelRequested(ctx.id)) {
+      await cancelRunningTask(ctx.id);
+      return;
+    }
     const remaining = budget.timeoutMs - (Date.now() - startedAt);
     if (remaining <= 0) {
       await finalizer.finalize("timeout");

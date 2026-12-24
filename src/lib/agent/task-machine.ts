@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { Prisma as PrismaNs } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
@@ -190,6 +191,93 @@ export async function settleReviewedTask(
     return settled ? "expired" : "skipped";
   }
   return "pending";
+}
+
+/**
+ * 抢占一条 queued 任务并原子置 running（批 3：统一 SQL 抢占，去掉双路径）。
+ *
+ * 一条 `UPDATE … FROM (SELECT … FOR UPDATE SKIP LOCKED)` 完成「选 + 抢」：
+ *   - `busyOwners` 是本进程的忙集（同 owner 任务不并发）；
+ *   - `NOT EXISTS running` 兜住跨进程 / 忙集丢失（与单机语义一致）；
+ *   - 多 worker 各抢各的，不互相等待（SKIP LOCKED）。
+ * 返回抢占后的行；没有可跑的返回 null。
+ */
+export async function claimNextQueuedTask(
+  busyOwners: ReadonlySet<string>,
+  workerId?: string,
+) {
+  const owners = [...busyOwners];
+  const busyClause =
+    owners.length > 0
+      ? PrismaNs.sql`AND c."ownerId" NOT IN (${PrismaNs.join(owners)})`
+      : PrismaNs.empty;
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>(PrismaNs.sql`
+    UPDATE "AgentTask" AS t
+    SET status = 'running',
+        "startedAt" = NOW(),
+        "leaseOwner" = ${workerId ?? null},
+        attempts = attempts + 1
+    FROM (
+      SELECT c.id FROM "AgentTask" c
+      WHERE c.status = 'queued'
+        ${busyClause}
+        AND NOT EXISTS (
+          SELECT 1 FROM "AgentTask" r
+          WHERE r."ownerId" = c."ownerId" AND r.status = 'running'
+        )
+      ORDER BY c.priority DESC, c."createdAt" ASC
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    ) AS picked
+    WHERE t.id = picked.id
+    RETURNING t.id
+  `);
+  if (rows.length === 0) return null;
+  return prisma.agentTask.findUnique({ where: { id: rows[0].id } });
+}
+
+/** running 任务是否被请求取消（runner 每步前查一次；成本一条主键查询）。 */
+export async function isTaskCancelRequested(taskId: string): Promise<boolean> {
+  const row = await prisma.agentTask.findUnique({
+    where: { id: taskId },
+    select: { cancelRequestedAt: true },
+  });
+  return Boolean(row?.cancelRequestedAt);
+}
+
+/**
+ * running 任务按请求取消：写 canceled 终态（保留已产提案与事件链）。
+ * 条件更新保证与「任务刚好跑完」互斥——已进终态就不覆盖。
+ */
+export async function cancelRunningTask(taskId: string): Promise<boolean> {
+  const done = await transitionTask({
+    taskId,
+    from: ["running"],
+    to: "canceled",
+    data: { error: "canceled_by_user", leaseOwner: null },
+    taskEvent: "已按请求取消（已产提案保留）",
+  });
+  if (done) {
+    logEvent("agent.task.canceled", { taskId: taskId.slice(0, 8), phase: "running" });
+  }
+  return done;
+}
+
+/**
+ * 请求取消一条 running 任务：只落标记，不等它当场停。
+ * 返回 false = 任务已不在 running（可能刚落终态），由调用方按状态给提示。
+ */
+export async function requestTaskCancel(taskId: string, ownerId: string): Promise<boolean> {
+  const done = await prisma.agentTask.updateMany({
+    where: {
+      id: taskId,
+      ownerId,
+      status: "running",
+      cancelRequestedAt: null,
+    },
+    data: { cancelRequestedAt: new Date() },
+  });
+  return done.count === 1;
 }
 
 const RERUNNABLE_STATUSES = new Set<string>(RERUNNABLE_TASK_STATUSES);

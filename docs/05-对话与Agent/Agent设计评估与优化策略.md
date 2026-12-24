@@ -1,6 +1,7 @@
 # Agent 设计评估与优化策略
 
-> 状态：进行中（**批 1 领域边界与重复常量已实施 2026-12-23**；**批 2 状态机与注册表收口已实施 2026-12-24**；批 3–4 待排期）
+> 状态：进行中（**批 1 领域边界与重复常量已实施 2026-12-23**；**批 2 状态机与注册表收口已实施 2026-12-24**；
+> **批 3 运行时健壮性与并发已实施 2026-12-24**；批 4 待排期）
 >
 > 记录日期：2026-12-23。评估范围：`src/lib/agent/**`、`prisma/schema.prisma`
 > （AgentTask / AgentProposal / AgentTaskEvent / CompileRequest）、`src/app/api/agent/**`、
@@ -467,7 +468,19 @@ labels / risk / requiresTargetDoc / schema / summarize 收口，`review.ts` 保�
 **验收**：新增 kind/proposal kind 的改动只涉及 2 个文件（定义 + 预计算/签收函数）；
 状态迁移矩阵单测通过；所有既有 `verify/agent*` 与冒烟保持通过。
 
-### 批 3：运行时健壮性与并发
+### 批 3：运行时健壮性与并发 ✅ 已实施 2026-12-24
+
+> 实施结果：协作式取消（`AgentTask.cancelRequestedAt` + `requestTaskCancel` / `cancelRunningTask`，
+> runner 启动与每步前检查后自行退场，已产提案保留；取消路由覆盖 queued / running / awaiting_review）；
+> 统一 SQL 抢占（`task-machine.claimNextQueuedTask` 的 `UPDATE … FROM (SELECT … FOR UPDATE SKIP LOCKED)`，
+> 删除 `LOOM_AGENT_SKIP_LOCKED` 双路径与 `take: 10` + N+1）；同进程并发 `LOOM_AGENT_CONCURRENCY`
+> （默认 1，上限 4）+ 多协程共享 `busyOwners`；去重口径扩到 `awaiting_review`
+> （`DEDUPE_TASK_STATUSES` + 迁移重建部分唯一索引）；提案 supersede+create 事务化 + 并发 P2002 重跑一次
+> + pending 部分唯一索引；`updateTaskProgress` 按子键合并写；`agent.step` 补 `ms` / `outcome` / `errorClass`；
+> 失败原因枚举 `AGENT_FAILURE_REASONS` + `classifyFailure`（`isRetriableFailure` 改为只认 transient）。
+> 守卫 `verify/agent-batch3.test.ts`；全量 `pnpm verify` 通过。
+>
+> **部署注意**：本批含 schema 变更，需执行 `pnpm db:migrate`（或生产 `prisma migrate deploy`）。
 
 1. 协作式取消（循环每步检查取消状态；cancel 路由支持 running，但只置取消标记/终态，
    由 runner 自己退出并写终态）。
@@ -535,5 +548,5 @@ labels / risk / requiresTargetDoc / schema / summarize 收口，`review.ts` 保�
 2. `maxDocs`：保留为**取数上限**，重命名为 `scanLimit`（单一含义，不做运行时文档配额；批 1 已实施）。
 3. 任务去重扩大到 `awaiting_review`（手动连点体检/简报复用已有待签收任务，保留 cleanup 兜底）——**批 3 实施**。
 4. 支持 running 任务**协作式取消**（取消路由标记 + runner 每步前检查并退出，保留已产提案）——**批 3 实施**。
-5. `LOOM_AGENT_SKIP_LOCKED` 双路径在**批 3 收敛**为统一 SQL 抢占。
+5. `LOOM_AGENT_SKIP_LOCKED` 双路径在**批 3 收敛**为统一 SQL 抢占（已实施）。
 6. 评测基线放在**批 4**（先完成批 1–3 的架构收敛）。

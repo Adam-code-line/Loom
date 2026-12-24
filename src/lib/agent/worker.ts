@@ -48,8 +48,22 @@ const AUTO_MERGE_SWEEP_MS = 24 * 60 * 60_000;
  */
 const WORKER_ID = `w-${process.pid}-${Math.random().toString(36).slice(2, 6)}`;
 
+/**
+ * 同进程并发数（批 3）：默认 1 = 完全串行，行为与之前一致。
+ * 调大后每个协程各抢各的（SQL SKIP LOCKED），共享同一份忙集保证
+ * "同一 owner 同时只跑一条"——两个任务同时给同一篇文档出提案的前提不成立。
+ * 上限 4：单机自托管不需要更多，再大只会把 provider 限流打到报错。
+ */
+function resolveConcurrency(): number {
+  const raw = Number(process.env.LOOM_AGENT_CONCURRENCY ?? 1);
+  if (!Number.isFinite(raw)) return 1;
+  return Math.min(Math.max(Math.floor(raw), 1), 4);
+}
+
 interface WorkerState {
   stopped: boolean;
+  /** 同 owner 忙集：多个协程共享（批 3）。 */
+  busyOwners: Set<string>;
 }
 
 declare global {
@@ -60,7 +74,7 @@ declare global {
 /** 启动 worker（幂等：HMR / instrumentation 重复调用不会起第二个循环）。 */
 export function startAgentWorker(): void {
   if (globalThis.__loomAgentWorker) return;
-  const state: WorkerState = { stopped: false };
+  const state: WorkerState = { stopped: false, busyOwners: new Set() };
   globalThis.__loomAgentWorker = state;
   ensureExtensions();
   // 定时调度与 worker 同生命周期（方案 §8，A3）：开关关着时它是空操作。
@@ -68,7 +82,10 @@ export function startAgentWorker(): void {
   // 跨进程唤醒（B7）：web 进程 enqueue 后 pg_notify，这里 LISTEN 后立即抢任务。
   // 连不上数据库只降级为轮询，不影响 worker 本身。
   startWakeupListener();
-  void loop(state);
+  const concurrency = resolveConcurrency();
+  for (let slot = 0; slot < concurrency; slot += 1) {
+    void loop(state, slot);
+  }
 }
 
 /** 请求停止（当前任务跑完后退出；脚本的 SIGINT 处理用）。 */
@@ -79,7 +96,7 @@ export function stopAgentWorker(): void {
   void stopWakeupListener();
 }
 
-async function loop(state: WorkerState): Promise<void> {
+async function loop(state: WorkerState, slot: number): Promise<void> {
   let lastSweep = 0;
   let lastCleanup = 0;
   let lastDispatch = 0;
@@ -146,10 +163,15 @@ async function loop(state: WorkerState): Promise<void> {
           });
         }
       }
-      // 单循环没有并发，忙集恒空；参数保留给将来"单进程多协程"。
-      const task = await claimNextTask(new Set(), WORKER_ID);
+      // 并发协程共享忙集：同一 owner 同时只跑一条（跨进程还有 DB 的 running 兜底）。
+      const task = await claimNextTask(state.busyOwners, `${WORKER_ID}#${slot}`);
       if (task) {
-        await runAgentTask(task.id);
+        state.busyOwners.add(task.ownerId);
+        try {
+          await runAgentTask(task.id);
+        } finally {
+          state.busyOwners.delete(task.ownerId);
+        }
         backoff = POLL_MS;
         continue; // 跑完立刻看下一条，不等轮询间隔
       }

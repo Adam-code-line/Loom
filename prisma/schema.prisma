@@ -808,6 +808,9 @@ model AgentTask {
   /// 被哪条重跑任务取代：重试旧任务后写入新任务 id。旧任务保留原终态（审计不断），
   /// 但不再计入活跃 / 待处理，只留在历史区展示为「已重试」。
   supersededByTaskId String?
+  /// 协作式取消标记（批 3）：用户请求取消 running 任务时写入，runner 在下一步前
+  /// 检测到就自行退出并写 canceled 终态（已产提案保留）。queued 任务直接取消，不需要它。
+  cancelRequestedAt  DateTime?
   /// 发起该任务的会话（任务对话分流 P1）。/c/new 首轮派发时会话尚未落库，
   /// 由消息同步按 Message.meta.task 回填；删除会话只解绑，不删任务。
   conversationId     String?

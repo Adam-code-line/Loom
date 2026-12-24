@@ -1,7 +1,7 @@
 # 对标 WeKnora、screenpipe 与第二大脑方法论的补全与重构方向
 
 > 状态：**进行中**（批 0「A1 检索评测闭环」、批 1「R1 检索链收口」、批 2「A2 重排 + A3 片段引用」、
-> 批 3「A4 体检闭环」已实施 2026-12-24；批 4–6 未开始）
+> 批 3「A4 体检闭环」、批 4「R2 来源关系表 + A5 文件解析」已实施 2026-12-24；批 5–6 未开始）
 >
 > 调研日期：2026-12-24。对标对象：`Tencent/WeKnora` v0.9.1（MIT）、`screenpipe`（source-available）、
 > Karpathy LLM Wiki（第二大脑）方法论。
@@ -300,7 +300,7 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 | 批 1 ✅ | R1 检索链收口 | `src/lib/retrieval/*`（纯搬不改 + 唯一入口） | 调用点收敛、`verify` 全绿、指标不回归 | 批 0 |
 | 批 2 ✅ | A2 重排 + A3 片段引用 | 可选重排开关 + 引用带 `chunkSeq/quote` | 开关默认关时行为完全不变；开时指标提升可量化 | 批 1 |
 | 批 3 ✅ | A4 体检闭环 | `WikiIssue` + 三档处理 + L0 直落与撤销 | 一条死链可自动清理并整批撤销；正文零自动改动 | 无（可与批 2 并行） |
-| 批 4 | R2 + A5 | 来源关系表 + PDF/DOCX 解析器 | 上传 PDF 进 Inbox；来源 join 查询替代 JSON 扫描 | 批 1 |
+| 批 4 ✅ | R2 + A5 | 来源关系表 + PDF/DOCX 解析器 | 上传 PDF 进 Inbox；来源 join 查询替代 JSON 扫描 | 批 1 |
 | 批 5 | A7 + A8 | 画像文档 + 用户可写任务 | 自定义任务只能读自己作用域内的文档；只产提案 | 批 3 |
 | 批 6 | A6 + 可观测面板 | RSS 订阅 + 检索/编译 trace（dev） | 订阅增量去重正确；一次检索能看完整链路 | 批 2 |
 
@@ -435,6 +435,30 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 **默认行为**：`autoApplyLowRisk` 关闭时 L0 一项也不执行，问题照常进清单；
 人显式「忽略」过的问题不再自动修（忽略是"别管它"的承诺）。同步与修复失败都只打
 `wiki.issue.sync` / `wiki.issue.auto_fix` 事件，不阻塞体检报告生成。
+
+### 实施记录 · 批 4（2026-12-24，R2 来源关系表 + A5 文件解析）
+
+| 交付 | 位置 | 说明 |
+| --- | --- | --- |
+| 关系表 | `prisma/schema.prisma` 的 `DocumentSource` + `prisma/migrations/20261224180000_document_source/` | `(docId, sourceDocId)` 唯一、`sourceDocId` 不设外键（删了留痕给体检）、`docId` 级联删除；迁移内含从 `sourceDocIds` JSON 的回填与 auto 名册还原 |
+| 唯一口径 | `src/lib/documents/sources.ts` | `planSourceSync` / `resolveSourceDocIds` 纯函数；`syncDocumentSources` 是写侧唯一入口；`loadSourceDocIdsMap` + `applyResolvedSources` 是读侧唯一入口 |
+| 写路径双写 | `wiki/upsert.ts`（合并 / 新建）、`wiki/sources.ts`（自动并入 / 撤销）、`agent/review.ts`（提案签收）、`agent/finalize.ts`（报告 / 新文档）、`scripts/backfill-topic-sources.ts` | 全部与 `sourceDocIds` 同事务；JSON 列保留为派生缓存（不删列） |
+| 读路径切表 | `wiki/load.ts`（Wiki 首页 / 主题卡）、`agent/precompute.ts`（体检输入） | 成员以关系表为准、顺序沿用 JSON；没有任何关系行的文档整体回落 JSON |
+| 解析器注册表 | `src/lib/inbox/parsers.ts` | markdown / text / html / pdf / docx；重依赖按格式懒加载；失败分类 `unsupported_type / empty / no_text_layer / parse_failed / too_large` |
+| 上传入口 | `POST /api/inbox/upload` + 导入弹窗区块 | 只走 `ingestInboxContent`（只建草稿）；PDF / Word 原文进附件留档（附件白名单扩 pdf/docx）；解析失败仍建草稿写清原因，事件 `inbox.parse` degraded |
+| 守卫 | `verify/doc-sources.test.ts`（18 项）、`verify/inbox-parsers.test.ts`（15 项） | 计划 / 合并 / 内存替身幂等 / 写路径静态守卫 / 迁移回填；解析判定 / 失败分类 / 入口接线 |
+
+**与方案原文的两处收窄（如实记录）**：
+
+1. **`chunkSeqs` 暂不落列**。R2 目标形态里的片段序号依赖编译侧产出 chunk 级来源证据，
+   当前 `wikiUpsert` 只传文档级 id；关系表先固定"文档 → 来源文档"这一层，
+   等编译真的给出片段引用再加列（避免先加一个永远为空的字段）。
+2. **读路径保留 JSON 兜底、写路径全量双写**。这是方案 §六 R2 的既定步骤（"读路径逐步切、
+   可长期双写"）；好处是任何漏改的写路径都不会让来源凭空消失，代价是两处都要维护——
+   守卫里用静态检查锁住"写 `sourceDocIds` 的文件必须调 `syncDocumentSources`"。
+
+**格式范围**：二进制上传只做 PDF / `.docx`（OCR 后置；pptx / xlsx / epub 未做）。
+解析失败时原文在附件里、原因在草稿正文与 `inbox.parse` 事件里，不静默丢内容。
 
 ---
 

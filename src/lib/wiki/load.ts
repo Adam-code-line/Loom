@@ -6,6 +6,7 @@ import { getAgentPrefs } from "@/lib/preferences/server";
 import { indexPageFreezeState } from "./index-status";
 import { formalDocWhere, INDEX_DOC_KIND, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "./limits";
+import { applyResolvedSources, loadSourceDocIdsMap } from "@/lib/documents/sources";
 import { loadExternalSourceDocs } from "./sources";
 import {
   buildTopicIndex,
@@ -185,6 +186,14 @@ export async function loadTopicIndex(
       };
 
   const synthesisIds = synthesisRows.map((row) => row.id);
+  // 来源读路径先查关系表（R2）：成员以 DocumentSource 为准，顺序沿用 JSON；
+  // 没有关系行的文档回落到 JSON（回填未覆盖 / 外部直写库）。
+  const sourceMap = await loadSourceDocIdsMap(synthesisIds);
+  const resolvedSynthesisRows = applyResolvedSources(
+    synthesisRows,
+    sourceMap,
+    parseStringArray,
+  );
   const explicitLinks =
     synthesisIds.length > 0
       ? await prisma.documentLink.findMany({
@@ -205,7 +214,7 @@ export async function loadTopicIndex(
     : explicitLinks.slice(0, WIKI_INDEX_LIMITS.links);
 
   const docs = docRows.map(toInput);
-  const syntheses = synthesisRows.map((row) => ({
+  const syntheses = resolvedSynthesisRows.map((row) => ({
     ...row,
     updatedAt: row.updatedAt.getTime(),
   }));
@@ -218,7 +227,7 @@ export async function loadTopicIndex(
     ...indexRows.map((row) => row.id),
   ]);
   const declaredSourceIds = new Set<string>();
-  for (const row of synthesisRows) {
+  for (const row of resolvedSynthesisRows) {
     for (const id of parseStringArray(row.sourceDocIds ?? "[]")) declaredSourceIds.add(id);
   }
   const externalSources = (await loadExternalSourceDocs(ownerId, [...declaredSourceIds], knownIds)).map(
@@ -381,7 +390,14 @@ export async function loadTopicCard(
   const allSynthesisRows = synthesisRows.some((row) => row.id === target.id)
     ? synthesisRows
     : [target, ...synthesisRows];
-  const syntheses: TopicPageInput[] = allSynthesisRows.map((row) => ({
+  // 与 loadTopicIndex 同一口径：关系表优先，缺失回落 JSON（R2）。
+  const sourceMap = await loadSourceDocIdsMap(allSynthesisRows.map((row) => row.id));
+  const resolvedSynthesisRows = applyResolvedSources(
+    allSynthesisRows,
+    sourceMap,
+    parseStringArray,
+  );
+  const syntheses: TopicPageInput[] = resolvedSynthesisRows.map((row) => ({
     ...row,
     content: row.id === target.id ? target.content : undefined,
     updatedAt: row.updatedAt.getTime(),
@@ -409,7 +425,7 @@ export async function loadTopicCard(
     ...indexRows.map((row) => row.id),
   ]);
   const declaredSourceIds = new Set<string>();
-  for (const row of allSynthesisRows) {
+  for (const row of resolvedSynthesisRows) {
     for (const id of parseStringArray(row.sourceDocIds ?? "[]")) declaredSourceIds.add(id);
   }
   const externalRows = await loadExternalSourceDocs(ownerId, [...declaredSourceIds], knownIds);

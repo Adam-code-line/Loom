@@ -56,6 +56,7 @@ pnpm verify                    # 跑 verify/ 下的 *.test.ts（Vitest，改逻�
 | 新 LLM 供应商 | `src/extensions/providers/<name>.ts` 实现 Provider → 在 index.ts import | 设置页自动出现；只要文件被 import 一次即可 |
 | 新文档能力 | `src/lib/documents/*` + `/api/documents` + `/docs` 页面 | 看 §5.4 的硬规矩（原文、去重、乐观锁） |
 | 新 AI 工具 | `src/extensions/tools/<name>.ts` → 在 index.ts import | 当前 `tools` 仅作占位，评估后再加 |
+| 新摄入格式（PDF / Office…） | `src/lib/inbox/parsers.ts` 的 `INGEST_PARSERS` 加一项（扩展名 + MIME + 懒加载解析） | 入口只鉴权与幂等，格式判断全在注册表；重依赖必须按格式动态 import |
 
 ### 加了文件怎么生效
 
@@ -270,7 +271,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 
 所有静默路径打事件：`src/lib/observability.ts`，一行一条 JSON，`grep "[loom]"` 可读。
 事件语义稳定（`chat.tools` / `tool.call` / `component.describe` / `component.emit` / `block.degraded` /
-`prompt.picks` / `retrieval.rerank` / `mcp.*` / `wiki.clip` / `wiki.issue.sync|status|auto_fix`），
+`prompt.picks` / `retrieval.rerank` / `mcp.*` / `wiki.clip` / `wiki.issue.sync|status|auto_fix` / `inbox.parse`），
 改名要连 `verify/observability.test.ts` 一起改。
 
 四条硬规矩：只记结构与原因不记内容；服务端常开、客户端仅开发模式；流式反复解析用 `logEventOnce`；
@@ -411,6 +412,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 剪藏只拿到站点介绍 / 页脚短文本 | Next.js 流式 SSR 把正文包在 `<div hidden id="S:N">` 里（`$RC` 脚本才移除 hidden），Readability 会整块删掉；剪藏先放行被点名的壳再提取，过弱则回退 `<article>/<main>` → JSON-LD，相对 URL 要绝对化（`src/lib/wiki/clip.ts`，守卫 `verify/wiki-clip.test.ts`） |
 | 自然语言问句搜不到任何文档 / 对话上下文总是 `docs=0` | 向量候选回查**不能带查询词条件**（`tsquery`）：语义相似但字面不命中的文档会被整片过滤，混合检索退化成"词法重排"。筛选走 `filterSql`、查询词走 `lexicalSql`（`retrieval/recall.ts`）；度量 `pnpm eval:retrieval`，守卫 `verify/retrieval-eval.test.ts` |
 | 打开 `LOOM_RERANK` 后每次检索几十秒 / 重排总 `empty_output` | 重排模型**必须显式配 `RETRIEVAL_RERANK_MODEL` 且用快模型**：旗舰思考模型 12 条候选实测 40s+（预算耗在 reasoning、content 为空）。没配就跳过是设计行为（`retrieval/rerank.ts`，事件 `retrieval.rerank`），不要加"随便取默认模型"的兜底 |
+| 主题页来源数 / 归因在改完后没变，或体检报来源与原声明不一致 | 来源声明是**双写**：`sourceDocIds`（缓存）+ `DocumentSource`（关系层）。任何写来源的路径必须同事务调 `documents/sources.ts` 的 `syncDocumentSources`；读路径先查关系表、无行回落 JSON（守卫 `verify/doc-sources.test.ts`） |
 
 ---
 

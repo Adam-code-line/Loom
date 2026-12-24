@@ -1,6 +1,7 @@
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { prisma } from "@/lib/db";
 import { deriveDocumentBlocks, docWriteData } from "@/lib/db-mappers";
+import { syncDocumentSources } from "@/lib/documents/sources";
 import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
@@ -78,6 +79,11 @@ export async function finalizeNewDoc(input: {
       data: { ...docWriteData(doc), ownerId, docKind },
       select: { id: true },
     });
+    // 关系层双写（R2）：报告 / 新文档的来源声明与正文同事务落关系表。
+    const createdSources = doc.sourceDocIds ?? [];
+    if (createdSources.length > 0) {
+      await syncDocumentSources(tx, row.id, createdSources, [], "proposal");
+    }
     // 版本快照：与定稿快照同口径，写进版本抽屉。
     await tx.documentRevision.create({
       data: {

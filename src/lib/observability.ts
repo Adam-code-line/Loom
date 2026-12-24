@@ -323,7 +323,12 @@ export type LoomEvent =
    * 共用一条审计——source（api/clip/shortcut/extension/email）+ outcome + docId + chars。
    * 不落正文、不落 URL、不落令牌。
    */
-  | "external.ingest";
+  | "external.ingest"
+  /**
+   * 文件入库解析（批 4 A5）：source=upload + outcome（ok / degraded）+ 格式 / 字节 / 字符数。
+   * 降级表示"原文留档但没提取出正文"（扫描件等），只记原因码，不记正文。
+   */
+  | "inbox.parse";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -640,6 +645,9 @@ function defaultLevel(
     case "external.ingest":
       // 入库成功是核心指标（info）；幂等命中是正常路径；写失败必须 error。
       return outcome === "error" ? "error" : outcome === "duplicate" ? "debug" : "info";
+    case "inbox.parse":
+      // 正常解析是低频 debug；降级（原文留档但没正文）要让维护者看得见。
+      return outcome === "degraded" ? "warn" : "debug";
     default:
       return "info";
   }

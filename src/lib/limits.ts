@@ -19,6 +19,13 @@ export const CLIP_HTML_MAX_BYTES = 5 * 1024 * 1024;
 /** `/api/external/inbox` 的 `contentFormat: "html"` 输入上限（字符）；最终入库仍用 `CONTENT_MAX_CHARS`。 */
 export const INBOX_HTML_MAX_CHARS = 2 * 1024 * 1024;
 
+/**
+ * 文件入库（PDF / Word / HTML / 文本，批 4 A5）的原始文件字节上限。
+ * 独立于正文上限：解析前的二进制体积与解析后的字符数不是一回事
+ * （PDF 有大量结构 / 字体数据），最终正文仍按 `CONTENT_MAX_CHARS` 判定。
+ */
+export const INGEST_FILE_MAX_BYTES = 20 * 1024 * 1024;
+
 /** 剪藏图片本地化上限：单图 5MB（复用附件魔数白名单），每篇最多 20 张、总字节 15MB。 */
 export const CLIP_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const CLIP_IMAGE_TOTAL_MAX_BYTES = 15 * 1024 * 1024;

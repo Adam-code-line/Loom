@@ -43,6 +43,8 @@ export async function loadEditableDoc(ownerId: string, docId: string | null) {
       inbox: true,
       // 来源声明：edit_doc 签收时与新增来源求并集（主题页编译一致性 P0-1）。
       sourceDocIds: true,
+      // 自动并入名册：签收后关系层双写要沿用它（R2）。
+      autoSourceDocIds: true,
       ownerId: true,
       updatedAt: true,
     },

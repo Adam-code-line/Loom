@@ -114,8 +114,12 @@ function WikiImportDialog({ onClose }: { onClose: () => void }) {
   const [imported, setImported] = useState(0);
   const [docIds, setDocIds] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // 文件入库（批 4 A5）：PDF / Word 原文进收件箱草稿，与 Markdown 批量导入两条动线。
+  const [fileNote, setFileNote] = useState<string | null>(null);
+  const [fileBusy, setFileBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dirInputRef = useRef<HTMLInputElement>(null);
+  const officeInputRef = useRef<HTMLInputElement>(null);
 
   const ingest = useCallback(async (files: File[]) => {
     const loaded = (await Promise.all(files.map(toCandidate))).filter(
@@ -158,6 +162,37 @@ function WikiImportDialog({ onClose }: { onClose: () => void }) {
       setPhase("failed");
     }
   }, [candidates, router]);
+
+  /** PDF / Word 原文上传：解析成 Markdown 存进收件箱草稿（不转正，人审后再动）。 */
+  const uploadFile = useCallback(
+    async (file: File) => {
+      setFileBusy(true);
+      setFileNote(null);
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/inbox/upload", { method: "POST", body: form });
+        const data = (await res.json().catch(() => null)) as
+          | { title?: string; degraded?: boolean; error?: string }
+          | null;
+        if (!res.ok) {
+          setFileNote(data?.error ?? `上传失败（HTTP ${res.status}）`);
+          return;
+        }
+        setFileNote(
+          data?.degraded
+            ? `《${data.title ?? file.name}》已存入收件箱草稿，但没能提取出正文（原文已附在草稿里）`
+            : `《${data?.title ?? file.name}》已解析并存入收件箱草稿`,
+        );
+        router.refresh();
+      } catch {
+        setFileNote("上传失败，请稍后再试");
+      } finally {
+        setFileBusy(false);
+      }
+    },
+    [router],
+  );
 
   const close = () => {
     if (phase === "uploading") return; // 上传中不许关（进度是真实的，中断会造成半批）
@@ -255,6 +290,38 @@ function WikiImportDialog({ onClose }: { onClose: () => void }) {
                   e.target.value = "";
                 }}
               />
+            </div>
+
+            {/* 文件入库（批 4 A5）：PDF / Word 解析成草稿，原文附件留档。 */}
+            <div className="mt-3 rounded-xl border border-dashed border-foreground/15 px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs text-foreground">PDF / Word 原文</p>
+                  <p className="mt-0.5 text-2xs text-muted-foreground">
+                    解析成 Markdown 存进收件箱草稿，原文作为附件留档
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={fileBusy}
+                  onClick={() => officeInputRef.current?.click()}
+                  className="shrink-0 rounded-lg border border-foreground/12 px-2.5 py-1 text-xs text-foreground transition hover:border-foreground/25 disabled:opacity-40"
+                >
+                  {fileBusy ? "解析中…" : "选文件"}
+                </button>
+              </div>
+              <input
+                ref={officeInputRef}
+                type="file"
+                accept=".pdf,.docx"
+                className="hidden"
+                onChange={async (e) => {
+                  const picked = e.target.files?.[0];
+                  if (picked) await uploadFile(picked);
+                  e.target.value = "";
+                }}
+              />
+              {fileNote ? <p className="mt-2 text-2xs text-muted-foreground">{fileNote}</p> : null}
             </div>
 
             {candidates.length > 0 || rejected.length > 0 ? (

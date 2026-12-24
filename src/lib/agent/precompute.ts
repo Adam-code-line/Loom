@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { loadSourceDocIdsMap, resolveSourceDocIds } from "@/lib/documents/sources";
 import { MAX_FULL_READ_DOCS } from "@/lib/documents/read";
 import { lintWiki, LINT_ISSUE_KINDS, LINT_ISSUE_KIND_LABELS } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
@@ -138,6 +139,11 @@ export async function precompute(
       },
     });
     const ids = docs.map((d) => d.id);
+    // 来源读路径以关系表为准（R2），缺失回落 JSON：体检的"引用失效"与
+    // "空壳主题页"判定都吃同一份解析结果，不再扫 JSON 列。
+    const sourceMap = await loadSourceDocIdsMap(ids);
+    const sourcesOf = (d: { id: string; sourceDocIds: string }): string[] =>
+      resolveSourceDocIds(parseStringArray(d.sourceDocIds), sourceMap.get(d.id));
     const [shares, ghostLinks, folderRows] = await Promise.all([
       ids.length
         ? prisma.documentShare.findMany({
@@ -165,7 +171,7 @@ export async function precompute(
       ghostByDoc.set(link.sourceId, list);
     }
     // 引用失效要按**全局存在性**判定：源文档可能不在本次范围内（甚至在别的用户库里）。
-    const allSourceIds = [...new Set(docs.flatMap((d) => parseStringArray(d.sourceDocIds)))];
+    const allSourceIds = [...new Set(docs.flatMap((d) => sourcesOf(d)))];
     const existingIds = allSourceIds.length
       ? new Set(
           (
@@ -191,7 +197,7 @@ export async function precompute(
       semanticsHash: d.semanticsHash,
       derivedHash: d.derivedHash,
       content: d.content,
-      sourceDocIds: parseStringArray(d.sourceDocIds),
+      sourceDocIds: sourcesOf(d),
       ghostLinkTitles: ghostByDoc.get(d.id) ?? [],
       docEmbedding: parseEmbedding(d.docEmbedding),
     }));

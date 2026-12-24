@@ -3,6 +3,7 @@ import { scheduleSemantics } from "@/lib/context/semantics";
 import { prisma } from "@/lib/db";
 import { deriveDocumentBlocks, docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { AGENT_WRITABLE_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { syncDocumentSources } from "@/lib/documents/sources";
 import { notifyActivity } from "@/lib/documents/activity";
 import { logEvent } from "@/lib/observability";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
@@ -458,6 +459,7 @@ async function applyContentProposal(input: {
     docKind: string;
     inbox: boolean;
     sourceDocIds: string;
+    autoSourceDocIds: string;
   };
   newTitle: string;
   newContent: string;
@@ -501,6 +503,16 @@ async function applyContentProposal(input: {
         ...(sourceDocIds ? { sourceDocIds: JSON.stringify(sourceDocIds) } : {}),
       },
     });
+    // 关系层双写（R2）：有新增来源时与 JSON 列同事务对齐；auto 名册沿用原值。
+    if (sourceDocIds) {
+      await syncDocumentSources(
+        tx,
+        input.doc.id,
+        sourceDocIds,
+        parseStringArray(input.doc.autoSourceDocIds),
+        "proposal",
+      );
+    }
     await tx.documentRevision.create({
       data: {
         documentId: input.doc.id,

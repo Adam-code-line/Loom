@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { INGEST_FILE_MAX_BYTES } from "@/lib/limits";
+
 /**
  * 文档附件（D3 图片上传管线）的校验与本地存储。
  *
@@ -24,9 +26,15 @@ const MIME_BY_EXT = {
   jpg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+  // 文件入库（批 4 A5）：原文作为草稿附件留档，读取走同一个鉴权出口。
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 } as const;
 
 export type AttachmentExt = keyof typeof MIME_BY_EXT;
+
+/** 文件入库允许的原文扩展名（批 4 A5）。 */
+export type IngestFileExt = Extract<AttachmentExt, "pdf" | "docx">;
 
 export type UploadValidation =
   | { ok: true; mime: string; ext: AttachmentExt }
@@ -75,8 +83,45 @@ export function validateImageUpload(bytes: Uint8Array, declaredSize?: number): U
   return { ok: true, mime, ext };
 }
 
-/** 存储键白名单：UUID + 4 种扩展名，杜绝路径穿越（读取路径前必须过它）。 */
-const STORAGE_KEY_RE = /^[0-9a-f-]{36}\.(png|jpg|gif|webp)$/;
+/**
+ * 文件入库（批 4 A5）的上传校验：扩展名 + 魔数双闸。
+ * 只认 PDF / .docx；大小上限用统一的 INGEST_FILE_MAX_BYTES（最终正文字符数仍由入库内核判定）。
+ */
+export function validateIngestFile(
+  bytes: Uint8Array,
+  filename: string,
+): { ok: true; mime: string; ext: IngestFileExt } | { ok: false; error: string } {
+  const size = bytes.byteLength;
+  if (size <= 0) return { ok: false, error: "文件是空的" };
+  if (size > INGEST_FILE_MAX_BYTES) {
+    return {
+      ok: false,
+      error: `文件不能超过 ${Math.round(INGEST_FILE_MAX_BYTES / 1024 / 1024)}MB`,
+    };
+  }
+  const ext = /\.(pdf|docx)$/i.exec(filename.toLowerCase())?.[1] as IngestFileExt | undefined;
+  if (!ext) return { ok: false, error: "只支持 PDF / Word (.docx) 文件" };
+  if (ext === "pdf" && !startsWithAscii(bytes, "%PDF-")) {
+    return { ok: false, error: "文件内容不是有效的 PDF" };
+  }
+  // docx 是 zip 容器：这里只挡"改名图片"，结构是否完整交给解析器判定。
+  if (ext === "docx" && !(bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+    return { ok: false, error: "文件内容不是有效的 Word (.docx)" };
+  }
+  return { ok: true, mime: MIME_BY_EXT[ext], ext };
+}
+
+/** 字节流是否以给定 ASCII 前缀开头（文件头嗅探）。 */
+function startsWithAscii(bytes: Uint8Array, prefix: string): boolean {
+  if (bytes.length < prefix.length) return false;
+  for (let i = 0; i < prefix.length; i += 1) {
+    if (bytes[i] !== prefix.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+/** 存储键白名单：UUID + 允许的扩展名，杜绝路径穿越（读取路径前必须过它）。 */
+const STORAGE_KEY_RE = /^[0-9a-f-]{36}\.(png|jpg|gif|webp|pdf|docx)$/;
 
 export function isValidStorageKey(key: string): boolean {
   return STORAGE_KEY_RE.test(key);

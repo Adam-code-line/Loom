@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { docWriteData, parseStringArray } from "@/lib/db-mappers";
+import { syncDocumentSources } from "@/lib/documents/sources";
 import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { appendSection } from "@/lib/documents/compose";
 import { createDoc } from "@/lib/documents/types";
@@ -260,7 +261,14 @@ export async function wikiUpsert(
     if (exact) {
       const existing = await tx.document.findFirst({
         where: { id: exact.id },
-        select: { content: true, inbox: true, sourceMessageIds: true, sourceDocIds: true, title: true },
+        select: {
+          content: true,
+          inbox: true,
+          sourceMessageIds: true,
+          sourceDocIds: true,
+          autoSourceDocIds: true,
+          title: true,
+        },
       });
       if (!existing) {
         return {
@@ -306,6 +314,14 @@ export async function wikiUpsert(
       const write = docWriteData(doc);
       const { id: _omit, ...updateData } = write;
       await tx.document.update({ where: { id: exact.id }, data: updateData });
+      // 关系层双写（R2）：与 sourceDocIds 同事务对齐；auto 名册原样保留。
+      await syncDocumentSources(
+        tx,
+        exact.id,
+        afterSourceIds,
+        parseStringArray(existing.autoSourceDocIds ?? "[]"),
+        "compile",
+      );
 
       const conflictNote =
         filtered.conflicts.length > 0
@@ -358,6 +374,8 @@ export async function wikiUpsert(
       data: { ...docWriteData(doc), ownerId: ctx.ownerId, docKind: TOPIC_DOC_KIND },
       select: { id: true },
     });
+    // 关系层双写（R2）：新建主题页的来源行与文档同事务落下。
+    await syncDocumentSources(tx, created.id, sourceDocIds, [], "compile");
     const conflicts = filterDuplicateParagraphs("", doc.content).conflicts.length;
 
     return {

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { syncDocumentSources } from "@/lib/documents/sources";
 import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { logEvent } from "@/lib/observability";
 import { recordWikiUpdate } from "@/lib/wiki/updates-record";
@@ -149,19 +150,25 @@ export async function appendSourceDocIds(
       topicId,
     );
     if (merged.addedIds.length === 0) return EMPTY_APPEND;
-    const updated = await prisma.document.updateMany({
-      where: {
-        id: topicId,
-        ownerId,
-        sourceDocIds: row.sourceDocIds,
-        autoSourceDocIds: row.autoSourceDocIds,
-      },
-      data: {
-        sourceDocIds: JSON.stringify(merged.sourceDocIds),
-        autoSourceDocIds: JSON.stringify(merged.autoSourceDocIds),
-      },
+    const applied = await prisma.$transaction(async (tx) => {
+      const updated = await tx.document.updateMany({
+        where: {
+          id: topicId,
+          ownerId,
+          sourceDocIds: row.sourceDocIds,
+          autoSourceDocIds: row.autoSourceDocIds,
+        },
+        data: {
+          sourceDocIds: JSON.stringify(merged.sourceDocIds),
+          autoSourceDocIds: JSON.stringify(merged.autoSourceDocIds),
+        },
+      });
+      if (updated.count === 0) return false;
+      // 关系层双写（R2）：与两列 JSON 同事务对齐。
+      await syncDocumentSources(tx, topicId, merged.sourceDocIds, merged.autoSourceDocIds, "auto");
+      return true;
     });
-    if (updated.count > 0) {
+    if (applied) {
       await recordWikiUpdate({
         ownerId,
         level: "topic",
@@ -198,19 +205,25 @@ export async function removeAutoSourceDocId(
       docId,
     );
     if (!next.removed) return false;
-    const updated = await prisma.document.updateMany({
-      where: {
-        id: topicId,
-        ownerId,
-        sourceDocIds: row.sourceDocIds,
-        autoSourceDocIds: row.autoSourceDocIds,
-      },
-      data: {
-        sourceDocIds: JSON.stringify(next.sourceDocIds),
-        autoSourceDocIds: JSON.stringify(next.autoSourceDocIds),
-      },
+    const applied = await prisma.$transaction(async (tx) => {
+      const updated = await tx.document.updateMany({
+        where: {
+          id: topicId,
+          ownerId,
+          sourceDocIds: row.sourceDocIds,
+          autoSourceDocIds: row.autoSourceDocIds,
+        },
+        data: {
+          sourceDocIds: JSON.stringify(next.sourceDocIds),
+          autoSourceDocIds: JSON.stringify(next.autoSourceDocIds),
+        },
+      });
+      if (updated.count === 0) return false;
+      // 关系层双写（R2）：撤销同样要在同一事务里删行，避免读路径看到旧关系。
+      await syncDocumentSources(tx, topicId, next.sourceDocIds, next.autoSourceDocIds, "auto");
+      return true;
     });
-    if (updated.count > 0) {
+    if (applied) {
       logEvent("wiki.merge.auto_undo", { topicId, docId });
       await recordWikiUpdate({
         ownerId,

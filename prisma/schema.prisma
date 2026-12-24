@@ -394,6 +394,8 @@ model Document {
   attachments DocumentAttachment[]
   /// Wiki 主导航位置（索引 / 主题最多一条；普通文档不建节点）。
   wikiIndexNode WikiIndexNode?
+  /// 本文档声明的来源关系（R2：sourceDocIds 的关系层事实源）。
+  sources       DocumentSource[] @relation("DocumentSources")
   ownerId     String
   owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -406,10 +408,37 @@ model Document {
   // prisma/sql/wiki-synthesis-unique.sql——Prisma 不支持 partial unique，需手写。
 }
 
+/// 文档来源关系（批 4 R2）：把 `Document.sourceDocIds` 的 JSON 声明升级为可查询关系表。
+///
+/// 为什么：「某篇文档被哪些主题页引用」原先只能全表扫 JSON，来源失效体检只能逐行
+/// 解析，证据片段没有挂载点。本表是**关系层的唯一事实源**，`sourceDocIds` 保留为
+/// 派生缓存——写入点双写（`lib/documents/sources.ts` 是唯一同步入口），读路径先查
+/// 本表、该文档没有任何行时回落到 JSON（兼容回填未覆盖的历史数据）。
+///
+/// `sourceDocId` 刻意不是外键（与 sourceDocIds 同思路）：被引用来源删除后关系保留，
+/// 由体检指出（dangling_source）；`docId` 是外键，文档删除时级联清理。
+model DocumentSource {
+  id          String   @id @default(cuid())
+  docId       String
+  doc         Document @relation("DocumentSources", fields: [docId], references: [id], onDelete: Cascade)
+  sourceDocId String
+  /// 是否由「标签唯一命中」自动并入（对应 `Document.autoSourceDocIds`）。
+  /// 撤销只允许动自动并入的部分，人工 / 签收写入的来源永远进不了这里。
+  auto        Boolean  @default(false)
+  /// 写入方式：compile（主题页编译并入）/ proposal（提案签收）/ auto（标签唯一命中）
+  /// / backfill（迁移回填）。只记渠道，不参与判定。
+  addedBy     String   @default("compile")
+  addedAt     DateTime @default(now())
+
+  @@unique([docId, sourceDocId])
+  @@index([sourceDocId])
+}
+
 /// Wiki 主导航树（docs/04-知识区与Wiki/Wiki统一索引树方案.md §6.1）。
 ///
 /// 只存「索引 / 主题放在哪、顺序多少」，**不存来源文档成员关系**——
-/// `Document.sourceDocIds` 仍是「主题 → 来源文档」的唯一事实源。
+/// 「主题 → 来源文档」的唯一事实源是 `DocumentSource` 关系表（`sourceDocIds`
+/// 是它的派生缓存）。
 /// `documentId` 直接作主键：一个文档最多一个主导航位置（单父）。
 /// 父节点与子节点必须属于同一 owner（应用侧写路径校验）。
 /// `originKey` 只在首次回填时做幂等（folder:<id> / tag:<name>），

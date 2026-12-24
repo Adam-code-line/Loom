@@ -15,6 +15,7 @@
  */
 import { prisma } from "../src/lib/db";
 import { parseStringArray } from "../src/lib/db-mappers";
+import { syncDocumentSources } from "../src/lib/documents/sources";
 import { ensureIndexPage } from "../src/lib/wiki/ensure-index";
 import { derivedDocWhere } from "../src/lib/documents/taxonomy";
 import {
@@ -36,6 +37,7 @@ async function main(): Promise<void> {
         inbox: true,
         content: true,
         sourceDocIds: true,
+        autoSourceDocIds: true,
       },
       orderBy: { updatedAt: "desc" },
     }),
@@ -69,6 +71,10 @@ async function main(): Promise<void> {
     if (invalid.length === 0 && visible.length === 0) continue;
 
     const next = unionSourceDocIds(kept, visible, { excludeId: row.id });
+    // 自动名册随来源集合收窄（被清掉的失效 / 派生来源不再标记为自动并入）。
+    const nextAuto = parseStringArray(row.autoSourceDocIds ?? "[]").filter((id) =>
+      next.includes(id),
+    );
     changed += 1;
     touchedOwners.add(row.ownerId);
     const removedNote =
@@ -84,9 +90,13 @@ async function main(): Promise<void> {
     );
 
     if (apply) {
-      await prisma.document.update({
-        where: { id: row.id },
-        data: { sourceDocIds: JSON.stringify(next) },
+      await prisma.$transaction(async (tx) => {
+        await tx.document.update({
+          where: { id: row.id },
+          data: { sourceDocIds: JSON.stringify(next) },
+        });
+        // 关系层同步（R2）：repair 脚本也是写路径，不能只改 JSON 列。
+        await syncDocumentSources(tx, row.id, next, nextAuto, "backfill");
       });
     }
     if (invalid.length > 0) pruned += 1;

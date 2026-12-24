@@ -1,7 +1,7 @@
 # Agent 设计评估与优化策略
 
-> 状态：进行中（**批 1 领域边界与重复常量已实施 2026-12-23**；**批 2 状态机与注册表收口已实施 2026-12-24**；
-> **批 3 运行时健壮性与并发已实施 2026-12-24**；批 4 待排期）
+> 状态：已实施（**批 1–4 全部实施**：2026-12-23 批 1；2026-12-24 批 2 / 批 3 / 批 4-A / 4-B / 4-C；
+> 按 kind 模型配置按拍板暂不做）
 >
 > 记录日期：2026-12-23。评估范围：`src/lib/agent/**`、`prisma/schema.prisma`
 > （AgentTask / AgentProposal / AgentTaskEvent / CompileRequest）、`src/app/api/agent/**`、
@@ -503,7 +503,14 @@ labels / risk / requiresTargetDoc / schema / summarize 收口，`review.ts` 保�
 存 `UserPref(agent).writing`（无迁移）；`preferences/agent-writing.ts` 纯模块（枚举 + 容错解析，客户端/服务端
 共用）；`agent/prefs-prompt.ts` 的 `describeWritingPrefs` 只输出与 kind 相关的条目（全默认返回 null）；
 runner 读偏好后经 `buildTaskMessages` 注入；设置页「产出偏好」三档下拉 + 移动开关。守卫 `verify/agent-prefs.test.ts`。
-**4-C 离线评测脚本**（golden 夹具 + 确定性快照）待实施。
+**4-C 离线评测脚本 ✅ 已实施 2026-12-24**：`verify/fixtures/agent-golden.input.ts`（体检 / 简报 / 聚类 /
+大纲四组固定输入，日期锁定）+ `verify/agent-golden.test.ts`（与 `agent-golden.snap.json` 快照比对，
+失败打印首处差异行）；`UPDATE_GOLDEN=1 npx vitest run verify/agent-golden.test.ts` 更新快照。
+不调模型、不连库，改提示词 / 预计算 / 聚类口径后可直接看出确定性产物的漂移。
+`buildLintReport` / `buildBriefReport` 因此从 precompute 导出（只加 export，不改行为）。
+
+**按 kind 模型配置**：用户拍板暂不做（2026-12-24）。触发条件：出现按 kind 的明显成本 / 质量差异
+（如简报用大模型明显浪费、编译用小模型明显不够）再开。
 
 1. 建 per-kind golden 夹具与离线评测脚本（确定性部分可完全离线：预计算输出、骨架结构、
    工具选择轨迹用录制的 provider 响应回放）；把签收率、`editedAtReview`、`rejectReason`

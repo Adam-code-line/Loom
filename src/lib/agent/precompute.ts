@@ -472,7 +472,7 @@ const LINT_KIND_LABELS: Record<string, string> = {
  * 体检报告骨架（B4）：六类问题的统计表 + 按类型分组的问题清单。
  * 纯确定性，不花 token；无工具模型直接采用，有工具模型在此基础上补总评/建议。
  */
-function buildLintReport(report: LintReport, date: string): DeterministicReport {
+export function buildLintReport(report: LintReport, date: string): DeterministicReport {
   const kinds = Object.keys(LINT_KIND_LABELS);
   const countOf = (kind: string): number =>
     report.issues.filter((issue) => issue.kind === kind).length;
@@ -536,14 +536,14 @@ function buildLintReport(report: LintReport, date: string): DeterministicReport 
   };
 }
 
-interface BriefChangedDoc {
+export interface BriefChangedDoc {
   id: string;
   title: string;
   summary: string | null;
   updatedAt: Date;
 }
 
-interface BriefConversation {
+export interface BriefConversation {
   title: string;
   updatedAt: Date;
 }
@@ -552,7 +552,7 @@ interface BriefConversation {
  * 每日简报骨架（B4）：变更清单 / 待决问题 / 建议动作 / 相关文档。
  * 空态也由代码写死（"今天没有新的上下文"），模型只补总评与建议。
  */
-function buildBriefReport(input: {
+export function buildBriefReport(input: {
   date: string;
   sinceDays: number;
   changedDocs: readonly BriefChangedDoc[];

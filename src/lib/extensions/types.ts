@@ -137,6 +137,12 @@ export type ProviderKind =
 export interface ModelInfo {
   id: string;
   displayName?: string;
+  /**
+   * 一句话的模型定位（上下文大小 / 侧重能力）。**不要塞进 displayName**：
+   * displayName 是列表里那一行名字，带上说明会在窄面板里被截断；
+   * 这里的内容只在选择器的悬停卡片里展示。
+   */
+  description?: string;
   contextWindow?: number;
   supportsTools?: boolean;
   supportsVision?: boolean;

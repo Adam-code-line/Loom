@@ -154,6 +154,12 @@ export interface ModelCatalog {
     models: Array<{
       id: string;
       displayName?: string;
+      /** 一句话的模型定位；列表只显示名字，这段只在悬停卡片里展示。 */
+      description?: string;
+      /** 上下文窗口（token 数），悬停卡片里折算成 1M / 128K 这类短标签。 */
+      contextWindow?: number;
+      /** 是否支持图像理解；悬停卡片里作为能力标签。 */
+      supportsVision?: boolean;
       /**
        * 该模型是否支持工具调用（服务端判据是 ModelInfo.supportsTools）。
        * 前端需要它来决定提示词的兜底措辞：能调工具时模型可以"先取签名再用"，

@@ -4,6 +4,8 @@
  * 只覆盖纯函数：Auto 哨兵、首屏兜底、Auto → 具体模型的解析顺序。
  * 组件级接线（选择器在工具条里、默认显示 Auto）在 whiteboard-overlay.ui.test.tsx 里断言。
  */
+import { readFileSync } from "node:fs";
+
 import {
   AUTO_MODEL,
   AUTO_MODEL_ID,
@@ -12,6 +14,7 @@ import {
   resolveChatModel,
 } from "../src/lib/chat/model-option";
 import type { ModelCatalog, ModelOption } from "../src/lib/chat/types";
+import { deepseekProvider } from "../src/lib/llm/providers/deepseek";
 
 import { check } from "./_harness";
 
@@ -93,4 +96,35 @@ check(
       },
     ]),
   ) === explicit,
+);
+
+// ---- 模型说明的归属（对齐 Qoder）：列表只放名字，定位说明走悬停卡片 ----
+
+const listedModels = deepseekProvider.listModels();
+// 工厂是同步实现；这里用 Array.isArray 收窄联合类型，顺带守住"别偷偷改成异步"。
+const deepseekModels = Array.isArray(listedModels) ? listedModels : [];
+check(
+  "模型 displayName 只放名字，定位说明放 description",
+  deepseekModels.every(
+    (model) =>
+      typeof model.displayName === "string" &&
+      !model.displayName.includes("（") &&
+      typeof model.description === "string",
+  ),
+);
+
+const switcherSource = readFileSync(
+  new URL("../src/components/chat/ModelSwitcher.tsx", import.meta.url),
+  "utf8",
+);
+check(
+  "选择器清单行内只渲染模型名，长说明经悬停卡片展示",
+  switcherSource.includes("HoverCardContent") &&
+    switcherSource.includes("{model.displayName ?? model.id}") &&
+    // 列表行里不许直接铺 description（它只该出现在详情卡片里）
+    !switcherSource.includes("{model.description}"),
+);
+check(
+  "面板打开时不把焦点推给第一项（否则 Auto 详情卡会随 focus 立即弹出）",
+  switcherSource.includes("onOpenAutoFocus={(event) => event.preventDefault()}"),
 );

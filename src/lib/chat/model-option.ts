@@ -41,7 +41,7 @@ export function defaultModelOption(): ModelOption {
     providerId: "deepseek",
     providerDisplayName: "DeepSeek",
     modelId: "deepseek-flash",
-    modelDisplayName: "DeepSeek V4.1 Flash（1M 上下文 · 含图像理解）",
+    modelDisplayName: "DeepSeek V4.1 Flash",
   };
 }
 

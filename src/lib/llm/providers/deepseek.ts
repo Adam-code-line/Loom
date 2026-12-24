@@ -25,14 +25,18 @@ export const deepseekProvider = createOpenAICompatibleProvider({
   defaultModels: [
     {
       id: "deepseek-v4-pro",
-      displayName: "DeepSeek V4 Pro（1M 上下文 · 旗舰）",
+      // displayName 只放名字（列表一行要放得下），定位说明放 description，
+      // 由选择器的悬停卡片展示。
+      displayName: "DeepSeek V4 Pro",
+      description: "旗舰推理模型，1M 上下文、384K 最大输出，带思考模式，不识别图像。",
       contextWindow: 1_048_576,
       supportsTools: true,
       supportsVision: false,
     },
     {
       id: "deepseek-flash",
-      displayName: "DeepSeek V4.1 Flash（1M 上下文 · 含图像理解）",
+      displayName: "DeepSeek V4.1 Flash",
+      description: "默认模型：响应快、1M 上下文、384K 最大输出，支持图像理解。",
       contextWindow: 1_048_576,
       supportsTools: true,
       supportsVision: true,

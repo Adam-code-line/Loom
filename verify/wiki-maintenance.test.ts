@@ -17,6 +17,7 @@ import {
   countSourceHits,
   hotUncoveredTopics,
 } from "../src/lib/agent/signals";
+import { DEFAULT_WRITING_PREFS } from "../src/lib/preferences/agent-writing";
 import { isValidPrefScope, parseAgentPrefs } from "../src/lib/preferences/server";
 
 describe("Agent 偏好（P3-1）", () => {
@@ -34,6 +35,7 @@ describe("Agent 偏好（P3-1）", () => {
       autoCompile: "propose" as const,
       autoApplyLowRisk: true,
       autoFileReports: true,
+      writing: DEFAULT_WRITING_PREFS,
     };
     expect(parseAgentPrefs(null)).toEqual(fallback);
     expect(parseAgentPrefs("{bad")).toEqual(fallback);
@@ -43,12 +45,14 @@ describe("Agent 偏好（P3-1）", () => {
       autoCompile: "propose",
       autoApplyLowRisk: true,
       autoFileReports: true,
+      writing: DEFAULT_WRITING_PREFS,
     });
     expect(parseAgentPrefs('{"autoCompile":"off"}')).toEqual({
       autoLintWeekly: false,
       autoCompile: "off",
       autoApplyLowRisk: true,
       autoFileReports: true,
+      writing: DEFAULT_WRITING_PREFS,
     });
     // 非法档位不认，回落默认。
     expect(parseAgentPrefs('{"autoCompile":"always"}').autoCompile).toBe("propose");

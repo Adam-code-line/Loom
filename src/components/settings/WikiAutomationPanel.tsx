@@ -4,6 +4,18 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import type { CompileAutomation } from "@/lib/preferences/server";
+import {
+  AGENT_TONE_LABELS,
+  AGENT_TONES,
+  BRIEF_LENGTH_LABELS,
+  BRIEF_LENGTHS,
+  TAG_LANGUAGE_LABELS,
+  TAG_LANGUAGES,
+  type AgentTone,
+  type AgentWritingPrefs,
+  type BriefLength,
+  type TagLanguage,
+} from "@/lib/preferences/agent-writing";
 import { cn } from "@/lib/utils";
 
 /**
@@ -38,18 +50,21 @@ export function WikiAutomationPanel({
   initialAutoCompile,
   initialAutoApplyLowRisk,
   initialAutoFileReports,
+  initialWriting,
   deployEnabled,
 }: {
   initialAutoLint: boolean;
   initialAutoCompile: CompileAutomation;
   initialAutoApplyLowRisk: boolean;
   initialAutoFileReports: boolean;
+  initialWriting: AgentWritingPrefs;
   deployEnabled: boolean;
 }) {
   const [lint, setLint] = useState(initialAutoLint);
   const [compile, setCompile] = useState<CompileAutomation>(initialAutoCompile);
   const [autoApply, setAutoApply] = useState(initialAutoApplyLowRisk);
   const [fileReports, setFileReports] = useState(initialAutoFileReports);
+  const [writing, setWriting] = useState<AgentWritingPrefs>(initialWriting);
   const [busy, setBusy] = useState(false);
 
   async function save(next: {
@@ -57,13 +72,15 @@ export function WikiAutomationPanel({
     autoCompile: CompileAutomation;
     autoApplyLowRisk: boolean;
     autoFileReports: boolean;
+    writing: AgentWritingPrefs;
   }): Promise<void> {
     setBusy(true);
-    const previous = { lint, compile, autoApply, fileReports };
+    const previous = { lint, compile, autoApply, fileReports, writing };
     setLint(next.autoLintWeekly);
     setCompile(next.autoCompile);
     setAutoApply(next.autoApplyLowRisk);
     setFileReports(next.autoFileReports);
+    setWriting(next.writing);
     try {
       const res = await fetch("/api/prefs/agent", {
         method: "PUT",
@@ -80,10 +97,22 @@ export function WikiAutomationPanel({
       setCompile(previous.compile);
       setAutoApply(previous.autoApply);
       setFileReports(previous.fileReports);
+      setWriting(previous.writing);
       toast.error(error instanceof Error ? error.message : "保存失败");
     } finally {
       setBusy(false);
     }
+  }
+
+  /** 只改一项产出偏好（其余沿用当前 state，避免覆盖写丢字段）。 */
+  function saveWriting(patch: Partial<AgentWritingPrefs>): void {
+    void save({
+      autoLintWeekly: lint,
+      autoCompile: compile,
+      autoApplyLowRisk: autoApply,
+      autoFileReports: fileReports,
+      writing: { ...writing, ...patch },
+    });
   }
 
   return (
@@ -108,6 +137,7 @@ export function WikiAutomationPanel({
               autoCompile: compile,
               autoApplyLowRisk: autoApply,
               autoFileReports: fileReports,
+              writing,
             })
           }
           className={cn(
@@ -145,6 +175,7 @@ export function WikiAutomationPanel({
                 autoCompile: compile,
                 autoApplyLowRisk: !autoApply,
                 autoFileReports: fileReports,
+                writing,
               })
             }
             className={cn(
@@ -183,6 +214,7 @@ export function WikiAutomationPanel({
                 autoCompile: compile,
                 autoApplyLowRisk: autoApply,
                 autoFileReports: !fileReports,
+                writing,
               })
             }
             className={cn(
@@ -222,6 +254,7 @@ export function WikiAutomationPanel({
                     autoCompile: option.value,
                     autoApplyLowRisk: autoApply,
                     autoFileReports: fileReports,
+                    writing,
                   })
                 }
                 className={cn(
@@ -245,6 +278,88 @@ export function WikiAutomationPanel({
               </button>
             );
           })}
+        </div>
+      </div>
+
+      <div className="mt-4 border-t border-foreground/[0.06] pt-3">
+        <p className="text-sm font-medium text-foreground">产出偏好</p>
+        <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+          只影响 Agent 写出来的内容（简报、体检建议、标签），不改变任务是否执行；
+          注入提示词后立即生效。
+        </p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <label className="block">
+            <span className="text-2xs text-muted-foreground">简报长度</span>
+            <select
+              value={writing.briefLength}
+              disabled={busy}
+              onChange={(e) => saveWriting({ briefLength: e.target.value as BriefLength })}
+              className="mt-1 w-full rounded-lg border border-foreground/10 bg-background/40 px-2.5 py-1.5 text-2xs text-foreground"
+            >
+              {BRIEF_LENGTHS.map((value) => (
+                <option key={value} value={value}>
+                  {BRIEF_LENGTH_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-2xs text-muted-foreground">语气</span>
+            <select
+              value={writing.tone}
+              disabled={busy}
+              onChange={(e) => saveWriting({ tone: e.target.value as AgentTone })}
+              className="mt-1 w-full rounded-lg border border-foreground/10 bg-background/40 px-2.5 py-1.5 text-2xs text-foreground"
+            >
+              {AGENT_TONES.map((value) => (
+                <option key={value} value={value}>
+                  {AGENT_TONE_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-2xs text-muted-foreground">标签语言</span>
+            <select
+              value={writing.tagLanguage}
+              disabled={busy}
+              onChange={(e) => saveWriting({ tagLanguage: e.target.value as TagLanguage })}
+              className="mt-1 w-full rounded-lg border border-foreground/10 bg-background/40 px-2.5 py-1.5 text-2xs text-foreground"
+            >
+              {TAG_LANGUAGES.map((value) => (
+                <option key={value} value={value}>
+                  {TAG_LANGUAGE_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-4 border-t border-foreground/[0.06] pt-3">
+          <div className="min-w-0">
+            <p className="text-2xs font-medium text-foreground">建议移动文件夹</p>
+            <p className="mt-0.5 text-3xs leading-relaxed text-muted-foreground">
+              关闭后整理类任务不再提移动建议，只在总结里说明归类想法。
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={writing.suggestMoves}
+            aria-label="建议移动文件夹"
+            disabled={busy}
+            onClick={() => saveWriting({ suggestMoves: !writing.suggestMoves })}
+            className={cn(
+              "relative h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-50",
+              writing.suggestMoves ? "border-brand/50 bg-brand/80" : "border-foreground/15 bg-muted",
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-0.5 size-5 rounded-full bg-background shadow-sm transition",
+                writing.suggestMoves ? "left-[22px]" : "left-0.5",
+              )}
+            />
+          </button>
         </div>
       </div>
 

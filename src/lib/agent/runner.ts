@@ -5,6 +5,7 @@ import { zodToJsonSchema } from "@/lib/schema/zod-json-schema";
 import { logEvent, newTurnId, withTurnContext } from "@/lib/observability";
 import { prisma } from "@/lib/db";
 import type { ChatMessage, ToolDefinition } from "@/lib/extensions/types";
+import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { precompute } from "./precompute";
 import { createAgentProposal } from "./proposals";
@@ -195,7 +196,13 @@ async function execute(
     parameters: zodToJsonSchema(t.parameters),
   }));
   const toolCtx: AgentToolContext = { ownerId: ctx.ownerId, taskId: ctx.id, taskKind: kind };
-  let messages = buildTaskMessages({ kind, goal: ctx.goal, scope }, precomputed.text);
+  // 产出偏好（批 4-B）：只影响提示词（简报长度 / 语气 / 标签语言 / 是否建议移动）。
+  const agentPrefs = await getAgentPrefs(ctx.ownerId);
+  let messages = buildTaskMessages(
+    { kind, goal: ctx.goal, scope },
+    precomputed.text,
+    agentPrefs.writing,
+  );
   const cacheWeight = cacheWeightFor(ctx.providerId);
   /** 本次任务里 read_doc mode=full 的工具结果（步间裁剪候选）。 */
   const fullReadCandidates: PruneCandidate[] = [];

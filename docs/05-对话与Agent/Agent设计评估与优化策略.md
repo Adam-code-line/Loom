@@ -499,7 +499,11 @@ labels / risk / requiresTargetDoc / schema / summarize 收口，`review.ts` 保�
 **4-A 质量闭环 ✅ 已实施 2026-12-24**：`metrics.summarizeKindQuality`（按任务类型聚合签收率 /
 被编辑率 / 拒绝原因 Top，复用 `acceptanceRate` 同一口径）+ `quality.loadAgentQuality` 读模型 +
 任务台「质量与来源」区新增按任务类型表格（页面不自拼口径）。守卫 `verify/agent-quality.test.ts`。
-**4-B 用户偏好注入**、**4-C 离线评测脚本**（golden 夹具 + 确定性快照）待实施。
+**4-B 用户偏好注入 ✅ 已实施 2026-12-24**：产出偏好（简报长度 / 语气 / 标签语言 / 是否建议移动）
+存 `UserPref(agent).writing`（无迁移）；`preferences/agent-writing.ts` 纯模块（枚举 + 容错解析，客户端/服务端
+共用）；`agent/prefs-prompt.ts` 的 `describeWritingPrefs` 只输出与 kind 相关的条目（全默认返回 null）；
+runner 读偏好后经 `buildTaskMessages` 注入；设置页「产出偏好」三档下拉 + 移动开关。守卫 `verify/agent-prefs.test.ts`。
+**4-C 离线评测脚本**（golden 夹具 + 确定性快照）待实施。
 
 1. 建 per-kind golden 夹具与离线评测脚本（确定性部分可完全离线：预计算输出、骨架结构、
    工具选择轨迹用录制的 provider 响应回放）；把签收率、`editedAtReview`、`rejectReason`

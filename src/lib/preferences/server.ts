@@ -1,6 +1,12 @@
 import { prisma } from "@/lib/db";
 import { resolveAppearanceCss } from "@/lib/theme/tokens";
 
+import {
+  DEFAULT_WRITING_PREFS,
+  parseWritingPrefs,
+  type AgentWritingPrefs,
+} from "./agent-writing";
+
 /**
  * 用户偏好的服务端读写层（块个性化定制方案 §12.5）。
  *
@@ -119,19 +125,25 @@ export interface AgentPrefs {
    * 修复提案（标签 / 移动 / 链接 / 编辑）不受影响。
    */
   autoFileReports: boolean;
+  /**
+   * 产出偏好（批 4-B）：简报长度 / 语气 / 标签语言 / 是否建议移动。
+   * 只影响提示词，不影响任务是否执行。
+   */
+  writing: AgentWritingPrefs;
 }
 
 export function isCompileAutomation(value: unknown): value is CompileAutomation {
   return value === "off" || value === "suggest" || value === "propose";
 }
 
-/** 坏 json / 旧数据：体检关、编译 propose、低风险自动生效与报告自动入库默认开。 */
+/** 坏 json / 旧数据：体检关、编译 propose、低风险自动生效与报告自动入库默认开、产出偏好默认。 */
 export function parseAgentPrefs(json: string | null | undefined): AgentPrefs {
   const fallback: AgentPrefs = {
     autoLintWeekly: false,
     autoCompile: "propose",
     autoApplyLowRisk: true,
     autoFileReports: true,
+    writing: DEFAULT_WRITING_PREFS,
   };
   if (!json) return fallback;
   try {
@@ -140,12 +152,14 @@ export function parseAgentPrefs(json: string | null | undefined): AgentPrefs {
       autoCompile?: unknown;
       autoApplyLowRisk?: unknown;
       autoFileReports?: unknown;
+      writing?: unknown;
     };
     return {
       autoLintWeekly: v.autoLintWeekly === true,
       autoCompile: isCompileAutomation(v.autoCompile) ? v.autoCompile : fallback.autoCompile,
       autoApplyLowRisk: v.autoApplyLowRisk !== false,
       autoFileReports: v.autoFileReports !== false,
+      writing: parseWritingPrefs(v.writing),
     };
   } catch {
     return fallback;

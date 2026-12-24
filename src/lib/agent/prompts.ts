@@ -1,6 +1,8 @@
 import type { ChatMessage } from "@/lib/extensions/types";
+import type { AgentWritingPrefs } from "@/lib/preferences/agent-writing";
 
 import { taskDefinition } from "./definitions";
+import { describeWritingPrefs } from "./prefs-prompt";
 import type { TaskKind, TaskScope } from "./types";
 
 /**
@@ -67,8 +69,10 @@ export function kindGuide(kind: TaskKind): string | null {
 export function buildTaskMessages(
   task: { kind: TaskKind; goal: string; scope: TaskScope },
   precomputed: string,
+  writing?: AgentWritingPrefs,
 ): ChatMessage[] {
   const guide = kindGuide(task.kind) ?? "";
+  const prefs = writing ? describeWritingPrefs(task.kind, writing) : null;
   return [
     { role: "system", content: `${agentPreamble()}\n\n${guide}` },
     {
@@ -76,6 +80,7 @@ export function buildTaskMessages(
       content: [
         `任务目标：${task.goal}`,
         describeScope(task.scope, task.kind),
+        ...(prefs ? ["", prefs] : []),
         "",
         "【库内概况（服务端预计算）】",
         precomputed,

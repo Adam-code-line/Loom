@@ -113,6 +113,7 @@ pnpm mcp:server / mcp:smoke    # MCP 出口与端到端验证
 pnpm wiki:lint                 # Wiki 体检；wiki:links-backfill / wiki:index-rebuild 为一次性修复脚本
 pnpm ctx:check / probe:semantics / probe:vector / probe:sse  # 上下文与链路自检
 pnpm log:emit-stats <日志>     # 组件块成功率汇总（§5.9）
+UPDATE_GOLDEN=1 pnpm verify -- agent-golden  # 更新 Agent 确定性产物快照（体检/简报/聚类/大纲）
 ```
 
 ### 3.3 环境要点

@@ -296,6 +296,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 按钮底 / 聚焦环 | `--primary`；渐变 / 光晕 / 织线用 `--brand`（不承载正文）；Logo 固定 `--logo`（玄墨，不随色板） |
 | 装饰位置（卡片底 / 徽章 / 图表系列） | 中性灰阶或 `--chart-1..5`，禁止品牌色 |
 | 图表 / 画布 | `--chart-1..5` / `--chart-grid` / `--chart-axis`，必须变量、两套模式不同 |
+| 知识图谱（WikiGraph） | `--graph-canvas` / `--graph-node-*` / `--graph-edge-*` / `--graph-label`（专用一套，两套模式每档对画布底 ≥ 2.5:1，守卫 `verify/wiki-graph-legend.test.ts`） |
 | 外观预设换色板 | 按显式名单旋转（`LIGHT_ROTATE_VARS` / `DARK_ROTATE_VARS`），不要写回色相区间推断 |
 | 默认外观色板 | 无偏好默认玄墨（`DEFAULT_PALETTE_ID`）；赭金是恒等基表色板（`BASE_PALETTE_ID`，`appearanceCss` = null 走默认表） |
 | 字号 / 圆角 | `text-3xs`(10) / `text-2xs`(11) / `text-xs`(12) / `text-sm`(14)；圆角 `md` / `xl` / `2xl` / `full` |

@@ -266,6 +266,29 @@ export const APP_TOKENS: {
     "--chart-grid": "30 18% 91%",
     "--chart-axis": "28 8% 50%",
 
+    /* 知识图谱（WikiGraph 2D / 3D）专用色板。
+       为什么不复用 `--chart-*`：图表色阶是给柱状/面积图排的**顺序色阶**
+       （越往后越浅），浅档挨着深档用没问题；但图谱给每种节点类型各分一档，
+       两端档在任何一套模式下都必然有一端贴住画布底——浅色下 chart-4(66%)
+       对布面只有 ~2:1，chart-grid(91%) 约 1.1:1，等于隐形（2026-12-24 实测）。
+       这里改成两套模式各自"整体落在画布底的反差侧"，保证任意一档对
+       `--graph-canvas` 都够得着（守卫 verify/wiki-graph-legend.test.ts 断言
+       节点/边/标签 ≥ 2.5:1）。区分同时靠色相、半径、线宽与线型，不只靠明度。 */
+    "--graph-canvas": "38 22% 90%",
+    "--graph-node-topic": "28 30% 20%",
+    "--graph-node-index": "28 16% 36%",
+    "--graph-node-doc": "30 12% 47%",
+    "--graph-node-draft": "30 16% 54%",
+    /* 虚拟节点（待生成主题 / 未归档）：虚线空心圆的描边色。 */
+    "--graph-node-virtual": "30 10% 50%",
+    /* 节点描边：亮色下压深一档，让 4px 小点也有硬边（小尺寸下决定可读性）。 */
+    "--graph-node-outline": "28 25% 16%",
+    "--graph-edge-strong": "28 26% 26%",
+    "--graph-edge-flow": "28 34% 16%",
+    "--graph-edge-weak": "30 16% 40%",
+    "--graph-edge-faint": "30 10% 50%",
+    "--graph-label": "28 14% 28%",
+
     /* 画布块（AI 示意图）的节点填充。
        提示词教模型用变量上色，但模型常写死黑/白，或照旧示例写出一个不存在的
        变量——fill 无效时 SVG 会回落成纯黑，浅色模式下黑块再叠黑字直接没法看。
@@ -373,6 +396,21 @@ export const APP_TOKENS: {
     "--chart-5": "30 20% 28%",
     "--chart-grid": "30 22% 22%",
     "--chart-axis": "30 12% 62%",
+
+    /* 深色下的图谱色板：与浅色那份**反向整体翻过来**（节点从亮到暗、
+       边从浅到深），保证任意一档对夜色画布都够得着。见 light 那份的说明。 */
+    "--graph-canvas": "30 10% 12%",
+    "--graph-node-topic": "40 18% 88%",
+    "--graph-node-index": "38 14% 74%",
+    "--graph-node-doc": "34 12% 62%",
+    "--graph-node-draft": "32 12% 52%",
+    "--graph-node-virtual": "34 10% 60%",
+    "--graph-node-outline": "40 16% 90%",
+    "--graph-edge-strong": "40 14% 80%",
+    "--graph-edge-flow": "40 22% 92%",
+    "--graph-edge-weak": "38 12% 68%",
+    "--graph-edge-faint": "36 10% 54%",
+    "--graph-label": "40 12% 84%",
 
     /* 画布块节点填充：亮于卡片一档，让节点在夜色画布上"浮"起来。
        见 light 那份的说明。 */
@@ -543,6 +581,19 @@ const LIGHT_ROTATE_VARS: readonly string[] = [
   "--chart-5",
   "--chart-grid",
   "--chart-axis",
+  /* 图谱的节点/边/标签同属"墨与线"，随色板换色温；
+     画布底是布面，浅色下不换（见 DARK_ROTATE_VARS）。 */
+  "--graph-node-topic",
+  "--graph-node-index",
+  "--graph-node-doc",
+  "--graph-node-draft",
+  "--graph-node-virtual",
+  "--graph-node-outline",
+  "--graph-edge-strong",
+  "--graph-edge-flow",
+  "--graph-edge-weak",
+  "--graph-edge-faint",
+  "--graph-label",
 ];
 
 /**
@@ -563,6 +614,7 @@ const DARK_ROTATE_VARS: readonly string[] = [
   "--input",
   "--scrim",
   "--canvas-node",
+  "--graph-canvas",
 ];
 
 /** 某色板的品牌 10 级色阶（默认色板 = 恒等变换，逐字符等于 BRAND_HSL）。 */
@@ -598,6 +650,7 @@ export const SURFACE_VARS: readonly string[] = [
   "--popover",
   "--surface-bar",
   "--canvas-node",
+  "--graph-canvas",
 ];
 
 const SURFACE_SAT_DAMP = 0.4;

@@ -6,6 +6,7 @@ import type { ForceGraphMethods } from "react-force-graph-3d";
 import * as Three from "three";
 
 import type { GraphLink, GraphLinkType, GraphNode } from "@/lib/wiki/graph";
+import { isVirtualKind } from "./graph-constants";
 
 /**
  * 3D 星系模式（智库可感知方案 阶段二 + 主题视图与分层知识图谱方案 §5.4）。
@@ -47,13 +48,13 @@ const LINK_WIDTH: Record<GraphLinkType, number> = {
   link: 4,
   cite: 3,
   "member-strong": 3,
-  tag: 1.5,
-  "member-weak": 1.5,
-  "topic-shared-source": 1,
-  "topic-shared-tag": 1,
-  "unfiled-member": 0.8,
-  "index-parent": 1.5,
-  similar: 0.8,
+  tag: 1.8,
+  "member-weak": 1.8,
+  "topic-shared-source": 1.2,
+  "topic-shared-tag": 1.2,
+  "unfiled-member": 1.2,
+  "index-parent": 1.8,
+  similar: 1.2,
 };
 
 /** 库的 LinkObject 泛型与我们的 GraphLink 不完全重合，安全取 type。 */
@@ -85,7 +86,7 @@ const WikiGraph3D = forwardRef<never, WikiGraph3DProps>(function WikiGraph3D(pro
       nodeThreeObject={(node) => {
         const n = node as GraphNode;
         const color = new Three.Color(props.colors[n.kind] ?? "#94A3B8");
-        const virtual = n.kind === "pending" || n.kind === "unfiled";
+        const virtual = isVirtualKind(n.kind);
         const dimDoc = Boolean(props.weakDocs) && n.kind === "doc";
         const group = new Three.Group();
         // 虚拟节点用线框球，明确"这是派生分组，不是真实文档"。

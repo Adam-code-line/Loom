@@ -6,9 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Boxes, Loader2 } from "lucide-react";
 
 import { CompileTopicButton } from "@/components/wiki/CompileTopicButton";
-import type { GraphLink, GraphNode, WikiGraph as GraphData } from "@/lib/wiki/graph";
+import type {
+  GraphLink,
+  GraphLinkType,
+  GraphNode,
+  WikiGraph as GraphData,
+} from "@/lib/wiki/graph";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
-import { LABEL_ALL_MAX } from "./graph-constants";
+import { cssColor, DASHED_LINKS, isVirtualKind, LABEL_ALL_MAX, LINK_WIDTH } from "./graph-constants";
 
 /**
  * 知识图谱视图（智库可感知方案 阶段二 + 主题视图与分层知识图谱方案 §五）。
@@ -48,15 +53,19 @@ interface GraphResponse extends GraphData {
   };
 }
 
-/** 节点形态 → 主题变量（图表灰阶里取，深浅模式自动翻转）。 */
+/**
+ * 节点形态 → 主题变量。图谱用自己的一套 `--graph-*`（不是 `--chart-*`）：
+ * 图表色阶是顺序色阶，两端档在某一套模式下必然贴住画布底；图谱这套
+ * 两套模式都整体落在画布底的反差侧（见 tokens.ts 的说明与守卫测试）。
+ */
 const KIND_VAR: Record<GraphNode["kind"], string> = {
-  topic: "--chart-1",
-  synthesis: "--chart-1",
-  index: "--chart-3",
-  doc: "--chart-4",
-  draft: "--chart-5",
-  pending: "--chart-axis",
-  unfiled: "--chart-grid",
+  topic: "--graph-node-topic",
+  synthesis: "--graph-node-topic",
+  index: "--graph-node-index",
+  doc: "--graph-node-doc",
+  draft: "--graph-node-draft",
+  pending: "--graph-node-virtual",
+  unfiled: "--graph-node-virtual",
 };
 
 export const KIND_LABEL: Record<GraphNode["kind"], string> = {
@@ -70,47 +79,106 @@ export const KIND_LABEL: Record<GraphNode["kind"], string> = {
 };
 
 const LINK_VAR: Record<GraphLink["type"], string> = {
-  cite: "--chart-2",
-  tag: "--chart-axis",
-  similar: "--chart-grid",
-  link: "--chart-1",
-  "member-strong": "--chart-2",
-  "member-weak": "--chart-axis",
-  "topic-link": "--chart-1",
-  "topic-shared-source": "--chart-4",
-  "topic-shared-tag": "--chart-grid",
-  "unfiled-member": "--chart-grid",
-  "index-parent": "--chart-3",
+  cite: "--graph-edge-strong",
+  tag: "--graph-edge-weak",
+  similar: "--graph-edge-faint",
+  link: "--graph-edge-flow",
+  "member-strong": "--graph-edge-strong",
+  "member-weak": "--graph-edge-weak",
+  "topic-link": "--graph-edge-flow",
+  "topic-shared-source": "--graph-edge-faint",
+  "topic-shared-tag": "--graph-edge-faint",
+  "unfiled-member": "--graph-edge-weak",
+  "index-parent": "--graph-edge-weak",
 };
 
-type GraphColors = Record<string, string>;
-
-/** 把 computed style 读出的 HSL 分量串（"222 47% 11%"）包成可画色。 */
-function hslVar(value: string): string {
-  const v = value.trim();
-  return v.includes("%") ? `hsl(${v})` : v || "#94A3B8";
+/**
+ * 图例条目：只列画布上真实画得出来的边。颜色/线型一致的一组边合并成一条
+ * （组内每个类型各给一个样本），不再用箭头 / 点线 / 分支号这类画布上
+ * 不存在的字形（守卫见 `verify/wiki-graph-legend.test.ts`）。
+ */
+interface EdgeLegendItem {
+  types: GraphLinkType[];
+  label: string;
 }
+
+/** 主题层真实边：来源 / 主题双链 / 弱归属 / 主题共享 / 索引层级。 */
+const TOPIC_EDGE_LEGEND: EdgeLegendItem[] = [
+  { types: ["member-strong"], label: "来源" },
+  { types: ["topic-link"], label: "主题关联" },
+  { types: ["member-weak", "unfiled-member"], label: "弱归属" },
+  { types: ["topic-shared-source", "topic-shared-tag"], label: "共享" },
+  { types: ["index-parent"], label: "索引层级" },
+];
+
+/** 文档层真实边：引用 / 标签 / 相似 / 双链。 */
+const DOC_EDGE_LEGEND: EdgeLegendItem[] = [
+  { types: ["cite"], label: "引用" },
+  { types: ["tag"], label: "标签" },
+  { types: ["similar"], label: "相似" },
+  { types: ["link"], label: "双链" },
+];
+
+/** 图例里的节点样本：与画布同一套形态（实心 / 主题加环 / 虚拟节点虚线圈）。 */
+function NodeSwatch({ kind, color }: { kind: GraphNode["kind"]; color: string }) {
+  const virtual = isVirtualKind(kind);
+  const ring = kind === "topic" && !virtual;
+  return (
+    <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" className="shrink-0">
+      {ring ? (
+        <circle cx="5" cy="5" r="4.3" fill="none" stroke={color} strokeWidth="1" />
+      ) : null}
+      <circle
+        cx="5"
+        cy="5"
+        r={virtual ? 3.4 : 2.6}
+        fill={virtual ? "none" : color}
+        stroke={virtual ? color : "none"}
+        strokeWidth={virtual ? 1.2 : 0}
+        strokeDasharray={virtual ? "2 1.6" : undefined}
+      />
+    </svg>
+  );
+}
+
+/**
+ * 图例里的边样本：线宽与虚线集合和画布共用 `graph-constants`。
+ * 星系模式（3D）画不了虚线（全实线），所以那里样本一律实线——如实反映。
+ */
+function LinkSwatch({ color, type, dashed }: { color: string; type: GraphLinkType; dashed: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className="inline-block w-4 shrink-0 rounded-full"
+      style={{
+        height: Math.max(1.5, LINK_WIDTH[type]),
+        backgroundColor: dashed ? undefined : color,
+        backgroundImage: dashed
+          ? `repeating-linear-gradient(to right, ${color} 0 2px, transparent 2px 4px)`
+          : undefined,
+      }}
+    />
+  );
+}
+
+type GraphColors = Record<string, string>;
 
 /** 读当前主题下图谱要用的全部变量。 */
 function readColors(): GraphColors {
   const style = getComputedStyle(document.documentElement);
-  const read = (name: string) => hslVar(style.getPropertyValue(name));
+  const read = (name: string) => cssColor(style.getPropertyValue(name));
   return {
     ...Object.fromEntries(
       Object.entries(KIND_VAR).map(([kind, varName]) => [kind, read(varName)]),
     ),
-    cite: read(LINK_VAR.cite),
-    tag: read(LINK_VAR.tag),
-    similar: read(LINK_VAR.similar),
-    link: read(LINK_VAR.link),
-    "member-strong": read(LINK_VAR["member-strong"]),
-    "member-weak": read(LINK_VAR["member-weak"]),
-    "topic-link": read(LINK_VAR["topic-link"]),
-    "topic-shared-source": read(LINK_VAR["topic-shared-source"]),
-    "topic-shared-tag": read(LINK_VAR["topic-shared-tag"]),
-    "unfiled-member": read(LINK_VAR["unfiled-member"]),
-    "index-parent": read(LINK_VAR["index-parent"]),
-    text: read("--chart-axis"),
+    ...Object.fromEntries(
+      Object.entries(LINK_VAR).map(([type, varName]) => [type, read(varName)]),
+    ),
+    /** 节点描边（小尺寸下的硬边）。 */
+    outline: read("--graph-node-outline"),
+    /** 标签文字与它的描边底（压在连线/节点上也读得清）。 */
+    label: read("--graph-label"),
+    canvas: read("--graph-canvas"),
   };
 }
 
@@ -342,8 +410,24 @@ export function WikiGraph({
       ? ["topic", "index", "pending", "unfiled", "doc"]
       : ["synthesis", "index", "doc", "draft"];
 
+  // 「文档间关联」打开后，文档层的四类边才真的画在主题图上，图例同步列出来。
+  const edgeLegend = useMemo(
+    () =>
+      view === "topics" && includeDocLinks
+        ? [...TOPIC_EDGE_LEGEND, ...DOC_EDGE_LEGEND]
+        : view === "topics"
+          ? TOPIC_EDGE_LEGEND
+          : DOC_EDGE_LEGEND,
+    [view, includeDocLinks],
+  );
+
   return (
-    <div className="relative h-full min-h-0 overflow-hidden rounded-2xl border border-foreground/10 bg-card/20">
+    <div
+      className="relative h-full min-h-0 overflow-hidden rounded-2xl border border-foreground/10"
+      // 画布底单独一档（--graph-canvas）：亮色下比页面布面深一档，
+      // 浅色节点才衬得出来；暗色下比背景亮一档，与卡片同级。
+      style={{ backgroundColor: "hsl(var(--graph-canvas))" }}
+    >
       {/* 浮动工具条：图谱是沉浸式镜头，没有常驻左栏；操作全部收在这里。 */}
       <div className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-wrap items-start justify-between gap-2">
         <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-foreground/10 bg-background/85 px-1.5 py-1.5 shadow-panel backdrop-blur">
@@ -525,29 +609,23 @@ export function WikiGraph({
           <div className="pointer-events-none absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-foreground/10 bg-background/80 px-3 py-1.5 text-3xs text-muted-foreground backdrop-blur">
             {legendKinds.map((kind) => (
               <span key={kind} className="inline-flex items-center gap-1">
-                <span
-                  className="inline-block size-2 rounded-full"
-                  style={{ background: colors[kind] }}
-                />
+                <NodeSwatch kind={kind} color={colors[kind] ?? "#94A3B8"} />
                 {KIND_LABEL[kind]}
               </span>
             ))}
-            {view === "topics" ? (
-              <>
-                <span>— 来源</span>
-                <span>- - 同主题</span>
-                <span>⇢ 主题关联</span>
-                <span>└─ 索引层级</span>
-                {includeDocLinks ? <span>··· 文档关联</span> : null}
-              </>
-            ) : (
-              <>
-                <span>— 引用</span>
-                <span>- - 标签</span>
-                <span>··· 相似</span>
-                <span className="text-foreground/80">⇢ 双链</span>
-              </>
-            )}
+            {edgeLegend.map((item) => (
+              <span key={item.label} className="inline-flex items-center gap-1">
+                {item.types.map((type) => (
+                  <LinkSwatch
+                    key={type}
+                    type={type}
+                    color={colors[type] ?? "#94A3B8"}
+                    dashed={mode === "2d" && DASHED_LINKS.has(type)}
+                  />
+                ))}
+                {item.label}
+              </span>
+            ))}
           </div>
         ) : null}
 

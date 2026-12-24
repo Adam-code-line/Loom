@@ -4,7 +4,7 @@ import { forwardRef } from "react";
 import ForceGraph2D from "react-force-graph-2d";
 
 import type { GraphLink, GraphLinkType, GraphNode } from "@/lib/wiki/graph";
-import { LABEL_ALL_MAX } from "./graph-constants";
+import { DASHED_LINKS, isVirtualKind, LABEL_ALL_MAX, LINK_WIDTH } from "./graph-constants";
 
 /**
  * 2D 图谱画布壳。
@@ -53,30 +53,6 @@ const KIND_RADIUS: Record<GraphNode["kind"], number> = {
 /** 命中区比可见圆多出的屏幕像素余量：小圆在任何缩放下都点得中。 */
 const HIT_PADDING_PX = 6;
 
-const LINK_WIDTH: Record<GraphLinkType, number> = {
-  "topic-link": 3,
-  link: 2.5,
-  cite: 2,
-  "member-strong": 2,
-  tag: 1,
-  "member-weak": 1,
-  "topic-shared-source": 0.8,
-  "topic-shared-tag": 0.8,
-  "unfiled-member": 0.6,
-  "index-parent": 1.2,
-  similar: 0.6,
-};
-
-const DASHED: ReadonlySet<GraphLinkType> = new Set<GraphLinkType>([
-  "tag",
-  "similar",
-  "member-weak",
-  "topic-shared-source",
-  "topic-shared-tag",
-  "unfiled-member",
-  "index-parent",
-]);
-
 /** 库的 LinkObject 泛型与我们的 GraphLink 不完全重合，安全取 type。 */
 function linkType(link: unknown): GraphLinkType | undefined {
   return (link as { type?: GraphLinkType } | null)?.type;
@@ -109,7 +85,8 @@ const WikiGraph2D = forwardRef<
       linkWidth={(link) => LINK_WIDTH[linkType(link) ?? "tag"] ?? 1}
       linkLineDash={(link) => {
         const type = linkType(link);
-        return type && DASHED.has(type) ? [2, 2] : null;
+        // 虚线段比早期 [2,2] 长一档：细线在小缩放下 2px 段会糊成噪点。
+        return type && DASHED_LINKS.has(type) ? [4, 3] : null;
       }}
       nodeCanvasObject={(
         node: GraphNode & { x?: number; y?: number },
@@ -122,21 +99,28 @@ const WikiGraph2D = forwardRef<
         ctx.save();
         ctx.globalAlpha = isNeighbor ? (dimDoc ? 0.35 : 1) : 0.1;
         const radius = KIND_RADIUS[node.kind];
+        // 描边按屏幕像素给（除以 globalScale）：缩放后仍是 1px 硬边，
+        // 4px 的文档点在亮色底上就靠它"立住"。
+        const outlineWidth = 1.2 / globalScale;
         ctx.beginPath();
         ctx.arc(node.x ?? 0, node.y ?? 0, radius, 0, Math.PI * 2);
 
         // 待编译 / 未归档是派生虚拟节点：虚线空心，明确不是真实文档。
-        const virtual = node.kind === "pending" || node.kind === "unfiled";
+        const virtual = isVirtualKind(node.kind);
         if (virtual) {
           ctx.setLineDash([3, 2]);
           ctx.strokeStyle = color;
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.5 / globalScale;
           ctx.stroke();
           ctx.setLineDash([]);
         } else {
           ctx.fillStyle = color;
           ctx.fill();
-          // 主题节点加一圈外环：主题层始终比文档醒目。
+          // 实心节点加一圈反差分描边：小圆点在浅色底上更清晰。
+          ctx.strokeStyle = props.colors.outline ?? color;
+          ctx.lineWidth = outlineWidth;
+          ctx.stroke();
+          // 主题节点加一圈同色外环：主题层始终比文档醒目。
           if (node.kind === "topic") {
             ctx.lineWidth = 2;
             ctx.strokeStyle = color;
@@ -154,10 +138,16 @@ const WikiGraph2D = forwardRef<
         if (showLabel && globalScale > 0.5) {
           ctx.font = `${11 / globalScale}px sans-serif`;
           ctx.textAlign = "center";
-          ctx.fillStyle = props.colors.text ?? "#94A3B8";
           const label =
             node.title.length > 14 ? `${node.title.slice(0, 13)}…` : node.title;
-          ctx.fillText(label, node.x ?? 0, (node.y ?? 0) + radius + 12 / globalScale);
+          const labelY = (node.y ?? 0) + radius + 12 / globalScale;
+          // 先用画布底色描一圈再填字：文字压在连线上也读得清（小屏更明显）。
+          ctx.lineWidth = 3 / globalScale;
+          ctx.strokeStyle = props.colors.canvas ?? "transparent";
+          ctx.lineJoin = "round";
+          ctx.strokeText(label, node.x ?? 0, labelY);
+          ctx.fillStyle = props.colors.label ?? "#94A3B8";
+          ctx.fillText(label, node.x ?? 0, labelY);
         }
         ctx.restore();
       }}

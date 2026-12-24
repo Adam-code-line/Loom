@@ -1,6 +1,6 @@
 # 对标 WeKnora、screenpipe 与第二大脑方法论的补全与重构方向
 
-> 状态：**进行中**（批 0「A1 检索评测闭环」已实施 2026-12-24；批 1–6 未开始）
+> 状态：**进行中**（批 0「A1 检索评测闭环」、批 1「R1 检索链收口」已实施 2026-12-24；批 2–6 未开始）
 >
 > 调研日期：2026-12-24。对标对象：`Tencent/WeKnora` v0.9.1（MIT）、`screenpipe`（source-available）、
 > Karpathy LLM Wiki（第二大脑）方法论。
@@ -116,11 +116,11 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 | 采集入口 | 剪藏 / Inbox / 邮件 / 快捷指令（`lib/inbox/ingest.ts`、`wiki/clip.ts`） | IM + 扩展 + 数据源同步 | 环境监听 | **保持**；补 A6 |
 | 格式解析 | 仅 URL / HTML / 文本 / Markdown（`uploads` 只收图片） | 10+ 格式、OCR | OCR 兜底 | **补 A5** |
 | 切片 | 结构化块优先的 chunker（`context/chunker.ts`） | 父子切片 + 三档自适应 | 帧 + 无障碍树 | **保持**（块比段落更适合 Loom） |
-| 召回 | 词法 + 向量双路（`documents/search.ts`、`context/vector-store.ts`） | 多路 + GraphRAG | FTS5 | **保持** |
+| 召回 | 词法 + 向量双路（`retrieval/recall.ts`、`retrieval/vector-store.ts`） | 多路 + GraphRAG | FTS5 | **保持** |
 | 融合 | RRF（`fuseRanks`） | 有 | 无 | **保持** |
 | 重排 | **无** | rerank | 无 | **补 A2** |
 | 评测 | 只有 `agent-golden`（Agent 确定性产物快照），**无检索指标** | recall / BLEU / ROUGE | 无 | **补 A1（先做）** |
-| 注入次序 | 三级：index → 主题页整页 → chunk（`chat/context-pack.ts`） | RAG 拼接 | 无 | **保持**（已领先） |
+| 注入次序 | 三级：index → 主题页整页 → chunk（`retrieval/pack.ts`） | RAG 拼接 | 无 | **保持**（已领先） |
 | 编译触发 | 标签命中 + 编译队列 + 提案签收（`agent/compile-queue.ts`） | 入库即异步编译 + 失败恢复 | 无 | **保持**；补"粒度档位" |
 | 证据粒度 | 文档级 `sourceDocIds`（JSON 字符串） | chunk 级 `ChunkRefs` | 截图帧级 | **补 A3 + R2** |
 | 版本 / 回滚 | `DocumentRevision` + `WikiUpdate`；未按来源分级清理 | 四种来源 + 软/硬上限 | 无 | **参考**（低成本） |
@@ -244,10 +244,10 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 
 ### R1 · 检索链收口到 `src/lib/retrieval/*`（P0）
 
-- **现状问题**：一次"检索 → 注入"目前跨四个文件——`documents/search.ts`（RRF 融合）、
-  `context/vector-store.ts`（pgvector + 进程内降级）、`chat/context-pack.ts`（三级注入与预算）、
-  `chat/retrieval-tools.ts`（对话工具）。要加重排或改预算，得同时理解并改动四处，
-  且评测只能测"某一条路"，测不到整链。
+- **现状问题（已解决，见 §七 批 1 实施记录）**：一次"检索 → 注入"原先跨四个文件——
+  `documents/search.ts`（RRF 融合）、`context/vector-store.ts`（pgvector + 进程内降级）、
+  `chat/context-pack.ts`（三级注入与预算）、`chat/retrieval-tools.ts`（对话工具）。
+  要加重排或改预算，得同时理解并改动四处，且评测只能测"某一条路"，测不到整链。
 - **目标形态**：
   ```
   retrieval/
@@ -260,7 +260,8 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
   ```
 - **迁移步骤**：先建 `index.ts` 做**纯转发**（不改行为，测试全绿）→ 再逐个文件搬入 →
   最后接入 A1 指标对比前后。**一次只搬一个文件**，每步 `pnpm verify` 全绿。
-- **风险**：`documents/search.ts` 被列表页 / 搜索页共用，搬动时要看全调用点（B2）。
+- **风险（已处理）**：`documents/search.ts` 被列表页 / 搜索页共用，搬动时要看全调用点（B2）——
+  批 1 已按此逐点核对（`documents/list.ts` / `docs/wiki/search` / `mcp/tools.ts` / `agent/tools/read.ts` / `eval-retrieval`）。
 - **验收**：所有调用点只 import `@/lib/retrieval`；`verify` 全绿；A1 指标前后无回归。
 
 ### R2 · 来源关系从 JSON 升级为关系表（P1）
@@ -290,7 +291,7 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 | 批 | 内容 | 产出 | 验收 | 依赖 |
 | --- | --- | --- | --- | --- |
 | 批 0 | A1 评测闭环 | 黄金集 + `pnpm eval:retrieval` + 指标守卫 | 基线数字写进本文附件；改一处参数能看到指标变化 | 无 |
-| 批 1 | R1 检索链收口 | `src/lib/retrieval/*`（纯转发 → 逐步搬） | 调用点收敛、`verify` 全绿、指标不回归 | 批 0 |
+| 批 1 ✅ | R1 检索链收口 | `src/lib/retrieval/*`（纯搬不改 + 唯一入口） | 调用点收敛、`verify` 全绿、指标不回归 | 批 0 |
 | 批 2 | A2 重排 + A3 片段引用 | 可选重排开关 + 引用带 `chunkSeq/quote` | 开关默认关时行为完全不变；开时指标提升可量化 | 批 1 |
 | 批 3 | A4 体检闭环 | `WikiIssue` + 三档处理 + L0 直落与撤销 | 一条死链可自动清理并整批撤销；正文零自动改动 | 无（可与批 2 并行） |
 | 批 4 | R2 + A5 | 来源关系表 + PDF/DOCX 解析器 | 上传 PDF 进 Inbox；来源 join 查询替代 JSON 扫描 | 批 1 |
@@ -327,6 +328,27 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 
 剩余 2 条未命中均为短标题索引页（《技术》《知识库索引》），是 A2（重排 / 查询改写）的目标场景。
 **注意**：这批数字来自弱基线，代表"链路健康度"，不代表真实问法的准确率——用真实提问替换黄金集后应重跑一次。
+
+### 实施记录 · 批 1（2026-12-24，R1 检索链收口）
+
+| 交付 | 位置 | 说明 |
+| --- | --- | --- |
+| 唯一入口 | `src/lib/retrieval/index.ts` | 外部只 import `@/lib/retrieval`；模块内按职责分层，A2 重排接 `fuse` 之后、A3 引用接 `pack` |
+| 查询归一 | `src/lib/retrieval/query.ts` | `searchTokens`（去重 + 空白拼接）；A2 的查询改写落点 |
+| 多路召回 | `src/lib/retrieval/recall.ts` | 原 `documents/search.ts`：词法 + 向量 → RRF；批 0 的 `filterSql` / `lexicalSql` 拆分一并搬入（只搬不改） |
+| RRF | `src/lib/retrieval/fuse.ts` | 原 `fuseRanks`，纯函数零 IO |
+| 取数上限 | `src/lib/retrieval/limits.ts` | `FUSION_POOL` / `VECTOR_K` / `RRF_K` / `CHUNKS_PER_DOC` 唯一来源，消掉 recall 与 pack-render 各写一份 `CHUNKS_PER_DOC` 的重复（B5） |
+| 向量存取 | `src/lib/retrieval/vector-store.ts` | 原 `context/vector-store.ts`：写侧（ingest）与读侧（recall）同一模块 |
+| 组包 | `src/lib/retrieval/pack.ts` + `pack-render.ts` | 原 `chat/context-pack*.ts`；`pack-render` 仍零 IO，供 vitest 直接测 |
+
+**行为不变**：本次是纯搬移，`pnpm typecheck` + `pnpm verify` 全绿，`pnpm eval:retrieval` 指标与批 0 基线一致。
+
+**路径映射**（历史文档按旧路径记录，读时对照）：`documents/search.ts` → `retrieval/recall.ts`；
+`context/vector-store.ts` → `retrieval/vector-store.ts`；`chat/context-pack.ts` → `retrieval/pack.ts`；
+`chat/context-pack-render.ts` → `retrieval/pack-render.ts`。
+
+**守卫同步**：`verify/team-collab.test.ts`（六条读路径过闸）、`verify/doc-tags.test.ts`、
+`verify/doc-semantics.test.ts`、`verify/mcp-server.test.ts` 的静态扫描路径改指向 `retrieval/*`。
 
 ---
 

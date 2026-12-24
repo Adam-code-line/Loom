@@ -13,7 +13,7 @@
 > - `docs/05-对话与Agent/Agent编排方案.md`（任务 / 提案 / 签收三层）
 > - `docs/04-知识区与Wiki/主题视图与分层知识图谱方案.md`（主题首页与分层图谱）
 >
-> 关联代码：`src/lib/wiki/*`、`src/lib/chat/context-pack*.ts`、
+> 关联代码：`src/lib/wiki/*`、`src/lib/retrieval/pack*.ts`、
 > `src/lib/agent/{lint,precompute,clusters,definitions,scheduler,signals}.ts`、
 > `src/app/api/documents/[id]/route.ts`、`prisma/schema.prisma`。
 
@@ -58,12 +58,12 @@
 
 ### 2.2 QUERY 查询
 
-`src/lib/chat/context-pack.ts` 是两级：
+`src/lib/retrieval/pack.ts` 是两级：
 
 1. 编译知识层：`docKind ∈ {index, synthesis}` 混合检索取 top 2，置顶并标「编译知识」；
 2. 原始层：普通检索取 top 3，排除已被①选中的文档；
 3. 渲染：骨架行（标题/类型/标签/摘要）+ 每篇最多 2 个片段，单段硬截 220 字
-   （`context-pack-render.ts`）；`source` 块带 `level: "wiki" | "raw"`。
+   （`retrieval/pack-render.ts`）；`source` 块带 `level: "wiki" | "raw"`。
 
 ### 2.3 LINT 与 SAVE
 
@@ -102,7 +102,7 @@
 | G3 | 摄入标题精确匹配 | `upsert.ts` 的 `title: page` 精确查询 | 近似标题建重复页；改名后再整理会另起一篇 | 高 |
 | G4 | 无唯一约束、无事务 | `schema.prisma` 只有 `@@unique([ownerId, externalId])`；upsert 为读-改-写 | 并发整理丢更新或产生重复页 | 高 |
 | G5 | 去重仅词法 | `tokenOverlap` 只判复述；相反结论会被当新段落 | 语义重复与矛盾都漏过 | 中高 |
-| G6 | 编译页只注入片段 | `context-pack-render.ts` 每篇 2 段 × 220 字 | 主题页的「跨文档综合」优势被 chunk 化抵消 | 中高 |
+| G6 | 编译页只注入片段 | `retrieval/pack-render.ts` 每篇 2 段 × 220 字 | 主题页的「跨文档综合」优势被 chunk 化抵消 | 中高 |
 | G7 | LINT 缺「缺失交叉引用」 | 只有 `ghost_link`（死链），不推荐应链未链 | 关联靠人手动维护，图谱稀疏 | 中 |
 | G8 | 定时体检默认关 | `LOOM_AGENT_AUTO=1` 才启用 | 「定期维护」在默认部署下不发生 | 中 |
 | G9 | 无命中驱动的编译建议 | `uncoveredClusters` 只看标签，不看检索热度 | 高频问题仍走原 RAG，不会沉淀成主题页 | 中 |
@@ -304,7 +304,7 @@
    而不是硬截 220 字；
 4. 原始层行为完全不变——这是回归红线（未命中主题页时输出必须与现在一致）。
 
-**改动文件**：`src/lib/chat/context-pack.ts`、`src/lib/chat/context-pack-render.ts`、
+**改动文件**：`src/lib/retrieval/pack.ts`、`src/lib/retrieval/pack-render.ts`、
 `verify/context-inject.test.ts`。
 
 **验收**：命中主题页时整页进入且未超预算；未命中时逐字节回归一致；

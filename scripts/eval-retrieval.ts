@@ -21,7 +21,7 @@ import process from "node:process";
 import { embeddingAvailable } from "../src/lib/context/embedding";
 import { prisma } from "../src/lib/db";
 import { docVisibleWhere, loadVisibility } from "../src/lib/documents/access";
-import { searchDocumentIds } from "../src/lib/documents/search";
+import { searchDocumentIds } from "../src/lib/retrieval";
 import { resolveGoldenCases } from "../src/lib/retrieval/golden";
 import {
   DEFAULT_EVAL_K,

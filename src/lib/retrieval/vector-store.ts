@@ -10,7 +10,7 @@ import {
   parseVectorJson,
   toVectorLiteral,
   type EmbeddingConfig,
-} from "./embedding";
+} from "@/lib/context/embedding";
 
 /**
  * 向量存储层（docs/03-文档系统与协作/上下文系统设计.md §4.2）。
@@ -21,6 +21,9 @@ import {
  *
  * pgvector 的 `embeddingVec` 列与 HNSW 索引由 `ensurePgVector()` 按部署期
  * DIM 幂等创建（维度进不了 Prisma 迁移，见 `prisma/sql/doc-chunk-vector.sql`）。
+ *
+ * R1 收口：从 `lib/context/` 搬入 `lib/retrieval/`（只搬不改）——写侧（`context/ingest.ts`）
+ * 与读侧（`recall`）现在从同一个模块拿"向量的存与取"，不会再出现两套入口。
  */
 
 export interface ChunkHit {
@@ -158,7 +161,7 @@ export async function searchChunkVectors(
 /** 进程内 brute-force：载入可见集内全部带向量 chunk，JS 算余弦（单人规模 <100ms）。 */
 async function searchChunkVectorsInProcess(queryVector: number[], vis: Visibility, k: number): Promise<ChunkHit[]> {
   const rows = await prisma.documentChunk.findMany({
-    where: { document: { AND: [docVisibleWhere(vis)], inbox: false }, embedding: { not: null } },
+    where: { document: { AND: [docVisibleWhere(vis)] }, inbox: false, embedding: { not: null } },
     select: { documentId: true, seq: true, kind: true, text: true, embedding: true },
   });
   const hits: ChunkHit[] = [];

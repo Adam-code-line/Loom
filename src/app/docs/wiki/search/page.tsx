@@ -15,7 +15,7 @@ import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiRail } from "@/components/wiki/WikiRail";
 import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
 import { prisma } from "@/lib/db";
-import { searchDocumentIds } from "@/lib/documents/search";
+import { searchDocumentIds } from "@/lib/retrieval";
 import { isIndexDoc, isTopicDoc } from "@/lib/documents/taxonomy";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
 import { buildSearchSnippet } from "@/lib/search/snippet";

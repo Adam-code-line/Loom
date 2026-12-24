@@ -1,10 +1,8 @@
 import type { Prisma } from "@prisma/client";
 
-import type { ChunkHit } from "@/lib/context/vector-store";
 import { toDocSummary } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { sharedWithMeWhere, type Visibility } from "@/lib/documents/access";
-import { searchAllDocumentIds, searchDocumentIds } from "@/lib/documents/search";
 import {
   COMPILED_DOC_KINDS,
   docTagList,
@@ -12,6 +10,7 @@ import {
   TOPIC_DOC_KIND,
 } from "@/lib/documents/taxonomy";
 import type { DocSummary } from "@/lib/documents/types";
+import { searchAllDocumentIds, searchDocumentIds, type ChunkHit } from "@/lib/retrieval";
 
 /**
  * 文档列表的共享读模型（领域口径单一来源修复方案 §5.3）。

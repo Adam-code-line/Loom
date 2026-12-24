@@ -246,7 +246,7 @@ check(
     "src/lib/agent/precompute.ts",
     "src/lib/agent/signals.ts",
     "src/lib/agent/scope.ts",
-    "src/lib/chat/context-pack.ts",
+    "src/lib/retrieval/pack.ts",
   ];
   for (const file of consumers) {
     const src = readFileSync(join(import.meta.dirname, "..", file), "utf8");

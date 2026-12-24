@@ -5,7 +5,7 @@
  */
 import { prisma } from "../src/lib/db";
 import { embedText } from "../src/lib/context/embedding";
-import { searchChunkVectors } from "../src/lib/context/vector-store";
+import { searchChunkVectors } from "../src/lib/retrieval";
 
 async function main() {
   const query = process.argv[2] ?? "系统如何把对话沉淀成可复用的知识";

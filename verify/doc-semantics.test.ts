@@ -266,7 +266,7 @@ check(
   const { join } = require("node:path");
   const guardFiles = [
     "../src/lib/context/semantics.ts",
-    "../src/lib/context/vector-store.ts",
+    "../src/lib/retrieval/vector-store.ts",
     "../src/app/api/documents/[id]/semantics/route.ts",
     // 相关文档的自愈补嵌已抽到共享模块（B0），守卫跟着搬过去。
     "../src/lib/documents/related.ts",

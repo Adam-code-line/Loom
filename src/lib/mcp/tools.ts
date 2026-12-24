@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { MAX_READ_CHARS, outlineOf } from "@/lib/documents/read";
-import { buildContextPack } from "@/lib/chat/context-pack";
 import { parseStringArray } from "@/lib/db-mappers";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
@@ -10,8 +9,8 @@ import { COMPILED_DOC_KINDS } from "@/lib/documents/taxonomy";
 import { descendantIds } from "@/lib/documents/folders";
 import { stripInlineImages } from "@/lib/documents/images";
 import { findRelatedDocHits } from "@/lib/documents/related";
-import { searchDocumentIds } from "@/lib/documents/search";
 import { logEvent } from "@/lib/observability";
+import { buildContextPack, searchDocumentIds } from "@/lib/retrieval";
 import { loadTopicCard } from "@/lib/wiki/load";
 
 /**

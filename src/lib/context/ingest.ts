@@ -4,7 +4,7 @@ import { chunkDocument } from "./chunker";
 import { embedTexts, embeddingAvailable, embeddingConfig, parseVectorJson } from "./embedding";
 import { hashContent } from "./semantics";
 import { stripInlineImages } from "@/lib/documents/images";
-import { persistChunkVectors, persistDocVector } from "./vector-store";
+import { persistChunkVectors, persistDocVector } from "@/lib/retrieval";
 
 /**
  * 文档入库管线（docs/03-文档系统与协作/上下文系统设计.md §3.3 / §4.5，P1）。

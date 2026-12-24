@@ -10,7 +10,7 @@ import {
   chunkDocument,
   hashChunkText,
 } from "../src/lib/context/chunker";
-import { fuseRanks } from "../src/lib/documents/search";
+import { fuseRanks } from "../src/lib/retrieval/fuse";
 import {
   cosineSimilarity,
   parseVectorJson,
@@ -176,7 +176,7 @@ check(
 check(
   "pgvector 字面量：数组 → '[a,b,c]'（$queryRaw 传参后 ::vector）",
   toVectorLiteral([0.1, 0.2, 0.3]) === "[0.1,0.2,0.3]",
-  "vector-store.ts 的查询参数格式",
+  "retrieval/vector-store.ts 的查询参数格式",
 );
 
 check(

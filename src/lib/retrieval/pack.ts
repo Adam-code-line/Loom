@@ -2,9 +2,9 @@ import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { COMPILED_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { parseTags } from "@/lib/documents/tags";
-import { searchDocumentIds } from "@/lib/documents/search";
 
-import { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
+import { renderContextPack, contextPackBudgetChars } from "./pack-render";
+import { searchDocumentIds } from "./recall";
 
 /**
  * 上下文包（Context Pack，docs/03-文档系统与协作/上下文系统设计.md §5.1）—— 组包入口（IO 层）。
@@ -14,17 +14,20 @@ import { renderContextPack, contextPackBudgetChars } from "./context-pack-render
  * 后（chunk 原文，最多 2 段/篇），溯源标记（docId + 标题）让模型可以引用
  * "来自《xxx》"，也是 source 块的数据源。
  *
- * 裁剪（L2）与渲染是纯函数，见 `context-pack-render.ts`（独立成文件是
- * 为了 verify 不拉进数据库依赖）。预算按字符算（中文 ≈2 字符/token 的
- * 保守换算，默认 4500 字符 ≈ 3K token），`CONTEXT_PACK_MAX_CHARS` 可调。
+ * 裁剪（L2）与渲染是纯函数，见 `pack-render.ts`（独立成文件是为了 verify
+ * 不拉进数据库依赖）。预算按字符算（中文 ≈2 字符/token 的保守换算，
+ * 默认 4500 字符 ≈ 3K token），`CONTEXT_PACK_MAX_CHARS` 可调。
  *
  * 只在服务端调用（/api/chat）：检索带可见性谓词（团队协作方案 §四——
  * 共享后"我的 + 共享给我的"全集内注入，**别人的私有片段绝不能进对话**），
  * 不进客户端缓存结构（§八-6）。
+ *
+ * R1 收口：从 `lib/chat/context-pack.ts` 搬入（只搬不改）——组包是检索链的最后一环，
+ * 与召回 / 融合 / 向量存取同目录，A3（引用到片段）只需在这里加 chunk 证据。
  */
 
-export { renderContextPack, contextPackBudgetChars } from "./context-pack-render";
-export type { ContextPack, ContextPackCitation, PackSource } from "./context-pack-render";
+export { renderContextPack, contextPackBudgetChars } from "./pack-render";
+export type { ContextPack, ContextPackCitation, PackSource } from "./pack-render";
 
 /** 最多注入几篇文档：单人规模下前三篇几乎总是全部相关性的来源。 */
 const MAX_DOCS = 3;
@@ -64,7 +67,7 @@ export async function buildContextPack(
   query: string,
   ownerId: string,
   options?: { maxChars?: number },
-): Promise<import("./context-pack-render").ContextPack> {
+): Promise<import("./pack-render").ContextPack> {
   const vis = await loadVisibility(ownerId);
 
   const wikiLimit = wikiMaxDocs();

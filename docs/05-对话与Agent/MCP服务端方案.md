@@ -61,7 +61,7 @@ scripts/mcp-server.ts          ← 薄壳：SDK Server + stdio transport + 身�
         ▼
 src/lib/mcp/tools.ts           ← 工具层：三个 handler，全部复用现有 lib
         │
-        ├─ searchDocumentIds（lib/documents/search.ts，词法 + 向量 RRF）
+        ├─ searchDocumentIds（lib/retrieval/recall.ts，词法 + 向量 RRF）
         ├─ effectiveDocRole / loadVisibility（lib/documents/access.ts）
         ├─ stripInlineImages（lib/documents/images.ts）
         ├─ outlineOf（lib/agent/tools.ts，read_doc 的大纲模式现成）
@@ -138,7 +138,7 @@ stdio transport 下 stdout 是 JSON-RPC 信道，**任何一行杂音都会断�
 | 出参 | 每条：`docId` / `title` / `summary` / `docKind` / `updatedAt` |
 | description 要点 | "列出智库编译好的主题页与索引页（高频知识的入口）。回答领域性问题前先读这里，再用 read_doc 取全文。" |
 
-docKind 取值以 `lib/chat/context-pack.ts` 的编译知识层为准（`index` / `synthesis`），
+docKind 取值以 `lib/retrieval/pack.ts` 的编译知识层为准（`index` / `synthesis`），
 不另造名单——将来 docKind 扩展时两处一起改。
 
 ### 4.4 错误口径

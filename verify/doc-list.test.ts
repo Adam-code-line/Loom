@@ -156,7 +156,7 @@ describe("术语守卫：文件夹侧叫「无文件夹」，「未归档」只�
   const PURE_FOLDER_FILES = [
     join("src", "components", "docs", "FolderTree.tsx"),
     join("src", "lib", "documents", "list.ts"),
-    join("src", "lib", "documents", "search.ts"),
+    join("src", "lib", "retrieval", "recall.ts"),
   ];
   const DUAL_AXIS_FILES = [
     join("src", "components", "docs", "DocCardGrid.tsx"),
@@ -232,7 +232,7 @@ describe("faceted 计数与空态诊断（2026-12-17）", () => {
     expect(source).toMatch(/kindScope[\s\S]{0,120}docKind: undefined/);
     expect(source).toContain("narrowDocIds(unfiledIds, hitIds)");
     // 检索词走与主列表同一 where 源，不在计数里另拼一份检索条件。
-    const search = readFileSync(join("src", "lib", "documents", "search.ts"), "utf8");
+    const search = readFileSync(join("src", "lib", "retrieval", "recall.ts"), "utf8");
     expect(search).toContain("function searchWhereSql");
     expect(search).toContain("export async function searchAllDocumentIds");
   });

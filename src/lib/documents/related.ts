@@ -1,7 +1,7 @@
 import { embedText, embeddingAvailable } from "@/lib/context/embedding";
 import { buildDocRepText } from "@/lib/context/ingest";
 import { hashContent } from "@/lib/context/semantics";
-import { relatedDocsByVector, type RelatedDocHit } from "@/lib/context/vector-store";
+import { relatedDocsByVector, type RelatedDocHit } from "@/lib/retrieval";
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility, type Visibility } from "@/lib/documents/access";
 import { updateDocumentDerived } from "@/lib/documents/derived-write";

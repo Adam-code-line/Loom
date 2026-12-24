@@ -1,8 +1,13 @@
+import { CHUNKS_PER_DOC } from "./limits";
+
 /**
  * 上下文包的纯渲染与裁剪（P2 §5.1 的 L2 闸门）。
  *
- * 独立成文件是为了 verify 可测：渲染是纯函数，而 context-pack.ts 还带着
+ * 独立成文件是为了 verify 可测：渲染是纯函数，而 `pack.ts` 还带着
  * prisma 与检索依赖——测试只测裁剪逻辑时不应拉进数据库。
+ *
+ * R1 收口：从 `lib/chat/context-pack-render.ts` 搬入（只搬不改）；
+ * 每篇片段数改从 `./limits` 取，与召回层的切片口径同一个常量。
  */
 
 /** 一篇文档在包里的全部素材（元数据 + 命中片段）。 */
@@ -51,8 +56,6 @@ export interface ContextPack {
 
 /** 文档级行（标题+类型+标签+摘要）的字符预算：超了也至少保骨架行。 */
 export const DOC_LINE_BUDGET = 220;
-/** 每篇最多带几段命中片段（与检索层的 CHUNKS_PER_DOC=2 对齐）。 */
-export const CHUNKS_PER_DOC = 2;
 
 /**
  * 包预算（字符）。`CONTEXT_PACK_MAX_CHARS` 可调；中文按 ≈2 字符/token 保守换算，

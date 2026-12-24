@@ -74,11 +74,11 @@ const mustUsePredicate = [
   "src/app/api/documents/[id]/route.ts",
   "src/app/docs/[id]/page.tsx",
   // 词法检索（visibility 分支）
-  "src/lib/documents/search.ts",
+  "src/lib/retrieval/recall.ts",
   // 向量检索（pgvector 主路 + 进程内降级 + 相关文档）
-  "src/lib/context/vector-store.ts",
+  "src/lib/retrieval/vector-store.ts",
   // 上下文注入链（最容易漏的 #4：AI 把看不见的片段带进对话就是权限泄漏）
-  "src/lib/chat/context-pack.ts",
+  "src/lib/retrieval/pack.ts",
   "src/app/api/documents/[id]/related/route.ts",
   // 写路径族（edit 档）
   "src/app/api/documents/[id]/revisions/route.ts",
@@ -93,7 +93,7 @@ check(
 );
 check(
   "chat 注入链用 loadVisibility 预取团队（Prisma 路需要）",
-  readFileSync("src/lib/chat/context-pack.ts", "utf8").includes("loadVisibility"),
+  readFileSync("src/lib/retrieval/pack.ts", "utf8").includes("loadVisibility"),
 );
 // 接收者视角的入口收敛：来源会话是 owner 私有的（对话始终私有，§3.2），
 // 「回到对话」按钮 / 「来源：」行 / 会话标题查询都必须门在 isOwner 后——

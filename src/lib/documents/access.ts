@@ -19,7 +19,7 @@ import { prisma } from "@/lib/db";
  *
  * 两个签名，一个语义：
  *   - `docVisibleWhere` → 拼进 Prisma `where`（列表/详情/findMany）；
- *   - `docVisibleSql`   → 原生 SQL 片段（search.ts / vector-store.ts）。
+ *   - `docVisibleSql`   → 原生 SQL 片段（retrieval/recall.ts / retrieval/vector-store.ts）。
  *
  * Prisma where 表达不了 EXISTS 子查询，团队 id 由 `loadVisibility` 预取
  * （一次 findMany，随请求走）；原生 SQL 版直接用子查询，不需要预取。

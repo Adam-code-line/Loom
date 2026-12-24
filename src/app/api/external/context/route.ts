@@ -1,4 +1,4 @@
-import { buildContextPack } from "@/lib/chat/context-pack";
+import { buildContextPack } from "@/lib/retrieval";
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireMcpRateLimit, requireMcpToken } from "@/lib/mcp/auth";
 import { logEvent } from "@/lib/observability";

@@ -98,7 +98,7 @@
 | 乐观锁 409 协议 | `PATCH /api/documents/[id]` 的 `baseUpdatedAt` | edit 提案的并发协议现成，接受时复验 |
 | 行级 diff | `src/lib/documents/diff.ts`（LCS） | 提案审阅视图 |
 | 版本快照 | `src/lib/documents/revisions.ts` | 提案转正写一条「AI 提案转正」版本 |
-| 混合检索 | `src/lib/documents/search.ts` + `vector-store.ts` | `search_docs` / `read_doc` 的底 |
+| 混合检索 | `src/lib/retrieval/*`（recall + vector-store） | `search_docs` / `read_doc` 的底 |
 | 体检规则内核 | `src/lib/wiki/lint.ts`（纯函数） | lint_audit 预计算；Agent 只负责"给修复提案" |
 | 图谱派生边 | `src/lib/wiki/graph.ts` | 体检补充规则（孤立主题、幽灵链接） |
 | 可见性谓词 | `src/lib/documents/access.ts`（Prisma/SQL 双签名） | **所有** KB 工具过闸；写提案要求 `edit` 角色 |

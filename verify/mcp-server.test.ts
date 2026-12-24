@@ -155,13 +155,13 @@ check(
 );
 
 check(
-  "编译知识名单收敛到 documents/taxonomy.ts（tools 与 context-pack 同源）",
+  "编译知识名单收敛到 documents/taxonomy.ts（tools 与 retrieval/pack 同源）",
   JSON.stringify(COMPILED_DOC_KINDS) === JSON.stringify(["index", "synthesis"]) &&
     readFileSync("src/lib/documents/taxonomy.ts", "utf8").includes(
       "COMPILED_DOC_KINDS = [INDEX_DOC_KIND, TOPIC_DOC_KIND]",
     ) &&
     readFileSync("src/lib/mcp/tools.ts", "utf8").includes('from "@/lib/documents/taxonomy"') &&
-    readFileSync("src/lib/chat/context-pack.ts", "utf8").includes(
+    readFileSync("src/lib/retrieval/pack.ts", "utf8").includes(
       'from "@/lib/documents/taxonomy"',
     ),
 );

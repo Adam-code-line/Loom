@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { MAX_READ_CHARS, outlineOf } from "@/lib/documents/read";
 import { findRelatedDocHits } from "@/lib/documents/related";
-import { searchDocumentIds } from "@/lib/documents/search";
+import { searchDocumentIds } from "@/lib/retrieval";
 import type { ToolSpec } from "@/lib/extensions/types";
 
 import { planFullRead } from "../context";

@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 
 import { decideContextIntent } from "../src/lib/chat/context-intent";
-import { renderContextPack, PACK_HEADER, DOC_LINE_BUDGET, clipFullPage, type PackSource } from "../src/lib/chat/context-pack-render";
+import { renderContextPack, PACK_HEADER, DOC_LINE_BUDGET, clipFullPage, type PackSource } from "../src/lib/retrieval/pack-render";
 import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { blockExampleJson } from "../src/lib/chat/block-examples";
 import { ensureExtensions } from "../src/lib/extensions/loader";

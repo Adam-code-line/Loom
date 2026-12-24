@@ -5,6 +5,8 @@
  * 这里**不连库、不调模型**：只锁"算分"与"锚解析"的契约，真实链路由
  * `pnpm eval:retrieval` 跑（脚本属于"涉及数据库操作"的验收，按测试边界约定放 scripts/）。
  */
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { normalizeAnchor, resolveGoldenCases } from "../src/lib/retrieval/golden";
@@ -157,5 +159,42 @@ describe("黄金集自检（防止黄金集本身腐化）", () => {
     const resolution = resolveGoldenCases(RETRIEVAL_GOLDEN, syntheticDocs);
     expect(resolution.scoreable).toBe(RETRIEVAL_GOLDEN.length);
     expect(resolution.missingAnchors).toEqual([]);
+  });
+});
+
+/**
+ * R1 检索链收口的架构守卫（方案 §六 R1、§七 批 1）。
+ *
+ * 收口的价值全在"外部只 import 一个入口"：一旦有人深导入
+ * `@/lib/retrieval/pack-render`，A2 加重排时就又要去改第二处调用点。
+ */
+describe("R1 检索链收口", () => {
+  const ROOT = join(import.meta.dirname, "..");
+  const RETRIEVAL_DIR = join(ROOT, "src", "lib", "retrieval");
+
+  it("旧的四个分散文件已不存在（不许把旧入口复活成第二套）", () => {
+    const legacy = [
+      "src/lib/documents/search.ts",
+      "src/lib/context/vector-store.ts",
+      "src/lib/chat/context-pack.ts",
+      "src/lib/chat/context-pack-render.ts",
+    ];
+    expect(legacy.filter((path) => existsSync(join(ROOT, path)))).toEqual([]);
+  });
+
+  it("src 下的调用点只 import 入口，不深导入 retrieval 子文件", () => {
+    const srcRoot = join(ROOT, "src");
+    const deep = readdirSync(srcRoot, { recursive: true })
+      .map((entry) => join(srcRoot, String(entry)))
+      .filter((file) => /\.(ts|tsx)$/.test(file))
+      .filter((file) => !file.startsWith(RETRIEVAL_DIR))
+      .filter((file) => readFileSync(file, "utf8").includes('from "@/lib/retrieval/'));
+    expect(deep.map((file) => relative(ROOT, file))).toEqual([]);
+  });
+
+  it("pack-render 保持零 IO（vitest 可直接测，不拉数据库）", () => {
+    const src = readFileSync(join(RETRIEVAL_DIR, "pack-render.ts"), "utf8");
+    expect(src.includes("@/lib/db")).toBe(false);
+    expect(src.includes("@prisma/client")).toBe(false);
   });
 });

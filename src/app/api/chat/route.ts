@@ -32,7 +32,7 @@ import {
   MAX_IMAGE_BYTES,
 } from "@/lib/chat/image-context";
 import { decideContextIntent } from "@/lib/chat/context-intent";
-import { buildContextPack } from "@/lib/chat/context-pack";
+import { buildContextPack } from "@/lib/retrieval";
 import { loadDocRefContext } from "@/lib/chat/doc-ref-context";
 import { normalizeDocRefs, type ChatDocRef } from "@/lib/chat/doc-refs";
 import {

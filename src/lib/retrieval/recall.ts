@@ -1,14 +1,17 @@
 import { Prisma } from "@prisma/client";
 
 import { embedText, embeddingAvailable } from "@/lib/context/embedding";
-import { searchChunkVectors, type ChunkHit } from "@/lib/context/vector-store";
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/observability";
-import { uniqueTokens } from "@/lib/search/tokenize";
 import { docVisibleSql, type Visibility } from "@/lib/documents/access";
 
+import { fuseRanks } from "./fuse";
+import { CHUNKS_PER_DOC, FUSION_POOL, VECTOR_K } from "./limits";
+import { searchTokens } from "./query";
+import { searchChunkVectors, type ChunkHit } from "./vector-store";
+
 /**
- * 文档检索（服务端）。
+ * 多路召回（R1 收口，原 `lib/documents/search.ts`）：词法 + 向量 → RRF 融合 → 文档级结果。
  *
  * 为什么必须走原生 SQL：Prisma 的 `contains` 是 ILIKE 全表扫，排不了相关度；
  * 而 `ts_rank` / `plainto_tsquery` 在 Prisma Client 里没有对应 API
@@ -19,6 +22,10 @@ import { docVisibleSql, type Visibility } from "@/lib/documents/access";
  *
  * 两个 SQL 表达式必须与 `prisma/sql/doc-search-index.sql` 里的**逐字一致**
  * （`'simple'::regconfig` 不能省），否则规划器用不上那条 GIN 索引。
+ *
+ * 分工：本文件只管"召回 + 融合"；查询归一在 `query.ts`、融合纯函数在 `fuse.ts`、
+ * 取数上限在 `limits.ts`、向量存取在 `vector-store.ts`。A2 的重排接在 `fuseRanks` 之后、
+ * 分页之前，不需要动这里的 SQL。
  */
 
 export interface DocSearchFilters {
@@ -62,41 +69,6 @@ export interface DocSearchResult {
    * 仅 `sort=relevance` 且向量路有结果时返回；词法-only / recent 时不带。
    */
   chunks?: Record<string, ChunkHit[]>;
-}
-
-/** 无意义的查询（全是单字/标点）直接返回空，不发 SQL。 */
-export function searchTokens(query: string): string {
-  return uniqueTokens(query).join(" ");
-}
-
-/* --------------------------- 混合检索（P1 §4.3） --------------------------- */
-
-/** 词法路进融合的条数：多取一些再融合，翻页 beyond 这个池子的排序退回词法序。 */
-const FUSION_POOL = 50;
-/** 向量路 chunk topK。 */
-const VECTOR_K = 40;
-/** RRF 常数（Cormack et al. 2009 的默认值，§4.4 参考项）。 */
-const RRF_K = 60;
-/** 每篇文档带几段命中片段（上下文包 / 搜索结果定位用）。 */
-const CHUNKS_PER_DOC = 2;
-
-/**
- * RRF 融合：两路各自的（docId → 名次）按 1/(k+rank) 加和。
- * 纯函数可测——融合不依赖任何 IO。
- */
-export function fuseRanks(
-  lexical: string[],
-  vector: string[],
-): Array<{ id: string; score: number }> {
-  const scores = new Map<string, number>();
-  const add = (id: string, rank: number) => {
-    scores.set(id, (scores.get(id) ?? 0) + 1 / (RRF_K + rank));
-  };
-  lexical.forEach((id, index) => add(id, index + 1));
-  vector.forEach((id, index) => add(id, index + 1));
-  return [...scores.entries()]
-    .map(([id, score]) => ({ id, score }))
-    .sort((a, b) => b.score - a.score);
 }
 
 /** 向量路：查询文本 → chunk topK → 文档级聚合（docId 按最佳片段名次排序）。 */

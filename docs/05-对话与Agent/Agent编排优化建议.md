@@ -71,7 +71,7 @@
 
 ### 3.1 补 `search_docs` / `get_related`
 
-- 复用 `src/lib/documents/search.ts`（混合检索）与 related 链路，让 Agent 从"翻目录"
+- 复用 `src/lib/retrieval/recall.ts`（混合检索）与 related 链路，让 Agent 从"翻目录"
   升级为"会检索"。
 - 理由：这是所有任务类型的公共能力，受益面最大；方案原本就设计了，只是还没实现。
 

@@ -430,20 +430,22 @@ export async function precompute(
     return { docs: view.stats.topicCount, text: lines.join("\n") };
   }
 
-  // custom（未命中上面任何分支）：给出可见规模 + 作用域提示。
-  const filters = scopeFilters(scope);
-  const [total, inbox] = await Promise.all([
-    prisma.document.count({
-      where: {
-        AND: [visible, ...(scope.inboxOnly ? [{ inbox: true }] : []), ...filters],
-      },
-    }),
-    prisma.document.count({ where: { AND: [visible, { inbox: true }] } }),
-  ]);
-  const lines = [`可见文档总数：${total}`, `其中收件箱草稿：${inbox}`];
-  if (scope.tag) lines.push(`作用域标签：${scope.tag}`);
-  if (scope.folderId) lines.push(`作用域文件夹：${scope.folderId}`);
-  return { docs: total, text: lines.join("\n") };
+  if (kind === "custom") {
+    // custom：给出可见规模 + 作用域提示（作用域过滤统一走 scopeFilters，含 inboxOnly）。
+    const filters = scopeFilters(scope);
+    const [total, inbox] = await Promise.all([
+      prisma.document.count({ where: { AND: [visible, ...filters] } }),
+      prisma.document.count({ where: { AND: [visible, { inbox: true }] } }),
+    ]);
+    const lines = [`可见文档总数：${total}`, `其中收件箱草稿：${inbox}`];
+    if (scope.tag) lines.push(`作用域标签：${scope.tag}`);
+    if (scope.folderId) lines.push(`作用域文件夹：${scope.folderId}`);
+    return { docs: total, text: lines.join("\n") };
+  }
+
+  // 编译期穷尽检查：TASK_KINDS 新增 kind 但没补预计算分支时这里会报类型错误。
+  const unreachable: never = kind;
+  throw new Error(`未实现预计算的 kind：${String(unreachable)}`);
 }
 
 /** 本地日期标签（服务端时区；报告标题用）。 */

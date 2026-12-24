@@ -5,6 +5,11 @@ import { logEvent } from "@/lib/observability";
 import { briefDocWhere } from "@/lib/documents/taxonomy";
 
 import { briefPayloadWhere } from "@/lib/documents/brief";
+import {
+  SCHEDULED_KINDS,
+  taskDefinition,
+  type ScheduledKind,
+} from "./definitions";
 import { createAgentTask } from "./queue";
 import { DEFAULT_GOALS } from "./types";
 
@@ -74,7 +79,8 @@ export function startOfWeek(now: Date): Date {
   return monday;
 }
 
-export type ScheduledKind = "daily_brief" | "lint_audit";
+export { SCHEDULED_KINDS };
+export type { ScheduledKind };
 
 export interface DueFire {
   kind: ScheduledKind;
@@ -153,11 +159,21 @@ export async function runScheduledTick(
       daily_brief: dailyLast,
       lint_audit: lintLast,
     });
-    // P3-1：每周体检默认关，用户在设置里显式开启才跑；环境开关仍是总闸
+    // P3-1：需要偏好门控的定时任务（每周体检默认关，用户在设置里显式开启才跑）；
+    // 门控标记由 TaskDefinition.schedule.prefsGate 唯一决定，环境开关仍是总闸
     // （config.enabled 为 false 时 dueSchedules 已经返回空）。
-    if (due.some((fire) => fire.kind === "lint_audit")) {
+    const gated = due
+      .map((fire) => fire.kind)
+      .filter(
+        (kind) => taskDefinition(kind).schedule?.prefsGate === "autoLintWeekly",
+      );
+    if (gated.length > 0) {
       const prefs = await getAgentPrefs(ownerId);
-      if (!prefs.autoLintWeekly) due = due.filter((fire) => fire.kind !== "lint_audit");
+      if (!prefs.autoLintWeekly) {
+        due = due.filter(
+          (fire) => taskDefinition(fire.kind).schedule?.prefsGate !== "autoLintWeekly",
+        );
+      }
     }
     for (const fire of due) {
       const goal = DEFAULT_GOALS[fire.kind];

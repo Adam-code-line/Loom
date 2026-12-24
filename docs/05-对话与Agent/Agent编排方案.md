@@ -242,6 +242,18 @@ if (claimed.count === 0) continue; // 被别人抢了
 4. 落库：proposals 批量写 AgentProposal；任务状态 → awaiting_review
 ```
 
+**模块结构**（2026-12-24 批 2 拆分后；职责边界即 import 边界）：
+
+| 文件 | 职责 |
+| --- | --- |
+| `definitions.ts` | 任务定义注册表（label/goal/guide/tools/budget/card/chatPrompt/iconKey/resultCopy/autoFileReport/dedupe/schedule），其余映射全部派生 |
+| `task-machine.ts` | 任务状态迁移唯一入口：`TASK_TRANSITIONS` + `transitionTask(s)` + `settleReviewedTask` + `markTaskSuperseded` |
+| `task-timeline.ts` | `appendTaskEvent`（任务时间线落库，解 queue 与状态机的环） |
+| `proposal-defs.ts` | 提案类型注册表（label/risk/requiresTargetDoc/schema/summarize），`LOW_RISK_PROPOSAL_KINDS` 派生 |
+| `run-context.ts` / `run-policy.ts` / `run-loop.ts` / `run-finalize.ts` | 只读上下文与账本 / 预算水位与读门控 / 单步模型调用 / 终态收口 |
+| `tools/read.ts` · `tools/propose-doc.ts` · `tools/propose-meta.ts` · `tools/finish.ts` | 工具实现分域；`tools.ts` 只做按 kind 组装 |
+| `low-risk-auto.ts` | 低风险元数据自动生效的唯一策略入口（偏好门控 + 事件） |
+
 **任务提示词**（`src/lib/agent/prompts.ts`）共同前言：
 
 - 你是 Loom 的整理 Agent，只操作知识库，**不能**联网、跑命令、改文件系统；

@@ -4,6 +4,7 @@ import { logEvent } from "@/lib/observability";
 import { isBriefPayload } from "@/lib/documents/brief";
 import { STALE_PROPOSAL_STATUSES } from "./proposal-status";
 import { parseProposalPayload, type NewDocPayload } from "./proposals";
+import { transitionTasks } from "./task-machine";
 import { IN_FLIGHT_TASK_STATUSES } from "./task-status";
 import { classifyStuckTasks, DEDUPE_KINDS, type StuckTaskInput } from "./types";
 
@@ -171,28 +172,32 @@ export async function dedupeBriefArtifacts(
   ]);
 
   const cancelIds = pickDuplicateActiveTaskIds(activeTasks);
-  const canceled = cancelIds.length
-    ? await prisma.agentTask.updateMany({
-        where: { id: { in: cancelIds }, status: { in: [...IN_FLIGHT_TASK_STATUSES] } },
-        data: { status: "canceled", finishedAt: new Date(now) },
+  const canceledCount = cancelIds.length
+    ? await transitionTasks({
+        ids: cancelIds,
+        from: IN_FLIGHT_TASK_STATUSES,
+        to: "canceled",
+        now: new Date(now),
       })
-    : { count: 0 };
+    : 0;
 
   const supersedeIds = pickDuplicateBriefProposalIds(pendingNewDocs);
-  const superseded = supersedeIds.length
-    ? await prisma.agentProposal.updateMany({
-        where: { id: { in: supersedeIds }, status: "pending" },
-        data: { status: "superseded", reviewedAt: new Date(now) },
-      })
-    : { count: 0 };
+  const supersededCount = supersedeIds.length
+    ? (
+        await prisma.agentProposal.updateMany({
+          where: { id: { in: supersedeIds }, status: "pending" },
+          data: { status: "superseded", reviewedAt: new Date(now) },
+        })
+      ).count
+    : 0;
 
-  if (canceled.count > 0 || superseded.count > 0) {
+  if (canceledCount > 0 || supersededCount > 0) {
     logEvent("agent.brief.deduped", {
-      canceled: canceled.count,
-      superseded: superseded.count,
+      canceled: canceledCount,
+      superseded: supersededCount,
     });
   }
-  return { canceledTasks: canceled.count, supersededProposals: superseded.count };
+  return { canceledTasks: canceledCount, supersededProposals: supersededCount };
 }
 
 /* ------------------------ 卡住的待签收任务：收敛与过期 ------------------------ */
@@ -242,14 +247,12 @@ export async function reconcileStuckTasks(
   }));
   const plan = classifyStuckTasks(rows, now);
 
-  const done = plan.doneIds.length
-    ? (
-        await prisma.agentTask.updateMany({
-          where: { id: { in: plan.doneIds }, status: "awaiting_review" },
-          data: { status: "done" },
-        })
-      ).count
-    : 0;
+  const done = await transitionTasks({
+    ids: plan.doneIds,
+    from: ["awaiting_review"],
+    to: "done",
+    now: new Date(now),
+  });
   const proposalsExpired = plan.expireProposalTaskIds.length
     ? (
         await prisma.agentProposal.updateMany({
@@ -258,14 +261,12 @@ export async function reconcileStuckTasks(
         })
       ).count
     : 0;
-  const expired = plan.expiredIds.length
-    ? (
-        await prisma.agentTask.updateMany({
-          where: { id: { in: plan.expiredIds }, status: "awaiting_review" },
-          data: { status: "expired", finishedAt: new Date(now) },
-        })
-      ).count
-    : 0;
+  const expired = await transitionTasks({
+    ids: plan.expiredIds,
+    from: ["awaiting_review"],
+    to: "expired",
+    now: new Date(now),
+  });
 
   if (done > 0 || expired > 0 || proposalsExpired > 0) {
     logEvent("agent.task.reconciled", { done, expired, proposalsExpired });

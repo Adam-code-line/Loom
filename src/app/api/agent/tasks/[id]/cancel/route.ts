@@ -1,7 +1,7 @@
 import { jsonError, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/db";
-import { appendTaskEvent } from "@/lib/agent/queue";
+import { transitionTask } from "@/lib/agent/task-machine";
 import { logEvent } from "@/lib/observability";
 
 /**
@@ -19,13 +19,15 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const user = await requireUser(req);
   const { id } = await ctx.params;
 
-  const done = await prisma.agentTask.updateMany({
-    where: { id, ownerId: user.id, status: "queued" },
-    data: { status: "canceled", finishedAt: new Date() },
+  const done = await transitionTask({
+    taskId: id,
+    from: ["queued"],
+    to: "canceled",
+    where: { ownerId: user.id },
+    taskEvent: "已取消",
   });
-  if (done.count === 1) {
+  if (done) {
     logEvent("agent.task.canceled", { taskId: id.slice(0, 8) });
-    await appendTaskEvent(id, "finish", "已取消");
     return Response.json({ ok: true });
   }
 

@@ -27,6 +27,7 @@ import {
   type TaskBoardTask,
 } from "./task-board";
 import { ACTIVE_TASK_STATUSES, IN_FLIGHT_TASK_STATUSES } from "./task-status";
+import { proposalDefinition } from "./proposal-defs";
 import { PROPOSAL_KIND_LABELS, type ProposalKind } from "./types";
 
 /**
@@ -365,30 +366,25 @@ export function summarizeProposal(
   row: WorkProposal,
   docTitleOf: (docId: string) => string | undefined,
 ): WorkItemSummary {
+  const def = proposalDefinition(row.kind);
   const kindLabel = PROPOSAL_KIND_LABELS[row.kind as ProposalKind] ?? row.kind;
   const docTitle = row.targetDocId ? (docTitleOf(row.targetDocId) ?? "（文档不可见）") : "";
   let title = docTitle || kindLabel;
   let detail = row.rationale;
   const payload = parseProposalPayload(row.kind, row.payload);
-  if (payload && row.kind === "new_doc") {
-    const p = payload as NewDocPayload;
-    title = p.title;
-    detail = markdownToPlainText(p.content, 80);
-  } else if (payload && row.kind === "tag_suggestions") {
-    const p = payload as TagsPayload;
-    detail = `+${p.add.length} / -${p.remove.length} 个标签 · ${row.rationale}`;
-  } else if (payload && row.kind === "move") {
-    const p = payload as MovePayload;
-    detail = `${p.folderId ? "移动到文件夹" : "移回顶层"} · ${row.rationale}`;
-  } else if (payload && row.kind === "edit_doc") {
-    const p = payload as EditPayload;
-    title = p.title || docTitle || kindLabel;
-  } else if (payload && row.kind === "link_suggestions") {
-    const p = payload as LinkSuggestionsPayload;
-    detail = `补 ${p.links.length} 个双链 · ${row.rationale}`;
-  } else if (payload && row.kind === "wiki_structure") {
-    const p = payload as WikiStructurePayload;
-    detail = `移动 ${p.moves.length} 个节点 · 新建 ${p.creates.length} 个索引 · ${row.rationale}`;
+  if (payload && def) {
+    // 摘要规则在 PROPOSAL_DEFS.summarize（唯一来源，按 kind 查表）。
+    const summarize = def.summarize as (
+      p: typeof payload,
+      ctx: { docTitle: string; kindLabel: string; rationale: string },
+    ) => { title?: string; detail?: string };
+    const summary = summarize(payload, {
+      docTitle,
+      kindLabel,
+      rationale: row.rationale,
+    });
+    if (summary.title) title = summary.title;
+    if (summary.detail !== undefined) detail = summary.detail;
   }
   return {
     id: row.id,

@@ -1,3 +1,4 @@
+import { TASK_DEFINITIONS } from "./definitions";
 import type { TaskKind } from "./types";
 
 /**
@@ -5,41 +6,9 @@ import type { TaskKind } from "./types";
  *
  * 任务完成时最重要的不是"跑了多少步"，而是"我得到了什么、去哪看"。
  * 这里按 kind + 状态给出一句人话结果 + 一个主行动（报告 / 简报 / 主题页 / 签收）。
+ * 文案本体在 `TaskDefinition.resultCopy`（定义注册表唯一来源），本文件只做状态分派。
  * 纯函数，服务端组件与详情页共用，不碰 DB。
  */
-
-const COPY: Record<TaskKind, { done: string; pending: string; docCta: string }> = {
-  daily_brief: {
-    done: "今日简报已处理",
-    pending: "今日简报待你签收",
-    docCta: "阅读简报",
-  },
-  lint_audit: {
-    done: "体检已完成",
-    pending: "体检报告待你签收",
-    docCta: "查看报告",
-  },
-  wiki_compile: {
-    done: "主题页编译已完成",
-    pending: "主题页待你签收",
-    docCta: "查看主题页",
-  },
-  wiki_organize: {
-    done: "索引结构整理完成",
-    pending: "结构调整待你签收",
-    docCta: "查看索引",
-  },
-  inbox_triage: {
-    done: "收件箱整理完成",
-    pending: "整理建议待你签收",
-    docCta: "查看文档",
-  },
-  custom: {
-    done: "任务已完成",
-    pending: "产出待你签收",
-    docCta: "查看产出",
-  },
-};
 
 export interface TaskResultView {
   /** 一句话结果，直接显示在任务行/详情页。 */
@@ -82,7 +51,7 @@ export function describeTaskResult(input: {
 }): TaskResultView | null {
   if (input.status !== "done" && input.status !== "awaiting_review") return null;
 
-  const copy = COPY[input.kind] ?? COPY.custom;
+  const copy = TASK_DEFINITIONS[input.kind]?.resultCopy ?? TASK_DEFINITIONS.custom.resultCopy;
   const baseText = input.status === "awaiting_review" ? copy.pending : copy.done;
   // 部分完成：结果文案明确标注，不把预算耗尽收尾误读为完整完成（方案 §4.3）。
   const text = input.partialReason ? `${baseText}（部分完成）` : baseText;

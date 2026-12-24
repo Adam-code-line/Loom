@@ -29,8 +29,9 @@ import {
   type TagsPayload,
   type WikiStructurePayload,
 } from "./proposals";
+import { isLowRiskProposalKind } from "./proposal-defs";
+import { settleReviewedTask } from "./task-machine";
 import {
-  LOW_RISK_PROPOSAL_KINDS,
   isRejectReason,
   type ProposalKind,
   type RejectReason,
@@ -384,17 +385,9 @@ export async function rejectProposal(
  * 只对 awaiting_review 生效：任务还在跑（running）时提前签收不会误关。
  */
 export async function closeTaskIfReviewed(taskId: string): Promise<void> {
-  const pending = await prisma.agentProposal.count({
-    where: { taskId, status: "pending" },
-  });
-  if (pending > 0) return;
-  const settled = await prisma.agentTask.updateMany({
-    where: { id: taskId, status: "awaiting_review" },
-    data: { status: "done", finishedAt: new Date() },
-  });
-  if (settled.count > 0) {
-    logEvent("agent.task.reviewed", { taskId: taskId.slice(0, 8) });
-  }
+  // 收尾口径与巡检收敛共用 task-machine 的 settleReviewedTask（pending=0 才收敛，
+  // 有人工动作 → done；全部失效无人工动作 → expired）。
+  await settleReviewedTask(taskId);
 }
 
 export interface BatchResult {
@@ -420,7 +413,7 @@ export async function batchAcceptProposals(
   });
   if (rows.length === 0) throw new ReviewError(404, "提案不存在");
   const risky = rows.filter(
-    (row) => !LOW_RISK_PROPOSAL_KINDS.includes(row.kind as ProposalKind),
+    (row) => !isLowRiskProposalKind(row.kind),
   );
   if (risky.length > 0) {
     throw new ReviewError(

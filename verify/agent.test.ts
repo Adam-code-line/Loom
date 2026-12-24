@@ -77,7 +77,7 @@ import {
   describeScope,
   kindGuide,
 } from "../src/lib/agent/prompts";
-import { buildAgentTools } from "../src/lib/agent/tools";
+import { buildAgentTools, createRunLedger } from "../src/lib/agent/tools";
 import { isAutoFileableReport } from "../src/lib/agent/reports";
 import { clusterByTags, uncoveredClusters } from "../src/lib/wiki/clustering";
 import { clusterCoverageNote } from "../src/lib/agent/precompute";
@@ -303,7 +303,7 @@ check(
       def.kind === kind &&
       def.label.length > 0 &&
       def.guide.length > 10 &&
-      def.tools.includes(FINISH_TOOL) &&
+      (def.tools as readonly string[]).includes(FINISH_TOOL) &&
       def.budget.maxSteps > 0 &&
       def.budget.maxTokens > 0
     );
@@ -313,8 +313,8 @@ check(
 
 check(
   "注册表：模板 kind 都有默认目标与卡片，custom 两者都为空（必须自己写目标）",
-  (Object.keys(TASK_DEFINITIONS) as (keyof typeof TASK_DEFINITIONS)[]).every((kind) => {
-    const def = TASK_DEFINITIONS[kind];
+  TASK_KINDS.every((kind) => {
+    const def = taskDefinition(kind);
     return kind === "custom"
       ? def.defaultGoal === undefined && def.card === null
       : typeof def.defaultGoal === "string" && def.card !== null;
@@ -332,14 +332,16 @@ check(
 
 check(
   "注册表派生的 KIND_LABELS / DEFAULT_GOALS / TOOLS_BY_KIND 与定义一致",
-  TASK_KINDS.every(
-    (kind) =>
-      KIND_LABELS[kind] === TASK_DEFINITIONS[kind].label &&
-      (TASK_DEFINITIONS[kind].defaultGoal === undefined
+  TASK_KINDS.every((kind) => {
+    const def = taskDefinition(kind);
+    return (
+      KIND_LABELS[kind] === def.label &&
+      (def.defaultGoal === undefined
         ? DEFAULT_GOALS[kind] === undefined
-        : DEFAULT_GOALS[kind] === TASK_DEFINITIONS[kind].defaultGoal) &&
-      TOOLS_BY_KIND[kind] === TASK_DEFINITIONS[kind].tools,
-  ),
+        : DEFAULT_GOALS[kind] === def.defaultGoal) &&
+      TOOLS_BY_KIND[kind] === def.tools
+    );
+  }),
 );
 
 /* ── 1.6 作用域翻译（B0：tag / folderId / docIds / sinceDays 全分支生效） ── */
@@ -587,7 +589,7 @@ check(
       return (
         !runner.includes("system: buildBudgetNotice") &&
         !runner.includes('role: "system", content: buildBudgetNotice') &&
-        runner.includes('role: "user", content: buildBudgetNotice') &&
+        runner.includes('role: "user", content: buildBudgetNotice(') &&
         prompts.indexOf('role: "system"') < prompts.indexOf('role: "user"')
       );
     })(),
@@ -719,47 +721,57 @@ check(
   })(),
 );
 
+/** 批 2 拆分后的源文件集合（全文扫描守卫用）。 */
+function readAgentSources(...relative: string[]): string {
+  return relative.map((file) => readFileSync(`src/lib/agent/${file}`, "utf8")).join("\n");
+}
+
 check(
-  "软预算：提示注入走消息尾部（不改 system），runner 统一 finalize 且写出 partialReason",
+  "软预算：提示注入走消息尾部（不改 system），策略判定 + 终态收口写出 partialReason",
   (() => {
     const state = computeBudgetState({ billableTokens: 80_000 }, { maxTokens: 100_000 });
     const notice = buildBudgetNotice("wrapup", state);
     const warnNotice = buildBudgetNotice("warn", state);
     const runner = readFileSync("src/lib/agent/runner.ts", "utf8");
-    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    const all = readAgentSources(
+      "runner.ts",
+      "run-policy.ts",
+      "run-finalize.ts",
+      "tools/read.ts",
+      "run-context.ts",
+    );
     return (
       notice.includes("预算收尾") &&
       notice.includes("禁止再调用 read_doc mode=full") &&
       warnNotice.includes("预算提醒") &&
       // 提醒作为新的 user 消息追加（前缀稳定），不动 system
-      runner.includes('role: "user", content: buildBudgetNotice("warn"') &&
-      runner.includes('role: "user", content: buildBudgetNotice("wrapup"') &&
-      runner.includes('agent.budget.warn') &&
-      runner.includes('agent.budget.soft_limit') &&
-      runner.includes("partialReason: reason") &&
-      runner.includes("computeBudgetState(stats, budget)") &&
+      runner.includes('role: "user", content: buildBudgetNotice(') &&
+      all.includes('"agent.budget.warn"') &&
+      all.includes('"agent.budget.soft_limit"') &&
+      all.includes("partialReason: reason") &&
+      all.includes("computeBudgetState(stats, budget)") &&
       // 不再在步后直接按累计硬失败
-      !runner.includes("stats.tokens > budget.maxTokens") &&
-      runner.includes("state.wrapUp = true") &&
-      tools.includes("state.wrapUp") &&
-      tools.includes("已禁止再调用 read_doc mode=full")
+      !all.includes("stats.tokens > budget.maxTokens") &&
+      runner.includes("ledger.wrapUp = true") &&
+      all.includes("canFullRead()") &&
+      all.includes("已禁止再调用 read_doc mode=full")
     );
   })(),
 );
 
 check(
-  "P2 接线：runner 步前裁剪、透传单步输出上限；read_doc 走配额账本",
+  "P2 接线：runner 步前裁剪、循环透传单步输出上限；read_doc 走配额账本",
   (() => {
     const runner = readFileSync("src/lib/agent/runner.ts", "utf8");
-    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    const all = readAgentSources("run-loop.ts", "tools/read.ts", "run-context.ts");
     return (
       runner.includes("pruneFullReadResults(") &&
       runner.includes('logEvent("agent.context.pruned"') &&
-      runner.includes("maxTokens: budget.maxCompletionTokens") &&
+      all.includes("maxTokens: maxCompletionTokens") &&
       runner.includes("fullReadCandidates") &&
-      tools.includes("planFullRead(") &&
-      tools.includes("state.readBudget") &&
-      tools.includes("emptyFullReadBudget()")
+      all.includes("planFullRead(") &&
+      all.includes("ledger.readBudget") &&
+      all.includes("emptyFullReadBudget()")
     );
   })(),
 );
@@ -970,7 +982,7 @@ check(
       const supersede = slice.indexOf("supersedePendingOfTask(task.id)");
       return supersede !== -1 && supersede < slice.indexOf("createAgentTask(");
     });
-    const runner = readFileSync("src/lib/agent/runner.ts", "utf8");
+    const finalizer = readAgentSources("run-finalize.ts");
     return (
       queue.includes("decideLeaseReclaim(") &&
       queue.includes("attempts: true") &&
@@ -979,9 +991,9 @@ check(
       // 重跑不继承旧任务行里已落库的旧预算，统一取当前 kind 默认值。
       !rerun.includes("parseBudget(task.budget") &&
       // 固定报告或提案已产出时，预算 / 超时 / 失败都按「部分完成」软着陆，不标失败。
-      runner.includes("isReportTaskKind(") &&
-      runner.includes("deliverableDocId: state.deliverable.docId") &&
-      runner.includes("partialReason: reason")
+      finalizer.includes("isReportTaskKind(") &&
+      finalizer.includes("deliverableDocId: deliverable.docId") &&
+      finalizer.includes("partialReason: reason")
     );
   })(),
 );
@@ -1770,17 +1782,21 @@ check(
 check(
   "propose_tags 工具不再接受 remove 参数（删标签只由人做）",
   (() => {
-    const tool = buildAgentTools({ id: "t1", ownerId: "o1", kind: "custom" }, {}).get("propose_tags");
+    const tool = buildAgentTools(
+      { id: "t1", ownerId: "o1", kind: "custom" },
+      createRunLedger(),
+    ).get("propose_tags");
     const shape = (tool?.parameters as unknown as { shape?: Record<string, unknown> })?.shape ?? {};
     return "add" in shape && "rationale" in shape && !("remove" in shape);
   })(),
 );
 
 check(
-  "L0 元数据写路径复用标签通道且不碰正文；工具受 autoApplyLowRisk 门控",
+  "L0 元数据写路径复用标签通道且不碰正文；自动生效收敛到 low-risk-auto 单一策略",
   (() => {
     const apply = readFileSync("src/lib/agent/metadata-apply.ts", "utf8");
-    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    const policy = readFileSync("src/lib/agent/low-risk-auto.ts", "utf8");
+    const tools = readAgentSources("tools.ts", "tools/propose-meta.ts");
     const write = readFileSync("src/lib/documents/tags-write.ts", "utf8");
     const panel = readFileSync("src/components/settings/WikiAutomationPanel.tsx", "utf8");
     const page = readFileSync("src/app/settings/page.tsx", "utf8");
@@ -1791,11 +1807,17 @@ check(
       !apply.includes("deriveDocumentBlocks") &&
       !apply.includes("newContent") &&
       apply.includes("data: { folderId") &&
-      tools.includes("getAgentPrefs") &&
-      tools.includes("autoApplyLowRisk") &&
-      tools.includes("applyTagChange") &&
-      tools.includes("applyMove") &&
-      tools.includes('logEvent("agent.proposal.auto_applied"') &&
+      policy.includes("getAgentPrefs") &&
+      policy.includes("autoApplyLowRisk") &&
+      policy.includes("applyTagChange") &&
+      policy.includes("applyMove") &&
+      policy.includes('logEvent("agent.proposal.auto_applied"') &&
+      // 工具层只调用单一策略入口，不再自己读偏好 / 直接落库 / 重复打事件。
+      tools.includes("maybeAutoApplyLowRisk") &&
+      !tools.includes("getAgentPrefs") &&
+      !tools.includes("applyTagChange(") &&
+      !tools.includes("applyMove(") &&
+      !tools.includes('logEvent("agent.proposal.auto_applied"') &&
       write.includes("tagRejected") &&
       panel.includes("autoApplyLowRisk") &&
       panel.includes("低风险建议自动生效") &&
@@ -1807,9 +1829,9 @@ check(
 check(
   "验收：自动路径日志只记结构与数量，不含标签文本（事件参数无 tag 字段）",
   (() => {
-    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
-    const marker = tools.indexOf('logEvent("agent.proposal.auto_applied"');
-    const snippet = tools.slice(marker, marker + 260);
+    const policy = readFileSync("src/lib/agent/low-risk-auto.ts", "utf8");
+    const marker = policy.indexOf('logEvent("agent.proposal.auto_applied"');
+    const snippet = policy.slice(marker, marker + 260);
     return marker > 0 && snippet.includes("added: outcome.added.length") && !snippet.includes("args.add");
   })(),
 );
@@ -1833,7 +1855,7 @@ check(
   "报告自动入库复用 finalizeNewDoc 写路径；工具与确定性流水线都受 autoFileReports 门控",
   (() => {
     const finalize = readFileSync("src/lib/agent/finalize.ts", "utf8");
-    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    const tools = readAgentSources("tools.ts", "tools/propose-doc.ts");
     const runner = readFileSync("src/lib/agent/runner.ts", "utf8");
     const panel = readFileSync("src/components/settings/WikiAutomationPanel.tsx", "utf8");
     const page = readFileSync("src/app/settings/page.tsx", "utf8");

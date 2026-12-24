@@ -4,15 +4,34 @@ import {
   DEFAULT_BUDGETS,
   DEFAULT_GOALS,
   DEDUPE_KINDS,
+  FINISH_TOOL,
   KIND_LABELS,
+  TASK_KINDS,
   TOOLS_BY_KIND,
+  type TaskKind,
+  type TaskSchedule,
+  SCHEDULED_KINDS,
+  type ScheduledKind,
 } from "./definitions";
+import { LOW_RISK_PROPOSAL_KINDS, PROPOSAL_KIND_LABELS } from "./proposal-defs";
 
 /**
- * 任务元数据（中文名 / 默认目标 / 默认预算 / 工具子集 / 在飞去重）统一由
- * definitions.ts 持有——这里是 re-export，兼容既有调用点，也让"新增 kind 只改一处"成立。
+ * 任务元数据（中文名 / 默认目标 / 默认预算 / 工具子集 / 在飞去重 / 定时 / 收尾工具名）
+ * 统一由 definitions.ts 持有——这里是 re-export，兼容既有调用点，也让"新增 kind 只改一处"成立。
  */
-export { DEFAULT_BUDGETS, DEFAULT_GOALS, DEDUPE_KINDS, KIND_LABELS, TOOLS_BY_KIND };
+export {
+  DEFAULT_BUDGETS,
+  DEFAULT_GOALS,
+  DEDUPE_KINDS,
+  FINISH_TOOL,
+  KIND_LABELS,
+  LOW_RISK_PROPOSAL_KINDS,
+  PROPOSAL_KIND_LABELS,
+  SCHEDULED_KINDS,
+  TASK_KINDS,
+  TOOLS_BY_KIND,
+};
+export type { ScheduledKind, TaskKind, TaskSchedule };
 
 /**
  * Agent 任务的共享类型与纯函数（docs/05-对话与Agent/Agent编排方案.md §4/§5，A0）。
@@ -23,34 +42,16 @@ export { DEFAULT_BUDGETS, DEFAULT_GOALS, DEDUPE_KINDS, KIND_LABELS, TOOLS_BY_KIN
 
 /* ------------------------------ 枚 举 ------------------------------ */
 
-export const TASK_KINDS = [
-  "inbox_triage",
-  "lint_audit",
-  "daily_brief",
-  "wiki_compile",
-  "wiki_organize",
-  "custom",
-] as const;
-export type TaskKind = (typeof TASK_KINDS)[number];
-
 export function isTaskKind(value: unknown): value is TaskKind {
   return typeof value === "string" && (TASK_KINDS as readonly string[]).includes(value);
 }
 
 /**
  * 已实现的 kind（分期验收，方案 §13）。
- * A4 起五个 kind 全部实现；P3 增加 wiki_organize（索引结构整理）。
- * 保留这个门是给未来的新 kind 用的——未实现的 kind 允许建任务但 runner 会
- * 诚实失败（kind_not_implemented），不做"假装跑一下"的假完成。
+ * 当前全部 kind 均已实现；保留这个门是给未来的新 kind 用的——未实现的 kind
+ * 允许建任务但 runner 会诚实失败（kind_not_implemented），不做"假装跑一下"的假完成。
  */
-export const IMPLEMENTED_KINDS: readonly TaskKind[] = [
-  "custom",
-  "inbox_triage",
-  "lint_audit",
-  "daily_brief",
-  "wiki_compile",
-  "wiki_organize",
-];
+export const IMPLEMENTED_KINDS: readonly TaskKind[] = TASK_KINDS;
 
 export function isImplementedKind(kind: TaskKind): boolean {
   return IMPLEMENTED_KINDS.includes(kind);
@@ -354,30 +355,14 @@ export interface TaskOutput {
 
 /**
  * 提案 kind 的中文名（任务台 / 文档页提案条共用；纯常量，客户端可 import）。 */
-export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
-  new_doc: "新建文档",
-  edit_doc: "编辑建议",
-  merge: "合并文档",
-  tag_suggestions: "标签建议",
-  link_suggestions: "相关主题",
-  move: "移动文件夹",
-  wiki_structure: "调整索引结构",
-};
+// PROPOSAL_KIND_LABELS / LOW_RISK_PROPOSAL_KINDS 由 proposal-defs 的
+// PROPOSAL_DEFS 派生（见文件顶部 re-export）。
 
 /**
  * 低风险提案（支持批量接受与铃铛一键，提案简化方案 §4.1）：
  * 标签 / 移动 / 相关主题。正文类（new_doc / edit_doc / merge）与 wiki_structure
  * 必须逐条预览，不进此名单。
  */
-export const LOW_RISK_PROPOSAL_KINDS: readonly ProposalKind[] = [
-  "tag_suggestions",
-  "move",
-  "link_suggestions",
-];
-
-/** 收尾工具名：所有 kind 都必须有（没有它的任务不算完成）。 */
-export const FINISH_TOOL = "finish_task";
-
 /* ------------------------------ 上下文 ------------------------------ */
 
 /**

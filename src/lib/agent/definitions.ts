@@ -1,26 +1,82 @@
 import { MAX_FULL_READ_DOCS } from "@/lib/documents/read";
 import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
 
-import type { TaskBudget, TaskKind } from "./types";
+import type { TaskBudget } from "./types";
 
 /**
  * 任务定义注册表（docs/05-对话与Agent/Agent编排优化建议.md §5.1，B0）。
  *
  * 这个文件是**纯数据**（不 import prisma、不碰 IO），客户端与服务端都能 import：
- *   - 新增一个任务类型 = 在这里注册一个 `TaskDefinition`，再在 precompute.ts
- *     补一条预计算分支；不再需要分别改 types / prompts / runner / TaskComposer。
- *   - 工具的可见性、默认目标、玩法说明、预算、任务台卡片文案都从同一个对象派生，
+ *   - 新增一个任务类型 = 在 TASK_KINDS 加值 + 在这里注册一个 `TaskDefinition`，
+ *     再在 precompute.ts 补一条预计算分支；不再需要分别改 types / prompts /
+ *     results / reports / chat-prompts / scheduler / cleanup / TaskComposer。
+ *   - 工具的可见性、默认目标、玩法说明、预算、任务台卡片文案、结果文案、
+ *     图标 key、自动入库报告、去重、定时、对话指令都从同一个对象派生，
  *     不会再出现"文档说有 search_docs、代码里没注册"的漂移。
  *
- * 与 types.ts 的关系：types.ts 只保留类型与纯函数；这里持有元数据，
- * types.ts 反向 re-export 以兼容既有调用点。definitions 对 types 只有
- * `import type`（运行时被擦除），因此不构成循环依赖。
+ * 与 types.ts 的关系：`TASK_KINDS` / `TaskKind` 定义在这里（纯类型），
+ * types.ts 只保留其余类型与纯函数并 re-export 本文件派生视图。
+ * definitions 对 types 只有 `import type`（运行时被擦除），不构成循环依赖。
  */
+
+export const TASK_KINDS = [
+  "inbox_triage",
+  "lint_audit",
+  "daily_brief",
+  "wiki_compile",
+  "wiki_organize",
+  "custom",
+] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
+
+/** 任务工具名（编译期挡住拼写漂移；新增工具先在这里加一项）。 */
+export const AGENT_TOOL_NAMES = [
+  "list_docs",
+  "read_doc",
+  "search_docs",
+  "get_related",
+  "propose_new_doc",
+  "propose_merge",
+  "propose_edit",
+  "propose_tags",
+  "propose_move",
+  "propose_links",
+  "propose_wiki_structure",
+  "finish_task",
+] as const;
+export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
+
+/** 收尾工具名：所有 kind 都必须有（没有它的任务不算完成）。 */
+export const FINISH_TOOL: AgentToolName = "finish_task";
+const FINISH = FINISH_TOOL;
 
 /** 任务台模板卡的文案（null = 非模板，如 custom 走自由输入）。 */
 export interface TaskCard {
   title: string;
   description: string;
+}
+
+/** 任务结果化文案（由 results.ts 消费）。 */
+export interface TaskResultCopy {
+  done: string;
+  pending: string;
+  docCta: string;
+}
+
+/** 任务图标 key（记录层只存 key；组件层映射到 LucideIcon）。 */
+export type TaskIconKey = "inbox" | "lint" | "brief" | "compile" | "organize" | "custom";
+
+/** 固定报告自动入库的 docKind 白名单（由 reports.ts 消费）。 */
+export const AUTO_FILE_REPORT_DOC_KINDS = ["brief", "analysis"] as const;
+export type AutoFileReportDocKind = (typeof AUTO_FILE_REPORT_DOC_KINDS)[number];
+
+/** 定时调度描述（由 scheduler.ts 消费；ScheduledKind 从带 schedule 的定义派生）。 */
+export interface TaskSchedule {
+  cadence: "daily" | "weekly";
+  /** weekly 时的星期（0=周日）；当前只用到周一。 */
+  weekday?: number;
+  /** 需要用户偏好门控时才触发（例如每周体检默认关）。 */
+  prefsGate?: "autoLintWeekly";
 }
 
 export interface TaskDefinition {
@@ -32,28 +88,39 @@ export interface TaskDefinition {
   /** 玩法说明（进 system prompt；教模型怎么用工具、产出长什么样）。 */
   guide: string;
   /** 该 kind 允许的工具名子集（工具面隔离，方案 §六）。 */
-  tools: readonly string[];
+  tools: readonly AgentToolName[];
   /** 默认预算（方案 §9-4 的口径，改这里就是改全局）。 */
   budget: TaskBudget;
   /** 任务台模板卡文案；null 表示不做模板卡（custom）。 */
   card: TaskCard | null;
+  /** 派发入口跳对话时预填的用户指令（chat-prompts.ts 派生）。 */
+  chatPrompt: string;
+  /** 任务图标 key（task-kind-visual.ts 映射）。 */
+  iconKey: TaskIconKey;
+  /** 完成 / 待签收的结果化文案（results.ts 派生）。 */
+  resultCopy: TaskResultCopy;
+  /** 固定报告自动入库的 docKind；null = 不自动入库（reports.ts 派生）。 */
+  autoFileReport: AutoFileReportDocKind | null;
+  /** 是否按 owner+kind 在飞去重（queue / cleanup 的 DEDUPE_KINDS 由此派生）。 */
+  dedupe?: true;
+  /** 定时调度描述；不带则不定时（scheduler.ts 的 ScheduledKind 由此派生）。 */
+  schedule?: TaskSchedule;
 }
 
-/** 所有 kind 都必须含收尾工具（没有它任务不算完成）。 */
-const FINISH = "finish_task";
-
-/**
- * 需要按 owner + kind 在飞去重的任务类型（简报 / 体检）。
- * 队列建任务与清理收敛共用这一份（不再各写一遍同样的列表）。
- */
-export const DEDUPE_KINDS: readonly TaskKind[] = ["daily_brief", "lint_audit"];
-
-export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
+export const TASK_DEFINITIONS = {
   inbox_triage: {
     kind: "inbox_triage",
     label: "收件箱整理",
     defaultGoal:
       "整理我的收件箱草稿：为每篇建议标签与文件夹，必要时提出归并；跨篇重复只在总结里提示，不要自动合并。",
+    chatPrompt: "帮我整理一下收件箱里的草稿，给它们建议标签与文件夹。",
+    iconKey: "inbox",
+    resultCopy: {
+      done: "收件箱整理完成",
+      pending: "整理建议待你签收",
+      docCta: "查看文档",
+    },
+    autoFileReport: null,
     tools: [
       "list_docs",
       "read_doc",
@@ -100,6 +167,16 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     label: "文档体检",
     defaultGoal:
       "体检我的知识库：按服务端给出的问题清单写一份体检报告，并为高置信问题提出修复提案（标签/文件夹/正文/双链）。",
+    chatPrompt: "帮我给知识库做一次文档体检，出一份体检报告。",
+    iconKey: "lint",
+    resultCopy: {
+      done: "体检已完成",
+      pending: "体检报告待你签收",
+      docCta: "查看报告",
+    },
+    autoFileReport: "analysis",
+    dedupe: true,
+    schedule: { cadence: "weekly", weekday: 1, prefsGate: "autoLintWeekly" },
     tools: [
       "list_docs",
       "read_doc",
@@ -161,6 +238,16 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     label: "每日简报",
     defaultGoal:
       "生成今天的《今日上下文》：按服务端给出的素材整理最近值得关注的变更、待决问题与建议动作，编不出内容就如实说明。",
+    chatPrompt: "帮我生成今天的上下文简报。",
+    iconKey: "brief",
+    resultCopy: {
+      done: "今日简报已处理",
+      pending: "今日简报待你签收",
+      docCta: "阅读简报",
+    },
+    autoFileReport: "brief",
+    dedupe: true,
+    schedule: { cadence: "daily" },
     tools: ["list_docs", "read_doc", "search_docs", "get_related", "propose_new_doc", FINISH],
     budget: {
       scanLimit: 30,
@@ -199,6 +286,14 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     label: "主题页编译",
     defaultGoal:
       "把我知识库里同主题的文档编译成主题页：素材已给出候选主题簇，优先做文档数最多的——已有主题页的并入，没有的新建；每条结论标注来源文档，预算内做不完就如实标部分完成。",
+    chatPrompt: "帮我编译一下最近的同主题文档，生成或更新主题页。",
+    iconKey: "compile",
+    resultCopy: {
+      done: "主题页编译已完成",
+      pending: "主题页待你签收",
+      docCta: "查看主题页",
+    },
+    autoFileReport: null,
     tools: [
       "list_docs",
       "read_doc",
@@ -251,6 +346,14 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     label: "整理索引结构",
     defaultGoal:
       "整理我的知识区索引结构：把未归入的主题放进合适的索引、纠正明显放错的层级，必要时提议新建少量索引；全部以一条结构调整提案等我签收。",
+    chatPrompt: "帮我整理一下知识区的索引结构。",
+    iconKey: "organize",
+    resultCopy: {
+      done: "索引结构整理完成",
+      pending: "结构调整待你签收",
+      docCta: "查看索引",
+    },
+    autoFileReport: null,
     tools: ["list_docs", "read_doc", "search_docs", "get_related", "propose_wiki_structure", FINISH],
     budget: {
       scanLimit: 200,
@@ -288,6 +391,14 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
     // custom 必须由用户写目标（defaultGoal 缺省）。
     // B3：custom 也允许产出提案（此前只读），这样文档页的「摘要 / 补链」等
     // 内联动作、以及用户自己的整理目标，都能落在提案制之内。
+    chatPrompt: "帮我做一件事：",
+    iconKey: "custom",
+    resultCopy: {
+      done: "任务已完成",
+      pending: "产出待你签收",
+      docCta: "查看产出",
+    },
+    autoFileReport: null,
     tools: [
       "list_docs",
       "read_doc",
@@ -321,29 +432,47 @@ export const TASK_DEFINITIONS: Record<TaskKind, TaskDefinition> = {
       "如果目标需要的内容在库里不存在，如实说明，不要编造；目标不需要改库就只读完成，不要硬凑提案。",
     ].join("\n"),
   },
-};
+} as const satisfies Record<TaskKind, TaskDefinition>;
+
+/** 宽类型的定义视图（读可选字段时不做字面量联合收窄）。 */
+const DEFS_BY_KIND: Record<TaskKind, TaskDefinition> = TASK_DEFINITIONS;
 
 /** 取一个 kind 的定义（注册表覆盖全部 kind，直接索引）。 */
 export function taskDefinition(kind: TaskKind): TaskDefinition {
-  return TASK_DEFINITIONS[kind];
+  return DEFS_BY_KIND[kind];
 }
 
 /* ------------------------------ 派生视图（兼容既有 import） ------------------------------ */
 
 export const KIND_LABELS: Record<TaskKind, string> = Object.fromEntries(
-  (Object.keys(TASK_DEFINITIONS) as TaskKind[]).map((kind) => [kind, TASK_DEFINITIONS[kind].label]),
+  TASK_KINDS.map((kind) => [kind, DEFS_BY_KIND[kind].label]),
 ) as Record<TaskKind, string>;
 
 export const DEFAULT_GOALS: Partial<Record<TaskKind, string>> = Object.fromEntries(
-  (Object.keys(TASK_DEFINITIONS) as TaskKind[])
-    .filter((kind) => TASK_DEFINITIONS[kind].defaultGoal)
-    .map((kind) => [kind, TASK_DEFINITIONS[kind].defaultGoal]),
+  TASK_KINDS.filter((kind) => DEFS_BY_KIND[kind].defaultGoal).map((kind) => [
+    kind,
+    DEFS_BY_KIND[kind].defaultGoal,
+  ]),
 ) as Partial<Record<TaskKind, string>>;
 
 export const DEFAULT_BUDGETS: Record<TaskKind, TaskBudget> = Object.fromEntries(
-  (Object.keys(TASK_DEFINITIONS) as TaskKind[]).map((kind) => [kind, TASK_DEFINITIONS[kind].budget]),
+  TASK_KINDS.map((kind) => [kind, DEFS_BY_KIND[kind].budget]),
 ) as Record<TaskKind, TaskBudget>;
 
 export const TOOLS_BY_KIND: Record<TaskKind, readonly string[]> = Object.fromEntries(
-  (Object.keys(TASK_DEFINITIONS) as TaskKind[]).map((kind) => [kind, TASK_DEFINITIONS[kind].tools]),
+  TASK_KINDS.map((kind) => [kind, DEFS_BY_KIND[kind].tools]),
 ) as Record<TaskKind, readonly string[]>;
+
+/** 需要按 owner + kind 在飞去重的任务类型（简报 / 体检），由定义派生唯一一份。 */
+export const DEDUPE_KINDS: readonly TaskKind[] = TASK_KINDS.filter(
+  (kind) => DEFS_BY_KIND[kind].dedupe === true,
+);
+
+/** 带定时调度的任务类型（ScheduledKind 从定义的 schedule 字段派生）。 */
+export type ScheduledKind = {
+  [K in TaskKind]: (typeof TASK_DEFINITIONS)[K] extends { schedule: TaskSchedule } ? K : never;
+}[TaskKind];
+
+export const SCHEDULED_KINDS: readonly ScheduledKind[] = TASK_KINDS.filter(
+  (kind): kind is ScheduledKind => DEFS_BY_KIND[kind].schedule !== undefined,
+);

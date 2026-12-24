@@ -1,6 +1,6 @@
 # Agent 设计评估与优化策略
 
-> 状态：进行中（**批 1 领域边界与重复常量已实施 2026-12-23**；批 2–4 待排期）
+> 状态：进行中（**批 1 领域边界与重复常量已实施 2026-12-23**；**批 2 状态机与注册表收口已实施 2026-12-24**；批 3–4 待排期）
 >
 > 记录日期：2026-12-23。评估范围：`src/lib/agent/**`、`prisma/schema.prisma`
 > （AgentTask / AgentProposal / AgentTaskEvent / CompileRequest）、`src/app/api/agent/**`、
@@ -441,7 +441,17 @@ labels / risk / requiresTargetDoc / schema / summarize 收口，`review.ts` 保�
 **验收**：行为与现有测试一致，新增守卫与等价性测试；`grep "@/lib/agent/"` 在
 `lib/wiki`、`lib/context`、`lib/mcp`、`app/docs` 中为空（应用入口注册除外）。
 
-### 批 2：状态机与注册表收口
+### 批 2：状态机与注册表收口 ✅ 已实施 2026-12-24
+
+> 实施结果：`task-machine.ts`（迁移矩阵 + `transitionTask(s)` + `settleReviewedTask` + `markTaskSuperseded`，
+> 队列 / 清理 / 签收 / 取消路由 / 重跑全部改走它）；`task-timeline.ts` 承接 `appendTaskEvent`（解环，
+> queue 仍 re-export）；`proposal-defs.ts` 表驱动（label/risk/requiresTargetDoc/schema/summarize，
+> `LOW_RISK_PROPOSAL_KINDS` 派生）；`TaskDefinition` 扩展 chatPrompt/iconKey/resultCopy/autoFileReport/
+> dedupe/schedule，`results`/`chat-prompts`/`reports`/`scheduler`/`task-kind-visual` 全部派生；
+> `TASK_KINDS` / `AgentToolName` 迁入 definitions 并把工具名联合类型化；runner 拆为
+> `run-context` / `run-policy` / `run-loop` / `run-finalize`，tools 拆为 `tools/{read,finish,propose-doc,propose-meta}`，
+> 低风险自动生效收敛到 `low-risk-auto.ts`；`precompute` 补 `never` 穷尽检查。
+> 守卫 `verify/agent-batch2.test.ts`。全量 `pnpm verify` 2464 项通过。
 
 1. 新增 `task-machine.ts`，全量迁移走统一入口；收敛 `closeTaskIfReviewed` / `reconcileStuckTasks`。
 2. `PROPOSAL_DEFS` 表驱动（labels/risk/requiresTargetDoc/schema/summarize），

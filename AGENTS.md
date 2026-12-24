@@ -152,7 +152,9 @@ src/
 │   ├── extensions/              注册表核心：registry / loader / builtins / types
 │   ├── llm/                     Provider 接口 + SSE + 适配 + 工厂
 │   ├── chat/                    blocks-schema / blocks-parser / system-prompt / block-catalog …
-│   ├── agent/                   Agent 任务：types / queue / runner / proposals / review /
+│   ├── agent/                   Agent 任务：types / definitions（任务定义注册表）/
+│   │                            task-machine（状态迁移唯一入口）/ queue / runner（run-* 拆分）/
+│   │                            tools/（读面与提案分域）/ proposals（proposal-defs 表驱动）/ review /
 │   │                            task-status（任务状态唯一来源）/ proposal-status（提案状态唯一来源）
 │   ├── documents/               taxonomy（文档分类唯一来源）/ read（阅读口径）/ brief（简报判定）/
 │   │                            list（列表读模型）/ compose / serialize / folders / search / revisions / access（可见性闸）
@@ -361,6 +363,11 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 20. **依赖方向单向**：agent 单向依赖 documents / wiki / context / mcp；这些模块与 `/docs` 页面不得
     import `@/lib/agent/*`（写路径发 `wiki/membership-signal` 端口事件，应用装配放 `lib/today/*`；
     守卫 `verify/agent-boundaries.test.ts`）。`lib/wiki` 等领域内的 Agent 元数据不复制第二份。
+21. **任务/提案状态迁移只走唯一入口**：任务状态变更一律 `agent/task-machine.ts` 的
+    `transitionTask(s)` / `settleReviewedTask` / `markTaskSuperseded`（条件更新 + 终态写 finishedAt +
+    时间线），路由与库函数不得再手写 `prisma.agentTask.updateMany({ status })`；提案类型的
+    label / risk / requiresTargetDoc / schema / 摘要只在 `agent/proposal-defs.ts` 登记。
+    守卫 `verify/agent-batch2.test.ts`。
 
 ---
 

@@ -131,7 +131,9 @@ check(
 check(
   "docKind 写入口径：PATCH 用 MANUAL_DOC_KINDS、提案用 AGENT_WRITABLE_DOC_KINDS、签收再校验（M3）",
   readFileSync("src/app/api/documents/[id]/route.ts", "utf8").includes("MANUAL_DOC_KINDS") &&
-    readFileSync("src/lib/agent/proposals.ts", "utf8").includes("AGENT_WRITABLE_DOC_KINDS") &&
+    // payload schema 在 proposal-defs（proposals.ts 再导出），docKind 白名单仍只有一份。
+    readFileSync("src/lib/agent/proposal-defs.ts", "utf8").includes("AGENT_WRITABLE_DOC_KINDS") &&
+    readFileSync("src/lib/agent/proposals.ts", "utf8").includes('export * from "./proposal-defs"') &&
     readFileSync("src/lib/agent/review.ts", "utf8").includes("docKind_dropped"),
 );
 check(

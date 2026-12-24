@@ -68,9 +68,11 @@ describe("任务台读模型守卫", () => {
 
   it("已重跑取代的旧失败任务退出待处理：重跑写入取代标记，任务台只把它们放历史", () => {
     const rerun = readFileSync("src/lib/agent/rerun.ts", "utf8");
+    // 取代标记的唯一写入口在 task-machine（批 2 状态机收口）。
+    const machine = readFileSync("src/lib/agent/task-machine.ts", "utf8");
     const overview = readFileSync("src/lib/agent/work-overview.ts", "utf8");
     const workbench = readFileSync("src/app/today/TasksWorkbench.tsx", "utf8");
-    expect(rerun).toContain("supersededByTaskId: newTaskId");
+    expect(machine).toContain("supersededByTaskId: newTaskId");
     expect(rerun).toContain("await markTaskSuperseded(task, created.id)");
     expect(overview).toContain("supersededByTaskId: null");
     expect(overview).toContain("{ supersededByTaskId: { not: null } }");

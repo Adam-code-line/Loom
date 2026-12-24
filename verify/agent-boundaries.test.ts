@@ -50,10 +50,20 @@ const AGENT_IMPORT_RE = /from\s+["'](?:@\/lib\/agent(?:\/|["'])|(?:\.\.?\/)+agen
   );
 }
 
+/** 工具面拆分后的源码集合（tools.ts + tools/*.ts）。 */
+function readToolsSources(): string {
+  return [
+    "src/lib/agent/tools.ts",
+    ...listSourceFiles("src/lib/agent/tools"),
+  ]
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n");
+}
+
 check(
   "重复合并守卫：editVisibleDoc / 本地 parseTags / 第二份去重列表不再存在",
   (() => {
-    const tools = readFileSync("src/lib/agent/tools.ts", "utf8");
+    const tools = readToolsSources();
     const precompute = readFileSync("src/lib/agent/precompute.ts", "utf8");
     const cleanup = readFileSync("src/lib/agent/cleanup.ts", "utf8");
     return (

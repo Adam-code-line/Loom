@@ -4,28 +4,9 @@ import { attachTaskToConversation } from "./conversation-link";
 import { createAgentTask } from "./queue";
 import { supersedePendingOfTask } from "./proposals";
 import { ReviewError } from "./review";
+import { markTaskSuperseded } from "./task-machine";
 import { RERUNNABLE_TASK_STATUSES } from "./task-status";
 import { parseTaskScope, type TaskKind, type TaskSource } from "./types";
-
-const RERUNNABLE_STATUSES = new Set<string>(RERUNNABLE_TASK_STATUSES);
-
-/**
- * 标记旧任务已被新任务取代（保留原终态，审计链不断）。
- *
- * 只有「可重跑终态」的旧任务才标记：任务台据此把已重试的失败 / 已取消 / 已过期
- * 任务移出活跃与待处理，避免用户在重试成功后仍看到旧失败项挂在「待你处理」。
- * 典型场景是失败任务被重跑后，旧任务不该继续要求用户处理。
- */
-async function markTaskSuperseded(
-  task: { id: string; status: string },
-  newTaskId: string,
-): Promise<void> {
-  if (!RERUNNABLE_STATUSES.has(task.status) || task.id === newTaskId) return;
-  await prisma.agentTask.updateMany({
-    where: { id: task.id, supersededByTaskId: null },
-    data: { supersededByTaskId: newTaskId },
-  });
-}
 
 /**
  * 基于一条提案「重跑」它的来源任务（docs/05-对话与Agent/Agent编排优化建议.md §3.4，B2）。
@@ -95,7 +76,7 @@ export async function rerunTask(
     where: { id: taskId, ownerId },
   });
   if (!task) throw new ReviewError(404, "任务不存在");
-  if (!RERUNNABLE_STATUSES.has(task.status)) {
+  if (!(RERUNNABLE_TASK_STATUSES as readonly string[]).includes(task.status)) {
     throw new ReviewError(409, "只有失败、已取消或已过期的任务可以重跑");
   }
   if (task.supersededByTaskId) {

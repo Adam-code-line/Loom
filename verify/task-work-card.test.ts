@@ -60,13 +60,22 @@ describe("P2 源码契约", () => {
     expect(runner).toContain("appendTaskEvent");
     expect(runner).toContain("summarizeStepEvent");
 
+    // appendTaskEvent 的实现迁到 task-timeline（queue 仍 re-export 兼容调用点）；
+    // 终态时间线统一由 task-machine 的 transitionTask(taskEvent) 写入。
+    const timeline = read("src/lib/agent/task-timeline.ts");
+    expect(timeline).toContain("export async function appendTaskEvent");
     const queue = read("src/lib/agent/queue.ts");
-    expect(queue).toContain("export async function appendTaskEvent");
-    expect(queue).toContain('appendTaskEvent(taskId, "finish"');
+    expect(queue).toContain('export { appendTaskEvent } from "./task-timeline"');
+    expect(queue).toContain('await transitionTask({');
+    expect(queue).toContain("taskEvent:");
+
+    const machine = read("src/lib/agent/task-machine.ts");
+    expect(machine).toContain("await appendTaskEvent(input.taskId");
+    // 失败文案在调用方（queue 的 failAgentTask）拼装后交给 transitionTask。
     expect(queue).toContain("失败：");
 
     const cancel = read("src/app/api/agent/tasks/[id]/cancel/route.ts");
-    expect(cancel).toContain('appendTaskEvent(id, "finish", "已取消")');
+    expect(cancel).toContain('taskEvent: "已取消"');
 
     const rerun = read("src/lib/agent/rerun.ts");
     expect(rerun).toContain("attachTaskToConversation");

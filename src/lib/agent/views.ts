@@ -12,7 +12,8 @@ import {
   type TagsPayload,
   type WikiStructurePayload,
 } from "./proposals";
-import { KIND_LABELS, LOW_RISK_PROPOSAL_KINDS, type TaskKind } from "./types";
+import { isLowRiskProposalKind } from "./proposal-defs";
+import { KIND_LABELS, type TaskKind } from "./types";
 
 /**
  * 提案行 → 审阅视图模型（B2 抽出，/tasks 与 /tasks/[id] 共用）。
@@ -93,7 +94,7 @@ export function toPendingProposalView(input: {
     taskId: row.taskId,
     taskLabel: KIND_LABELS[taskKind] ?? taskKind,
     taskGoal: task?.goal ? markdownToPlainText(task.goal, 48) : "",
-    lowRisk: (LOW_RISK_PROPOSAL_KINDS as readonly string[]).includes(row.kind),
+    lowRisk: isLowRiskProposalKind(row.kind),
     docTitle: doc?.title ?? null,
   };
 

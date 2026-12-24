@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { recordTrace } from "@/lib/dev/trace";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { COMPILED_DOC_KINDS, PROFILE_DOC_KIND, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { parseTags } from "@/lib/documents/tags";
@@ -152,5 +153,17 @@ export async function buildContextPack(
     });
 
   const pack = renderContextPack(sources, options?.maxChars ?? contextPackBudgetChars());
+  // 开发期 trace（批 6）：只记形状，不记正文；生产环境为空操作。
+  recordTrace({
+    kind: "retrieval",
+    query: query.slice(0, 80),
+    mode,
+    pages: wikiIds.length,
+    rawDocs: rawIds.length,
+    chars: pack.chars,
+    droppedChunks: pack.droppedChunks,
+    droppedDocs: pack.droppedDocs,
+    docIds: docIds.slice(0, 20),
+  });
   return { ...pack, mode };
 }

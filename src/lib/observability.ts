@@ -299,6 +299,11 @@ export type LoomEvent =
    */
   | "agent.user_task"
   /**
+   * 订阅源同步（批 6 A6）：synced / error / item_error / added / removed。
+   * 只记条数、订阅 id 截断与失败原因，不记 feed 内容与条目标题。
+   */
+  | "inbox.subscription"
+  /**
    * 信号计数被扫描上限截断（主流程审查 M8 / §7.2-17）：`value` 只是下界，
    * UI 显示「≥N」。出现即说明过期主题 / 未读评论的量级超出单次扫描，
    * 该扩上限或换查询口径。
@@ -609,6 +614,9 @@ function defaultLevel(
     case "agent.user_task":
       // 模板文件写坏是静默失效的入口（用户以为模板在跑，其实没加载）：必须 warn。
       return outcome === "fired" ? "debug" : "warn";
+    case "inbox.subscription":
+      // 同步失败会让订阅静默停更；单条条目失败只留 debug。
+      return outcome === "error" ? "warn" : "debug";
     case "agent.task_event_failed":
       // 事件旁路写入失败：任务照常跑，但时间线会缺行，必须能被看见。
       return "warn";

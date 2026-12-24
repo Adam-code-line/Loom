@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { recordTrace } from "@/lib/dev/trace";
 import { logEvent } from "@/lib/observability";
 import { contentHash } from "@/lib/wiki/content-hash";
 
@@ -200,7 +201,23 @@ export async function dispatchDueCompileRequests(
     },
   });
   for (const request of due) {
+    const before = { ...result };
     await dispatchOne(request, now, result);
+    // 开发期 trace（批 6）：编译请求的触发原因与去向，刷新 /dev/trace 即可看。
+    recordTrace({
+      kind: "compile",
+      tag: request.tag,
+      reason: request.reason ?? "",
+      docs: request.docIds.length,
+      outcome:
+        result.dispatched > before.dispatched
+          ? "dispatched"
+          : result.deferred > before.deferred
+            ? "deferred"
+            : result.canceled > before.canceled
+              ? "canceled"
+              : "skipped",
+    });
   }
   return result;
 }

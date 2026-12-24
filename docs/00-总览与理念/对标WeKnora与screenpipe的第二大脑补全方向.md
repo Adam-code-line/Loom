@@ -1,8 +1,8 @@
 # 对标 WeKnora、screenpipe 与第二大脑方法论的补全与重构方向
 
 > 状态：**进行中**（批 0「A1 检索评测闭环」、批 1「R1 检索链收口」、批 2「A2 重排 + A3 片段引用」、
-> 批 3「A4 体检闭环」、批 4「R2 来源关系表 + A5 文件解析」、批 5「A7 记忆即文档 + A8 自定义任务模板与任务级作用域」
-> 已实施 2026-12-24；批 6 未开始）
+> 批 3「A4 体检闭环」、批 4「R2 来源关系表 + A5 文件解析」、批 5「A7 记忆即文档 + A8 自定义任务模板与任务级作用域」、
+> 批 6「A6 RSS 订阅 + 检索/编译 trace」已实施 2026-12-24；八条建议全部落地）
 >
 > 调研日期：2026-12-24。对标对象：`Tencent/WeKnora` v0.9.1（MIT）、`screenpipe`（source-available）、
 > Karpathy LLM Wiki（第二大脑）方法论。
@@ -211,7 +211,11 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 - **代价**：新依赖 + 两个解析器 + 批次入库进度；大文件阈值沿用剪藏的分层阈值。
 - **红线与守卫**：解析失败退化成"原文存草稿 + 原因事件"，不静默丢内容；单篇大小上限统一常量。
 
-### A6 · 订阅源增量同步（RSS 优先）（P3）
+### A6 · 订阅源增量同步（RSS 优先）（P3，已实施）
+
+> 已实施：`InboxSubscription` 表 + `data` 无关的订阅管理页（`/settings/subscriptions`）、
+> RSS/Atom 解析（`inbox/rss.ts`）、worker 低频旁路同步（只看新增、只写 Inbox 草稿）、
+> 去重复用 `sourceUrl` 幂等键（见 §七 批 6）。IMAP / 其它平台同步仍按需再做。
 
 - **来源**：WeKnora 的数据源自动同步。
 - **现状缺口**：所有采集都是人手投递；"我关注的几个博客"没法自动进来。
@@ -310,7 +314,7 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 | 批 3 ✅ | A4 体检闭环 | `WikiIssue` + 三档处理 + L0 直落与撤销 | 一条死链可自动清理并整批撤销；正文零自动改动 | 无（可与批 2 并行） |
 | 批 4 ✅ | R2 + A5 | 来源关系表 + PDF/DOCX 解析器 | 上传 PDF 进 Inbox；来源 join 查询替代 JSON 扫描 | 批 1 |
 | 批 5 ✅ | A7 + A8 | 画像文档 + 用户可写任务 | 自定义任务只能读自己作用域内的文档；只产提案 | 批 3 |
-| 批 6 | A6 + 可观测面板 | RSS 订阅 + 检索/编译 trace（dev） | 订阅增量去重正确；一次检索能看完整链路 | 批 2 |
+| 批 6 ✅ | A6 + 可观测面板 | RSS 订阅 + 检索/编译 trace（dev） | 订阅增量去重正确；一次检索能看完整链路 | 批 2 |
 
 **每批完成后**：`npx tsc --noEmit` + `pnpm verify`（涉及扩展加载再起一次服务），
 按 B6 同步 docs / AGENTS / 守卫测试，提交后等审查再开下一批。
@@ -496,6 +500,24 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 
 **红线复核**：画像只由人改（Agent 只读，改动走 `edit_doc` 提案）；模板任务只产提案；
 作用域过滤发生在工具执行层，提示词只做说明，不作为安全边界。
+
+### 实施记录 · 批 6（2026-12-24，A6 RSS 订阅 + 检索/编译 trace）
+
+| 交付 | 位置 | 说明 |
+| --- | --- | --- |
+| 订阅表 | `prisma/schema.prisma` 的 `InboxSubscription`（迁移 `20261224190000_inbox_subscription`） | 只存四件事：订什么（`ownerId+url` 唯一）、是否启用、上次成功时间、连续失败次数与原因；不建条目表 |
+| feed 解析 | `inbox/rss.ts` | RSS 2.0 与 Atom 字段归一；`fast-xml-parser` 解析 XML（新依赖已登记），HTML 摘要用既有 `turndown` 转 Markdown；条目数、正文长度都有上限；拿不到链接的条目直接丢（没有幂等键） |
+| 增量同步 | `inbox/subscriptions.ts` | `safeFetchBytes` 抓取（SSRF / 超时 / 体积上限同剪藏）→ 逐条 `ingestInboxContent`（`sourceUrl` 幂等键，与剪藏 / 手动投递合流）→ **只写 Inbox 草稿**；同一订阅最小间隔 15 分钟，单轮最多 20 个 |
+| 调度 | `agent/worker.ts` 的低频旁路 | 10 分钟看一次「谁到期」；连续失败 5 次暂停自动同步（`lastError` 在设置页可见），用户在设置页手动重试即清零 |
+| 管理入口 | `/settings/subscriptions` + `/api/inbox/subscriptions` | 新增即同步一次（马上看到草稿）、启停、手动重试、取消订阅；取消不影响已入库草稿；事件 `inbox.subscription` |
+| 检索 trace | `dev/trace.ts` + `retrieval/pack.ts` 埋点 | 记 mode、编译页 / 原始层篇数、注入字符、丢弃片段 / 文档数、入选 docId（截断 20）；进程内环形 100 条 |
+| 编译 trace | `agent/compile-queue.ts` 埋点 | 每次派发记标签、触发原因、覆盖篇数、去向（dispatched / deferred / canceled / skipped） |
+| 面板 | `/dev/trace` | dev 或 `LOOM_TRACE=1` 才可见（生产 404），新的在前，docId 可直接跳文档页；只展示形状不展示正文 |
+| 守卫 | `verify/inbox-rss.test.ts`（5）、`verify/dev-trace.test.ts`（3） | 两种 feed 归一 / 相对链接 / HTML→Markdown / 上限 / 空 feed；trace 环形上限与开关；"订阅只经 ingest 写草稿"静态守卫 |
+
+**已知限制（如实记录）**：feed 只按 UTF-8 解码（GBK 等编码会乱码，失败原因会写进 `lastError`）；
+同步是拉模式、无条目表，因此"删掉的订阅不会回头清理已入库草稿"——这与剪藏一致（草稿归人管）；
+trace 是进程内环形缓冲，多进程部署时每个进程各一份，属于排查工具而不是审计日志。
 
 ---
 

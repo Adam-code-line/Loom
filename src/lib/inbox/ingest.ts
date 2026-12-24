@@ -29,8 +29,8 @@ export { titleFromContent } from "./text";
  *   3. **审计不落内容**：只记来源、结果、docId 与字符数。
  */
 
-/** 入库来源（sourceType 列）；`api` 是通用投递，`clip` 是服务端抓取，`email` 留给 IMAP worker。 */
-export type IngestSource = "api" | "clip" | "email" | "mcp";
+/** 入库来源（sourceType 列）；`api` 是通用投递，`clip` 是服务端抓取，`email` 留给 IMAP worker，`rss` 是订阅同步。 */
+export type IngestSource = "api" | "clip" | "email" | "mcp" | "rss";
 
 export interface IngestInput {
   /** Markdown 或纯文本正文（必填）。 */

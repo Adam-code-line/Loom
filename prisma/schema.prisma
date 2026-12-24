@@ -67,6 +67,8 @@ model User {
   mcpTokens McpToken[]
   /// Wiki 主导航树（docs/04-知识区与Wiki/Wiki统一索引树方案.md §6.1）。
   wikiIndexNodes WikiIndexNode[]
+  /// 订阅源（批 6 A6）：RSS / Atom 增量同步，只写 Inbox 草稿。
+  inboxSubscriptions InboxSubscription[]
 }
 
 model Session {
@@ -1030,4 +1032,26 @@ model CompileRequest {
 
   @@index([status, notBefore])
   @@index([ownerId, status])
+}
+
+/// 订阅源（批 6 A6，对标 WeKnora 的数据源同步）：只做 RSS / Atom。
+///
+/// 增量与去重不另建条目表：条目按 sourceUrl 走 ingestInboxContent 的
+/// externalId 幂等键，同一条目从订阅 / 剪藏 / 手动投递进来都只生成一份草稿。
+/// 本表只存"订什么、上次何时成功、失败几次"三个事实。
+model InboxSubscription {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  url     String
+  title   String  @default("")
+  enabled Boolean @default(true)
+  lastFetchedAt DateTime?
+  lastError     String?
+  failureCount  Int     @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([ownerId, url])
+  @@index([ownerId, enabled])
 }

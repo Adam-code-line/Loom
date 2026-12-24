@@ -6,6 +6,7 @@ import { dispatchDueCompileRequests } from "./compile-queue";
 import { claimNextTask, requeueStaleTasks } from "./queue";
 import { runAgentTask } from "./runner";
 import { autoMergeAllOwners } from "@/lib/wiki/auto-merge";
+import { runSubscriptionTick } from "@/lib/inbox/subscriptions";
 import { startScheduler, stopScheduler } from "./scheduler";
 import { startWakeupListener, stopWakeupListener, waitForWork } from "./wakeup";
 
@@ -41,6 +42,11 @@ const COMPILE_DISPATCH_MS = 15_000;
  * 写事件的存量。只做元数据追加，不调模型，所以可以低频全量跑。
  */
 const AUTO_MERGE_SWEEP_MS = 24 * 60 * 60_000;
+/**
+ * 订阅源同步（批 6 A6）：低频旁路，10 分钟看一次；每个订阅内部还有
+ * 15 分钟最小间隔（`SUBSCRIPTION_MIN_INTERVAL_MS`），这里只负责"该轮到谁"。
+ */
+const SUBSCRIPTION_SWEEP_MS = 10 * 60_000;
 
 /**
  * 本进程的 worker 标识（B4）：写入 AgentTask.leaseOwner，多实例时能看出
@@ -101,6 +107,7 @@ async function loop(state: WorkerState, slot: number): Promise<void> {
   let lastCleanup = 0;
   let lastDispatch = 0;
   let lastAutoMerge = 0;
+  let lastSubscription = 0;
   /** 空队列退避（B7）：被唤醒即复位，避免 5s 空转又不牺牲延迟。 */
   let backoff = POLL_MS;
   while (!state.stopped) {
@@ -135,6 +142,19 @@ async function loop(state: WorkerState, slot: number): Promise<void> {
           logEvent("agent.worker", {
             outcome: "sweep_error",
             job: "auto_merge",
+            message: errorMessage(e),
+          });
+        }
+      }
+      // 订阅源同步（A6）：只写 Inbox 草稿，低频旁路；失败只留痕。
+      if (now - lastSubscription >= SUBSCRIPTION_SWEEP_MS) {
+        lastSubscription = now;
+        try {
+          await runSubscriptionTick(now);
+        } catch (e) {
+          logEvent("agent.worker", {
+            outcome: "sweep_error",
+            job: "subscription_sync",
             message: errorMessage(e),
           });
         }

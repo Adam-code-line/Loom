@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, KeyRound, Puzzle, User } from "lucide-react";
+import { ArrowLeft, KeyRound, Puzzle, Rss, User } from "lucide-react";
 
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppShell } from "@/components/layout/AppShell";
@@ -37,6 +37,13 @@ export default async function SettingsPage() {
       icon: Puzzle,
       title: "扩展",
       desc: "块、供应商、工具与扩展包的启停管理",
+      ready: true,
+    },
+    {
+      href: "/settings/subscriptions",
+      icon: Rss,
+      title: "订阅源",
+      desc: "RSS / Atom 增量同步：更新自动进入收件箱草稿",
       ready: true,
     },
   ] as const;

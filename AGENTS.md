@@ -58,6 +58,7 @@ pnpm verify                    # 跑 verify/ 下的 *.test.ts（Vitest，改逻�
 | 新 AI 工具 | `src/extensions/tools/<name>.ts` → 在 index.ts import | 当前 `tools` 仅作占位，评估后再加 |
 | 新摄入格式（PDF / Office…） | `src/lib/inbox/parsers.ts` 的 `INGEST_PARSERS` 加一项（扩展名 + MIME + 懒加载解析） | 入口只鉴权与幂等，格式判断全在注册表；重依赖必须按格式动态 import |
 | 用户自定义任务模板 | `data/agent-tasks/*.json`（`$LOOM_DATA_DIR` 下的 `agent-tasks/`），字段见 `src/lib/agent/user-tasks.ts` | 模板一律派生 `custom`（只读 + 提案），**不开放工具配置**；作用域在工具层硬过滤，坏文件只留痕不生效 |
+| 订阅源同步（RSS / Atom） | `src/lib/inbox/rss.ts`（解析）+ `subscriptions.ts`（增量同步），入口 `/settings/subscriptions` | 只写 Inbox 草稿、去重靠条目 `sourceUrl` 幂等键；调度挂在 agent worker 低频旁路（10 分钟看一次，单订阅 15 分钟节流），别新起常驻循环 |
 
 ### 加了文件怎么生效
 
@@ -116,6 +117,7 @@ pnpm wiki:lint                 # Wiki 体检；wiki:links-backfill / wiki:index-
 pnpm ctx:check / probe:semantics / probe:vector / probe:sse  # 上下文与链路自检
 pnpm eval:retrieval            # 检索评测（黄金集 recall@K / MRR / 空结果率，改检索前后必跑）
 pnpm log:emit-stats <日志>     # 组件块成功率汇总（§5.9）
+# 开发期检索 / 编译 trace：浏览器打开 /dev/trace（生产默认 404，LOOM_TRACE=1 临时开）
 UPDATE_GOLDEN=1 pnpm verify -- agent-golden  # 更新 Agent 确定性产物快照（体检/简报/聚类/大纲）
 ```
 
@@ -277,7 +279,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 所有静默路径打事件：`src/lib/observability.ts`，一行一条 JSON，`grep "[loom]"` 可读。
 事件语义稳定（`chat.tools` / `tool.call` / `component.describe` / `component.emit` / `block.degraded` /
 `prompt.picks` / `retrieval.rerank` / `mcp.*` / `wiki.clip` / `wiki.issue.sync|status|auto_fix` / `inbox.parse` /
-`chat.profile` / `agent.user_task`），
+`inbox.subscription` / `chat.profile` / `agent.user_task`），
 改名要连 `verify/observability.test.ts` 一起改。
 
 四条硬规矩：只记结构与原因不记内容；服务端常开、客户端仅开发模式；流式反复解析用 `logEventOnce`；
@@ -419,6 +421,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 自然语言问句搜不到任何文档 / 对话上下文总是 `docs=0` | 向量候选回查**不能带查询词条件**（`tsquery`）：语义相似但字面不命中的文档会被整片过滤，混合检索退化成"词法重排"。筛选走 `filterSql`、查询词走 `lexicalSql`（`retrieval/recall.ts`）；度量 `pnpm eval:retrieval`，守卫 `verify/retrieval-eval.test.ts` |
 | 打开 `LOOM_RERANK` 后每次检索几十秒 / 重排总 `empty_output` | 重排模型**必须显式配 `RETRIEVAL_RERANK_MODEL` 且用快模型**：旗舰思考模型 12 条候选实测 40s+（预算耗在 reasoning、content 为空）。没配就跳过是设计行为（`retrieval/rerank.ts`，事件 `retrieval.rerank`），不要加"随便取默认模型"的兜底 |
 | 自定义任务模板没出现在任务台 / 改了不生效 | 模板只在 `$LOOM_DATA_DIR/agent-tasks/*.json`（默认 `<cwd>/data/agent-tasks`）读取；JSON 严格校验（未知键报错）、id 重复先到先得，坏文件跳过并打 `agent.user_task`（warn）。模板一律派生 `custom`，随下个调度 tick / 页面刷新生效 |
+| 订阅源一直不更新 / 收不到新草稿 | 同步挂在 agent worker 旁路：同一订阅 15 分钟节流、单轮最多 20 个、连续失败 5 次自动暂停（`lastError` 在 `/settings/subscriptions` 可见，点「重试」清零）；条目按 `sourceUrl` 幂等，同一条目只会有一份草稿；feed 只按 UTF-8 解码（GBK 源会乱码并写进 `lastError`） |
 | 主题页来源数 / 归因在改完后没变，或体检报来源与原声明不一致 | 来源声明是**双写**：`sourceDocIds`（缓存）+ `DocumentSource`（关系层）。任何写来源的路径必须同事务调 `documents/sources.ts` 的 `syncDocumentSources`；读路径先查关系表、无行回落 JSON（守卫 `verify/doc-sources.test.ts`） |
 
 ---

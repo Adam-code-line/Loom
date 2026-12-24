@@ -53,6 +53,11 @@ export type LoomEvent =
    */
   | "chat.doc_refs"
   /**
+   * 画像注入（批 5 A7「记忆即文档」）：injected / skipped（没有画像或已关闭）/ error。
+   * 只记篇数与字符数，不记画像正文（可观测性规矩）。
+   */
+  | "chat.profile"
+  /**
    * 任务会话上下文注入（任务对话收敛方案 P3）：注入成功记结构（字数），
    * 失败只记原因；注入失败不打断对话。
    */
@@ -288,6 +293,11 @@ export type LoomEvent =
   | "agent.brief.deduped"
   /** 定时任务真的触发了吗（A3）：自动调度是否在跑的唯一证据。 */
   | "agent.schedule.fired"
+  /**
+   * 用户自定义任务模板（批 5 A8）：加载期校验失败 / id 重复 / 定时模板派发。
+   * 只记文件名、id 与原因，不记目标正文（可观测性规矩）。
+   */
+  | "agent.user_task"
   /**
    * 信号计数被扫描上限截断（主流程审查 M8 / §7.2-17）：`value` 只是下界，
    * UI 显示「≥N」。出现即说明过期主题 / 未读评论的量级超出单次扫描，
@@ -593,6 +603,12 @@ function defaultLevel(
       return "warn";
     case "chat.task_context":
       return outcome === "error" ? "warn" : "debug";
+    case "chat.profile":
+      // 正常注入 / 无画像是静默路径；注入报错要看得见（但不打断对话）。
+      return outcome === "error" ? "warn" : "debug";
+    case "agent.user_task":
+      // 模板文件写坏是静默失效的入口（用户以为模板在跑，其实没加载）：必须 warn。
+      return outcome === "fired" ? "debug" : "warn";
     case "agent.task_event_failed":
       // 事件旁路写入失败：任务照常跑，但时间线会缺行，必须能被看见。
       return "warn";

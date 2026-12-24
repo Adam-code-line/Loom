@@ -8,6 +8,7 @@ import { logEvent } from "@/lib/observability";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { loadDocListPage } from "@/lib/documents/list";
+import { MANUAL_DOC_KINDS } from "@/lib/documents/taxonomy";
 import { createDoc } from "@/lib/documents/types";
 import type { Doc } from "@/lib/documents/types";
 import { scanBlockSpans } from "@/lib/chat/blocks-parser";
@@ -46,13 +47,16 @@ async function createDocumentDirect(
   userId: string,
   title: string,
   content: string,
+  docKind?: string,
 ): Promise<Doc> {
   const doc = createDoc({
     title: title.trim().slice(0, 40) || "未命名文档",
     content,
     inbox: false,
   });
-  const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: userId } });
+  const row = await prisma.document.create({
+    data: { ...docWriteData(doc), ownerId: userId, ...(docKind ? { docKind } : {}) },
+  });
   await snapshotDocument(row.id, "定稿", userId);
   scheduleSemantics(row.id, 0);
   await syncDocumentLinks(row.id, userId, doc.content); // 双链派生表重算（P3）
@@ -112,16 +116,24 @@ export const POST = route(async (req: Request): Promise<Response> => {
     content: string;
     inbox: boolean;
     includePrompt: boolean;
+    /** 仅形态④（直接写入）可用：人工可设类型白名单（MANUAL_DOC_KINDS）。 */
+    docKind: string;
   }> | null;
 
   // === 形态④：直接写入（工件转文档等迁移路径）。 ===
   if (body && typeof body.content === "string" && !body.messageId && !body.conversationId) {
     const content = body.content.trim();
     if (!content) return jsonError("content 不能为空", 422);
+    // 类型只收人工白名单：索引页 / 主题页 / 简报是流程产物，手造会绕过生成约束（M3）。
+    const requestedKind = typeof body.docKind === "string" ? body.docKind.trim() : "";
+    if (requestedKind && !(MANUAL_DOC_KINDS as readonly string[]).includes(requestedKind)) {
+      return jsonError(`不支持的文档类型：${requestedKind}`, 422);
+    }
     const doc = await createDocumentDirect(
       user.id,
       typeof body.title === "string" ? body.title : "未命名文档",
       content,
+      requestedKind || undefined,
     );
     return Response.json({ document: doc }, { status: 201 });
   }

@@ -57,6 +57,7 @@ pnpm verify                    # 跑 verify/ 下的 *.test.ts（Vitest，改逻�
 | 新文档能力 | `src/lib/documents/*` + `/api/documents` + `/docs` 页面 | 看 §5.4 的硬规矩（原文、去重、乐观锁） |
 | 新 AI 工具 | `src/extensions/tools/<name>.ts` → 在 index.ts import | 当前 `tools` 仅作占位，评估后再加 |
 | 新摄入格式（PDF / Office…） | `src/lib/inbox/parsers.ts` 的 `INGEST_PARSERS` 加一项（扩展名 + MIME + 懒加载解析） | 入口只鉴权与幂等，格式判断全在注册表；重依赖必须按格式动态 import |
+| 用户自定义任务模板 | `data/agent-tasks/*.json`（`$LOOM_DATA_DIR` 下的 `agent-tasks/`），字段见 `src/lib/agent/user-tasks.ts` | 模板一律派生 `custom`（只读 + 提案），**不开放工具配置**；作用域在工具层硬过滤，坏文件只留痕不生效 |
 
 ### 加了文件怎么生效
 
@@ -238,6 +239,10 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 检索切词只认 `lib/search/tokenize.ts`；SQL 的 `'simple'::regconfig` 必须与 `prisma/sql/doc-search-index.sql` 逐字一致。
 详见 `docs/03-文档系统与协作/文档系统方案.md` / `文档写路径实施说明.md` / `文档系统P2方案.md`。
 
+9. **画像（`docKind=profile`）是普通文档，但不是知识素材**：人改即冻结、Agent 只读（改动走提案）、
+   不参与团队共享（注入只读本人）、`NON_SOURCE_DOC_KINDS` 已把它排除在编译素材 / 主题来源之外；
+   对话注入只走 `documents/profile-render.ts`（预算 1200 字符，`LOOM_PROFILE_INJECT=0` 可关）。
+
 ### 5.5 对话缓存（TanStack Query）
 
 | 场景 | 走哪条路 |
@@ -271,7 +276,8 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 
 所有静默路径打事件：`src/lib/observability.ts`，一行一条 JSON，`grep "[loom]"` 可读。
 事件语义稳定（`chat.tools` / `tool.call` / `component.describe` / `component.emit` / `block.degraded` /
-`prompt.picks` / `retrieval.rerank` / `mcp.*` / `wiki.clip` / `wiki.issue.sync|status|auto_fix` / `inbox.parse`），
+`prompt.picks` / `retrieval.rerank` / `mcp.*` / `wiki.clip` / `wiki.issue.sync|status|auto_fix` / `inbox.parse` /
+`chat.profile` / `agent.user_task`），
 改名要连 `verify/observability.test.ts` 一起改。
 
 四条硬规矩：只记结构与原因不记内容；服务端常开、客户端仅开发模式；流式反复解析用 `logEventOnce`；
@@ -412,6 +418,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 剪藏只拿到站点介绍 / 页脚短文本 | Next.js 流式 SSR 把正文包在 `<div hidden id="S:N">` 里（`$RC` 脚本才移除 hidden），Readability 会整块删掉；剪藏先放行被点名的壳再提取，过弱则回退 `<article>/<main>` → JSON-LD，相对 URL 要绝对化（`src/lib/wiki/clip.ts`，守卫 `verify/wiki-clip.test.ts`） |
 | 自然语言问句搜不到任何文档 / 对话上下文总是 `docs=0` | 向量候选回查**不能带查询词条件**（`tsquery`）：语义相似但字面不命中的文档会被整片过滤，混合检索退化成"词法重排"。筛选走 `filterSql`、查询词走 `lexicalSql`（`retrieval/recall.ts`）；度量 `pnpm eval:retrieval`，守卫 `verify/retrieval-eval.test.ts` |
 | 打开 `LOOM_RERANK` 后每次检索几十秒 / 重排总 `empty_output` | 重排模型**必须显式配 `RETRIEVAL_RERANK_MODEL` 且用快模型**：旗舰思考模型 12 条候选实测 40s+（预算耗在 reasoning、content 为空）。没配就跳过是设计行为（`retrieval/rerank.ts`，事件 `retrieval.rerank`），不要加"随便取默认模型"的兜底 |
+| 自定义任务模板没出现在任务台 / 改了不生效 | 模板只在 `$LOOM_DATA_DIR/agent-tasks/*.json`（默认 `<cwd>/data/agent-tasks`）读取；JSON 严格校验（未知键报错）、id 重复先到先得，坏文件跳过并打 `agent.user_task`（warn）。模板一律派生 `custom`，随下个调度 tick / 页面刷新生效 |
 | 主题页来源数 / 归因在改完后没变，或体检报来源与原声明不一致 | 来源声明是**双写**：`sourceDocIds`（缓存）+ `DocumentSource`（关系层）。任何写来源的路径必须同事务调 `documents/sources.ts` 的 `syncDocumentSources`；读路径先查关系表、无行回落 JSON（守卫 `verify/doc-sources.test.ts`） |
 
 ---

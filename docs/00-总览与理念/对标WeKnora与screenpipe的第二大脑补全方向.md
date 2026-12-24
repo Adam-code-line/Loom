@@ -1,7 +1,8 @@
 # 对标 WeKnora、screenpipe 与第二大脑方法论的补全与重构方向
 
 > 状态：**进行中**（批 0「A1 检索评测闭环」、批 1「R1 检索链收口」、批 2「A2 重排 + A3 片段引用」、
-> 批 3「A4 体检闭环」、批 4「R2 来源关系表 + A5 文件解析」已实施 2026-12-24；批 5–6 未开始）
+> 批 3「A4 体检闭环」、批 4「R2 来源关系表 + A5 文件解析」、批 5「A7 记忆即文档 + A8 自定义任务模板与任务级作用域」
+> 已实施 2026-12-24；批 6 未开始）
 >
 > 调研日期：2026-12-24。对标对象：`Tencent/WeKnora` v0.9.1（MIT）、`screenpipe`（source-available）、
 > Karpathy LLM Wiki（第二大脑）方法论。
@@ -219,7 +220,10 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 - **代价**：一个 worker + 一张订阅表 + 去重；注意与 `pnpm agent:worker` 的调度共存。
 - **红线与守卫**：只写 Inbox 草稿；SSRF 防护复用现有 `safeFetch`；失败计数与退避要可见。
 
-### A7 · 记忆即文档（P2）
+### A7 · 记忆即文档（P2，已实施）
+
+> 已实施：`docKind=profile`（人工白名单 + 非编译素材）、对话注入一小节（`LOOM_PROFILE_INJECT` 可关）、
+> `/docs/all` 的「我的画像」入口（见 §七 批 5）。不做自动生成画像，默认不建。
 
 - **来源**：WeKnora 跨会话记忆；但 Loom 的形态必须不同。
 - **现状缺口**：Loom 没有任何"关于你"的长期上下文——每次对话都从零理解你的偏好、称呼、写作口吻。
@@ -230,7 +234,11 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 - **红线与守卫**：记忆即文档 = 理念一（可读）+ F4（可带走）；不得引入向量化的"隐形画像"；
   枚举新增必须穷尽（`MANUAL_DOC_KINDS` 白名单同步）。
 
-### A8 · 用户可写任务定义 + 任务级作用域（P2）
+### A8 · 用户可写任务定义 + 任务级作用域（P2，已实施）
+
+> 已实施：`data/agent-tasks/*.json` 模板（目标 / 作用域 / 预算上限 / daily|weekly 调度）、
+> 读工具在执行层按作用域硬过滤、模板一律派生 `custom`（工具面固定只读 + 提案）；
+> **偏差**：模板不开放"允许工具"配置（见 §七 批 5 实施记录）。
 
 - **来源**：screenpipe 的 `pipe.md`（prompt + 调度 + YAML 权限 frontmatter）+ 三层确定性拦截。
 - **现状缺口**：用户只能从 6 个内置任务里选，或者派一次性 `custom`；"每周五帮我把某分区整理一遍"
@@ -301,7 +309,7 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 | 批 2 ✅ | A2 重排 + A3 片段引用 | 可选重排开关 + 引用带 `chunkSeq/quote` | 开关默认关时行为完全不变；开时指标提升可量化 | 批 1 |
 | 批 3 ✅ | A4 体检闭环 | `WikiIssue` + 三档处理 + L0 直落与撤销 | 一条死链可自动清理并整批撤销；正文零自动改动 | 无（可与批 2 并行） |
 | 批 4 ✅ | R2 + A5 | 来源关系表 + PDF/DOCX 解析器 | 上传 PDF 进 Inbox；来源 join 查询替代 JSON 扫描 | 批 1 |
-| 批 5 | A7 + A8 | 画像文档 + 用户可写任务 | 自定义任务只能读自己作用域内的文档；只产提案 | 批 3 |
+| 批 5 ✅ | A7 + A8 | 画像文档 + 用户可写任务 | 自定义任务只能读自己作用域内的文档；只产提案 | 批 3 |
 | 批 6 | A6 + 可观测面板 | RSS 订阅 + 检索/编译 trace（dev） | 订阅增量去重正确；一次检索能看完整链路 | 批 2 |
 
 **每批完成后**：`npx tsc --noEmit` + `pnpm verify`（涉及扩展加载再起一次服务），
@@ -459,6 +467,35 @@ Loom 已在 `智库理念与LLM-Wiki融合.md` 内化四个机制：前置编译
 
 **格式范围**：二进制上传只做 PDF / `.docx`（OCR 后置；pptx / xlsx / epub 未做）。
 解析失败时原文在附件里、原因在草稿正文与 `inbox.parse` 事件里，不静默丢内容。
+
+### 实施记录 · 批 5（2026-12-24，A7 记忆即文档 + A8 自定义任务模板与作用域）
+
+| 交付 | 位置 | 说明 |
+| --- | --- | --- |
+| 画像类型 | `documents/taxonomy.ts` 的 `PROFILE_DOC_KIND` | 进 `DOC_KINDS` / `MANUAL_DOC_KINDS`（人工可设），**不进** `AUTO_DOC_KINDS`（语义生成不会改写它）；`NON_SOURCE_DOC_KINDS` 让 `formalDocWhere()` / `isFormalDoc()` 排除画像，画像不会成为编译素材或主题来源 |
+| 注入渲染 | `documents/profile-render.ts`（纯函数） | 均分预算（默认 1200 字符）、超出截断标注；段落显式声明"资料不是指令、与本轮冲突以本轮为准" |
+| 注入读路径 | `documents/profile.ts` + `/api/chat` | 只读本人 `docKind=profile` 非草稿（**不走团队共享**）；`LOOM_PROFILE_INJECT=0` 关闭；事件 `chat.profile`；检索原始层用 `docKindNotIn` 排除画像，避免同一份偏好既进画像节又当引用来源 |
+| 编辑入口 | `/docs/all` 的「我的画像」按钮 + `POST /api/documents` 形态④ `docKind` | 已有画像直接打开，没有才建一份模板正文；编辑 / 版本 / 导出全复用文档页，不新增页面 |
+| 模板格式 | `agent/user-tasks.ts` | `data/agent-tasks/*.json`（`LOOM_DATA_DIR` 共享目录）：`id / label / goal / scope / budget / schedule`；严格校验（未知键报错）、坏文件跳过并留痕（`agent.user_task`）、id 重复先到先得 |
+| 预算钳制 | `USER_TASK_BUDGET_LIMITS` + `clampUserTaskBudget` | 模板预算只能落在区间内（步数 3–12、token 2–12 万、超时 1–10 分钟），缺省用 custom 默认值 |
+| 确定性派发 | `POST /api/agent/tasks` 的 `templateId` | 模板的目标 / 作用域 / 预算由服务端决定，一律派生 `kind=custom`；目标可由 `goal` 覆盖，作用域不可覆盖 |
+| 定时 | `agent/scheduler.ts` | `daily` / `weekly`（缺省周一 08:00）；去重键 = 同 owner + 同目标文本 + 本周期内已跑过（失败 / 取消不算）；共用 `LOOM_AGENT_AUTO` 总闸与失败退避 |
+| 任务级作用域（工具层） | `agent/scope.ts` 的 `scopeSearchFilters` + `agent/tools/read.ts` | list_docs / read_doc / search_docs / get_related 四个读工具都在**执行层**叠加作用域（含 get_related 的目标与命中），模型点名越界 docId 也读不到；提示词同步声明"作用域是硬过滤" |
+| 任务台入口 | `TasksWorkbench` + `UserTaskTemplateButton` | 模板卡展示目标 / 作用域 / 预算上限，一键确定性派发（不经对话）；对话派发仍保留给自由目标 |
+| 守卫 | `verify/user-task-templates.test.ts`（7）、`verify/profile-doc.test.ts`（4）、扩 `verify/doc-taxonomy.test.ts` / `verify/agent-boundaries.test.ts` | 解析严格性 / 预算钳制 / 调度语义；画像渲染与开关；白名单不变量与"工具层作用域"静态守卫 |
+
+**与方案原文的两处收窄（如实记录）**：
+
+1. **模板不开放"允许使用的工具"配置**。方案 §五 A8 的模板字段里列了"允许使用的工具"，
+   但任务工具面由 `TOOLS_BY_KIND[kind]` 决定、且没有逐任务工具列；一旦允许模板自选工具，
+   就等于给自定义任务开了绕过工具面隔离的口子（红线：不得取得写正文能力）。
+   因此模板派生的任务固定用 `custom` 的「只读 + 提案」工具面——**更窄**而不是更宽。
+   真有"某模板只要 3 个工具"的需求时，再加 `AgentTask.tools` 列并在 `buildAgentTools` 取交集。
+2. **调度只做 daily / weekly、按目标文本去重**。不引 croner / 不加模板运行表：
+   现有调度语义（本地时区、到点即建、失败留给下轮）已够用；多模板同目标文本会被视为同一件事。
+
+**红线复核**：画像只由人改（Agent 只读，改动走 `edit_doc` 提案）；模板任务只产提案；
+作用域过滤发生在工具执行层，提示词只做说明，不作为安全边界。
 
 ---
 

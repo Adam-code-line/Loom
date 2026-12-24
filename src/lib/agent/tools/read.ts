@@ -8,6 +8,7 @@ import { searchDocumentIds } from "@/lib/retrieval";
 import type { ToolSpec } from "@/lib/extensions/types";
 
 import { planFullRead } from "../context";
+import { scopeFilters, scopeSearchFilters } from "../scope";
 import type { ReadPolicy, RunLedger, ToolTask } from "../run-context";
 
 /**
@@ -15,7 +16,16 @@ import type { ReadPolicy, RunLedger, ToolTask } from "../run-context";
  *
  * read_doc 只通过 `ReadPolicy.canFullRead()` 感知收尾阶段、通过 `RunLedger.readBudget`
  * 记账（不再直接读预算开关字段），与 run-policy 解耦。
+ *
+ * 作用域（批 5 A8）：四个读工具都在**执行层**叠加 `task.scope` 的过滤条件，
+ * 与 precompute 的取数口径同源（`scopeFilters` / `scopeSearchFilters`）——
+ * 任务要求「只看某个目录 / 标签 / 草稿」时，模型即使点名越界 docId 也读不到。
  */
+
+/** 本次任务的作用域 where 片段（空数组 = 不收窄）。 */
+function taskScopeWhere(task: ToolTask) {
+  return scopeFilters(task.scope ?? {});
+}
 
 /* ------------------------------ list_docs ------------------------------ */
 
@@ -39,6 +49,8 @@ export function listDocsTool(
         where: {
           AND: [
             docVisibleWhere(visibility, "view"),
+            // 任务作用域先于模型参数生效：模型传的 folderId 只能进一步收窄。
+            ...taskScopeWhere(task),
             ...(args.inboxOnly ? [{ inbox: true }] : []),
             ...(args.folderId ? [{ folderId: args.folderId }] : []),
           ],
@@ -92,12 +104,20 @@ export function readDocTool(
       const ownerId = ctx?.ownerId ?? task.ownerId;
       const visibility = await loadVisibility(ownerId);
       const doc = await prisma.document.findFirst({
-        where: { AND: [{ id: args.docId }, docVisibleWhere(visibility, "view")] },
+        where: {
+          AND: [
+            { id: args.docId },
+            docVisibleWhere(visibility, "view"),
+            ...taskScopeWhere(task),
+          ],
+        },
         select: { id: true, title: true, summary: true, content: true, inbox: true, updatedAt: true },
       });
       if (!doc) {
         return {
-          text: `找不到文档或你没有权限：docId=${args.docId}。不要重复尝试同一个 id，用 list_docs 重新找。`,
+          text:
+            `找不到文档、你没有权限，或它不在本次任务的作用域内：docId=${args.docId}。` +
+            "作用域是硬限制，不要重复尝试同一个 id；用 list_docs / search_docs 在范围内重新找。",
         };
       }
       const head =
@@ -172,7 +192,12 @@ export function searchDocsTool(
       const visibility = await loadVisibility(ownerId);
       const result = await searchDocumentIds(
         args.query,
-        { visibility, ...(args.inboxOnly ? { inbox: true } : {}) },
+        {
+          visibility,
+          // 作用域先合并，显式 inboxOnly 只能进一步收窄（两者都是 AND 语义）。
+          ...scopeSearchFilters(task.scope ?? {}),
+          ...(args.inboxOnly ? { inbox: true } : {}),
+        },
         { skip: 0, take: args.limit, sort: "relevance" },
       );
       if (result.ids.length === 0) {
@@ -229,13 +254,29 @@ export function getRelatedTool(task: ToolTask): ToolSpec<{ docId: string; limit:
           text: `《${target.title}》还是草稿，草稿不参与相关文档推荐；转正后再看。不要编造相关文档。`,
         };
       }
+      // 目标文档本身也要在作用域内：越界的目标连"相关文档"都不能看。
+      const scopeWhere = taskScopeWhere(task);
+      if (scopeWhere.length > 0) {
+        const inScope = await prisma.document.count({
+          where: { AND: [{ id: target.id }, ...scopeWhere] },
+        });
+        if (inScope === 0) {
+          return {
+            text: `《${target.title}》不在本次任务的作用域内（作用域是硬限制）。换范围内的一篇再看。`,
+          };
+        }
+      }
       if (hit.length === 0) {
         return {
           text: `《${target.title}》暂时没有相关文档（可能尚未建立语义向量，或库内没有相近内容）。不要编造相关文档。`,
         };
       }
+      // 相关推荐同样按作用域收口：作用域外的文档既不能出现，也不能被当成素材。
       const rows = await prisma.document.findMany({
-        where: { id: { in: hit.map((h) => h.id) } },
+        where: {
+          id: { in: hit.map((h) => h.id) },
+          ...(scopeWhere.length > 0 ? { AND: scopeWhere } : {}),
+        },
         select: {
           id: true,
           title: true,
@@ -247,9 +288,8 @@ export function getRelatedTool(task: ToolTask): ToolSpec<{ docId: string; limit:
       });
       const byId = new Map(rows.map((row) => [row.id, row]));
       const lines = hit
-        .map((h) => byId.get(h.id))
-        .filter((row): row is NonNullable<typeof row> => Boolean(row))
-        .map((row) => docLine(row));
+        .filter((h) => byId.has(h.id))
+        .map((h) => docLine(byId.get(h.id)!));
       if (lines.length === 0) return { text: "相关文档已不可见，换一篇再看。" };
       return {
         text:

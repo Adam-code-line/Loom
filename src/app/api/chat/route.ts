@@ -34,6 +34,7 @@ import {
 import { decideContextIntent } from "@/lib/chat/context-intent";
 import { buildContextPack } from "@/lib/retrieval";
 import { loadDocRefContext } from "@/lib/chat/doc-ref-context";
+import { loadProfileSection } from "@/lib/documents/profile";
 import { normalizeDocRefs, type ChatDocRef } from "@/lib/chat/doc-refs";
 import {
   isGatewayRejection,
@@ -383,6 +384,29 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                 "warn",
               );
             }
+          }
+
+          // 画像注入（批 5 A7「记忆即文档」）：用户自己维护的 profile 文档注入一小节，
+          // 让跨会话的偏好 / 背景有稳定落点。预算独立且很小（见 profile-render），
+          // `LOOM_PROFILE_INJECT=0` 可关；失败不打断对话只留痕。
+          try {
+            const profile = await loadProfileSection(user.id);
+            if (profile) {
+              messages = appendSystemSection(messages, profile.text);
+              logEvent("chat.profile", {
+                outcome: "injected",
+                docs: profile.docs,
+                chars: profile.text.length,
+              });
+            } else {
+              logEvent("chat.profile", { outcome: "skipped", reason: "empty_or_disabled" });
+            }
+          } catch (e) {
+            logEvent(
+              "chat.profile",
+              { outcome: "error", reason: (e as Error).message.slice(0, 160) },
+              "warn",
+            );
           }
 
           // 任务对话上下文（任务对话收敛方案 P3）：会话已是任务对话时，把本会话

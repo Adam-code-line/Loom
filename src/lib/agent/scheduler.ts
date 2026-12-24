@@ -12,6 +12,7 @@ import {
 } from "./definitions";
 import { createAgentTask } from "./queue";
 import { DEFAULT_GOALS } from "./types";
+import { listUserTaskTemplates, type UserTaskSchedule } from "./user-tasks";
 
 /**
  * 定时调度（docs/05-对话与Agent/Agent编排方案.md §8，A3）。
@@ -147,6 +148,8 @@ export async function runScheduledTick(
   if (Date.now() - lastFailureAt < FAILURE_BACKOFF_MS) return [];
 
   const owners = ownerIds ?? (await activeOwners(now));
+  // 模板目录每轮读一次（不开常驻缓存：用户改文件后下个 tick 就生效）。
+  const templates = listUserTaskTemplates().filter((template) => template.schedule);
   const fired: ScheduleFireResult[] = [];
   for (const ownerId of owners) {
     // 任意触发方式都算"今天/本周已经跑过"（B5）：手动点过一次简报，
@@ -205,8 +208,68 @@ export async function runScheduledTick(
         );
       }
     }
+
+    // 用户自定义模板的定时触发（批 5 A8）：与内置任务共用总开关 / 退避 / 提案制；
+    // 去重键是「同一 owner + 同一目标文本 + 本周期内已跑过」，不依赖模板 id 落库。
+    for (const template of templates) {
+      const schedule = template.schedule;
+      if (!schedule) continue;
+      if (!userTemplateDue(now, schedule)) continue;
+      const since = schedule.cadence === "daily" ? startOfDay(now) : startOfWeek(now);
+      if (await ranSince(ownerId, template.goal, since)) continue;
+      try {
+        const task = await createAgentTask({
+          ownerId,
+          kind: "custom",
+          goal: template.goal,
+          scope: template.scope,
+          budget: template.budget,
+          trigger: "schedule",
+          source: "schedule",
+        });
+        if (task.deduped) continue;
+        logEvent("agent.user_task", { outcome: "fired", id: template.id });
+      } catch (e) {
+        lastFailureAt = Date.now();
+        // eslint-disable-next-line no-console
+        console.warn(
+          "[loom][agent] 自定义任务模板派发失败（" +
+            template.id +
+            "）：" +
+            (e instanceof Error ? e.message : String(e)),
+        );
+      }
+    }
   }
   return fired;
+}
+
+/**
+ * 自定义模板此刻是否到期（纯函数）。
+ *
+ * 语义与 `dueSchedules` 一致：开关由调用方保证，这里只看「时刻到了没有」。
+ * daily = 每天到了 `at` 之后；weekly = 星期几命中且到了 `at` 之后。
+ * 去重靠 `ranSince`（当日 / 当周），所以同一天后续 tick 不会重复建。
+ */
+export function userTemplateDue(now: Date, schedule: UserTaskSchedule): boolean {
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  if (minutes < parseHhMm(schedule.at, "08:00")) return false;
+  if (schedule.cadence === "daily") return true;
+  return now.getDay() === (schedule.weekday ?? 1);
+}
+
+/** 本周期内是否已经为这个目标跑过任务（失败 / 取消不算，留给下一次 tick 重试）。 */
+async function ranSince(ownerId: string, goal: string, since: Date): Promise<boolean> {
+  const row = await prisma.agentTask.findFirst({
+    where: {
+      ownerId,
+      goal,
+      createdAt: { gte: since },
+      status: { notIn: ["failed", "canceled"] },
+    },
+    select: { id: true },
+  });
+  return Boolean(row);
 }
 
 /**

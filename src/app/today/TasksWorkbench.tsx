@@ -5,6 +5,7 @@ import { StaleProposalList, type StaleProposalItem } from "@/components/tasks/St
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TaskCancelButton } from "@/components/tasks/TaskCancelButton";
 import { TaskRerunButton } from "@/components/tasks/TaskRerunButton";
+import { UserTaskTemplateButton } from "@/components/tasks/UserTaskTemplateButton";
 import { taskStatusDotClass } from "@/components/tasks/task-status-visual";
 import { prisma } from "@/lib/db";
 import { loadVisibility, loadVisibleDocSnippets } from "@/lib/documents/access";
@@ -35,6 +36,7 @@ import {
 } from "@/lib/agent/task-status";
 import { describeTaskResult, taskHasNoOutput } from "@/lib/agent/results";
 import { collectProposalDocIds, toPendingProposalView } from "@/lib/agent/views";
+import { listUserTaskTemplates } from "@/lib/agent/user-tasks";
 
 /**
  * 工作台「全部任务」视图（B5：由原 /tasks 抽出）。
@@ -138,6 +140,23 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
           .join("/")
       : "";
 
+  /** 模板作用域的人话（UI 用目录名；提示词版本用 id，见 prompts.ts 的 describeScope）。 */
+  const templateScopeLabel = (scope: {
+    folderId?: string;
+    tag?: string;
+    docIds?: string[];
+    inboxOnly?: boolean;
+    sinceDays?: number;
+  }): string => {
+    const parts: string[] = [];
+    if (scope.inboxOnly) parts.push("只看草稿");
+    if (scope.folderId) parts.push(folderPathOf(scope.folderId) || "指定文件夹");
+    if (scope.tag) parts.push(`标签「${scope.tag}」`);
+    if (scope.docIds?.length) parts.push(`${scope.docIds.length} 篇指定文档`);
+    if (scope.sinceDays) parts.push(`近 ${scope.sinceDays} 天`);
+    return parts.length > 0 ? `作用域：${parts.join(" · ")}` : "作用域：本人可见全部文档";
+  };
+
   // 审阅视图模型（B2 抽出，与 /tasks/[id] 共用同一个映射）。
   const pendingViews: PendingProposalView[] = pendingRows.map((row) =>
     toPendingProposalView({
@@ -176,6 +195,10 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
     { label: "进行中", value: String(board.inFlightCount) },
     { label: "本周签收率", value: weekRate !== null ? `${weekRate}%` : "—" },
   ];
+
+  // 自定义任务模板（批 5 A8）：文件在 `$LOOM_DATA_DIR/agent-tasks`，坏文件已被
+  // `listUserTaskTemplates` 跳过并留痕，这里只负责展示可派的模板。
+  const userTemplates = listUserTaskTemplates();
 
   // ── 失效提案（B2）：给"重跑 / 清理"两个出口 ──
   const staleItems: StaleProposalItem[] = staleRows.map((row) => {
@@ -237,6 +260,42 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
             </span>
           ))}
         </div>
+
+        {/* 自定义任务模板（A8）：用户文件驱动的确定性动作，放在指标之后、待处理之前。 */}
+        {userTemplates.length > 0 ? (
+          <section className="mt-8" aria-labelledby="work-templates">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="work-templates" className="text-sm font-semibold tracking-tight text-foreground">
+                自定义任务模板
+              </h2>
+              <span className="text-3xs text-muted-foreground">
+                {userTemplates.length} 个 · 只读作用域 + 只产提案
+              </span>
+            </div>
+            <ul className="mt-3 grid gap-2 md:grid-cols-2">
+              {userTemplates.map((template) => (
+                <li
+                  key={template.id}
+                  className="rounded-xl border border-foreground/10 bg-card px-3 py-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {template.label}
+                    </span>
+                    <UserTaskTemplateButton templateId={template.id} label={template.label} />
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
+                    {template.goal}
+                  </p>
+                  <p className="mt-1 text-3xs text-muted-foreground/70">
+                    {templateScopeLabel(template.scope)} · 预算 ≤ {template.budget.maxSteps} 步 /{" "}
+                    {Math.round(template.budget.maxTokens / 1000)}k token
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         {/* 审阅固定在任务状态之前：签收引发的完成 / 归档不会推动当前操作区。 */}
         <section id="review" className="mt-8 scroll-mt-4" aria-labelledby="work-review">

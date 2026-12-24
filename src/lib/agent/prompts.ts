@@ -53,7 +53,7 @@ export function describeScope(scope: TaskScope, kind?: TaskKind): string {
   if (scope.docIds?.length) parts.push(`指定文档：${scope.docIds.join("、")}`);
   if (scope.sinceDays) parts.push(`近 ${scope.sinceDays} 天`);
   return parts.length > 0
-    ? `作用域：${parts.join("；")}。超出作用域的内容不要处理。`
+    ? `作用域：${parts.join("；")}。作用域是工具层的硬过滤——范围外的文档读不到，也不要处理。`
     : `作用域：默认（${kind ? DEFAULT_SCOPE_LABELS[kind] : "本人可见的全部文档"}）。`;
 }
 

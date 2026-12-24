@@ -30,6 +30,16 @@ export const INDEX_DOC_KIND = "index";
  */
 export const TOPIC_DOC_KIND = "synthesis";
 
+/**
+ * 画像页的类型值（唯一来源，批 5 A7「记忆即文档」）。
+ *
+ * 画像 = 用户自己维护的长期偏好 / 项目背景（「我的偏好」），是**普通文档**：
+ * 可读、可改、可删、随全量导出带走；不建黑盒 memory store，也不做向量化隐形画像。
+ * Agent 只读（改动走提案），因此它不在 `AUTO_DOC_KINDS` 里——语义生成永远不会
+ * 把一篇普通文档改写成画像，也不会把画像改写回 note/analysis。
+ */
+export const PROFILE_DOC_KIND = "profile";
+
 /** docKind 合法取值（"" = 未分类，DB 默认值）。 */
 export const DOC_KINDS = [
   "note",
@@ -37,6 +47,7 @@ export const DOC_KINDS = [
   "analysis",
   "reference",
   "session",
+  PROFILE_DOC_KIND,
   INDEX_DOC_KIND,
   TOPIC_DOC_KIND,
   "brief",
@@ -51,6 +62,7 @@ export const DOC_KIND_LABELS: Record<DocKind | "", string> = {
   analysis: "分析",
   reference: "资料",
   session: "会话整理",
+  profile: "我的画像",
   index: "索引页",
   synthesis: "主题页",
   brief: "简报",
@@ -75,13 +87,24 @@ export const COMPILED_DOC_KINDS = [INDEX_DOC_KIND, TOPIC_DOC_KIND] as const;
 export const DERIVED_DOC_KINDS = [INDEX_DOC_KIND, TOPIC_DOC_KIND, "brief"] as const;
 
 /**
- * 人工可设的 docKind（PATCH / 语义面板下拉）：语义五类；清空 `""` = 未分类。
+ * 不作为编译素材 / 主题来源的类型：生成物 + 个人画像。
+ *
+ * 画像页是「关于我」的元数据，不是知识素材——把它当来源编译进主题页会把
+ * 个人偏好混进知识结论。`formalDocWhere()` 与 `isFormalDoc()` 都排除它，
+ * 于是「正式文档」仍是编译素材的唯一口径。
+ */
+export const NON_SOURCE_DOC_KINDS = [...DERIVED_DOC_KINDS, PROFILE_DOC_KIND] as const;
+
+/**
+ * 人工可设的 docKind（PATCH / 语义面板下拉）：语义五类 + 画像；清空 `""` = 未分类。
  *
  * 索引页 / 主题页 / 简报是流程产物（索引生成器、编译任务、简报任务），
  * 人工入口不提供（主流程审查 M3）——手造索引/主题会绕过「主题必须有来源」
  * 「索引只有一个入口」的生成约束。
+ * 画像页必须由人设（A7：人改即冻结，Agent 只读），所以它在人工白名单里、
+ * 不在语义自动分类的 `AUTO_DOC_KINDS` 里。
  */
-export const MANUAL_DOC_KINDS = AUTO_DOC_KINDS;
+export const MANUAL_DOC_KINDS = [...AUTO_DOC_KINDS, PROFILE_DOC_KIND] as const;
 
 /**
  * Agent 提案可写的 docKind（主流程审查 M3）：全部类型去掉 `index`。
@@ -89,9 +112,12 @@ export const MANUAL_DOC_KINDS = AUTO_DOC_KINDS;
  * `index` 只归索引生成器（ensureIndexPage）；`brief`（daily_brief）与
  * `synthesis`（wiki_compile）是 Agent 主线产出，必须保留。
  * 比 `MANUAL_DOC_KINDS` 宽是有意的：Agent 能产出的类型多于人工面板能选的。
+ * 画像页保留在内是为了让「人工白名单 ⊆ Agent 白名单」这条不变量继续成立；
+ * Agent 不会主动新建画像（它只读画像，改动走 edit_doc 提案）。
  */
 export const AGENT_WRITABLE_DOC_KINDS = [
   ...AUTO_DOC_KINDS,
+  PROFILE_DOC_KIND,
   TOPIC_DOC_KIND,
   "brief",
 ] as const;
@@ -162,15 +188,25 @@ export function isDerivedDoc(doc: DocClassificationLike): boolean {
   return isDerivedDocKind(doc.docKind) || isBriefDoc(doc);
 }
 
-/** 「正式文档」：非草稿 + 非派生内容，可作为编译素材与主题来源。 */
+/** 是不是画像页（与 `docKind: PROFILE_DOC_KIND` 同一口径的内存形态）。 */
+export function isProfileDoc(doc: { docKind: string | null | undefined }): boolean {
+  return doc.docKind === PROFILE_DOC_KIND;
+}
+
+/** 是不是「不作为编译素材」的类型（生成物 / 画像）。 */
+export function isNonSourceDocKind(kind: string | null | undefined): boolean {
+  return (NON_SOURCE_DOC_KINDS as readonly string[]).includes(kind ?? "");
+}
+
+/** 「正式文档」：非草稿 + 非生成物 + 非画像，可作为编译素材与主题来源。 */
 export function isFormalDoc(
   doc: DocClassificationLike & { inbox: boolean },
 ): boolean {
-  return !doc.inbox && !isDerivedDoc(doc);
+  return !doc.inbox && !isDerivedDoc(doc) && !isProfileDoc(doc);
 }
 
 /**
- * 「正式文档」的统一 SQL 谓词：非草稿 + 非派生内容。
+ * 「正式文档」的统一 SQL 谓词：非草稿 + 非生成物 + 非画像。
  *
  * 用 `NOT: { OR: [...] }` 表达「标签与标题都不命中」，避免 Prisma
  * `NOT` 数组在「任一」与「全部」语义上的歧义。
@@ -178,7 +214,7 @@ export function isFormalDoc(
 export function formalDocWhere(): Prisma.DocumentWhereInput {
   return {
     inbox: false,
-    docKind: { notIn: [...DERIVED_DOC_KINDS] },
+    docKind: { notIn: [...NON_SOURCE_DOC_KINDS] },
     NOT: {
       OR: [
         { tags: { contains: `"${BRIEF_TAG}"` } },

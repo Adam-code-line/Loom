@@ -92,6 +92,36 @@ check(
 );
 
 check(
+  "作用域硬过滤守卫（批 5 A8）：读面四个工具都在执行层叠加 task.scope，不靠提示词",
+  (() => {
+    const read = readFileSync("src/lib/agent/tools/read.ts", "utf8");
+    const tools = readToolsSources();
+    // list_docs / read_doc / search_docs / get_related 都要有一次作用域调用
+    const scopeCalls = (read.match(/taskScopeWhere\(task\)|scopeSearchFilters\(task\.scope/g) ?? [])
+      .length;
+    return (
+      scopeCalls >= 4 &&
+      tools.includes("scopeFilters") &&
+      tools.includes("scopeSearchFilters")
+    );
+  })(),
+);
+
+check(
+  "自定义任务模板守卫（批 5 A8）：一律派生 custom、预算被钳制、模板不开放工具面",
+  (() => {
+    const api = readFileSync("src/app/api/agent/tasks/route.ts", "utf8");
+    const templates = readFileSync("src/lib/agent/user-tasks.ts", "utf8");
+    return (
+      api.includes('kind: "custom"') &&
+      templates.includes("USER_TASK_BUDGET_LIMITS") &&
+      templates.includes("clampUserTaskBudget") &&
+      !/\btools\s*:/.test(templates)
+    );
+  })(),
+);
+
+check(
   "wiki 首页读模型下沉：页面不再直接查库或 import Agent",
   (() => {
     const page = readFileSync("src/app/docs/wiki/page.tsx", "utf8");

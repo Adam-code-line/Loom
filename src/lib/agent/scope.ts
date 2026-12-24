@@ -1,5 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
+import type { DocSearchFilters } from "@/lib/retrieval";
+
 import type { TaskKind, TaskScope } from "./types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -90,5 +92,28 @@ export function scopeFilters(
     filters.push({ updatedAt: { gte: new Date(now - scope.sinceDays * DAY_MS) } });
   }
 
+  return filters;
+}
+
+/**
+ * 作用域的**检索形态**（批 5 A8：工具执行层强制）。
+ *
+ * `scopeFilters` 给 Prisma 直查用；`searchDocumentIds` 走的是 SQL 筛选对象，
+ * 两者必须来自同一份 scope 语义——否则「list_docs 收窄了、search_docs 没收敛」
+ * 会让任务作用域在检索路径上静默失效。空 scope 返回空对象（不收窄）。
+ */
+export function scopeSearchFilters(
+  scope: TaskScope,
+  now: number = Date.now(),
+): DocSearchFilters {
+  const filters: DocSearchFilters = {};
+  if (scope.inboxOnly) filters.inbox = true;
+  if (scope.folderId) filters.folderIds = [scope.folderId];
+  if (scope.docIds && scope.docIds.length > 0) filters.docIds = scope.docIds;
+  const tag = scope.tag?.trim().toLowerCase();
+  if (tag) filters.tag = tag;
+  if (scope.sinceDays) {
+    filters.updatedAfter = new Date(now - scope.sinceDays * DAY_MS);
+  }
   return filters;
 }

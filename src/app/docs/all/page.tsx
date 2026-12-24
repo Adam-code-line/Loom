@@ -24,11 +24,13 @@ import {
   loadTagFacets,
 } from "@/lib/documents/list";
 import { DOC_KINDS, docKindLabel, INDEX_DOC_KIND, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { loadProfileDocId } from "@/lib/documents/profile";
 import { redirectToLogin, sessionUser } from "@/lib/session";
 import { AppShell } from "@/components/layout/AppShell";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
+import { ProfileDocButton } from "@/components/docs/ProfileDocButton";
 import { loadKnowledgeBadges, loadTopicIndex } from "@/lib/wiki/load";
 import { WIKI_INDEX_LIMITS } from "@/lib/wiki/limits";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
@@ -102,7 +104,7 @@ export default async function DocsPage({
     return redirectToLogin(`/docs/all${nextQuery ? `?${nextQuery}` : ""}`);
   }
 
-  const [folderRows, badges, vis, topicBundle] = await Promise.all([
+  const [folderRows, badges, vis, topicBundle, profileDoc] = await Promise.all([
     prisma.folder.findMany({
       where: { ownerId: user.id },
       orderBy: [{ order: "asc" }, { name: "asc" }],
@@ -113,6 +115,8 @@ export default async function DocsPage({
     loadVisibility(user.id),
     // 知识轴覆盖：与 Wiki 首页/待整理页同一份 TopicIndex（同上限，数字永远一致）。
     loadTopicIndex(user.id),
+    // 画像入口（A7）：已有画像就直接打开，没有才新建；入口只此一处。
+    loadProfileDocId(user.id),
   ]);
 
   // 未归档 id 集合只认 TopicIndex 的派生结果，页面不做第二份覆盖判定。
@@ -276,6 +280,7 @@ export default async function DocsPage({
                 最短路径——放在搜索旁，"往库里添东西"的语义位置。 */}
             <WikiImportButton />
             <WikiClipButton />
+            <ProfileDocButton existingDocId={profileDoc ?? undefined} />
           </>
         }
       />

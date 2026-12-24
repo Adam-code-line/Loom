@@ -11,6 +11,7 @@ import {
   isTaskSource,
   parseTaskScope,
 } from "@/lib/agent/types";
+import { findUserTaskTemplate } from "@/lib/agent/user-tasks";
 
 /**
  * /api/agent/tasks
@@ -37,7 +38,47 @@ export const POST = route(async (req: Request): Promise<Response> => {
     goal: string;
     scope: Record<string, unknown>;
     source: string;
+    /** 自定义任务模板 id（批 5 A8）：模板的目标 / 作用域 / 预算由服务端决定。 */
+    templateId: string;
   }> | null;
+
+  // 来源只用于度量，不参与权限或执行逻辑：白名单外一律 unknown，
+  // 不让客户端伪造一个统计口径。
+  const source = isTaskSource(body?.source) ? body.source : "unknown";
+
+  // === 自定义任务模板（A8）：确定性派发。 ===
+  // 模板已经把「目标 / 作用域 / 预算上限」定死，不需要模型再解释一遍，因此这里
+  // 直接建任务（对话派发仍保留给自由目标）；模板派生的任务永远是 custom。
+  const templateId = typeof body?.templateId === "string" ? body.templateId.trim() : "";
+  if (templateId) {
+    const template = findUserTaskTemplate(templateId);
+    if (!template) {
+      return Response.json({ error: `自定义任务模板不存在：${templateId}` }, { status: 422 });
+    }
+    try {
+      const task = await createAgentTask({
+        ownerId: user.id,
+        kind: "custom",
+        goal: (typeof body?.goal === "string" ? body.goal.trim() : "") || template.goal,
+        scope: template.scope,
+        budget: template.budget,
+        source,
+      });
+      return Response.json({
+        task: {
+          id: task.id,
+          kind: task.kind,
+          status: task.status,
+          goal: task.goal,
+          createdAt: task.createdAt,
+        },
+        templateId: template.id,
+        deduped: task.deduped,
+      });
+    } catch (e) {
+      return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 422 });
+    }
+  }
 
   const kind = body?.kind;
   if (!isTaskKind(kind)) {
@@ -63,10 +104,6 @@ export const POST = route(async (req: Request): Promise<Response> => {
     body?.scope && typeof body.scope === "object"
       ? parseTaskScope(JSON.stringify(body.scope))
       : undefined;
-
-  // 来源只用于度量，不参与权限或执行逻辑：白名单外一律 unknown，
-  // 不让客户端伪造一个统计口径。
-  const source = isTaskSource(body?.source) ? body.source : "unknown";
 
   try {
     const task = await createAgentTask({ ownerId: user.id, kind, goal, scope, source });

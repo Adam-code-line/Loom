@@ -18,6 +18,11 @@ export interface ToolTask {
   id: string;
   ownerId: string;
   kind: TaskKind;
+  /**
+   * 任务作用域（批 5 A8）：读面工具在**执行层**按它过滤可读文档，
+   * 不靠提示词自觉。缺省 = 不收窄（与 precompute 的默认范围一致）。
+   */
+  scope?: TaskScope;
 }
 
 /** 一次任务运行的只读上下文。 */

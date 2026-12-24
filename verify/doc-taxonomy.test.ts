@@ -26,10 +26,13 @@ import {
   AUTO_DOC_KINDS,
   INDEX_DOC_KIND,
   MANUAL_DOC_KINDS,
+  NON_SOURCE_DOC_KINDS,
+  PROFILE_DOC_KIND,
   briefDocWhere,
   formalDocWhere,
   isBriefDoc,
   isFormalDoc,
+  isProfileDoc,
   isPublishedDoc,
   isTopicDoc,
   publishedDocWhere,
@@ -105,6 +108,7 @@ const ROWS: Row[] = [
   { id: "draft", inbox: true, docKind: "note", title: "草稿", tags: ["前端"] },
   { id: "topic", inbox: false, docKind: "synthesis", title: "主题页", tags: ["前端"] },
   { id: "index", inbox: false, docKind: "index", title: "知识库索引", tags: [] },
+  { id: "profile", inbox: false, docKind: "profile", title: "我的偏好", tags: [] },
 ];
 
 function formalIdsBySql(): string[] {
@@ -198,11 +202,26 @@ describe("枚举关系", () => {
 });
 
 describe("写入白名单（主流程审查 M3）", () => {
-  it("人工可选 = 语义五类：不含 index / synthesis / brief", () => {
-    expect([...MANUAL_DOC_KINDS]).toEqual([...AUTO_DOC_KINDS]);
+  it("人工可选 = 语义五类 + 画像：不含 index / synthesis / brief", () => {
+    expect([...MANUAL_DOC_KINDS]).toEqual([...AUTO_DOC_KINDS, PROFILE_DOC_KIND]);
     for (const kind of [...COMPILED_DOC_KINDS, "brief"] as const) {
       expect(MANUAL_DOC_KINDS as readonly string[]).not.toContain(kind);
     }
+  });
+
+  it("画像不在语义自动分类里（AI 不会把普通文档改成画像，也不会改回来）", () => {
+    expect(AUTO_DOC_KINDS as readonly string[]).not.toContain(PROFILE_DOC_KIND);
+    expect(DOC_KINDS).toContain(PROFILE_DOC_KIND);
+  });
+
+  it("画像不是正式文档：不进编译素材 / 不作为主题来源", () => {
+    const row = ROWS.find((item) => item.id === "profile")!;
+    expect(matchesWhere(row, FORMAL_WHERE)).toBe(false);
+    expect(isFormalDoc({ inbox: row.inbox, docKind: row.docKind, title: row.title, tags: row.tags })).toBe(
+      false,
+    );
+    expect(isProfileDoc({ docKind: row.docKind })).toBe(true);
+    expect(NON_SOURCE_DOC_KINDS as readonly string[]).toContain(PROFILE_DOC_KIND);
   });
 
   it("Agent 可写 = 全部 docKind 去掉 index，且保住 brief / synthesis 产出", () => {

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
-import { COMPILED_DOC_KINDS, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { COMPILED_DOC_KINDS, PROFILE_DOC_KIND, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { parseTags } from "@/lib/documents/tags";
 
 import { renderContextPack, contextPackBudgetChars } from "./pack-render";
@@ -104,9 +104,10 @@ export async function buildContextPack(
   );
 
   // ---- ② 原始层：普通检索，排除已被①选中的文档 ----
+  // 画像页（A7）走专属注入小节，不进知识素材：否则同一份偏好既在画像节又当引用来源。
   const search = await searchDocumentIds(
     query,
-    { visibility: vis, inbox: false },
+    { visibility: vis, inbox: false, docKindNotIn: [PROFILE_DOC_KIND] },
     { skip: 0, take: 10, sort: "relevance" },
   );
   const rawIds = search.ids.filter((id) => !wikiIds.includes(id)).slice(0, MAX_DOCS);

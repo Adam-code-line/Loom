@@ -51,6 +51,11 @@ export interface DocSearchFilters {
   docKind?: string;
   /** 多类型过滤（智库实施方案 任务 0.2）：编译知识两级一起查时用，空数组/缺省不限。 */
   docKindIn?: string[];
+  /**
+   * 排除的文档类型（批 5 A7）：画像页由对话画像小节专属注入，
+   * 不再混进"知识素材"的检索结果（同一信息只出现一次，§6.1）。
+   */
+  docKindNotIn?: string[];
   /** 只保留该时刻之后更新的文档（MCP 外部的增量拉取用；调用方负责把日期解析成 Date）。 */
   updatedAfter?: Date;
 }
@@ -138,6 +143,10 @@ function filterSql(filters: DocSearchFilters): Prisma.Sql[] {
   }
   if (filters.docKindIn && filters.docKindIn.length > 0) {
     conditions.push(Prisma.sql`"docKind" IN (${Prisma.join(filters.docKindIn)})`);
+  }
+  // docKind 非空（schema 默认 ""），NOT IN 不会误伤 NULL 行。
+  if (filters.docKindNotIn && filters.docKindNotIn.length > 0) {
+    conditions.push(Prisma.sql`"docKind" NOT IN (${Prisma.join(filters.docKindNotIn)})`);
   }
   if (filters.updatedAfter) {
     conditions.push(Prisma.sql`"updatedAt" >= ${filters.updatedAfter}`);

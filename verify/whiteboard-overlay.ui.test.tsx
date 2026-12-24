@@ -61,6 +61,12 @@ let onSend: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   localStorage.clear();
+  // 输入卡片里的模型选择器会拉 /api/models；jsdom 没有相对 URL 的 fetch，
+  // 给一个最小目录（空供应商），避免用例打到真实网络。
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ json: async () => ({ providers: [] }) })),
+  );
   onSend = vi.fn();
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -84,6 +90,7 @@ afterEach(async () => {
   host?.remove();
   root = null;
   host = null;
+  vi.unstubAllGlobals();
 });
 
 function q<T extends Element = HTMLElement>(selector: string): T | null {
@@ -213,6 +220,20 @@ test("工具条位于输入区之后，且附件入口与发送都在工具条�
   expect(toolbar?.querySelector('button[aria-label="打开画板（画草图发给 AI）"]')).toBeTruthy();
   expect(toolbar?.querySelector('button[aria-label="清空当前对话"]')).toBeTruthy();
   expect(toolbar?.querySelector('button[aria-label="发送"]')).toBeTruthy();
+});
+
+// 模型选择从顶栏搬进工具条（对齐 Qoder composer）：默认 Auto，且在发送按钮左侧。
+test("模型选择器在工具条里、位于发送按钮左侧、默认显示 Auto", () => {
+  const toolbar = q('[data-testid="input-toolbar"]');
+  const model = toolbar?.querySelector('button[aria-label="选择模型"]');
+  const send = toolbar?.querySelector('button[aria-label="发送"]');
+  expect(model).toBeTruthy();
+  expect(model?.textContent).toContain("Auto");
+  expect(
+    model && send
+      ? (model.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      : false,
+  ).toBe(true);
 });
 
 test("「存为文档」只在会话落库后出现", async () => {

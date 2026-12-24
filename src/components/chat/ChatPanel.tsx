@@ -18,10 +18,7 @@ import { useMascotChatBinding } from "@/lib/mascot/bind";
 import { buildChatSystemPrompt } from "@/lib/chat/system-prompt";
 import { blockPrefsPromptSection } from "@/lib/preferences/block-defaults";
 import { usePrefsStore } from "@/lib/preferences/store";
-import {
-  ModelSwitcher,
-  defaultModelOption,
-} from "./ModelSwitcher";
+import { AUTO_MODEL, resolveChatModel } from "@/lib/chat/model-option";
 import { MessageList } from "./MessageList";
 import { ChatTurnRail, type ChatTurn } from "./ChatTurnRail";
 import { InputBar } from "./InputBar";
@@ -42,7 +39,6 @@ import {
 } from "@/lib/chat/conversation-sources";
 import type {
   ChatMessage,
-  ChatUsage,
   ModelCatalog,
   ModelOption,
 } from "@/lib/chat/types";
@@ -51,7 +47,7 @@ import type { MessageImage } from "@/lib/extensions/types";
 /**
  * ChatStream 上报给外层的值。
  *
- * 顶栏的标题 / 保存状态 / 用量都来自消息流内部（sync 与 stream），由
+ * 顶栏的标题 / 保存状态都来自消息流内部（sync 与 stream），由
  * ChatStream 通过回调报给页面层；侧栏已经上提到 `/c` layout，不再依赖这里。
  */
 type StreamMeta = {
@@ -60,7 +56,6 @@ type StreamMeta = {
   /** 服务端生成的标题（首条消息落库时产生）。 */
   title: string | null;
   saving: boolean;
-  totalUsage: ChatUsage;
   /**
    * 侧边栏占位条目的预览文字。非 null 表示"这条对话是本页刚发起的、服务端
    * 还没有它"，侧边栏据此显示一个 loading 的占位行。
@@ -77,7 +72,6 @@ const EMPTY_META: StreamMeta = {
   conversationId: null,
   title: null,
   saving: false,
-  totalUsage: { inputTokens: 0, outputTokens: 0 },
   pendingPreview: null,
   sources: [],
 };
@@ -98,8 +92,11 @@ function ChatStream({
   initialMessages,
   initialPrompt,
   model,
-  /** 当前模型能否调工具；决定提示词里组件那一节的兜底措辞（见 buildChatSystemPrompt）。 */
+  activeModel,
   supportsTools = false,
+  catalog,
+  catalogLoading,
+  onModelChange,
   onMetaChange,
 }: {
   /** 服务端已存在的会话 id；/c/new 时为 null，会在发出第一条消息时创建。 */
@@ -107,8 +104,16 @@ function ChatStream({
   /** 历史消息。由外壳从 Query 缓存取来（首屏那份来自 SSR 预取 + hydrate）。 */
   initialMessages?: ChatMessage[];
   initialPrompt?: string;
+  /** 用户的选择（可能是 Auto）；选择器按它显示，会话也按它落库。 */
   model: ModelOption;
+  /** 解析后的真实模型（Auto 已在上一层解析）；请求只发它。 */
+  activeModel: ModelOption;
+  /** 当前模型能否调工具；决定提示词里组件那一节的兜底措辞（见 buildChatSystemPrompt）。 */
   supportsTools?: boolean;
+  /** 模型目录（选择器面板用；与 supportsTools 同一份）。 */
+  catalog: ModelCatalog | null;
+  catalogLoading: boolean;
+  onModelChange: (next: ModelOption) => void;
   /** 把顶栏要显示的值报给上层。引用必须稳定（上层用 useCallback 保证）。 */
   onMetaChange: (meta: StreamMeta) => void;
 }) {
@@ -130,8 +135,8 @@ function ChatStream({
   );
 
   const stream = useChatStream({
-    providerId: model.providerId,
-    model: model.modelId,
+    providerId: activeModel.providerId,
+    model: activeModel.modelId,
     // 只给服务端日志用：让它能把同一段对话的事件串起来（见 hook 内注释）。
     conversationId,
     systemPrompt: buildPrompt,
@@ -164,6 +169,8 @@ function ChatStream({
   );
 
   // 把对话同步到服务端：首次发送时创建会话，每轮结束后落库（见 hook 内注释）。
+  // 这里记的是**用户的选择**（可能是 auto），不是解析后的具体模型——
+  // 刷新后选择器要还原成同一个选项（/c/[id] 见到 auto 会直接还原）。
   const sync = useConversationSync({
     conversationId,
     providerId: model.providerId,
@@ -203,7 +210,6 @@ function ChatStream({
       conversationId: sync.conversationId ?? null,
       title: sync.title ?? null,
       saving: sync.saving,
-      totalUsage: stream.totalUsage,
       pendingPreview,
       sources: conversationSources,
     });
@@ -212,7 +218,6 @@ function ChatStream({
     sync.conversationId,
     sync.title,
     sync.saving,
-    stream.totalUsage,
     pendingPreview,
     conversationSources,
   ]);
@@ -495,6 +500,11 @@ function ChatStream({
                 onReset={onReset}
                 draft={askDraft ?? undefined}
                 conversationId={sync.conversationId ?? conversationId}
+                model={model}
+                onModelChange={onModelChange}
+                catalog={catalog}
+                catalogLoading={catalogLoading}
+                usage={stream.totalUsage}
               />
             </div>
           </div>
@@ -552,8 +562,9 @@ function ChatPanelInner({
     setConversationSources,
   } = useChatWorkspace();
 
+  // 新会话默认 Auto（跟随默认模型）；已有会话沿用上次的选择（可能是具体模型）。
   const [model, setModel] = useState<ModelOption>(
-    () => initialModel ?? defaultModelOption(),
+    () => initialModel ?? AUTO_MODEL,
   );
 
   // 中间内容区是否已可渲染消息流（加载 / 出错时不挂 ChatStream）。
@@ -583,9 +594,44 @@ function ChatPanelInner({
     };
   }, [setBellTop]);
 
-  // 消息流上报上来的值（标题 / 保存状态 / 用量）。
+  // 消息流上报上来的值（标题 / 保存状态）。
   const [meta, setMeta] = useState<StreamMeta>(EMPTY_META);
   const onMetaChange = useCallback((next: StreamMeta) => setMeta(next), []);
+
+  /**
+   * 模型目录（`GET /api/models`）。**由这一层统一拉取**，两个消费者共用：
+   *   - 输入卡片里的模型选择器（面板清单）；
+   *   - 下面的 supportsTools 判定。
+   *
+   * 放在这里而不是选择器内部：ChatStream 会随会话切换重挂，目录若跟着它取，
+   * 每切一次对话就多一次请求，还会出现"选择器有目录、supportsTools 没目录"
+   * 的两份状态。
+   */
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/models")
+      .then((r) => r.json() as Promise<ModelCatalog>)
+      .then((data) => {
+        if (!cancelled) setCatalog(data);
+      })
+      .catch((e) => {
+        console.error("[ChatPanel] 拉取模型目录失败：", e);
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** 这一轮真正要用的模型：Auto 在这里解析成具体供应商 / 模型。 */
+  const activeModel = useMemo(
+    () => resolveChatModel(model, catalog),
+    [model, catalog],
+  );
 
   /**
    * 当前模型能不能调工具（ModelInfo.supportsTools，随 /api/models 一起下来）。
@@ -597,14 +643,16 @@ function ChatPanelInner({
    * 目录到达之前按"没有工具"处理：那几毫秒里发出消息的概率极低，
    * 而保守措辞的最坏结果只是少用一个组件，不会出错。
    */
-  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const supportsTools = useMemo(() => {
     if (!catalog) return false;
-    const provider = catalog.providers.find((p) => p.id === model.providerId);
-    return (
-      provider?.models.find((m) => m.id === model.modelId)?.supportsTools === true
+    const provider = catalog.providers.find(
+      (p) => p.id === activeModel.providerId,
     );
-  }, [catalog, model.providerId, model.modelId]);
+    return (
+      provider?.models.find((m) => m.id === activeModel.modelId)
+        ?.supportsTools === true
+    );
+  }, [catalog, activeModel.providerId, activeModel.modelId]);
 
   // 切换对话时立刻作废上一份上报值，否则顶栏会先显示一帧**上一个对话**的标题。
   // 这是 React 认可的"渲染时调整 state"写法：会立即重渲染，不会把那帧旧内容
@@ -697,11 +745,12 @@ function ChatPanelInner({
     // 圆角主卡片由外层 ChatWorkspace 统一包裹（与右侧文档栏合为一体），
     // 这里只负责卡片左半边的纵排：顶栏 + 消息流 + 输入栏。
     <div className="flex h-full min-h-0 flex-col">
-      {/* 顶部 navbar：会话名 + 模型切换器 + 用量徽标。
+      {/* 顶部 navbar：会话名 + 保存状态。
           品牌 Logo 已在左轨常驻，这里不再重复，把宽度留给会话名。
+          模型选择在输入卡片工具条里（对齐 Qoder 的 composer），顶栏只留会话信息。
           底栏是透明的一体化输入框（InputBar）。账号/主题入口在左轨底部。 */}
       <header ref={headerRef} className="sticky top-0 z-30 shrink-0 bg-card">
-        {/* pr-16：给右上角固定通知铃铛让出右缘空间，避免模型切换器被铃铛遮挡/拦截点击。 */}
+        {/* pr-16：给右上角固定通知铃铛让出右缘空间，避免顶栏内容被铃铛遮挡/拦截点击。 */}
         <div className="flex h-14 w-full items-center gap-2 px-3 pr-16">
           {/* 移动端左轨入口（<lg 才显示）。 */}
           <RailMenuButton />
@@ -742,12 +791,6 @@ function ChatPanelInner({
                 保存中…
               </span>
             ) : null}
-            <ModelSwitcher
-              value={model}
-              onChange={setModel}
-              onCatalog={setCatalog}
-              usage={meta.totalUsage}
-            />
           </div>
         </div>
       </header>
@@ -787,7 +830,11 @@ function ChatPanelInner({
             initialMessages={initialMessages}
             initialPrompt={initialPrompt}
             model={model}
+            activeModel={activeModel}
             supportsTools={supportsTools}
+            catalog={catalog}
+            catalogLoading={catalogLoading}
+            onModelChange={setModel}
             onMetaChange={onMetaChange}
           />
         )}

@@ -23,8 +23,11 @@ import {
 import { WhiteboardOverlay } from "./WhiteboardOverlay";
 import { ChatDocPicker } from "./ChatDocPicker";
 import { ConversationToDocButton } from "./BlockActions";
+import { ModelSwitcher } from "./ModelSwitcher";
+import { AUTO_MODEL } from "@/lib/chat/model-option";
 import { mascotSend } from "@/lib/mascot/store";
 import type { MessageImage } from "@/lib/extensions/types";
+import type { ChatUsage, ModelCatalog, ModelOption } from "@/lib/chat/types";
 import {
   estimateImageBytes,
   MAX_IMAGES_PER_MESSAGE,
@@ -56,8 +59,9 @@ import {
  *   - 卡片内自上而下三段：附件缩略图行 / 整行 textarea / 底部工具条；
  *     边框、底色、焦点态由卡片统一承担；底栏本身透明，直接坐在页面背景上。
  *   - **输入区独占整行**：工具按钮不再挤在 textarea 左侧（对齐 Qoder composer）。
- *   - 工具条贴卡片底部：左侧是输入工具（添加附件 / 画板 / 清空），右侧是发送；
- *     会话级的「存为文档」也归右组，按会话是否创建条件渲染（P1）。
+ *   - 工具条排布对齐 Qoder：左侧是输入工具（添加附件 / 画板 / 清空），
+ *     右侧依次是会话级的「存为文档」、**模型选择器**与发送——
+ *     模型选择从顶栏搬到这里，跟"这一句话交给谁答"放在同一视觉区。
  *   - **添加附件**：「+」菜单上传图片走既有图片通道；文本类文件读成 chip，
  *     发送时以围栏块附在消息末尾（不改存储与 provider 组装，见 file-attachments.ts）。
  *   - Enter 发送，Shift+Enter 换行（与主流 IM 一致）。
@@ -75,6 +79,13 @@ import {
 
 /** 弹性上限：约 8 行（text-sm relaxed），超出后内部滚动。 */
 const MAX_INPUT_HEIGHT = 192;
+
+/** 工具条图标的统一样式（Qoder 式：无边框、hover 才出浅底）。 */
+const TOOL_BUTTON =
+  "size-8 shrink-0 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground";
+
+/** 独立渲染（组件级测试 / 预览）时的模型切换兜底：没有父级状态可改。 */
+const NOOP_MODEL_CHANGE = () => {};
 
 /** 文件 → MessageImage（data URL）。读失败返回 null，调用方静默丢弃。 */
 function fileToImage(file: File): Promise<MessageImage | null> {
@@ -99,6 +110,11 @@ export function InputBar({
   onReset,
   draft,
   conversationId,
+  model,
+  onModelChange,
+  catalog,
+  catalogLoading,
+  usage,
 }: {
   disabled?: boolean;
   isStreaming: boolean;
@@ -109,6 +125,14 @@ export function InputBar({
   draft?: { text: string; images?: MessageImage[]; nonce: number };
   /** 已落库的会话 id；有值时工具条才出现「存为文档」（/c/new 首轮前为 null）。 */
   conversationId?: string | null;
+  /** 当前模型选择（缺省 Auto）：选择器按它显示，切换后下一轮生效。 */
+  model?: ModelOption;
+  onModelChange?: (next: ModelOption) => void;
+  /** 模型目录（选择器面板用）；由 ChatPanel 统一拉取。 */
+  catalog?: ModelCatalog | null;
+  catalogLoading?: boolean;
+  /** 本会话累计 token（选择器面板顶部展示）。 */
+  usage?: ChatUsage | null;
 }) {
   const [text, setText] = useState("");
   /** 待发送的图片：粘贴 / 草稿注入 / 画板浮层导出，发送后清空。 */
@@ -456,70 +480,81 @@ export function InputBar({
             }`}
           />
 
-          {/* 工具条：贴卡片底部。左侧输入工具，右侧会话动作与发送；
-              32px 按钮同一水平中线，不再与文本基线纠缠。 */}
+          {/* 工具条：贴卡片底部，排布对齐 Qoder——
+              左「+ / 画板 / 清空」，右「存为文档 / 模型 / 发送」；
+              32px 控件同一水平中线，不再与文本基线纠缠。 */}
           <div
             data-testid="input-toolbar"
-            className="flex items-center gap-1.5 px-2 pb-2 pt-0.5"
+            className="flex items-center gap-1 px-2 pb-2 pt-0.5"
           >
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  type="button"
-                  title="添加图片或文件"
-                  aria-label="添加图片或文件"
-                  className="size-8 shrink-0 rounded-full border border-foreground/12 p-0 text-muted-foreground hover:border-foreground/25 hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:border-foreground/25 data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
-                >
-                  <Plus className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="top" className="w-52">
-                <DropdownMenuItem onSelect={() => setShowDocPicker(true)}>
-                  <BookOpen className="size-3.5" />
-                  <span className="flex-1">引用文档</span>
-                  <span className="text-2xs text-muted-foreground">整篇 / 检索</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => imageInputRef.current?.click()}>
-                  <ImageIcon className="size-3.5" />
-                  <span className="flex-1">上传图片</span>
-                  <span className="text-2xs text-muted-foreground">≤2MB</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-                  <FileText className="size-3.5" />
-                  <span className="flex-1">添加文件</span>
-                  <span className="text-2xs text-muted-foreground">文本</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button
-              variant="ghost"
-              size="icon"
-              type="button"
-              onClick={() => setShowWhiteboard(true)}
-              title="打开画板（画草图发给 AI）"
-              aria-label="打开画板（画草图发给 AI）"
-              className="size-8 shrink-0 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-            >
-              <PenLine className="size-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              type="button"
-              onClick={onReset}
-              title="清空当前对话"
-              aria-label="清空当前对话"
-              className="size-8 shrink-0 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-            >
-              <RotateCcw className="size-4" />
-            </Button>
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    type="button"
+                    title="添加图片或文件"
+                    aria-label="添加图片或文件"
+                    className="size-8 shrink-0 rounded-full border border-foreground/12 p-0 text-muted-foreground hover:border-foreground/25 hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:border-foreground/25 data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
+                  >
+                    <Plus className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top" className="w-52">
+                  <DropdownMenuItem onSelect={() => setShowDocPicker(true)}>
+                    <BookOpen className="size-3.5" />
+                    <span className="flex-1">引用文档</span>
+                    <span className="text-2xs text-muted-foreground">整篇 / 检索</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => imageInputRef.current?.click()}>
+                    <ImageIcon className="size-3.5" />
+                    <span className="flex-1">上传图片</span>
+                    <span className="text-2xs text-muted-foreground">≤2MB</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                    <FileText className="size-3.5" />
+                    <span className="flex-1">添加文件</span>
+                    <span className="text-2xs text-muted-foreground">文本</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button
+                variant="ghost"
+                size="icon"
+                type="button"
+                onClick={() => setShowWhiteboard(true)}
+                title="打开画板（画草图发给 AI）"
+                aria-label="打开画板（画草图发给 AI）"
+                className={TOOL_BUTTON}
+              >
+                <PenLine className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                type="button"
+                onClick={onReset}
+                title="清空当前对话"
+                aria-label="清空当前对话"
+                className={TOOL_BUTTON}
+              >
+                <RotateCcw className="size-4" />
+              </Button>
+            </div>
+            <div className="ml-auto flex min-w-0 items-center gap-1">
               {/* 会话级动作：只有会话落库后才出现（新会话首轮前没有 id 可指）。 */}
               {conversationId ? (
                 <ConversationToDocButton conversationId={conversationId} />
               ) : null}
+              {/* 模型选择：默认 Auto（用默认模型），点开可切具体供应商 / 模型。 */}
+              <ModelSwitcher
+                value={model ?? AUTO_MODEL}
+                onChange={onModelChange ?? NOOP_MODEL_CHANGE}
+                catalog={catalog ?? null}
+                loading={catalogLoading}
+                usage={usage}
+              />
               {isStreaming ? (
                 <Button
                   type="button"
@@ -527,7 +562,7 @@ export function InputBar({
                   onClick={onStop}
                   title="停止生成"
                   aria-label="停止生成"
-                  className="size-8 shrink-0 rounded-lg p-0"
+                  className="size-8 shrink-0 rounded-full p-0"
                 >
                   <Square className="size-3.5 fill-current" />
                   <span className="sr-only">停止</span>
@@ -545,7 +580,7 @@ export function InputBar({
                   }
                   title="发送"
                   aria-label="发送"
-                  className="size-8 shrink-0 rounded-lg p-0"
+                  className="size-8 shrink-0 rounded-full p-0"
                 >
                   <ArrowUp className="size-4" />
                   <span className="sr-only">发送</span>

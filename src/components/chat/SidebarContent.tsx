@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { taskStatusDotClass } from "@/components/tasks/task-status-visual";
 import { taskKindIcon } from "@/components/tasks/task-kind-visual";
 import { isInFlightTaskStatus, taskStatusMeta } from "@/lib/agent/task-status";
+import { isAutoModel } from "@/lib/chat/model-option";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatRelativeTime, markdownToPlainText } from "@/lib/format";
@@ -127,7 +128,9 @@ export function SidebarContent({
     const keyword = query.trim().toLowerCase();
     if (!keyword) return conversations;
     return conversations.filter((item) =>
-      `${item.title} ${item.preview} ${item.modelId}`
+      // Auto 是"默认模型"的哨兵，不是可搜的模型名——带上它会让所有会话都被
+      // "auto" 这个关键词命中。
+      `${item.title} ${item.preview} ${isAutoModel(item) ? "" : item.modelId}`
         .toLowerCase()
         .includes(keyword),
     );

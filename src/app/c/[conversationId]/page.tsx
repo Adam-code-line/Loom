@@ -9,6 +9,7 @@ import { conversationKey } from "@/lib/queries/conversation";
 import { loadConversation } from "@/lib/queries/conversation.server";
 import { ensureExtensions } from "@/lib/extensions/loader";
 import { getProvider } from "@/lib/extensions/registry";
+import { AUTO_MODEL, AUTO_MODEL_ID } from "@/lib/chat/model-option";
 import type { ModelOption } from "@/lib/chat/types";
 
 /**
@@ -108,6 +109,8 @@ async function resolveModelOption(
   providerId: string,
   modelId: string,
 ): Promise<ModelOption> {
+  // Auto 是会话里合法存下来的一种选择（用默认模型），不去 Registry 里查。
+  if (providerId === AUTO_MODEL_ID) return AUTO_MODEL;
   ensureExtensions();
   const provider = getProvider(providerId);
   // listModels 允许同步或异步实现（见 ProviderSpec），统一用 Promise.resolve 兼容。

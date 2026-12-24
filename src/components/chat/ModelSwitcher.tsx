@@ -1,305 +1,221 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ChevronDown, Cpu, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useMemo, useState } from "react";
+import { Check, ChevronDown, Loader2, Sparkles } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  AUTO_MODEL,
+  isAutoModel,
+  resolveChatModel,
+} from "@/lib/chat/model-option";
 import type { ChatUsage, ModelCatalog, ModelOption } from "@/lib/chat/types";
 
 /**
- * 顶部模型切换器 + 用量栏（合并控件）。
+ * 模型选择器（输入卡片工具条里的紧凑胶囊）。
  *
- * 默认只显示"当前模型"；**鼠标悬浮**（或点击，照顾触屏/键盘）弹出面板——
- * 动画向下滑出，面板顶部是本会话累计 token，下面才是 Provider / Model 二级清单。
- * 把用量收进面板而不是常驻顶栏：它是低频信息，常驻会一直抢视觉权重。
+ * 位置与形态对齐 Qoder 的 composer：触发按钮是"✦ 当前模型 ⌄"的低强调胶囊，
+ * 点击向上弹出面板（面板在输入框上方，避免盖住输入区）。
  *
- *   - 客户端组件，初始化时 fetch /api/models 拿到 Provider + Model 二级列表。
- *   - 切换后通过 onChange 把"最终选定的 model"通知父组件（ChatPanel），
- *     ChatPanel 会把它喂给 useChatStream，触发下一次请求走新模型。
+ *   - 面板第一项是 **Auto**（默认模型），右侧显示它当前解析到的具体模型，
+ *     让"auto 到底用的是什么"一眼可见；
+ *   - 下面是按供应商分组的模型清单；**未配 Key 的供应商整组不显示**——
+ *     它的模型点了也发不出去，列出来只会让人误以为可选；只剩 Auto 可点时
+ *     面板直接给出"先去配 Key"的提示；
+ *   - 顶部保留"本会话累计 token"——它是低频信息，收进面板而不是常驻工具条。
  *
- * 主题色仅在「当前激活的 Provider / Model」上画一个点，其它位置全部黑白灰。
+ * 组件是**展示型**：目录由 ChatPanel 统一拉取（它还要用同一份目录判断
+ * supportsTools），这里只管渲染与回调，避免二次请求和两份状态。
  */
 export function ModelSwitcher({
   value,
   onChange,
-  onCatalog,
+  catalog,
+  loading = false,
   usage,
 }: {
+  /** 用户当前的选择（可能是 Auto）。 */
   value: ModelOption;
   onChange: (next: ModelOption) => void;
-  /**
-   * 目录到达时通知父组件。ChatPanel 需要它来查"当前模型能不能调工具"——
-   * 那个字段（ModelInfo.supportsTools）只有服务端知道，而系统提示词是在客户端生成的
-   * （见 docs/01-渲染与块管线/组件签名获取策略.md §6.4）。
-   */
-  onCatalog?: (catalog: ModelCatalog) => void;
-  /** 本会话累计 token（来自流式收尾帧的累加）。null / 未传时面板里不显示用量区。 */
+  /** 模型目录；null 表示还没到。 */
+  catalog: ModelCatalog | null;
+  loading?: boolean;
+  /** 本会话累计 token（来自流式收尾帧的累加）。 */
   usage?: ChatUsage | null;
 }) {
-  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
 
-  /* 悬浮开合：面板被 portal 到 body，所以"移进面板不算离开"要自己画——
-     离开触发器后延迟 140ms 再关，面板的 mouseenter 会取消这个计时。 */
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hoverOpened = useRef(false);
-  const cancelClose = () => {
-    if (closeTimer.current) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  };
-  const hoverOpen = () => {
-    cancelClose();
-    hoverOpened.current = true;
-    setOpen(true);
-  };
-  const hoverClose = () => {
-    cancelClose();
-    closeTimer.current = setTimeout(() => setOpen(false), 140);
-  };
-  useEffect(() => cancelClose, []);
-
-  const onCatalogRef = useRef(onCatalog);
-  onCatalogRef.current = onCatalog;
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/models")
-      .then((r) => r.json() as Promise<ModelCatalog>)
-      .then((data) => {
-        if (cancelled) return;
-        setCatalog(data);
-        // 引用必须稳定，否则这个 effect 会跟着父组件的重渲染反复拉取。
-        onCatalogRef.current?.(data);
-      })
-      .catch((e) => {
-        console.error("[ModelSwitcher] 拉取模型列表失败：", e);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const provider = useMemo(
-    () => catalog?.providers.find((p) => p.id === value.providerId),
-    [catalog, value.providerId],
+  const autoTarget = useMemo(
+    () => resolveChatModel(AUTO_MODEL, catalog),
+    [catalog],
   );
-  const models = provider?.models ?? [];
 
   /**
-   * 首屏兜底：catalog 到达之前，`defaultModelOption()` 给的是一个写死的选项（DeepSeek）。
-   * 如果那个供应商其实没配 Key（`configured === false`），用户第一次发消息必然失败，
-   * 而界面上完全看不出原因。所以拿到 catalog 后立刻检查当前选项是否可用，
-   * 不可用就自动切到第一个"已配置且有模型"的供应商。
-   *
-   * 只在当前选项不可用时才动，避免与用户的手动选择打架。
+   * 兜底：会话里存着某个具体模型，但它的供应商已经没配 Key（或模型下线）时，
+   * 自动切到第一个可用供应商——否则用户一发消息就报配置错误，界面上看不出原因。
+   * Auto 自身不参与这条判断（它发送前才解析）。
    */
   useEffect(() => {
-    if (!catalog) return;
+    if (!catalog || isAutoModel(value)) return;
     const usable = (p: ModelCatalog["providers"][number]) =>
       p.configured !== false && p.models.length > 0;
 
+    const provider = catalog.providers.find((p) => p.id === value.providerId);
     if (provider && usable(provider)) return;
 
     const fallback = catalog.providers.find(usable);
     if (!fallback) return;
     const first = fallback.models[0];
-    if (fallback.id === value.providerId && first.id === value.modelId) return;
-
     onChange({
       providerId: fallback.id,
       providerDisplayName: fallback.displayName,
       modelId: first.id,
-      modelDisplayName: first.displayName,
+      modelDisplayName: first.displayName ?? first.id,
     });
-  }, [catalog, provider, value.providerId, value.modelId, onChange]);
+  }, [catalog, value, onChange]);
 
-  // 当用户新选了 Provider，自动把 Model 切到该 Provider 的第一个。
-  function pickProvider(providerId: string) {
-    const p = catalog?.providers.find((x) => x.id === providerId);
-    if (!p || p.models.length === 0) return;
-    const first = p.models[0];
-    onChange({
-      providerId: p.id,
-      providerDisplayName: p.displayName,
-      modelId: first.id,
-      modelDisplayName: first.displayName,
-    });
-  }
-  function pickModel(modelId: string) {
-    if (!provider) return;
-    const m = provider.models.find((x) => x.id === modelId);
-    if (!m) return;
-    onChange({
-      providerId: provider.id,
-      providerDisplayName: provider.displayName,
-      modelId: m.id,
-      modelDisplayName: m.displayName,
-    });
+  function pick(next: ModelOption) {
+    onChange(next);
     setOpen(false);
   }
 
+  function pickModel(provider: ModelCatalog["providers"][number], modelId: string) {
+    const model = provider.models.find((m) => m.id === modelId);
+    if (!model) return;
+    pick({
+      providerId: provider.id,
+      providerDisplayName: provider.displayName,
+      modelId: model.id,
+      modelDisplayName: model.displayName ?? model.id,
+    });
+  }
+
+  const label = isAutoModel(value)
+    ? "Auto"
+    : (value.modelDisplayName ?? value.modelId);
+
+  /**
+   * 面板里只列**配好 Key 且有模型**的供应商：未配置的那几家点了也发不出去，
+   * 摆出来只会让人误以为可选。
+   */
+  const providers = (catalog?.providers ?? []).filter(
+    (provider) => provider.configured !== false && provider.models.length > 0,
+  );
+
   return (
-    // min-w-0 + max-w-full：作为 flex 子项时默认 min-width:auto 不可收缩，
-    // 在 320px 左栏里会把整行按钮撑出面板、盖住预览区。
-    // 有了这两条，按钮才能被压缩，内部文字走 truncate 截断。
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          onMouseEnter={hoverOpen}
-          onMouseLeave={hoverClose}
-          className="min-w-0 max-w-full gap-2"
+        <button
+          type="button"
+          title="选择模型"
+          aria-label="选择模型"
+          className="inline-flex h-7 min-w-0 max-w-[9rem] shrink items-center gap-1.5 rounded-full px-2 text-xs text-muted-foreground transition hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
         >
-          <Cpu className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 truncate text-foreground">
-            {value.providerDisplayName}
-          </span>
-          <span className="shrink-0 text-muted-foreground">/</span>
-          <span className="min-w-0 truncate font-mono text-xs">
-            {value.modelDisplayName ?? value.modelId}
-          </span>
+          <Sparkles className="size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 truncate">{label}</span>
           <ChevronDown
-            className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+            className={`size-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+            aria-hidden
           />
-        </Button>
+        </button>
       </PopoverTrigger>
 
-      <PopoverContent
-        className="w-80"
-        onMouseEnter={hoverOpen}
-        onMouseLeave={hoverClose}
-        // 悬浮打开时不抢焦点（键盘打开时 Radix 照常把焦点移进面板）。
-        onOpenAutoFocus={(event) => {
-          if (hoverOpened.current) {
-            event.preventDefault();
-            hoverOpened.current = false;
-          }
-        }}
-      >
-        {/* 本会话累计用量：收进面板的第一节。0 token 时也显示，保持结构稳定。 */}
+      <PopoverContent side="top" align="end" className="w-72 p-1.5">
+        {/* 本会话累计用量：0 token 时也显示，保持结构稳定。 */}
         {usage ? (
-            <div className="mb-2 rounded-lg bg-secondary/70 px-3 py-2">
-              <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                <Activity className="size-3" aria-hidden />
-                本会话累计
-              </div>
-              <div className="mt-1.5 grid grid-cols-3 gap-2 text-center">
-                {[
-                  { label: "输入", value: usage.inputTokens },
-                  { label: "输出", value: usage.outputTokens },
-                  {
-                    label: "合计",
-                    value: usage.inputTokens + usage.outputTokens,
-                  },
-                ].map((item) => (
-                  <div key={item.label}>
-                    <div className="font-mono text-sm text-foreground">
-                      {item.value.toLocaleString()}
-                    </div>
-                    <div className="text-3xs text-muted-foreground">
-                      {item.label} tokens
-                    </div>
+          <div className="mb-1 rounded-lg bg-secondary/70 px-3 py-2">
+            <div className="text-2xs text-muted-foreground">本会话累计</div>
+            <div className="mt-1.5 grid grid-cols-3 gap-2 text-center">
+              {[
+                { label: "输入", value: usage.inputTokens },
+                { label: "输出", value: usage.outputTokens },
+                {
+                  label: "合计",
+                  value: usage.inputTokens + usage.outputTokens,
+                },
+              ].map((item) => (
+                <div key={item.label}>
+                  <div className="font-mono text-sm text-foreground">
+                    {item.value.toLocaleString()}
                   </div>
-                ))}
-              </div>
+                  <div className="text-3xs text-muted-foreground">
+                    {item.label} tokens
+                  </div>
+                </div>
+              ))}
             </div>
-          ) : null}
-          {loading && (
-            <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              加载模型列表中…
-            </div>
-          )}
-          {!loading && catalog?.providers.length === 0 && (
-            <div className="p-3 text-sm text-muted-foreground">
-              还没有注册任何 Provider，请检查 .env.local。
-            </div>
-          )}
-          {!loading && catalog && (
-            <div className="max-h-80 overflow-y-auto">
-              {catalog.providers.map((p) => {
-                const active = p.id === value.providerId;
-                return (
-                  <div key={p.id} className="px-1 py-1">
+          </div>
+        ) : null}
+
+        {loading ? (
+          <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            加载模型列表中…
+          </div>
+        ) : providers.length === 0 ? (
+          <div className="p-3 text-sm text-muted-foreground">
+            还没有可用的模型，请先在环境变量里配好某个 Provider 的 Key。
+          </div>
+        ) : (
+          <div className="max-h-80 overflow-y-auto">
+            {/* Auto：默认模型。右侧标注它当前解析到哪个具体模型。 */}
+            <button
+              type="button"
+              onClick={() => pick(AUTO_MODEL)}
+              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-secondary ${
+                isAutoModel(value) ? "text-foreground" : "text-muted-foreground"
+              }`}
+            >
+              <Sparkles className="size-3.5 shrink-0" aria-hidden />
+              <span className="shrink-0">Auto</span>
+              <span className="min-w-0 flex-1 truncate text-right text-2xs text-muted-foreground">
+                {autoTarget.modelDisplayName ?? autoTarget.modelId}
+              </span>
+              {isAutoModel(value) ? (
+                <Check className="size-3.5 shrink-0 text-primary" aria-hidden />
+              ) : null}
+            </button>
+
+            <div className="my-1 h-px bg-foreground/[0.06]" />
+
+            {providers.map((provider) => (
+              <div key={provider.id} className="px-1">
+                <div className="flex items-center justify-between px-1 pb-1 pt-1.5 text-2xs text-muted-foreground">
+                  <span className="truncate">{provider.displayName}</span>
+                  <span className="shrink-0">{provider.models.length} 个模型</span>
+                </div>
+                {provider.models.map((model) => {
+                  const selected =
+                    !isAutoModel(value) &&
+                    provider.id === value.providerId &&
+                    model.id === value.modelId;
+                  return (
                     <button
+                      key={model.id}
                       type="button"
-                      onClick={() => pickProvider(p.id)}
-                      className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm transition hover:bg-secondary ${
-                        active ? "text-foreground" : "text-muted-foreground"
+                      onClick={() => pickModel(provider, model.id)}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-secondary ${
+                        selected
+                          ? "bg-secondary text-foreground"
+                          : "text-muted-foreground"
                       }`}
                     >
-                      <span className="flex items-center gap-2">
-                        <span
-                          className={`inline-block size-1.5 rounded-full ${
-                            active ? "bg-primary" : "bg-foreground/15"
-                          }`}
+                      <span className="min-w-0 flex-1 truncate">
+                        {model.displayName ?? model.id}
+                      </span>
+                      {selected ? (
+                        <Check
+                          className="size-3.5 shrink-0 text-primary"
+                          aria-hidden
                         />
-                        {p.displayName}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {p.configured === false
-                          ? "未配置 Key"
-                          : `${p.models.length} 个模型`}
-                      </span>
+                      ) : null}
                     </button>
-                    {active && p.models.length > 0 && (
-                      <div className="ml-3 mt-1 space-y-0.5 border-l border-foreground/10 pl-3">
-                        {p.models.map((m) => {
-                          const selected = m.id === value.modelId;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => pickModel(m.id)}
-                              className={`block w-full rounded-md px-2 py-1 text-left font-mono text-xs transition hover:bg-secondary ${
-                                selected
-                                  ? "bg-secondary text-foreground"
-                                  : "text-muted-foreground"
-                              }`}
-                            >
-                              {m.displayName ?? m.id}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );
-}
-
-/**
- * 新会话的默认模型选项——当 /api/models 还没返回时使用，避免 UI 闪烁。
- *
- * 这里是"新会话默认模型"的唯一写死处：ChatPanel 从这里取初值。
- * 注意 modelId 必须与 lib/llm/providers/deepseek.ts 里 defaultModels 的 id 完全一致，
- * 否则下拉框会显示成一个"模型不存在"的名字。
- */
-/**
- * 首屏兜底模型。
- *
- * 选 flash 而不是 pro：旗舰模型（deepseek-v4-pro）带思考模式，首 token 常常要等
- * 十几秒，而思考期间的输出走 `delta.reasoning_content`，解析器只读 `delta.content`
- * （见 lib/llm/providers/openai-compatible.ts），那段时间界面上一个字都没有。
- * 默认给响应更快的 flash，需要更长推理的用户在下拉里自己切 pro。
- */
-export function defaultModelOption(): ModelOption {
-  return {
-    providerId: "deepseek",
-    providerDisplayName: "DeepSeek",
-    modelId: "deepseek-flash",
-    modelDisplayName: "DeepSeek V4.1 Flash（1M 上下文 · 含图像理解）",
-  };
 }

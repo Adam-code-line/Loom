@@ -1,0 +1,96 @@
+/**
+ * 对话模型选项（docs/05-对话与Agent/对话输入栏工具条方案.md §十四）自检。
+ *
+ * 只覆盖纯函数：Auto 哨兵、首屏兜底、Auto → 具体模型的解析顺序。
+ * 组件级接线（选择器在工具条里、默认显示 Auto）在 whiteboard-overlay.ui.test.tsx 里断言。
+ */
+import {
+  AUTO_MODEL,
+  AUTO_MODEL_ID,
+  defaultModelOption,
+  isAutoModel,
+  resolveChatModel,
+} from "../src/lib/chat/model-option";
+import type { ModelCatalog, ModelOption } from "../src/lib/chat/types";
+
+import { check } from "./_harness";
+
+const deepseekFlash = defaultModelOption();
+
+function catalogOf(providers: ModelCatalog["providers"]): ModelCatalog {
+  return { providers };
+}
+
+check("Auto 哨兵：providerId / modelId 都用 auto", AUTO_MODEL_ID === "auto");
+check(
+  "Auto 被 isAutoModel 认出，具体模型不被误判",
+  isAutoModel(AUTO_MODEL) && !isAutoModel(deepseekFlash),
+);
+
+check(
+  "目录未到时 Auto 解析成首屏兜底（DeepSeek Flash）",
+  resolveChatModel(AUTO_MODEL, null).modelId === deepseekFlash.modelId,
+);
+
+check(
+  "目录到达后 Auto 优先默认供应商",
+  resolveChatModel(
+    AUTO_MODEL,
+    catalogOf([
+      {
+        id: "openai",
+        displayName: "OpenAI",
+        configured: true,
+        models: [{ id: "gpt-x" }],
+      },
+      {
+        id: "deepseek",
+        displayName: "DeepSeek",
+        configured: true,
+        models: [{ id: "deepseek-flash" }, { id: "deepseek-pro" }],
+      },
+    ]),
+  ).modelId === "deepseek-flash",
+);
+
+check(
+  "默认供应商没配 Key 时退到第一个可用供应商",
+  resolveChatModel(
+    AUTO_MODEL,
+    catalogOf([
+      {
+        id: "deepseek",
+        displayName: "DeepSeek",
+        configured: false,
+        models: [{ id: "deepseek-flash" }],
+      },
+      {
+        id: "openai",
+        displayName: "OpenAI",
+        configured: true,
+        models: [{ id: "gpt-x", displayName: "GPT-X" }],
+      },
+    ]),
+  ).modelId === "gpt-x",
+);
+
+const explicit: ModelOption = {
+  providerId: "openai",
+  providerDisplayName: "OpenAI",
+  modelId: "gpt-x",
+  modelDisplayName: "GPT-X",
+};
+check(
+  "用户显式选的模型原样透传（不被 Auto 逻辑改写）",
+  resolveChatModel(
+    explicit,
+    catalogOf([
+      {
+        id: "deepseek",
+        displayName: "DeepSeek",
+        configured: true,
+        models: [{ id: "deepseek-flash" }],
+      },
+    ]),
+  ) === explicit,
+);

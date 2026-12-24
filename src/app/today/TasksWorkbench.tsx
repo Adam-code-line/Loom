@@ -21,6 +21,7 @@ import {
   type NewDocPayload,
 } from "@/lib/agent/proposals";
 import { acceptanceRate, expiredRate, summarizeSourceStats } from "@/lib/agent/metrics";
+import { loadAgentQuality } from "@/lib/agent/quality";
 import {
   loadTaskBoardCards,
   loadWorkOverview,
@@ -108,6 +109,10 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
       status: row.status,
     })),
   );
+
+  // 质量闭环（批 4-A）：按任务类型聚合签收率 / 被编辑率 / 拒绝原因 Top。
+  // 口径在 `summarizeKindQuality` 纯函数里，页面只负责展示。
+  const quality = await loadAgentQuality(ownerId);
 
   // 目标文档标题：只查**当前仍可见**的（提案生成后被撤权的，标题也不该再露出来）。
   const vis = await loadVisibility(ownerId);
@@ -424,6 +429,54 @@ export async function TasksWorkbench({ ownerId }: { ownerId: string }) {
                       </td>
                       <td className="px-3 py-2 tabular-nums text-muted-foreground">
                         {row.acceptedRate === null ? "—" : `${row.acceptedRate}%`}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* 质量闭环（批 4-A）：按任务类型看「该改哪个 kind 的提示词」。 */}
+          <div className="mt-5 overflow-x-auto rounded-xl border border-foreground/10">
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead className="bg-secondary/40 text-3xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">任务类型</th>
+                  <th className="px-3 py-2 font-medium">提案</th>
+                  <th className="px-3 py-2 font-medium">待签收</th>
+                  <th className="px-3 py-2 font-medium">签收率</th>
+                  <th className="px-3 py-2 font-medium">被编辑</th>
+                  <th className="px-3 py-2 font-medium">主要拒绝原因</th>
+                </tr>
+              </thead>
+              <tbody>
+                {quality.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-4 text-center text-muted-foreground">
+                      近 {quality.days} 天还没有提案样本。
+                    </td>
+                  </tr>
+                ) : (
+                  quality.rows.map((row) => (
+                    <tr key={row.taskKind} className="border-t border-foreground/8">
+                      <td className="px-3 py-2 text-foreground">{row.label}</td>
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                        {row.proposals}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">{row.pending}</td>
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                        {row.acceptanceRate === null ? "—" : `${row.acceptanceRate}%`}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                        {row.editedRate === null ? "—" : `${row.editedRate}%`}
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {row.topRejectReasons.length === 0
+                          ? "—"
+                          : row.topRejectReasons
+                              .map((item) => `${item.label} ${item.count}`)
+                              .join(" · ")}
                       </td>
                     </tr>
                   ))

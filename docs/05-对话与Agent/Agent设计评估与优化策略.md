@@ -496,6 +496,11 @@ labels / risk / requiresTargetDoc / schema / summarize 收口，`review.ts` 保�
 
 ### 批 4：评测闭环与扩展（质量与体验）
 
+**4-A 质量闭环 ✅ 已实施 2026-12-24**：`metrics.summarizeKindQuality`（按任务类型聚合签收率 /
+被编辑率 / 拒绝原因 Top，复用 `acceptanceRate` 同一口径）+ `quality.loadAgentQuality` 读模型 +
+任务台「质量与来源」区新增按任务类型表格（页面不自拼口径）。守卫 `verify/agent-quality.test.ts`。
+**4-B 用户偏好注入**、**4-C 离线评测脚本**（golden 夹具 + 确定性快照）待实施。
+
 1. 建 per-kind golden 夹具与离线评测脚本（确定性部分可完全离线：预计算输出、骨架结构、
    工具选择轨迹用录制的 provider 响应回放）；把签收率、`editedAtReview`、`rejectReason`
    分 kind 聚合进任务台「质量」区，形成"拒绝原因 → 改提示词 → 对比基线"闭环。

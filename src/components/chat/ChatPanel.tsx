@@ -222,12 +222,21 @@ function ChatStream({
     conversationSources,
   ]);
 
-  // 首次进入页面如果带了 initialPrompt（例如从首页表单跳转过来的），
-  // 自动把 prompt 作为首条用户消息发起请求。
+  // 首次进入页面如果带了 initialPrompt（例如首页表单 / 知识库「生成主题」
+  // 跳过来的 /c/new?q=...），自动把 prompt 作为首条用户消息发起请求。
+  //
+  // 必须用 ref 兜住重复触发：dev 的 StrictMode 会把挂载期的 effect 双跑一遍，
+  // 而两次调用拿到的都是**同一份初始闭包**——`isStreaming` 仍是 false、
+  // `messages` 仍是空数组，两道判断拦不住，于是同一个提问被发两遍
+  // （界面上两条一模一样的用户消息 + 两个"正在思考"）。ref 在双跑之间不会被
+  // 重置，正是这类"只该发生一次"的副作用该用的守卫
+  // （同 `use-conversation-sync` 对 StrictMode 双跑的处理）。
+  const initialPromptSent = useRef(false);
   useEffect(() => {
-    if (initialPrompt && !stream.isStreaming && stream.messages.length === 0) {
-      stream.sendMessage(initialPrompt);
-    }
+    if (!initialPrompt || initialPromptSent.current) return;
+    if (stream.isStreaming || stream.messages.length > 0) return;
+    initialPromptSent.current = true;
+    stream.sendMessage(initialPrompt);
     // 仅在挂载时跑一次：父组件传的 initialPrompt 是固定的初始值。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

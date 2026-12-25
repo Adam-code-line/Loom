@@ -418,6 +418,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 新增 agent kind 后任务报 `kind_not_implemented` | 内嵌 worker（instrumentation 启动）不参与 HMR：改 `src/lib/agent/**` 后重启 dev，或 `LOOM_AGENT_INLINE=0 pnpm dev` + `pnpm agent:worker:watch`；详录踩坑文档 §12 |
 | 左栏空间选择器只剩「全部主题」/ 旧 `?space=` 链接失效 | 空间已退役（2026-12-14）：分区 = 索引树**根节点子树**，切区用 `?idx=<根索引 id>`，分类只做分区内筛选；口径只在 `src/lib/wiki/navigation.ts`，不复活 Space/space API（详见 `docs/04-知识区与Wiki/索引即分区方案.md`） |
 | 新对话首轮回答完突然闪回空对话、侧栏多出新对话 | Next 15 会同步 `replaceState` 进 `usePathname()`：`/c/new → /c/<id>` 后任何 `key={pathname}` 都会重挂 ChatPanel；`PageTransition` 用 `pageTransitionKey` 把 `/c/*` 归一（守卫 `verify/chat-new-conversation-remount.test.ts`） |
+| 从首页 / 「生成主题」带 `?q=` 进新对话，冒出两条一样的提问 | 自动发送首条消息的挂载 effect 必须用 ref 幂等守卫：dev 的 StrictMode 会双跑挂载 effect，两次都读到初始闭包（`isStreaming=false`、`messages=[]`），state 判断拦不住同 tick 重复调用（`ChatPanel` 的 `initialPromptSent`，守卫同上） |
 | 剪藏只拿到站点介绍 / 页脚短文本 | Next.js 流式 SSR 把正文包在 `<div hidden id="S:N">` 里（`$RC` 脚本才移除 hidden），Readability 会整块删掉；剪藏先放行被点名的壳再提取，过弱则回退 `<article>/<main>` → JSON-LD，相对 URL 要绝对化（`src/lib/wiki/clip.ts`，守卫 `verify/wiki-clip.test.ts`） |
 | 自然语言问句搜不到任何文档 / 对话上下文总是 `docs=0` | 向量候选回查**不能带查询词条件**（`tsquery`）：语义相似但字面不命中的文档会被整片过滤，混合检索退化成"词法重排"。筛选走 `filterSql`、查询词走 `lexicalSql`（`retrieval/recall.ts`）；度量 `pnpm eval:retrieval`，守卫 `verify/retrieval-eval.test.ts` |
 | 打开 `LOOM_RERANK` 后每次检索几十秒 / 重排总 `empty_output` | 重排模型**必须显式配 `RETRIEVAL_RERANK_MODEL` 且用快模型**：旗舰思考模型 12 条候选实测 40s+（预算耗在 reasoning、content 为空）。没配就跳过是设计行为（`retrieval/rerank.ts`，事件 `retrieval.rerank`），不要加"随便取默认模型"的兜底 |

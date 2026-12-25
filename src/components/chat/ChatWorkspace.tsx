@@ -20,6 +20,10 @@ import {
   fetchConversationOutputs,
   fetchDocument,
 } from "@/lib/queries/documents";
+import {
+  conversationProposalsKey,
+  fetchConversationProposals,
+} from "@/lib/queries/tasks";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
 
 import { ChatSidebar } from "./ChatSidebar";
@@ -63,6 +67,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [docSidebarTab, setDocSidebarTab] = useState<DocSidebarTab>("docs");
   const [outputDocId, setOutputDocId] = useState<string | null>(null);
+  const [outputProposalId, setOutputProposalId] = useState<string | null>(null);
   const [outputAutoOpen, setOutputAutoOpen] = useState(true);
   const [hasNewOutput, setHasNewOutput] = useState(false);
   const [newOutputIds, setNewOutputIds] = useState<string[]>([]);
@@ -102,6 +107,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   // 切换会话时清掉上一段对话的产出选中态与新产出标记，避免右栏残留旧文档。
   useEffect(() => {
     setOutputDocId(null);
+    setOutputProposalId(null);
     setHasNewOutput(false);
     setNewOutputIds([]);
   }, [activeId]);
@@ -118,8 +124,19 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   const changeOutputDocId = useCallback((id: string | null) => {
     setOutputDocId(id);
     if (id) {
+      // 文档预览与提案预览互斥：打开一篇就退出另一篇。
+      setOutputProposalId(null);
       setHasNewOutput(false);
       setNewOutputIds((prev) => prev.filter((item) => item !== id));
+    }
+  }, []);
+
+  /** 选中一篇待签收提案预览（清掉文档选中；签收前后的列表高亮靠它）。 */
+  const changeOutputProposalId = useCallback((id: string | null) => {
+    setOutputProposalId(id);
+    if (id) {
+      setOutputDocId(null);
+      setHasNewOutput(false);
     }
   }, []);
 
@@ -179,6 +196,27 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   });
   const outputsDataRef = useRef(outputsQuery.data ?? []);
   outputsDataRef.current = outputsQuery.data ?? [];
+
+  // 当前会话的待签收提案：右栏「产出 → 待签收」分组与新提案自动弹出共用。
+  const proposalsQuery = useQuery({
+    queryKey: conversationProposalsKey(activeId ?? ""),
+    queryFn: ({ signal }) => fetchConversationProposals(activeId ?? "", signal),
+    enabled: Boolean(activeId),
+    staleTime: 0,
+  });
+
+  /**
+   * 在右栏「产出」打开一篇待签收提案：桌面展开常驻右栏（不回写展开偏好），
+   * 窄屏打开抽屉。提案卡「在右栏查看」与新提案自动弹出都走这里。
+   */
+  const openProposal = useCallback((proposalId: string) => {
+    changeDocSidebarTab("outputs");
+    setOutputProposalId(proposalId);
+    setOutputDocId(null);
+    setHasNewOutput(false);
+    if (isDesktopRef.current) setDocSidebarOpen(true);
+    else setMobileDocSidebarOpen(true);
+  }, [changeDocSidebarTab]);
 
   /**
    * 新产出统一收口：去重（按会话 sessionStorage）→ 开关 → 端形态。
@@ -327,12 +365,99 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
     revealOutput({ docId: latest.id, source: "outputs_diff", title: latest.title });
   }, [activeId, outputsQuery.data, revealOutput]);
 
+  // 待签收提案差集检测：任务跑完产出提案时，右栏「产出」跟着亮起来。
+  // 与产出文档同一套开关 / 端形态：桌面自动展开预览，窄屏只提示条 + 红点。
+  const proposalsWatcherRef = useRef<{
+    conversationId: string | null;
+    known: Set<string>;
+    seeded: boolean;
+  }>({ conversationId: null, known: new Set<string>(), seeded: false });
+
+  useEffect(() => {
+    if (!activeId) return;
+    const data = proposalsQuery.data;
+    const watcher = proposalsWatcherRef.current;
+
+    if (watcher.conversationId !== activeId) {
+      proposalsWatcherRef.current = {
+        conversationId: activeId,
+        known: new Set((data ?? []).map((proposal) => proposal.id)),
+        seeded: Boolean(data),
+      };
+      return;
+    }
+    if (!data) return;
+    if (!watcher.seeded) {
+      watcher.seeded = true;
+      for (const proposal of data) watcher.known.add(proposal.id);
+      return;
+    }
+    const fresh = newOutputRefs(watcher.known, data);
+    for (const proposal of data) watcher.known.add(proposal.id);
+    if (fresh.length === 0) return;
+
+    // 提案按创建时间正序：同一批里取最后一条（最新）自动打开。
+    const latest = fresh[fresh.length - 1];
+    const title =
+      latest.newDoc?.title ??
+      latest.merge?.title ??
+      latest.edit?.title ??
+      latest.docTitle ??
+      "新提案";
+    const convTag = activeId.slice(0, 8);
+    const proposalTag = latest.id.slice(0, 8);
+
+    if (!outputAutoOpenRef.current) {
+      setHasNewOutput(true);
+      logEvent("chat.output_reveal", {
+        conversationId: convTag,
+        docId: proposalTag,
+        source: "proposal",
+        outcome: "disabled",
+      });
+      return;
+    }
+
+    if (isDesktopRef.current) {
+      openProposal(latest.id);
+      logEvent("chat.output_reveal", {
+        conversationId: convTag,
+        docId: proposalTag,
+        source: "proposal",
+        outcome: "opened",
+      });
+      return;
+    }
+
+    setHasNewOutput(true);
+    const convId = activeId;
+    toast(`提案《${title}》待签收`, {
+      description: "在右侧栏「产出」查看全文并签收",
+      action: {
+        label: "查看",
+        onClick: () => {
+          // 会话已切走时不在别的会话里打开旧提案。
+          if (activeIdRef.current !== convId) return;
+          openProposal(latest.id);
+        },
+      },
+    });
+    logEvent("chat.output_reveal", {
+      conversationId: convTag,
+      docId: proposalTag,
+      source: "proposal",
+      outcome: "toast",
+    });
+  }, [activeId, proposalsQuery.data, openProposal]);
+
   const docSidebarView = useMemo<DocSidebarViewProps>(
     () => ({
       tab: docSidebarTab,
       onTabChange: changeDocSidebarTab,
       outputDocId,
       onOutputDocChange: changeOutputDocId,
+      outputProposalId,
+      onOutputProposalChange: changeOutputProposalId,
       hasNewOutput,
       newOutputIds,
       outputAutoOpen,
@@ -343,6 +468,8 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       changeDocSidebarTab,
       outputDocId,
       changeOutputDocId,
+      outputProposalId,
+      changeOutputProposalId,
       hasNewOutput,
       newOutputIds,
       outputAutoOpen,
@@ -361,6 +488,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       openMobileDocSidebar,
       docSidebarView,
       revealOutput,
+      openProposal,
       setActiveConversationId: setReportedId,
       setPending,
       conversationSources,
@@ -376,6 +504,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       openMobileDocSidebar,
       docSidebarView,
       revealOutput,
+      openProposal,
       conversationSources,
     ],
   );

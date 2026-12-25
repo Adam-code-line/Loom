@@ -4,6 +4,7 @@ import { jsonError, readJson, route } from "@/lib/api";
 import {
   canPatchField,
   docVisibleWhere,
+  effectiveDocRole,
   loadVisibility,
   type PatchField,
 } from "@/lib/documents/access";
@@ -68,7 +69,10 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     where: { id, ...docVisibleWhere(vis) },
   });
   if (!row) return jsonError(`文档不存在：${id}`, 404);
-  return Response.json({ document: toDoc(row) });
+  // 有效角色随详情下发：对话右栏等轻量读面据此决定是否给「编辑正文」入口
+  // （写权限仍由 PATCH 自己的归属闸把关，这里只管 UI）。
+  const role = await effectiveDocRole(vis, row.id, row.ownerId);
+  return Response.json({ document: toDoc(row), role });
 });
 
 export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => {

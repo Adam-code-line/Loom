@@ -17,6 +17,12 @@ import {
 } from "lucide-react";
 
 import { REJECT_REASONS, REJECT_REASON_LABELS, type RejectReason } from "@/lib/agent/types";
+import {
+  acceptProposal,
+  acceptProposalsBatch,
+  rejectProposal,
+} from "@/lib/agent/proposal-client";
+import { useOptionalChatWorkspace } from "@/components/chat/chat-workspace-context";
 
 /**
  * 待签收提案的视图模型（RSC 页组装，客户端只渲染）。
@@ -173,29 +179,19 @@ export function ProposalReviewList({
   ) {
     setBusy(id);
     try {
-      const res = await fetch(`/api/agent/proposals/${id}/${action}`, {
-        method: "POST",
-        headers:
-          action === "accept" || options?.reason
-            ? { "content-type": "application/json" }
-            : undefined,
-        body:
-          action === "accept"
-            ? JSON.stringify(
-                options?.title !== undefined || options?.content !== undefined
-                  ? { title: options?.title, content: options?.content }
-                  : {},
-              )
-            : options?.reason
-              ? JSON.stringify({ reason: options.reason })
-              : undefined,
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; status?: string };
-      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      if (action === "accept" && data.status === "stale") {
-        toast.info("提案已失效，可在任务详情里基于最新版重跑");
+      if (action === "accept") {
+        const result = await acceptProposal(id, {
+          ...(options?.title !== undefined ? { title: options.title } : {}),
+          ...(options?.content !== undefined ? { content: options.content } : {}),
+        });
+        if (result.status === "stale") {
+          toast.info("提案已失效，可在任务详情里基于最新版重跑");
+        } else {
+          toast.success("提案已签收");
+        }
       } else {
-        toast.success(action === "accept" ? "提案已签收" : "提案已拒绝");
+        await rejectProposal(id, options?.reason);
+        toast.success("提案已拒绝");
       }
       await refreshAfterExit([id]);
     } catch (e) {
@@ -208,17 +204,7 @@ export function ProposalReviewList({
   async function batchAccept(ids: string[]) {
     setBusy("batch");
     try {
-      const res = await fetch("/api/agent/proposals/batch-accept", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ids }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        results?: Array<{ id: string; status: string }>;
-      };
-      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      const results = data.results ?? [];
+      const results = await acceptProposalsBatch(ids);
       const ok = results.filter((r) => r.status === "accepted").length;
       const stale = results.filter((r) => r.status === "stale").length;
       const failed = results.length - ok - stale;
@@ -359,6 +345,10 @@ function ProposalCard({
     proposal.newDoc?.content ?? proposal.merge?.content ?? proposal.edit?.proposedContent ?? "";
   const draft = proposal.newDoc ?? proposal.merge;
 
+  // 对话里（有聊天工作台上下文）→ 全文交给右栏「产出」预览 / 编辑；
+  // 工作台与任务详情没有右栏，保持就地展开。
+  const workspace = useOptionalChatWorkspace();
+
   // 就地编辑草稿：初始值就是提案值；改没改在提交时判定。
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(initialTitle);
@@ -436,14 +426,25 @@ function ProposalCard({
                     {proposal.merge.sourceTitles.join("、")}（合并后来源文档保留，不会自动删除）
                   </p>
                 ) : null}
-                <details className="group mt-1">
-                  <summary className="cursor-pointer text-2xs text-brand hover:underline">
-                    展开全文（{draft.content.length} 字）
-                  </summary>
-                  <div className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-foreground/10 bg-muted/30 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
-                    {draft.content}
-                  </div>
-                </details>
+                {workspace ? (
+                  <button
+                    type="button"
+                    onClick={() => workspace.openProposal(proposal.id)}
+                    className="mt-1 inline-flex items-center gap-1 text-2xs text-brand hover:underline"
+                    title="在右侧栏打开这篇提案，可读全文并编辑后签收"
+                  >
+                    在右栏查看全文（{draft.content.length} 字）
+                  </button>
+                ) : (
+                  <details className="group mt-1">
+                    <summary className="cursor-pointer text-2xs text-brand hover:underline">
+                      展开全文（{draft.content.length} 字）
+                    </summary>
+                    <div className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-foreground/10 bg-muted/30 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
+                      {draft.content}
+                    </div>
+                  </details>
+                )}
               </>
             )}
           </div>

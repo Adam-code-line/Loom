@@ -232,12 +232,15 @@ export function DocSidebarContent({
           conversationId={conversationId}
           selectedId={view.outputDocId}
           onSelect={view.onOutputDocChange}
+          selectedProposalId={view.outputProposalId}
+          onSelectProposal={view.onOutputProposalChange}
           autoOpen={view.outputAutoOpen}
           onAutoOpenChange={view.onOutputAutoOpenChange}
           newOutputIds={view.newOutputIds}
         />
       ) : selectedId ? (
-        <DocPreviewPane docId={selectedId} onBack={() => setSelectedId(null)} />
+        // key：换文档必须重挂——预览面持有源码编辑草稿，复用实例会把上一篇的正文带过去。
+        <DocPreviewPane key={selectedId} docId={selectedId} onBack={() => setSelectedId(null)} />
       ) : (
         <DocList
           docs={docs}

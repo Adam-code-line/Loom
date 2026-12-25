@@ -34,6 +34,11 @@ export interface ChatWorkspaceValue {
    * 按 docId 去重（同一文档只自动提示一次），不抢输入焦点。
    */
   revealOutput: (input: OutputRevealInput) => void;
+  /**
+   * 在右栏「产出」打开一篇**待签收提案**（未转正的文档）：
+   * 桌面展开右栏并预览；窄屏打开抽屉。供提案卡「在右栏查看」与自动弹出共用。
+   */
+  openProposal: (proposalId: string) => void;
   /** 当前会话 id：`/c/new` 首条消息落库后由页面回报（replaceState 不走路由）。 */
   setActiveConversationId: (id: string | null) => void;
   /** 左栏顶部的新会话占位行。 */

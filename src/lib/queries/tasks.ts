@@ -90,14 +90,25 @@ export function taskProposalsKey(taskId: string) {
 }
 
 /**
+ * 会话全部待签收提案（对话右栏「产出 → 待签收」）。
+ * 与任务卡的单任务提案区分开：一个会话可能派发过多个任务。
+ */
+export function conversationProposalsKey(conversationId: string) {
+  return ["agent", "conversation", conversationId, "proposals"] as const;
+}
+
+/**
  * 任务状态变更后统一失效的缓存集合（所有入口共用一份，避免各处只刷新一半）：
  *   - 任务台 / 对话右栏「后台任务」；
  *   - 对话左栏会话摘要（含关联任务状态）；
- *   - 指定任务的卡片状态（可选）。
+ *   - 单个任务的状态与提案（对话任务卡；右栏签收后卡片也要立刻收掉那条提案）；
+ *   - 对话右栏「产出 → 待签收」（签收 / 拒绝 / 新提案都要立刻反映）。
  */
 export function invalidateTaskCaches(queryClient: QueryClient, taskId?: string): void {
   void queryClient.invalidateQueries({ queryKey: taskBoardKey() });
   void queryClient.invalidateQueries({ queryKey: conversationsRootKey });
+  void queryClient.invalidateQueries({ queryKey: ["agent", "task"] });
+  void queryClient.invalidateQueries({ queryKey: ["agent", "conversation"] });
   if (taskId) {
     void queryClient.invalidateQueries({ queryKey: taskStatusKey(taskId) });
   }
@@ -123,6 +134,20 @@ export async function fetchTaskProposals(
   signal?: AbortSignal,
 ): Promise<PendingProposalView[]> {
   const res = await fetch(`/api/agent/tasks/${taskId}/proposals`, {
+    signal,
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { proposals?: PendingProposalView[] };
+  return data.proposals ?? [];
+}
+
+/** 会话全部待签收提案（右栏「产出 → 待签收」；可能来自会话里的多个任务）。 */
+export async function fetchConversationProposals(
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<PendingProposalView[]> {
+  const res = await fetch(`/api/conversations/${conversationId}/proposals`, {
     signal,
     cache: "no-store",
   });

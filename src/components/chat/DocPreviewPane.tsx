@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BookOpen,
@@ -11,21 +12,48 @@ import {
   ExternalLink,
   GripVertical,
   Loader2,
+  PencilLine,
   Quote,
 } from "lucide-react";
 
-import { documentKey, fetchDocument } from "@/lib/queries/documents";
+import {
+  documentKey,
+  fetchDocument,
+  invalidateDocCaches,
+} from "@/lib/queries/documents";
 import { scanBlockSpans } from "@/lib/chat/blocks-parser";
 import { Markdown } from "@/lib/chat/markdown";
 import { buildDocCiteDraft } from "@/lib/chat/doc-cite";
 import type { ChatDocRefMode } from "@/lib/chat/doc-refs";
 import { emitDocRefAttach, emitInputInject } from "@/lib/chat/input-inject";
+import { useDocumentEditor } from "@/components/docs/useDocumentEditor";
+
+/**
+ * 源码模式编辑面按需加载（CodeMirror 只进编辑态的 chunk，不进对话首屏）。
+ * 与文档页同一个组件、同一套保存语义（整份 content + 乐观锁）。
+ */
+const MarkdownSourceEditor = dynamic(
+  () =>
+    import("@/components/docs/MarkdownSourceEditor").then(
+      (mod) => mod.MarkdownSourceEditor,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex items-center justify-center py-6">
+        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+      </div>
+    ),
+  },
+);
 
 /**
  * 右栏内嵌文档预览（「我的文档」与「产出」两个 Tab 共用）。
  *
  * 只管"按 id 取文档 + 分块渲染 + 整份 / 逐块操作"：整篇带入 / 引用检索 /
- * 复制 / 拖拽块进输入框。出现形态（在哪个 Tab、点返回回到哪里）由调用方定。
+ * 复制 / 拖拽块进输入框；有写权限时还能切到**源码模式就地编辑**
+ * （复用文档页的 `useDocumentEditor`：防抖保存 + 乐观锁 + 冲突处理）。
+ * 出现形态（在哪个 Tab、点返回回到哪里）由调用方定。
  */
 
 /** 预览正文最多渲染多少块：侧栏是速查不是全文阅读，超出的提示去文档页看。 */
@@ -60,6 +88,8 @@ export function DocPreviewPane({
   const visibleSpans = truncated ? spans.slice(0, PREVIEW_SPAN_LIMIT) : spans;
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const queryClient = useQueryClient();
 
   /** 复制 + 短暂的"已复制"反馈。失败静默（剪贴板被拒是浏览器策略问题，不打断）。 */
   const copyText = useCallback(async (key: string, text: string) => {
@@ -110,6 +140,25 @@ export function DocPreviewPane({
           返回列表
         </button>
       </div>
+    );
+  }
+
+  // 写权限（owner / edit 档）才给源码编辑入口；写权限本身由 PATCH 的归属闸把关。
+  const canEditDoc = doc.role === "owner" || doc.role === "edit";
+
+  if (editing && canEditDoc) {
+    return (
+      <DocSourceEditPane
+        docId={doc.id}
+        title={doc.title}
+        initialContent={doc.content}
+        initialUpdatedAt={doc.updatedAt}
+        onDone={() => {
+          setEditing(false);
+          // 正文改过：列表摘要 / 产出 / 文档缓存统一失效（与文档页保存同口径）。
+          invalidateDocCaches(queryClient);
+        }}
+      />
     );
   }
 
@@ -180,6 +229,17 @@ export function DocPreviewPane({
               </>
             )}
           </button>
+          {canEditDoc ? (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              title="在右栏直接改正文（源码模式，自动保存）"
+              className="inline-flex items-center gap-1 rounded-lg border border-foreground/[0.1] px-2 py-1 text-2xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+            >
+              <PencilLine className="size-3" />
+              编辑正文
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -256,5 +316,105 @@ export function DocPreviewPane({
         ) : null}
       </div>
     </>
+  );
+}
+
+/** 保存状态的短文案（无冲突时显示在工具条左侧）。 */
+function saveStatusLabel(status: ReturnType<typeof useDocumentEditor>["status"]): string {
+  switch (status) {
+    case "saving":
+      return "保存中…";
+    case "saved":
+      return "已保存";
+    case "error":
+      return "保存失败";
+    case "conflict":
+      return "这份文档在别处改过了";
+    default:
+      return "改动会自动保存";
+  }
+}
+
+/**
+ * 右栏源码模式编辑：整份 markdown 直接改，保存走文档页同一条写路径
+ * （`useDocumentEditor`：防抖保存 + baseUpdatedAt 乐观锁 + 冲突三选）。
+ *
+ * 只承载"改正文"这一件事——标签 / 类型 / 目录等整理字段仍在文档页。
+ */
+function DocSourceEditPane({
+  docId,
+  title,
+  initialContent,
+  initialUpdatedAt,
+  onDone,
+}: {
+  docId: string;
+  title: string;
+  initialContent: string;
+  initialUpdatedAt: number;
+  onDone: () => void;
+}) {
+  const editor = useDocumentEditor({ docId, initialContent, initialUpdatedAt });
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 px-3 pb-1 pt-1">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              // 先把 400ms 防抖窗口里的改动冲掉，再退出编辑态，避免最后一次输入丢失。
+              editor.flush();
+              onDone();
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2 py-1 text-2xs font-medium text-background transition hover:opacity-90"
+          >
+            <Check className="size-3" />
+            完成
+          </button>
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground" title={title}>
+            {title}
+          </span>
+          <span
+            className={`shrink-0 text-3xs ${
+              editor.status === "error" || editor.status === "conflict"
+                ? "text-destructive"
+                : "text-muted-foreground"
+            }`}
+            title={editor.error ?? undefined}
+          >
+            {saveStatusLabel(editor.status)}
+          </span>
+        </div>
+        {editor.status === "conflict" ? (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-warning/40 bg-warning/[0.06] px-2 py-1.5">
+            <span className="text-3xs text-warning">另一处已改过这份文档：</span>
+            <button
+              type="button"
+              onClick={editor.takeServer}
+              className="rounded border border-foreground/12 px-1.5 py-0.5 text-3xs text-foreground transition hover:border-foreground/30"
+            >
+              以服务端为准
+            </button>
+            <button
+              type="button"
+              onClick={editor.overwrite}
+              className="rounded border border-warning/50 px-1.5 py-0.5 text-3xs text-warning transition hover:bg-warning/10"
+            >
+              用我的版本覆盖
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {/* 编辑面撑满面板剩余高度（与预览态正文同高），滚动交给编辑器自己。 */}
+      <div className="min-h-0 flex-1 px-2 pb-2">
+        <MarkdownSourceEditor
+          value={editor.content}
+          onChange={editor.update}
+          ariaLabel={`编辑正文：${title}`}
+          fill
+        />
+      </div>
+    </div>
   );
 }

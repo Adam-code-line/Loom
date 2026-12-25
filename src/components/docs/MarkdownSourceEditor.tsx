@@ -104,6 +104,7 @@ export function MarkdownSourceEditor({
   ariaLabel = "文档源码",
   linkTargets,
   slashItems,
+  fill = false,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -112,6 +113,12 @@ export function MarkdownSourceEditor({
   linkTargets?: LinkTarget[];
   /** `/` 命令候选；不传 = / 菜单关闭。 */
   slashItems?: SlashItem[];
+  /**
+   * 高度口径：
+   *   - false（默认，文档页）：固定 `min(70vh,560px)`，源码模式是"看一段改一段"；
+   *   - true（右栏内嵌编辑）：撑满父容器，与预览态正文同高，内部自己滚。
+   */
+  fill?: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -438,10 +445,14 @@ export function MarkdownSourceEditor({
 
   return (
     // 外层 relative：补全弹层的定位基准（CM 宿主自己被 CM 接管样式）。
-    <div className="relative">
+    <div className={fill ? "relative h-full" : "relative"}>
       <div
         ref={hostRef}
-        className="loom-source-editor mt-4 h-[min(70vh,560px)] overflow-hidden rounded-xl border border-foreground/12 bg-card transition focus-within:border-primary/50"
+        className={
+          fill
+            ? "loom-source-editor h-full overflow-hidden rounded-xl border border-foreground/12 bg-card transition focus-within:border-primary/50"
+            : "loom-source-editor mt-4 h-[min(70vh,560px)] overflow-hidden rounded-xl border border-foreground/12 bg-card transition focus-within:border-primary/50"
+        }
       />
       {slash ? (
         <ul

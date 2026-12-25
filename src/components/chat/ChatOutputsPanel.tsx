@@ -1,30 +1,47 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, FileText, Inbox, Loader2 } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, ExternalLink, FileText, Inbox, Loader2 } from "lucide-react";
 
+import type { PendingProposalView } from "@/components/tasks/ProposalReview";
 import type { DocSummary } from "@/lib/documents/types";
 import { docKindLabel } from "@/lib/documents/taxonomy";
 import { formatRelativeTime } from "@/lib/format";
 import {
   conversationOutputsKey,
   fetchConversationOutputs,
+  invalidateDocCaches,
 } from "@/lib/queries/documents";
+import {
+  conversationProposalsKey,
+  fetchConversationProposals,
+  invalidateTaskCaches,
+} from "@/lib/queries/tasks";
 import { cn } from "@/lib/utils";
 import { DocPreviewPane } from "./DocPreviewPane";
+import {
+  isDocProposal,
+  ProposalPreviewPane,
+} from "./ProposalPreviewPane";
 
 /**
- * 对话右栏「产出」Tab：当前对话产出的文档（对话沉淀 + 任务交付物，含草稿）。
+ * 对话右栏「产出」Tab：当前对话产出的文档 + **待签收提案**。
  *
- * 数据复用 `conversationOutputsKey` / `fetchConversationOutputs`（与文档界面同源），
- * 归属由 `Document.sourceConversationId` 收口；列表点开在本栏内嵌预览，不整页跳转。
- * 「新产出自动打开」是本地偏好（默认开），由 ChatWorkspace 持有并落 localStorage。
+ *   - 产出列表：对话沉淀 + 任务交付物（含草稿），`Document.sourceConversationId` 收口；
+ *   - 待签收提案：本会话任务产出、尚未转正的文档（新建 / 合并 / 整篇改写），
+ *     点开在右栏读全文、就地编辑后接受或拒绝——签收后它才变成正式文档。
+ *
+ * 两条数据都复用既有读模型（`fetchConversationOutputs` / `fetchConversationProposals`），
+ * 列表点开都在本栏内嵌预览，不整页跳转。「新产出自动打开」是本地偏好（默认开）。
  */
 export function ChatOutputsPanel({
   conversationId,
   selectedId,
   onSelect,
+  selectedProposalId,
+  onSelectProposal,
   autoOpen,
   onAutoOpenChange,
   newOutputIds = [],
@@ -32,11 +49,16 @@ export function ChatOutputsPanel({
   conversationId: string | null;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  /** 当前打开的待签收提案 id（与文档预览互斥）。 */
+  selectedProposalId: string | null;
+  onSelectProposal: (id: string | null) => void;
   autoOpen: boolean;
   onAutoOpenChange: (enabled: boolean) => void;
   /** 新产生、尚未点开的产出 id：列表行显示「新」点。 */
   newOutputIds?: readonly string[];
 }) {
+  const queryClient = useQueryClient();
+
   const outputQuery = useQuery({
     queryKey: conversationOutputsKey(conversationId ?? ""),
     queryFn: ({ signal }) => fetchConversationOutputs(conversationId ?? "", signal),
@@ -46,11 +68,65 @@ export function ChatOutputsPanel({
   });
   const outputs = outputQuery.data ?? [];
 
+  const proposalsQuery = useQuery({
+    queryKey: conversationProposalsKey(conversationId ?? ""),
+    queryFn: ({ signal }) => fetchConversationProposals(conversationId ?? "", signal),
+    enabled: Boolean(conversationId),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  // 只有带正文的提案能当"文档"预览；标签 / 移动 / 结构调整仍在任务卡签收。
+  const proposals = (proposalsQuery.data ?? []).filter(isDocProposal);
+
+  // 提案已在别处签收 / 拒绝（任务卡、工作台）→ 自动退回列表，避免停在一份已处理的稿子上。
+  useEffect(() => {
+    if (!selectedProposalId || !proposalsQuery.data) return;
+    if (!proposalsQuery.data.some((proposal) => proposal.id === selectedProposalId)) {
+      onSelectProposal(null);
+    }
+  }, [selectedProposalId, proposalsQuery.data, onSelectProposal]);
+
+  /** 签收 / 拒绝后：提案列表与产出列表都要重取（转正后文档出现在产出里）。 */
+  async function afterDecision() {
+    invalidateTaskCaches(queryClient);
+    invalidateDocCaches(queryClient);
+    await Promise.all([
+      queryClient.refetchQueries({ queryKey: conversationProposalsKey(conversationId ?? "") }),
+      queryClient.refetchQueries({ queryKey: conversationOutputsKey(conversationId ?? "") }),
+    ]);
+    onSelectProposal(null);
+  }
+
+  if (selectedProposalId) {
+    const selected = proposals.find((proposal) => proposal.id === selectedProposalId) ?? null;
+    if (selected) {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <ProposalPreviewPane
+            key={selected.id}
+            proposal={selected}
+            onBack={() => onSelectProposal(null)}
+            onDecided={afterDecision}
+          />
+        </div>
+      );
+    }
+    if (proposalsQuery.isPending) {
+      return (
+        <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-xs text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" />
+          加载中…
+        </div>
+      );
+    }
+  }
+
   if (selectedId) {
     const selected = outputs.find((item) => item.id === selectedId) ?? null;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <DocPreviewPane
+          key={selectedId}
           docId={selectedId}
           onBack={() => onSelect(null)}
           backTitle="返回产出列表"
@@ -71,7 +147,7 @@ export function ChatOutputsPanel({
           role="switch"
           aria-checked={autoOpen}
           aria-label="新产出自动在右栏打开"
-          title="任务完成或对话产生新文档时，自动在右栏打开预览"
+          title="任务完成或对话产生新文档 / 待签收提案时，自动在右栏打开预览"
           onClick={() => onAutoOpenChange(!autoOpen)}
           className="inline-flex shrink-0 items-center gap-1.5 text-3xs text-muted-foreground transition hover:text-foreground"
         >
@@ -96,30 +172,64 @@ export function ChatOutputsPanel({
         <p className="px-1.5 py-3 text-2xs text-muted-foreground">
           发送消息并沉淀为文档后，本对话的产出会出现在这里。
         </p>
-      ) : outputQuery.isPending ? (
-        <p className="flex items-center gap-2 px-1.5 py-3 text-2xs text-muted-foreground">
-          <Loader2 className="size-3.5 animate-spin" />
-          加载中…
-        </p>
-      ) : outputQuery.error ? (
-        <p className="mx-1.5 mt-1.5 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-2xs text-destructive">
-          {outputQuery.error.message}
-        </p>
-      ) : outputs.length === 0 ? (
-        <p className="px-1.5 py-3 text-2xs text-muted-foreground">
-          本对话还没有产出文档。可在回答下方点「存为文档」，或在对话里派发整理 / 体检任务。
-        </p>
       ) : (
-        <ul className="mt-1 space-y-0.5">
-          {outputs.map((doc) => (
-            <OutputRow
-              key={doc.id}
-              doc={doc}
-              isNew={newOutputIds.includes(doc.id)}
-              onOpen={() => onSelect(doc.id)}
-            />
-          ))}
-        </ul>
+        <>
+          {/* 待签收提案：签收前的文档本体，点开读全文 / 就地编辑后签收 */}
+          {proposalsQuery.error ? (
+            <p className="mx-1.5 mt-2 rounded-lg border border-warning/30 bg-warning/[0.04] px-2 py-1.5 text-2xs text-warning">
+              待签收提案加载失败，可到对话任务卡处理。
+            </p>
+          ) : null}
+          {proposalsQuery.isPending ? null : proposals.length > 0 ? (
+            <section aria-label="待签收提案" className="mt-2">
+              <div className="flex items-baseline justify-between gap-2 px-1.5">
+                <p className="text-2xs font-medium text-muted-foreground">
+                  待签收提案 · {proposals.length} 条
+                </p>
+                <span className="shrink-0 text-3xs text-muted-foreground/70">
+                  签收前不改动文档
+                </span>
+              </div>
+              <ul className="mt-1 space-y-0.5">
+                {proposals.map((proposal) => (
+                  <li key={proposal.id}>
+                    <ProposalRow proposal={proposal} onOpen={() => onSelectProposal(proposal.id)} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {outputQuery.isPending ? (
+            <p className="flex items-center gap-2 px-1.5 py-3 text-2xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" />
+              加载中…
+            </p>
+          ) : outputQuery.error ? (
+            <p className="mx-1.5 mt-1.5 rounded-lg border border-destructive/30 bg-destructive/[0.04] px-2 py-1.5 text-2xs text-destructive">
+              {outputQuery.error.message}
+            </p>
+          ) : outputs.length === 0 && proposals.length === 0 ? (
+            <p className="px-1.5 py-3 text-2xs text-muted-foreground">
+              本对话还没有产出文档。可在回答下方点「存为文档」，或在对话里派发整理 / 体检任务。
+            </p>
+          ) : outputs.length === 0 ? (
+            <p className="px-1.5 py-3 text-2xs text-muted-foreground">
+              还没有已转正的产出文档；签收上面的提案后，它就会出现在这里。
+            </p>
+          ) : (
+            <ul className="mt-1 space-y-0.5">
+              {outputs.map((doc) => (
+                <OutputRow
+                  key={doc.id}
+                  doc={doc}
+                  isNew={newOutputIds.includes(doc.id)}
+                  onOpen={() => onSelect(doc.id)}
+                />
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </div>
   );
@@ -130,6 +240,50 @@ function outputMetaLabel(doc: DocSummary): string | null {
   if (!doc.docKind) return null;
   const label = docKindLabel(doc.docKind);
   return label && label !== "未分类" ? label : null;
+}
+
+/** 待签收提案一行：标题 + 类型 + 所属任务；点开在本栏预览。 */
+function ProposalRow({
+  proposal,
+  onOpen,
+}: {
+  proposal: PendingProposalView;
+  onOpen: () => void;
+}) {
+  const title =
+    proposal.newDoc?.title ??
+    proposal.merge?.title ??
+    proposal.edit?.title ??
+    proposal.docTitle ??
+    "未命名提案";
+  const meta = proposal.newDoc?.docKind ?? null;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title="在右栏预览并签收这份提案"
+      className="flex w-full items-start gap-2 rounded-lg px-1.5 py-2 text-left transition-colors hover:bg-foreground/[0.04]"
+    >
+      <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5">
+          <span className="truncate text-xs font-medium text-foreground">{title}</span>
+          <span className="shrink-0 rounded border border-warning/40 bg-warning/[0.08] px-1 text-3xs text-warning">
+            待签收
+          </span>
+          {meta ? (
+            <span className="shrink-0 text-3xs text-muted-foreground/70">{meta}</span>
+          ) : null}
+        </span>
+        <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
+          <span className="shrink-0">{proposal.taskLabel}</span>
+          <span className="text-muted-foreground/50">·</span>
+          <span className="shrink-0">{proposal.timeLabel}</span>
+          {proposal.rationale ? <span className="truncate">· {proposal.rationale}</span> : null}
+        </span>
+      </span>
+    </button>
+  );
 }
 
 function OutputRow({

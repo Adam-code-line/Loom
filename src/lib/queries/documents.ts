@@ -77,11 +77,20 @@ export function invalidateDocCaches(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ["conversation-outputs"] });
 }
 
-/** 单份文档（含正文 markdown）。 */
+/**
+ * 当前用户对这份文档的有效角色（服务端 `effectiveDocRole` 的口径）。
+ * `null` = 不可见（正常情况下不会出现：不可见就 404 了）。
+ */
+export type DocRole = "owner" | "edit" | "comment" | "view";
+
+/** 详情 = 文档本体 + 有效角色（右栏据此决定是否给编辑入口）。 */
+export type DocWithRole = Doc & { role: DocRole | null };
+
+/** 单份文档（含正文 markdown 与当前用户的有效角色）。 */
 export async function fetchDocument(
   id: string,
   signal?: AbortSignal,
-): Promise<Doc> {
+): Promise<DocWithRole> {
   const res = await fetch(`/api/documents/${id}`, { signal });
   if (res.status === 404) {
     throw new Error(`文档不存在：${id}`);
@@ -89,9 +98,9 @@ export async function fetchDocument(
   if (!res.ok) {
     throw new Error("加载文档失败");
   }
-  const data = (await res.json()) as { document?: Doc };
+  const data = (await res.json()) as { document?: Doc; role?: DocRole | null };
   if (!data.document) {
     throw new Error("加载文档失败");
   }
-  return data.document;
+  return { ...data.document, role: data.role ?? null };
 }

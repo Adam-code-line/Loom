@@ -145,3 +145,60 @@ describe("对话产出右栏联动守卫", () => {
     expect(observability).toContain('"chat.output_reveal"');
   });
 });
+
+describe("待签收提案进右栏守卫（2026-12-25）", () => {
+  const read = (path: string) => readFileSync(path, "utf8");
+  const convRoute = read("src/app/api/conversations/[id]/proposals/route.ts");
+  const server = read("src/lib/agent/proposal-views.server.ts");
+  const panel = read("src/components/chat/ChatOutputsPanel.tsx");
+  const pane = read("src/components/chat/ProposalPreviewPane.tsx");
+  const workspace = read("src/components/chat/ChatWorkspace.tsx");
+  const review = read("src/components/tasks/ProposalReview.tsx");
+  const preview = read("src/components/chat/DocPreviewPane.tsx");
+  const docRoute = read("src/app/api/documents/[id]/route.ts");
+  const client = read("src/lib/agent/proposal-client.ts");
+  const tasksQuery = read("src/lib/queries/tasks.ts");
+
+  it("会话待签收提案：单独接口 + 共享视图装配（不另写一套可见性口径）", () => {
+    expect(convRoute).toContain("loadPendingProposalViewsForConversation");
+    expect(server).toContain("loadPendingProposalViewsForConversation");
+    expect(server).toContain("assemblePendingViews(");
+    expect(server).toContain("collectProposalDocIds(");
+    expect(tasksQuery).toContain("conversationProposalsKey(");
+    expect(tasksQuery).toContain("fetchConversationProposals(");
+    expect(tasksQuery).toContain('queryKey: ["agent", "conversation"]');
+  });
+
+  it("产出 Tab 有「待签收」分组，点开走提案预览面（读全文 + 编辑后签收）", () => {
+    expect(panel).toContain("待签收提案");
+    expect(panel).toContain("isDocProposal");
+    expect(panel).toContain("ProposalPreviewPane");
+    expect(panel).toContain("fetchConversationProposals(");
+    expect(pane).toContain("acceptProposal(");
+    expect(pane).toContain("rejectProposal(");
+    expect(pane).toContain("Markdown");
+  });
+
+  it("对话里提案卡改为在右栏打开，签收调用收敛到 proposal-client", () => {
+    expect(review).toContain("useOptionalChatWorkspace");
+    expect(review).toContain("openProposal(");
+    expect(review).toContain("acceptProposal(");
+    expect(review).not.toContain("/api/agent/proposals/");
+    expect(client).toContain("/api/agent/proposals/${id}/accept");
+    expect(client).toContain("/api/agent/proposals/${id}/reject");
+  });
+
+  it("右栏文档源码编辑复用文档页保存语义，有效角色随详情下发", () => {
+    expect(preview).toContain("useDocumentEditor");
+    expect(preview).toContain("MarkdownSourceEditor");
+    expect(preview).toContain("canEditDoc");
+    expect(docRoute).toContain("effectiveDocRole(");
+  });
+
+  it("新待签收提案跟随「自动打开」开关弹出，与文档产出共用事件名", () => {
+    expect(workspace).toContain("conversationProposalsKey(");
+    expect(workspace).toContain("fetchConversationProposals(");
+    expect(workspace).toContain("openProposal");
+    expect(workspace).toContain('source: "proposal"');
+  });
+});

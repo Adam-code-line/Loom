@@ -57,7 +57,7 @@ export function ChatDocSidebar({
    * （见 shell-inset-context），随右栏收展与模型切换器一起被"推"进
    * 对话主列，而不是叠在右栏头上。
    *
-   * 量的是**内层定宽容器**（w-80 / xl:w-96）：宽度过渡在外层，内层
+   * 量的是**内层定宽容器**（lg 22rem / xl 26rem）：宽度过渡在外层，内层
    * 始终是目标宽度，所以铃铛的 `right` 过渡与右栏的 `width` 过渡
    * 同缓动同节奏，任意时刻两者间距保持一致。窄屏 aside 是 display:none，
    * offsetWidth 为 0（抽屉被 Dialog 遮罩盖住，铃铛无需让位）。
@@ -90,11 +90,14 @@ export function ChatDocSidebar({
           // 留白与对齐的顶栏自然区分，避免右栏看起来像"卡片里又嵌了一个面板"。
           "relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out lg:flex lg:flex-col",
           "motion-reduce:transition-none",
-          open ? "w-80 xl:w-96" : "w-0",
+          open ? "w-[22rem] xl:w-[26rem]" : "w-0",
         )}
       >
-        {/* 内层宽度与外层对齐（lg:w-80 / xl:w-96），收起过渡时防文字重排。 */}
-        <div ref={innerRef} className="flex w-80 min-h-0 flex-1 flex-col xl:w-96">
+        {/* 内层宽度与外层对齐（lg 22rem / xl 26rem），收起过渡时防文字重排。 */}
+        <div
+          ref={innerRef}
+          className="flex w-[22rem] min-h-0 flex-1 flex-col xl:w-[26rem]"
+        >
           <DocSidebarContent
             conversationId={conversationId}
             sources={sources}
@@ -113,7 +116,7 @@ export function ChatDocSidebar({
         <DialogContent
           hideClose
           aria-label="文档侧栏"
-          className="left-auto right-0 top-0 flex h-full w-[19rem] max-w-[85vw] translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-r-0 p-0 data-[state=open]:slide-in-from-right-full data-[state=closed]:slide-out-to-right-full"
+          className="left-auto right-0 top-0 flex h-full w-[21rem] max-w-[88vw] translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-y-0 border-r-0 p-0 data-[state=open]:slide-in-from-right-full data-[state=closed]:slide-out-to-right-full"
         >
           <DialogTitle className="sr-only">文档侧栏</DialogTitle>
           <DocSidebarContent

@@ -950,6 +950,9 @@ model AgentProposal {
   status       String    @default("pending")
   /// accept 后实际落库的文档
   appliedDocId String?
+  /// 签收时快照的行级 diff（JSON：titleFrom / titleTo / added / removed / truncated / lines）。
+  /// 只对 edit_doc / link_suggestions 写：产出「本次改动」据此展示，不随文档后续编辑漂移。
+  appliedDiff  String?
   /// 结构化拒绝原因（B2，可聚合）：inaccurate | too_broad | already_done | unnecessary | other
   rejectReason String?
   /// 接受时是否被用户就地编辑过（质量信号：需要人改 = 提案还不够好）

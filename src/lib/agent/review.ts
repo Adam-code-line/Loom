@@ -12,6 +12,7 @@ import { recordContentUpdate } from "@/lib/wiki/updates-record";
 import { applyNavigationPlanInTx, createWikiIndexInTx } from "@/lib/wiki/index-navigation";
 import { applyMove, applyTagChange, loadEditableDoc } from "./metadata-apply";
 import { finalizeNewDoc, TopicDuplicateError } from "./finalize";
+import { buildAppliedDiff } from "./change-diff";
 import {
   effectiveSources,
   type DuplicateTopicTarget,
@@ -538,6 +539,13 @@ async function applyContentProposal(input: {
     newContent: input.newContent,
     declared: input.declaredSourceDocIds ?? [],
   });
+  // 改动快照（§十）：签收后文档还会被继续编辑，diff 必须在此刻定格，不能读时现算。
+  const appliedDiff = buildAppliedDiff({
+    titleFrom: input.doc.title,
+    titleTo: input.newTitle,
+    before: input.doc.content,
+    after: input.newContent,
+  });
   await prisma.$transaction(async (tx) => {
     const claimed = await tx.agentProposal.updateMany({
       where: { id: input.proposalId, status: "pending" },
@@ -580,7 +588,10 @@ async function applyContentProposal(input: {
     });
     await tx.agentProposal.update({
       where: { id: input.proposalId },
-      data: { appliedDocId: input.doc.id },
+      data: {
+        appliedDocId: input.doc.id,
+        ...(appliedDiff ? { appliedDiff: JSON.stringify(appliedDiff) } : {}),
+      },
     });
   });
   // 事务外派生（与 PATCH 一致）：语义重生成 + 双链重算（按文档 owner 的库解析标题）。

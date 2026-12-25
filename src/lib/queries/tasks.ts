@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { PendingProposalView } from "@/components/tasks/ProposalReview";
+import type { ConversationChangeView } from "@/lib/agent/conversation-changes.server";
 import { conversationsRootKey } from "./conversation";
 
 /**
@@ -98,6 +99,14 @@ export function conversationProposalsKey(conversationId: string) {
 }
 
 /**
+ * 会话改动记录（对话右栏「产出 → 本次改动」）。
+ * 与新建产出分开取：产出走文档列表读模型，改动走提案的签收快照。
+ */
+export function conversationChangesKey(conversationId: string) {
+  return ["agent", "conversation", conversationId, "changes"] as const;
+}
+
+/**
  * 任务状态变更后统一失效的缓存集合（所有入口共用一份，避免各处只刷新一半）：
  *   - 任务台 / 对话右栏「后台任务」；
  *   - 对话左栏会话摘要（含关联任务状态）；
@@ -154,4 +163,18 @@ export async function fetchConversationProposals(
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as { proposals?: PendingProposalView[] };
   return data.proposals ?? [];
+}
+
+/** 会话改动记录（右栏「产出 → 本次改动」；按文档聚合，diff 是签收时的快照）。 */
+export async function fetchConversationChanges(
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<ConversationChangeView[]> {
+  const res = await fetch(`/api/conversations/${conversationId}/changes`, {
+    signal,
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { changes?: ConversationChangeView[] };
+  return data.changes ?? [];
 }

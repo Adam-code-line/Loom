@@ -165,6 +165,10 @@ export interface ProposalKindDef<K extends ProposalKind> {
   risk: "low" | "review";
   /** 是否必须绑定目标文档（createAgentProposal 校验）。 */
   requiresTargetDoc: boolean;
+  /** 是否带完整正文（右栏「待签收」可读全文 / 编辑后签收）。 */
+  docBody: boolean;
+  /** 是否改动了某篇文档的实质内容（产出「本次改动」可见；索引结构调整不算）。 */
+  contentChange: boolean;
   /** payload 唯一校验 schema（解析与签收共用）。 */
   schema: z.ZodType<ProposalPayloadMap[K], unknown>;
   /** 一条提案 → 一句人话摘要（/today 待签收列表、任务卡共用）。 */
@@ -181,6 +185,8 @@ export const PROPOSAL_DEFS = {
     label: "新建文档",
     risk: "review",
     requiresTargetDoc: false,
+    docBody: true,
+    contentChange: false,
     schema: newDocPayloadSchema,
     summarize(payload, ctx) {
       return {
@@ -194,6 +200,8 @@ export const PROPOSAL_DEFS = {
     label: "编辑建议",
     risk: "review",
     requiresTargetDoc: true,
+    docBody: true,
+    contentChange: true,
     schema: editPayloadSchema,
     summarize(payload, ctx) {
       return { title: payload.title || ctx.docTitle || undefined };
@@ -204,6 +212,8 @@ export const PROPOSAL_DEFS = {
     label: "合并文档",
     risk: "review",
     requiresTargetDoc: false,
+    docBody: true,
+    contentChange: false,
     schema: mergePayloadSchema,
     summarize() {
       return {};
@@ -214,6 +224,8 @@ export const PROPOSAL_DEFS = {
     label: "标签建议",
     risk: "low",
     requiresTargetDoc: true,
+    docBody: false,
+    contentChange: true,
     schema: tagsPayloadSchema,
     summarize(payload, ctx) {
       return {
@@ -226,6 +238,8 @@ export const PROPOSAL_DEFS = {
     label: "相关主题",
     risk: "low",
     requiresTargetDoc: true,
+    docBody: false,
+    contentChange: true,
     schema: linkSuggestionsPayloadSchema,
     summarize(payload, ctx) {
       return { detail: `补 ${payload.links.length} 个双链 · ${ctx.rationale}` };
@@ -236,6 +250,8 @@ export const PROPOSAL_DEFS = {
     label: "移动文件夹",
     risk: "low",
     requiresTargetDoc: true,
+    docBody: false,
+    contentChange: true,
     schema: movePayloadSchema,
     summarize(payload, ctx) {
       return {
@@ -248,6 +264,8 @@ export const PROPOSAL_DEFS = {
     label: "调整索引结构",
     risk: "review",
     requiresTargetDoc: false,
+    docBody: false,
+    contentChange: false,
     schema: wikiStructurePayloadSchema,
     summarize(payload, ctx) {
       return {
@@ -269,6 +287,23 @@ export const LOW_RISK_PROPOSAL_KINDS: readonly ProposalKind[] = (
 
 export function isLowRiskProposalKind(kind: string | null | undefined): boolean {
   return (LOW_RISK_PROPOSAL_KINDS as readonly string[]).includes(kind ?? "");
+}
+
+/** 带完整正文的提案（右栏「待签收」预览全文 / 编辑后签收）：从定义表的 docBody 派生。 */
+export const DOC_PROPOSAL_KINDS: readonly ProposalKind[] = (
+  Object.keys(PROPOSAL_DEFS) as ProposalKind[]
+).filter((kind) => PROPOSAL_DEFS[kind].docBody);
+
+/**
+ * 改动某篇文档的提案（产出「本次改动」分组）：从定义表的 contentChange 派生。
+ * 索引结构调整（wiki_structure）改的是导航关系，不算文档改动，刻意不在名单里。
+ */
+export const CONTENT_CHANGE_PROPOSAL_KINDS: readonly ProposalKind[] = (
+  Object.keys(PROPOSAL_DEFS) as ProposalKind[]
+).filter((kind) => PROPOSAL_DEFS[kind].contentChange);
+
+export function isContentChangeProposalKind(kind: string | null | undefined): boolean {
+  return (CONTENT_CHANGE_PROPOSAL_KINDS as readonly string[]).includes(kind ?? "");
 }
 
 export function proposalDefinition(kind: string): ProposalKindDef<ProposalKind> | undefined {

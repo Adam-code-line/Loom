@@ -8,7 +8,7 @@ import { ArrowLeft, Check, Loader2, PencilLine, X } from "lucide-react";
 import type { PendingProposalView } from "@/components/tasks/ProposalReview";
 import { acceptProposal, rejectProposal } from "@/lib/agent/proposal-client";
 import { REJECT_REASONS, REJECT_REASON_LABELS, type RejectReason } from "@/lib/agent/types";
-import { PROPOSAL_KIND_LABELS } from "@/lib/agent/proposal-defs";
+import { DOC_PROPOSAL_KINDS, PROPOSAL_KIND_LABELS } from "@/lib/agent/proposal-defs";
 import { Markdown } from "@/lib/chat/markdown";
 
 /**
@@ -23,12 +23,9 @@ import { Markdown } from "@/lib/chat/markdown";
  * 提案没有文档正文，仍在对话任务卡或工作台签收。
  */
 
-/** 面内可编辑的提案种类：正文即文档内容。 */
-export const DOC_PROPOSAL_KINDS: readonly string[] = ["new_doc", "merge", "edit_doc"];
-
 export function isDocProposal(proposal: PendingProposalView): boolean {
   return (
-    DOC_PROPOSAL_KINDS.includes(proposal.kind) &&
+    (DOC_PROPOSAL_KINDS as readonly string[]).includes(proposal.kind) &&
     Boolean(proposal.newDoc ?? proposal.merge ?? proposal.edit)
   );
 }

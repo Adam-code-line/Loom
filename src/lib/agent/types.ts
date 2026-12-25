@@ -154,6 +154,14 @@ export interface TaskScope {
   docIds?: string[];
   inboxOnly?: boolean;
   sinceDays?: number;
+  /**
+   * 素材指纹（只有 `wiki_compile` 用）：同 owner 在途编译若指纹相同，直接复用已有任务。
+   *
+   * 解决「不同标签、同一批文档」的重复编译（主题页重复编译防护方案 §4.2）：
+   * tag 级去重便宜但漏判，指纹兜住；它**不参与取数过滤**（`scopeFilters` 不读），
+   * 只是去重键，所以不写进 `SCOPE_FIELDS`（不让它出现在用户可填的作用域里）。
+   */
+  fingerprint?: string;
 }
 
 function stringOrUndefined(v: unknown): string | undefined {
@@ -176,6 +184,8 @@ export function parseTaskScope(raw: string | null | undefined): TaskScope {
   if (typeof obj.sinceDays === "number" && Number.isFinite(obj.sinceDays) && obj.sinceDays > 0) {
     scope.sinceDays = Math.min(Math.floor(obj.sinceDays), 365);
   }
+  const fingerprint = stringOrUndefined(obj.fingerprint);
+  if (fingerprint) scope.fingerprint = fingerprint;
   return scope;
 }
 

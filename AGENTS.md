@@ -116,6 +116,7 @@ pnpm mcp:server / mcp:smoke    # MCP 出口与端到端验证
 pnpm wiki:lint                 # Wiki 体检；wiki:links-backfill / wiki:index-rebuild 为一次性修复脚本
 pnpm ctx:check / probe:semantics / probe:vector / probe:sse  # 上下文与链路自检
 pnpm eval:retrieval            # 检索评测（黄金集 recall@K / MRR / 空结果率，改检索前后必跑）
+pnpm eval:topics               # 主题评测（判重 / 簇覆盖 / 合并四节黄金用例，改主题判重或合并前后必跑）
 pnpm log:emit-stats <日志>     # 组件块成功率汇总（§5.9）
 # 开发期检索 / 编译 trace：浏览器打开 /dev/trace（生产默认 404，LOOM_TRACE=1 临时开）
 UPDATE_GOLDEN=1 pnpm verify -- agent-golden  # 更新 Agent 确定性产物快照（体检/简报/聚类/大纲）

@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/db";
 import { recordTrace } from "@/lib/dev/trace";
 import { logEvent } from "@/lib/observability";
-import { contentHash } from "@/lib/wiki/content-hash";
 
 import { createAgentTask } from "./queue";
+import { fingerprintOf } from "./task-fingerprint";
 import { parseTaskScope, type TaskScope } from "./types";
+
+/** 指纹实现已下沉到 `task-fingerprint.ts`（queue 也要用，避免成环）；此处保留出口。 */
+export { fingerprintOf };
 
 /**
  * 自动编译的 DB 队列（主题页编译一致性方案 §5.4 / §6.3 第二步）。
@@ -46,11 +49,6 @@ const DEFER_MS = 60 * 60_000;
  * 3 篇同标签，全自动容易产噪音，改为用户在「生成主题」处手动触发。
  */
 export type CompileRequestReason = "merge-suggested" | "ambiguous";
-
-/** 同批 docIds 的幂等指纹（排序后哈希，顺序不同视为同一批）。 */
-export function fingerprintOf(docIds: readonly string[]): string {
-  return contentHash([...new Set(docIds)].sort().join(","));
-}
 
 /** 派发时写给模型的自然语言目标（模板与任务台手动编译同一套语义）。 */
 export function buildCompileGoal(tag: string): string {
@@ -324,7 +322,8 @@ async function dispatchOne(
       kind: "wiki_compile",
       goal: buildCompileGoal(request.tag),
       // 一次任务只编译一个簇（与预算语义一致）。
-      scope: { tag: request.tag },
+      // fingerprint 只作在途去重键（不同标签、同一批素材）：不参与取数过滤。
+      scope: { tag: request.tag, fingerprint: request.fingerprint },
       trigger: "signal",
       source: "wiki",
     });

@@ -926,6 +926,15 @@ check(
 );
 
 check(
+  "parseTaskScope：素材指纹保留，且不参与取数过滤（只作在途去重键）",
+  (() => {
+    const s = parseTaskScope(JSON.stringify({ tag: "体检", fingerprint: " abc123 " }));
+    const filters = scopeFilters({ fingerprint: "abc123" });
+    return s.fingerprint === "abc123" && filters.length === 0;
+  })(),
+);
+
+check(
   "parseTaskScope：坏形状一律丢弃（数组根 / 字符串项 / 超长天数）",
   (() => {
     const bad = parseTaskScope('["x"]');

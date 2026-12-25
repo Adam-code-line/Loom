@@ -101,8 +101,28 @@ async function findActiveWikiCompile(ownerId: string, tag: string) {
   return prisma.agentTask.findUnique({ where: { id: rows[0].id } });
 }
 
-/** 当前 owner 所有在途 wiki_compile 的 tag 集合（UI 显示「处理中…」用）。 */
-export async function getInFlightWikiCompileTags(ownerId: string): Promise<Set<string>> {
+/**
+ * 素材指纹级去重（`主题页重复编译防护与合并方案` §4.2，P2）：
+ * 同 owner 下在途 `wiki_compile` 若 scope.fingerprint 相同 → 复用已有任务。
+ *
+ * 兜住 tag 级去重漏判的「不同标签、同一批文档」。只比存好的指纹、不重算文档集；
+ * 不设固定 take：在途编译受 tag / 指纹两重约束，数量有界（§7.2-17）。
+ */
+async function findActiveWikiCompileByFingerprint(ownerId: string, fingerprint: string) {
+  const rows = await prisma.agentTask.findMany({
+    where: {
+      ownerId,
+      kind: "wiki_compile",
+      status: { in: [...WIKI_COMPILE_INFLIGHT_STATUSES] },
+    },
+    select: { id: true, scope: true },
+  });
+  const hit = rows.find((row) => parseTaskScope(row.scope).fingerprint === fingerprint);
+  if (!hit) return null;
+  return prisma.agentTask.findUnique({ where: { id: hit.id } });
+}
+
+/** 当前 owner 所有在途 wiki_compile 的 tag 集合（UI 显示「处理中…」用）。 */export async function getInFlightWikiCompileTags(ownerId: string): Promise<Set<string>> {
   // 不设固定 take：在飞编译受 tag 级去重约束，数量有界；固定 take 会让 UI 漏标。
   const tasks = await prisma.agentTask.findMany({
     where: {
@@ -165,6 +185,11 @@ export async function createAgentTask(input: CreateAgentTaskInput): Promise<Crea
     );
   }
 
+  // 素材指纹只服务 wiki_compile 的在途去重：别的 kind 传了就拒绝（不静默忽略）。
+  if (input.scope?.fingerprint && input.kind !== "wiki_compile") {
+    throw new Error("作用域字段 fingerprint 只用于 wiki_compile 的在途去重");
+  }
+
   if (isDedupedKind(input.kind)) {
     const existing = await findActiveTask(input.ownerId, input.kind);
     if (existing) {
@@ -186,6 +211,23 @@ export async function createAgentTask(input: CreateAgentTaskInput): Promise<Crea
         kind: existing.kind,
         status: existing.status,
         wikiTag: input.scope.tag,
+      });
+      return { ...existing, deduped: true };
+    }
+  }
+
+  // 素材指纹去重（P2）：不同标签、同一批文档 → 复用同一批在途编译，不并发烧两份额度。
+  if (input.kind === "wiki_compile" && input.scope?.fingerprint) {
+    const existing = await findActiveWikiCompileByFingerprint(
+      input.ownerId,
+      input.scope.fingerprint,
+    );
+    if (existing) {
+      logEvent("agent.task.deduped", {
+        taskId: existing.id.slice(0, 8),
+        kind: existing.kind,
+        status: existing.status,
+        wikiFingerprint: input.scope.fingerprint.slice(0, 8),
       });
       return { ...existing, deduped: true };
     }

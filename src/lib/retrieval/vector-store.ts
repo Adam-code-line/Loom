@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { updateDocumentDerived } from "@/lib/documents/derived-write";
 import { docVisibleSql, docVisibleWhere, type Visibility } from "@/lib/documents/access";
+import { mergedDocWhere } from "@/lib/documents/taxonomy";
 import { logEvent } from "@/lib/observability";
 import {
   cosineSimilarity,
@@ -142,7 +143,8 @@ export async function searchChunkVectors(
             1 - (c."embeddingVec" <=> ${toVectorLiteral(queryVector)}::vector) AS score
           FROM "DocumentChunk" c
           JOIN "Document" d ON d."id" = c."documentId"
-          WHERE ${docVisibleSql(vis.userId, "view", '"d"')} AND d."inbox" = false AND c."embeddingVec" IS NOT NULL
+          WHERE ${docVisibleSql(vis.userId, "view", '"d"')} AND d."inbox" = false
+            AND d."mergedIntoDocId" IS NULL AND c."embeddingVec" IS NOT NULL
           ORDER BY c."embeddingVec" <=> ${toVectorLiteral(queryVector)}::vector
           LIMIT ${k}`,
     );
@@ -161,7 +163,11 @@ export async function searchChunkVectors(
 /** 进程内 brute-force：载入可见集内全部带向量 chunk，JS 算余弦（单人规模 <100ms）。 */
 async function searchChunkVectorsInProcess(queryVector: number[], vis: Visibility, k: number): Promise<ChunkHit[]> {
   const rows = await prisma.documentChunk.findMany({
-    where: { document: { AND: [docVisibleWhere(vis)] }, inbox: false, embedding: { not: null } },
+    where: {
+      document: { AND: [docVisibleWhere(vis), mergedDocWhere()] },
+      inbox: false,
+      embedding: { not: null },
+    },
     select: { documentId: true, seq: true, kind: true, text: true, embedding: true },
   });
   const hits: ChunkHit[] = [];
@@ -191,7 +197,12 @@ export async function relatedDocsByVector(
   k: number,
 ): Promise<RelatedDocHit[]> {
   const docs = await prisma.document.findMany({
-    where: { AND: [docVisibleWhere(vis)], inbox: false, docEmbedding: { not: null }, id: { not: excludeId } },
+    where: {
+      AND: [docVisibleWhere(vis), mergedDocWhere()],
+      inbox: false,
+      docEmbedding: { not: null },
+      id: { not: excludeId },
+    },
     select: { id: true, docEmbedding: true },
   });
   const hits: RelatedDocHit[] = [];

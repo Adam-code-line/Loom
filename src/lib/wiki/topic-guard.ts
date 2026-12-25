@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { parseStringArray } from "@/lib/db-mappers";
-import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { mergedDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { documentTopicTags } from "@/lib/wiki/topics";
 
 import {
@@ -82,6 +82,8 @@ export async function loadTopicCandidates(
     where: {
       ownerId,
       docKind: TOPIC_DOC_KIND,
+      // 被并页（重定向）不是候选：它已经不代表一份独立知识（合并方案 §4.5）。
+      ...mergedDocWhere(),
       ...(options?.inbox === undefined ? {} : { inbox: options.inbox }),
     },
     orderBy: { updatedAt: "desc" },

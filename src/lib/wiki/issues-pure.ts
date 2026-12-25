@@ -1,6 +1,7 @@
 import { isIndexDoc, isTopicDoc } from "@/lib/documents/taxonomy";
 
 import type { LintIssue, LintIssueKind } from "./lint";
+import { LINT_ISSUE_KINDS } from "./lint";
 
 /**
  * 体检问题的生命周期口径（docs/00-总览与理念/对标WeKnora与screenpipe的第二大脑补全方向.md 批 3 A4）。
@@ -109,6 +110,31 @@ export function issueSignature(issue: Pick<LintIssue, "kind" | "docId" | "relate
     parts.push([...issue.missingDocIds].sort().join(","));
   }
   return parts.join(":");
+}
+
+/**
+ * 从签名里取回对端文档（`issueSignature` 的逆运算）。
+ *
+ * 只服务「重复主题页 → 直接打开合并预览」这一个入口：`WikiIssue` 行只存签名，
+ * 不存对端列；签名格式是稳定契约（同文件生成），所以这里集中解析一次，
+ * 页面不自己 `split(":")`（§7.2-14）。
+ */
+export interface ParsedIssueSignature {
+  kind: LintIssueKind;
+  docId: string;
+  relatedDocId?: string;
+}
+
+export function parseIssueSignature(signature: string): ParsedIssueSignature | null {
+  const parts = signature.split(":");
+  if (parts.length < 2) return null;
+  const kind = parts[0] as LintIssueKind;
+  if (!LINT_ISSUE_KINDS.includes(kind)) return null;
+  const docId = parts[1]?.trim();
+  if (!docId) return null;
+  // 只有「成对」类问题才有对端（重复主题页 / 缺双链 / 矛盾候选）。
+  const relatedDocId = parts[2]?.trim() || undefined;
+  return { kind, docId, ...(relatedDocId ? { relatedDocId } : {}) };
 }
 
 /** 体检结果 → 带分档与签名的待同步问题（按签名去重，原因取并集）。 */

@@ -164,6 +164,12 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
   });
   if (!current) return jsonError(`文档不存在：${id}`, 404);
 
+  // 被并页 = 重定向页（合并方案 §4.5）：正文已合入目标页，编辑请去目标页。
+  // 用 409 而不是 404：客户端手里有 id，静默 404 会让人以为文档丢了。
+  if (current.mergedIntoDocId) {
+    return jsonError("这篇主题页已并入另一篇，请到目标主题页编辑", 409);
+  }
+
   /**
    * 字段闸（主流程审查 M2）：读到行只证明「能编辑这份文档」，不证明
    * 「能改每个字段」。edit 档接收者只能碰 title / content；
@@ -396,8 +402,13 @@ export const DELETE = route(async (req: Request, ctx: Ctx): Promise<Response> =>
   const { id } = await ctx.params;
   const current = await prisma.document.findFirst({
     where: { id, ownerId: user.id },
-    select: { docKind: true },
+    select: { docKind: true, mergedIntoDocId: true },
   });
+  // 被并页要保住版本与评论（unmerge 靠它恢复）：不能直接删，
+  // 要删先撤销合并，或删目标页后再删（合并方案 §4.5-5）。
+  if (current?.mergedIntoDocId) {
+    return jsonError("这篇主题页已并入另一篇：请先撤销合并再删除", 409);
+  }
   const result = await deleteDocumentWithAttachments({ id, ownerId: user.id });
   if (result.count === 0) return jsonError(`文档不存在：${id}`, 404);
   // 删掉主题页 → 索引目录同步移除该条（P1-1）。

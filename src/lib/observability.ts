@@ -205,6 +205,11 @@ export type LoomEvent =
   /** 人工显式「仍然新建」（forceNewTopic）：越过 409 的唯一出口，必须留痕。 */
   | "wiki.topic.duplicate_override"
   /**
+   * 主题页合并 / 撤销合并（主题页重复编译防护与合并方案 §4.5，P1）：人工直接执行。
+   * 只记结构（from / to / 来源数 / 章节数 / 是否 unmerge），不记正文。
+   */
+  | "wiki.topic.merge"
+  /**
    * 自动编译请求（主题页编译一致性 §5.4 / §6.3）：DB 队列的入队与派发。
    * outcome：queued / merged / skipped / deferred / dispatched / canceled / error。
    * "deferred" 是护栏在工作（owner 忙 / 冷却 / 每日预算），不是故障。
@@ -543,6 +548,7 @@ function defaultLevel(
     case "wiki.lint":
     case "wiki.issue.status":
     case "wiki.issue.auto_fix":
+    case "wiki.topic.merge":
       // 体检与问题生命周期都是低频正常路径：debug 够用。
       return "debug";
     case "wiki.issue.sync":

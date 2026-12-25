@@ -115,6 +115,8 @@ async function vectorDocRanking(
  */
 function filterSql(filters: DocSearchFilters): Prisma.Sql[] {
   const conditions: Prisma.Sql[] = [];
+  // 被并页（重定向主题页）不参与检索：与 `publishedDocWhere` 同一口径（合并方案 §4.5.8）。
+  conditions.push(Prisma.sql`"mergedIntoDocId" IS NULL`);
   // 归属过滤（上线前准备方案 §1.3）：个人浏览只搜自己的文档。
   // 共享路（visibility）取代它：谓词进 SQL——"ownerId=我 OR 共享给我"（团队协作 §4.2）。
   if (filters.visibility) {

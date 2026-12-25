@@ -22,7 +22,7 @@ import { prisma } from "@/lib/db";
 import { cleanupAttachmentFiles } from "@/lib/documents/delete";
 import { docWriteData } from "@/lib/db-mappers";
 import { createDoc } from "@/lib/documents/types";
-import { INDEX_DOC_KIND, isIndexDoc, isTopicDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { INDEX_DOC_KIND, isIndexDoc, isTopicDoc, mergedDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { logEvent } from "@/lib/observability";
 import {
   INDEX_PAGE_TITLE,
@@ -253,9 +253,56 @@ export async function placeWikiNode(
   });
 }
 
+/**
+ * 索引节点是否被人工锁定（合并前的检查）。
+ *
+ * 锁定 = 人明确固定了这页的结构位置；被并页的节点要被删除，必须先解锁。
+ * 读关系行只能在这里（导航写路径），合并服务不直接碰 `wikiIndexNode`。
+ */
+export async function isWikiNodeLocked(documentId: string): Promise<boolean> {
+  const node = await prisma.wikiIndexNode.findUnique({
+    where: { documentId },
+    select: { locked: true },
+  });
+  return Boolean(node?.locked);
+}
+
+/**
+ * 事务内删除一篇主题页的导航节点并记审计（合并使用）。
+ *
+ * 放在导航写路径而不是合并服务里：`WikiIndexNode` 的唯一访问面就是本文件
+ * （守卫 `verify/wiki-index-tree-guard.test.ts`），合并只表达"要移除"。
+ */
+export async function removeTopicNodeInTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    ownerId: string;
+    documentId: string;
+    batchId: string;
+    actorId?: string | null;
+  },
+): Promise<boolean> {
+  const node = await tx.wikiIndexNode.findUnique({
+    where: { documentId: input.documentId },
+    select: { parentId: true, position: true },
+  });
+  if (!node) return false;
+  await tx.wikiIndexNode.delete({ where: { documentId: input.documentId } });
+  await audit(tx, {
+    ownerId: input.ownerId,
+    batchId: input.batchId,
+    documentId: input.documentId,
+    action: "remove",
+    before: { parentId: node.parentId, position: node.position },
+    after: null,
+    source: "manual",
+    actorId: input.actorId,
+  });
+  return true;
+}
+
 /** 移出索引 / 取消导航位置。索引节点下次读模型自动成为根。 */
-export async function removeWikiNode(input: {
-  ownerId: string;
+export async function removeWikiNode(input: {  ownerId: string;
   documentId: string;
   source?: WikiNavigationSource;
   actorId?: string | null;
@@ -645,20 +692,24 @@ export async function autoPlaceUnplacedTopics(input: {
     const [rows, topicRows, indexRows, folderRows] = await Promise.all([
       prisma.wikiIndexNode.findMany({
         where: { ownerId: input.ownerId },
-        select: { documentId: true, parentId: true, position: true },
+        // originKey 在关系行上（`folder:<id>` / `tag:<name>`），不在 Document 上；
+        // 早前这里从 Document select 它，导致整条自动归位静默失败（只留 wiki.structure.auto error）。
+        select: { documentId: true, parentId: true, position: true, originKey: true },
       }),
       prisma.document.findMany({
         where: {
           ownerId: input.ownerId,
           docKind: TOPIC_DOC_KIND,
           inbox: false,
+          // 被并页不进导航（合并时已删其索引节点，这里再兜一层）。
+          ...mergedDocWhere(),
           ...(input.documentIds ? { id: { in: [...input.documentIds] } } : {}),
         },
         select: { id: true, title: true, folderId: true, tags: true },
       }),
       prisma.document.findMany({
         where: { ownerId: input.ownerId, docKind: INDEX_DOC_KIND, inbox: false },
-        select: { id: true, title: true, originKey: true },
+        select: { id: true, title: true },
       }),
       prisma.folder.findMany({
         where: { ownerId: input.ownerId },
@@ -668,6 +719,7 @@ export async function autoPlaceUnplacedTopics(input: {
     if (topicRows.length === 0) return { placed: 0, skipped: [] };
 
     const roots = resolveRootFolders(folderRows);
+    const originKeyById = new Map(rows.map((row) => [row.documentId, row.originKey ?? null]));
     const plan = planWikiAutoPlacement({
       topics: topicRows.map((topic) => {
         const root = topic.folderId ? roots.get(topic.folderId) : undefined;
@@ -681,7 +733,7 @@ export async function autoPlaceUnplacedTopics(input: {
       indexes: indexRows.map((index) => ({
         documentId: index.id,
         title: index.title,
-        originKey: index.originKey,
+        originKey: originKeyById.get(index.id) ?? null,
       })),
       rows,
     });

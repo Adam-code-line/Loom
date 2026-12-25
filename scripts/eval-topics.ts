@@ -17,6 +17,7 @@ import {
   findDuplicateTopicTarget,
   planClusterAction,
 } from "../src/lib/wiki/topic-duplication";
+import { mergeTopicContent } from "../src/lib/wiki/merge-topics";
 import {
   predictGateTargets,
   predictSourceDuplicates,
@@ -28,6 +29,7 @@ import {
 } from "../src/lib/wiki/topic-eval";
 import {
   TOPIC_GOLDEN_CLUSTERS,
+  TOPIC_GOLDEN_MERGES,
   TOPIC_GOLDEN_PAGES,
   TOPIC_GOLDEN_PAIRS,
   TOPIC_GOLDEN_PROBES,
@@ -79,6 +81,46 @@ function main(): void {
   console.log(`准确率 ${percent(clusterScore.accuracy)}（${clusterScore.correct}/${clusterScore.total}）`);
   console.log("");
 
+  /* ------------------------------ 合并器（P1） ------------------------------ */
+  console.log("—— 合并器（四节合并：去重 / 补齐 / 矛盾标记 / 不重复标题）——");
+  let mergePassed = 0;
+  for (const golden of TOPIC_GOLDEN_MERGES) {
+    const result = mergeTopicContent({
+      canonicalContent: golden.canonical,
+      mergedContent: golden.merged,
+      mergedTitle: golden.mergedTitle,
+      mergedAt: "2026-12-25",
+    });
+    const count = (needle: string): number =>
+      needle ? result.content.split(needle).length - 1 : 0;
+    const checks: string[] = [];
+    for (const snippet of golden.expect.includes) {
+      if (!result.content.includes(snippet)) checks.push(`缺少「${snippet}」`);
+    }
+    for (const snippet of golden.expect.once) {
+      if (count(snippet) !== 1) checks.push(`「${snippet}」出现 ${count(snippet)} 次（应 1 次）`);
+    }
+    for (const snippet of golden.expect.excludes ?? []) {
+      if (result.content.includes(snippet)) checks.push(`不应出现「${snippet}」`);
+    }
+    if (golden.expect.conflicts !== undefined && result.conflicts !== golden.expect.conflicts) {
+      checks.push(`矛盾标记 ${result.conflicts} 条（应 ${golden.expect.conflicts} 条）`);
+    }
+    if (golden.expect.minAppended !== undefined && result.appended < golden.expect.minAppended) {
+      checks.push(`追加 ${result.appended} 段（应 ≥ ${golden.expect.minAppended}）`);
+    }
+    const ok = checks.length === 0;
+    if (ok) mergePassed += 1;
+    console.log(
+      `${ok ? "符合" : "偏离"} | ${golden.id} | 追加 ${result.appended} / 丢弃 ${result.dropped} / 矛盾 ${result.conflicts} | ${golden.name}：${golden.note}` +
+        (ok ? "" : `\n      问题：${checks.join("；")}`),
+    );
+  }
+  console.log(
+    `合并用例 ${mergePassed}/${TOPIC_GOLDEN_MERGES.length} 符合（门槛：全部）`,
+  );
+  console.log("");
+
   /* ------------------------------ 签收闸 ------------------------------ */
   const gates = predictGateTargets(
     TOPIC_GOLDEN_PAGES.map((page) => ({ id: page.id, title: page.title, sources: page.sources })),
@@ -105,9 +147,12 @@ function main(): void {
     detection.precision < TOPIC_EVAL_MIN_PRECISION ||
     detection.recall < TOPIC_EVAL_MIN_RECALL ||
     clusterScore.accuracy < TOPIC_EVAL_MIN_CLUSTER_ACCURACY ||
-    gateAccuracy < TOPIC_EVAL_MIN_CLUSTER_ACCURACY;
+    gateAccuracy < TOPIC_EVAL_MIN_CLUSTER_ACCURACY ||
+    mergePassed < TOPIC_GOLDEN_MERGES.length;
   if (failed) {
-    console.log("结论：低于门槛（判重精确率 / 召回率 / 簇判定准确率 / 闸门准确率至少 90%）");
+    console.log(
+      "结论：低于门槛（判重精确率 / 召回率 / 簇判定准确率 / 闸门准确率至少 90%，合并用例需全部符合）",
+    );
     process.exitCode = 1;
     return;
   }

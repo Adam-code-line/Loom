@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
-import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { formalDocWhere, mergedDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { logEvent } from "@/lib/observability";
 import { getAgentPrefs } from "@/lib/preferences/server";
 
@@ -109,7 +109,7 @@ export async function autoMergeOwner(ownerId: string): Promise<number> {
   if (prefs.autoCompile !== "propose") return 0;
 
   const topicRows = await prisma.document.findMany({
-    where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
+    where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false, ...mergedDocWhere() },
     orderBy: { updatedAt: "desc" },
     select: {
       id: true,
@@ -180,7 +180,7 @@ export async function autoMergeOwner(ownerId: string): Promise<number> {
  */
 export async function autoMergeAllOwners(): Promise<{ owners: number; merged: number }> {
   const rows = await prisma.document.findMany({
-    where: { docKind: TOPIC_DOC_KIND, inbox: false },
+    where: { docKind: TOPIC_DOC_KIND, inbox: false, ...mergedDocWhere() },
     select: { ownerId: true },
     distinct: ["ownerId"],
   });

@@ -1,7 +1,12 @@
 import { prisma } from "@/lib/db";
 import { recordTrace } from "@/lib/dev/trace";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
-import { COMPILED_DOC_KINDS, PROFILE_DOC_KIND, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import {
+  COMPILED_DOC_KINDS,
+  mergedDocWhere,
+  PROFILE_DOC_KIND,
+  TOPIC_DOC_KIND,
+} from "@/lib/documents/taxonomy";
 import { parseTags } from "@/lib/documents/tags";
 
 import { renderContextPack, contextPackBudgetChars } from "./pack-render";
@@ -81,7 +86,12 @@ export async function buildContextPack(
   const navThreshold = wikiNavThreshold();
   if (navThreshold > 0) {
     const topicCount = await prisma.document.count({
-      where: { inbox: false, docKind: TOPIC_DOC_KIND, ...docVisibleWhere(vis) },
+      where: {
+        inbox: false,
+        docKind: TOPIC_DOC_KIND,
+        ...mergedDocWhere(),
+        ...docVisibleWhere(vis),
+      },
     });
     if (topicCount > navThreshold) {
       const indexSearch = await searchDocumentIds(

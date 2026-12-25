@@ -6,6 +6,7 @@ import { sharedWithMeWhere, type Visibility } from "@/lib/documents/access";
 import {
   COMPILED_DOC_KINDS,
   docTagList,
+  mergedDocWhere,
   publishedDocWhere,
   TOPIC_DOC_KIND,
 } from "@/lib/documents/taxonomy";
@@ -44,6 +45,8 @@ export interface DocListScope {
 function scopeWhere(scope: DocListScope): Prisma.DocumentWhereInput {
   return {
     ownerId: scope.ownerId,
+    // 被并页（重定向主题页）不是知识实体：连「含草稿」口径也要排除（合并方案 §4.5.8）。
+    ...mergedDocWhere(),
     ...(scope.unfiled
       ? { folderId: null }
       : scope.folderIds && scope.folderIds.length > 0

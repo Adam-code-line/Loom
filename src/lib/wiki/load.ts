@@ -4,7 +4,7 @@ import { markdownToPlainText } from "@/lib/format";
 import { getAgentPrefs } from "@/lib/preferences/server";
 
 import { indexPageFreezeState } from "./index-status";
-import { formalDocWhere, INDEX_DOC_KIND, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { formalDocWhere, INDEX_DOC_KIND, mergedDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "./limits";
 import { applyResolvedSources, loadSourceDocIdsMap } from "@/lib/documents/sources";
 import { loadExternalSourceDocs } from "./sources";
@@ -137,7 +137,7 @@ export async function loadTopicIndex(
   const [synthesisRowsRaw, docRowsRaw, indexRowsRaw, folderRows, lastCompile, prefs] =
     await Promise.all([
       prisma.document.findMany({
-        where: { ownerId, docKind: TOPIC_DOC_KIND },
+        where: { ownerId, docKind: TOPIC_DOC_KIND, ...mergedDocWhere() },
         orderBy: { updatedAt: "desc" },
         take: opts.full ? undefined : WIKI_INDEX_LIMITS.syntheses + 1,
         select: SYNTHESIS_SELECT,
@@ -319,7 +319,8 @@ export interface TopicCardBundle {
 
 /** 入口只认正式主题页：草稿主题不可作为 get_topic 的入口（方案 §3.2.2）。 */
 async function findTopicTarget(ownerId: string, lookup: TopicLookup) {
-  const base = { ownerId, docKind: TOPIC_DOC_KIND, inbox: false };
+  // 被并页（重定向）不能当入口：它的身份已经归到目标页（合并方案 §4.5）。
+  const base = { ownerId, docKind: TOPIC_DOC_KIND, inbox: false, ...mergedDocWhere() };
   if (lookup.docId) {
     return prisma.document.findFirst({
       where: { ...base, id: lookup.docId },
@@ -362,7 +363,7 @@ export async function loadTopicCard(
 
   const [synthesisRows, docRows, indexRows, folderRows] = await Promise.all([
     prisma.document.findMany({
-      where: { ownerId, docKind: TOPIC_DOC_KIND },
+      where: { ownerId, docKind: TOPIC_DOC_KIND, ...mergedDocWhere() },
       orderBy: { updatedAt: "desc" },
       take: WIKI_INDEX_LIMITS.syntheses,
       select: SYNTHESIS_META_SELECT,

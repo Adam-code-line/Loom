@@ -137,8 +137,7 @@ export interface TopicGoldenProbe {
   note: string;
 }
 
-export const TOPIC_GOLDEN_PROBES: TopicGoldenProbe[] = [
-  {
+export const TOPIC_GOLDEN_PROBES: TopicGoldenProbe[] = [  {
     id: "g1",
     title: "体检报告（更新）",
     sources: ["d1", "d2", "d3"],
@@ -158,5 +157,133 @@ export const TOPIC_GOLDEN_PROBES: TopicGoldenProbe[] = [
     sources: ["q1", "q2", "q3"],
     expectTarget: null,
     note: "来源无关、标题无关 → 允许新建",
+  },
+];
+
+/* ------------------------------ 合并器（P1） ------------------------------ */
+
+/**
+ * 合并器黄金用例（`pnpm eval:topics` 与 `verify/merge-topics.test.ts` 共用）。
+ *
+ * 每条用例给一对主题页正文，断言合并结果的四条硬约束：
+ *   1. 四节齐全且**不重复二级标题**（否则直接触发 page_schema 体检）；
+ *   2. 段落级去重（同一段只出现一次）；
+ *   3. 矛盾段落保留并写「待确认」；
+ *   4. 「并入自《X》」锚点只写一次。
+ */
+export interface TopicGoldenMerge {
+  id: string;
+  name: string;
+  canonical: string;
+  merged: string;
+  mergedTitle: string;
+  expect: {
+    /** 合并后必须包含的片段。 */
+    includes: string[];
+    /** 合并后必须**恰好出现一次**的片段（去重 / 不重复标题）。 */
+    once: string[];
+    /** 合并后不得出现的片段（被并页的 H1 / 未识别二级标题）。 */
+    excludes?: string[];
+    /** 期望的「待确认」标记条数。 */
+    conflicts?: number;
+    /** 至少追加的段落数。 */
+    minAppended?: number;
+  };
+  note: string;
+}
+
+export const TOPIC_GOLDEN_MERGES: TopicGoldenMerge[] = [
+  {
+    id: "m1",
+    name: "补齐缺失小节",
+    canonical: [
+      "# 体检报告",
+      "",
+      "## 结论",
+      "",
+      "血脂偏高，需要调整饮食。",
+      "",
+      "## 依据",
+      "",
+      "- 报告 doc_d1 显示总胆固醇偏高",
+      "",
+      "## 相关主题",
+      "",
+      "- [[养生]]",
+    ].join("\n"),
+    merged: [
+      "# 孤儿文档",
+      "",
+      "## 结论",
+      "",
+      "血脂偏高，需要调整饮食。",
+      "",
+      "## 依据",
+      "",
+      "- 报告 doc_d1 显示总胆固醇偏高",
+      "",
+      "- 报告 doc_d2 显示睡眠不足影响代谢",
+      "",
+      "## 待确认",
+      "",
+      "- 是否需要药物干预待医生确认",
+    ].join("\n"),
+    mergedTitle: "孤儿文档",
+    expect: {
+      includes: [
+        "## 待确认",
+        "> 并入自《孤儿文档》（2026-12-25）",
+        "报告 doc_d2 显示睡眠不足影响代谢",
+      ],
+      once: ["血脂偏高，需要调整饮食。", "报告 doc_d1 显示总胆固醇偏高", "> 并入自《孤儿文档》"],
+      excludes: ["# 孤儿文档"],
+      minAppended: 2,
+    },
+    note: "缺 待确认 小节被补齐；完全相同的结论段与依据段不重复",
+  },
+  {
+    id: "m2",
+    name: "数值矛盾保留待确认",
+    canonical: ["## 依据", "", "体检报告显示总胆固醇 5.2 mmol/L，建议减少油腻饮食并增加运动。"].join(
+      "\n",
+    ),
+    merged: ["## 依据", "", "体检报告显示总胆固醇 6.8 mmol/L，建议减少油腻饮食并增加运动。"].join(
+      "\n",
+    ),
+    mergedTitle: "体检复盘",
+    expect: {
+      includes: ["待确认", "6.8 mmol/L"],
+      once: ["待确认"],
+      conflicts: 1,
+      minAppended: 1,
+    },
+    note: "词面高度重合但数值不一致 → 保留新说法并标「待确认」，不覆盖旧结论",
+  },
+  {
+    id: "m3",
+    name: "其它小节折进依据",
+    canonical: ["## 结论", "", "结论 A：血脂偏高需调整饮食。", "", "## 依据", "", "- 依据 A"].join("\n"),
+    merged: ["## 背景", "", "这是 2026 年的年度体检。", "", "## 结论", "", "睡眠不足影响代谢。"].join("\n"),
+    mergedTitle: "旧页",
+    expect: {
+      includes: ["**背景**", "这是 2026 年的年度体检。", "睡眠不足影响代谢。"],
+      once: ["## 结论"],
+      excludes: ["## 背景"],
+      minAppended: 2,
+    },
+    note: "未识别二级标题不新增（否则 page_schema 体检报未知结构），折进「依据」",
+  },
+  {
+    id: "m4",
+    name: "canonical 缺导语时借用被并页导语",
+    canonical: ["## 结论", "", "结论 A：血脂偏高需调整饮食。"].join("\n"),
+    merged: ["# 旧页标题", "", "## 结论", "", "睡眠不足影响代谢。"].join("\n"),
+    mergedTitle: "旧页",
+    expect: {
+      includes: ["# 旧页标题", "睡眠不足影响代谢。", "结论 A：血脂偏高需调整饮食。"],
+      once: ["# 旧页标题"],
+      minAppended: 1,
+    },
+    note: "导语只在 canonical 为空时借用，且不重复",
   },
 ];

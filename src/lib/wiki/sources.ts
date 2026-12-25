@@ -3,7 +3,7 @@ import { parseStringArray } from "@/lib/db-mappers";
 import { extractDocIdRefs } from "./doc-id-refs";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { syncDocumentSources } from "@/lib/documents/sources";
-import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { formalDocWhere, mergedDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { logEvent } from "@/lib/observability";
 import { recordWikiUpdate } from "@/lib/wiki/updates-record";
 
@@ -132,7 +132,8 @@ export async function appendSourceDocIds(
 ): Promise<AutoAppendResult> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const row = await prisma.document.findFirst({
-      where: { ownerId, id: topicId, docKind: TOPIC_DOC_KIND, inbox: false },
+      // 被并页不再接收来源写入：来源归 canonical（合并方案 §4.5）。
+      where: { ownerId, id: topicId, docKind: TOPIC_DOC_KIND, inbox: false, ...mergedDocWhere() },
       select: { sourceDocIds: true, autoSourceDocIds: true },
     });
     if (!row) return EMPTY_APPEND;
@@ -188,7 +189,7 @@ export async function removeAutoSourceDocId(
 ): Promise<boolean> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const row = await prisma.document.findFirst({
-      where: { ownerId, id: topicId, docKind: TOPIC_DOC_KIND, inbox: false },
+      where: { ownerId, id: topicId, docKind: TOPIC_DOC_KIND, inbox: false, ...mergedDocWhere() },
       select: { sourceDocIds: true, autoSourceDocIds: true },
     });
     if (!row) return false;

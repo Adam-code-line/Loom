@@ -245,6 +245,12 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
    不参与团队共享（注入只读本人）、`NON_SOURCE_DOC_KINDS` 已把它排除在编译素材 / 主题来源之外；
    对话注入只走 `documents/profile-render.ts`（预算 1200 字符，`LOOM_PROFILE_INJECT=0` 可关）。
 
+10. **被并主题页是重定向，不是删除**：`Document.mergedIntoDocId` 非空 = 已并入目标页（正文 / 版本 /
+    评论 / 双链全保留）。列表、检索 SQL、向量、来源、导航、候选、`wiki_upsert` 同名命中统一用
+    `documents/taxonomy.ts` 的 `mergedDocWhere()` 排除（不许在调用点自写字面量）；读页跳目标页，
+    `PATCH` / `DELETE` 对被并页返回 409。合并与撤销只走 `wiki/merge-topics.ts`（人工执行 + 审计 +
+    合并前版本快照），Agent 只产体检问题与提示（方案见 `docs/04-知识区与Wiki/主题页重复编译防护与合并方案.md`）。
+
 ### 5.5 对话缓存（TanStack Query）
 
 | 场景 | 走哪条路 |
@@ -426,6 +432,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 自定义任务模板没出现在任务台 / 改了不生效 | 模板只在 `$LOOM_DATA_DIR/agent-tasks/*.json`（默认 `<cwd>/data/agent-tasks`）读取；JSON 严格校验（未知键报错）、id 重复先到先得，坏文件跳过并打 `agent.user_task`（warn）。模板一律派生 `custom`，随下个调度 tick / 页面刷新生效 |
 | 订阅源一直不更新 / 收不到新草稿 | 同步挂在 agent worker 旁路：同一订阅 15 分钟节流、单轮最多 20 个、连续失败 5 次自动暂停（`lastError` 在 `/settings/subscriptions` 可见，点「重试」清零）；条目按 `sourceUrl` 幂等，同一条目只会有一份草稿；feed 只按 UTF-8 解码（GBK 源会乱码并写进 `lastError`） |
 | 主题页来源数 / 归因在改完后没变，或体检报来源与原声明不一致 | 来源声明是**双写**：`sourceDocIds`（缓存）+ `DocumentSource`（关系层）。任何写来源的路径必须同事务调 `documents/sources.ts` 的 `syncDocumentSources`；读路径先查关系表、无行回落 JSON（守卫 `verify/doc-sources.test.ts`） |
+| 合并过的主题页又出现在列表 / 检索 / 来源 / 导航里 | 被并页只是重定向：所有读口径必须走 `documents/taxonomy.ts` 的 `mergedDocWhere()`（列表 / 检索 SQL / 向量 / 导航 / 候选 / `wiki_upsert`），漏一处就出现空壳页；合并 / 撤销走 `wiki/merge-topics.ts`，**不删文档**（守卫 `verify/merge-topics.test.ts`） |
 
 ---
 

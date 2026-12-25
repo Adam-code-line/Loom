@@ -14,7 +14,7 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
-import { COMPILED_DOC_KINDS, isFormalDoc, isTopicDoc } from "@/lib/documents/taxonomy";
+import { COMPILED_DOC_KINDS, isFormalDoc, isTopicDoc, mergedDocWhere } from "@/lib/documents/taxonomy";
 import {
   buildWikiIndexTree,
   type WikiNavigationTree,
@@ -87,6 +87,8 @@ export async function loadWikiIndexTree(
   const nodeRows = await prisma.document.findMany({
     where: {
       ownerId,
+      // 被并页（重定向）即使残留节点也不进导航（合并方案 §4.5.8）。
+      ...mergedDocWhere(),
       ...(nodeIds.length > 0
         ? {
             OR: [

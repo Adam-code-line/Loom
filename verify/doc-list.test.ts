@@ -61,13 +61,16 @@ describe("where 组合：已转正与草稿只差 inbox", () => {
     docKind: "note",
   };
 
-  it("已转正是 inbox:false，草稿是 inbox:true，其余条件完全一致", () => {
+  it("已转正是 inbox:false，草稿是 inbox:true；已转正还排除被并页（重定向）", () => {
     const published = publishedListWhere(scope) as Record<string, unknown>;
     const draft = draftListWhere(scope) as Record<string, unknown>;
     expect(published.inbox).toBe(false);
     expect(draft.inbox).toBe(true);
-    const { inbox: _p, ...publishedRest } = published;
-    const { inbox: _d, ...draftRest } = draft;
+    // 合并方案 §4.5.8：被并页对任何列表都不可见；草稿列表虽不可能含被并页，也共用 scope 谓词。
+    expect(published.mergedIntoDocId).toBeNull();
+    expect(draft.mergedIntoDocId).toBeNull();
+    const { inbox: _p, mergedIntoDocId: _pm, ...publishedRest } = published;
+    const { inbox: _d, mergedIntoDocId: _dm, ...draftRest } = draft;
     expect(publishedRest).toEqual(draftRest);
   });
 
@@ -80,12 +83,13 @@ describe("where 组合：已转正与草稿只差 inbox", () => {
     expect(where.docKind).toBe("note");
   });
 
-  it("空目录列表 / 空查询条件不产生多余过滤", () => {
+  it("空目录列表 / 空查询条件不产生多余过滤（只多一条被并页排除）", () => {
     const where = publishedListWhere({ ownerId: "u1", folderIds: [] }) as Record<string, unknown>;
-    expect(where).toEqual({ ownerId: "u1", inbox: false });
+    expect(where).toEqual({ ownerId: "u1", inbox: false, mergedIntoDocId: null });
     expect(publishedListWhere({ ownerId: "u1", folderIds: null })).toEqual({
       ownerId: "u1",
       inbox: false,
+      mergedIntoDocId: null,
     });
   });
 

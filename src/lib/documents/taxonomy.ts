@@ -161,6 +161,21 @@ export function isIndexDoc(doc: { docKind: string | null | undefined }): boolean
   return doc.docKind === INDEX_DOC_KIND;
 }
 
+/**
+ * 是不是「已并入其它页」的重定向页（合并方案 §4.5）。
+ *
+ * 被并页不删、正文不改，只置 `mergedIntoDocId`；它不是知识实体，任何列表 / 检索 /
+ * 来源 / 导航都必须排除，否则会出现「已合并的空壳页」重新进入列表（§七-4）。
+ */
+export function isMergedDoc(doc: { mergedIntoDocId?: string | null }): boolean {
+  return Boolean(doc.mergedIntoDocId);
+}
+
+/** 「未并入其它页」的统一 SQL 谓词：与 `isMergedDoc` 同一口径（§7.2-14）。 */
+export function mergedDocWhere(): Prisma.DocumentWhereInput {
+  return { mergedIntoDocId: null };
+}
+
 export function isDerivedDocKind(kind: string | null | undefined): boolean {
   return (DERIVED_DOC_KINDS as readonly string[]).includes(kind ?? "");
 }
@@ -198,11 +213,11 @@ export function isNonSourceDocKind(kind: string | null | undefined): boolean {
   return (NON_SOURCE_DOC_KINDS as readonly string[]).includes(kind ?? "");
 }
 
-/** 「正式文档」：非草稿 + 非生成物 + 非画像，可作为编译素材与主题来源。 */
+/** 「正式文档」：非草稿 + 非生成物 + 非画像 + 未并入其它页，可作为编译素材与主题来源。 */
 export function isFormalDoc(
-  doc: DocClassificationLike & { inbox: boolean },
+  doc: DocClassificationLike & { inbox: boolean; mergedIntoDocId?: string | null },
 ): boolean {
-  return !doc.inbox && !isDerivedDoc(doc) && !isProfileDoc(doc);
+  return !doc.inbox && !isDerivedDoc(doc) && !isProfileDoc(doc) && !isMergedDoc(doc);
 }
 
 /**
@@ -215,6 +230,7 @@ export function formalDocWhere(): Prisma.DocumentWhereInput {
   return {
     inbox: false,
     docKind: { notIn: [...NON_SOURCE_DOC_KINDS] },
+    mergedIntoDocId: null,
     NOT: {
       OR: [
         { tags: { contains: `"${BRIEF_TAG}"` } },
@@ -231,13 +247,22 @@ export function formalDocWhere(): Prisma.DocumentWhereInput {
  * 它回答的是"这份稿子离开草稿区没有"；正式文档还额外要求非派生内容。
  * 列表页、角标、目录计数都从这里取，不要在任何调用点手写 `inbox: false`。
  */
+/**
+ * 「已转正」的 SQL 谓词：非草稿，且未被并入其它页。
+ *
+ * 与 `formalDocWhere()` 的区别：已转正**包含**索引页 / 主题页 / 简报等派生内容，
+ * 它回答的是"这份稿子离开草稿区没有"；正式文档还额外要求非派生内容。
+ * 被并页虽然是已转正文档，但对任何列表 / 检索都不可见（合并方案 §4.5.8），
+ * 所以 `mergedIntoDocId: null` 也在这里收口。
+ * 列表页、角标、目录计数都从这里取，不要在任何调用点手写 `inbox: false`。
+ */
 export function publishedDocWhere(): Prisma.DocumentWhereInput {
-  return { inbox: false };
+  return { inbox: false, mergedIntoDocId: null };
 }
 
 /** 「已转正」的内存形态（与 `publishedDocWhere()` 同一口径）。 */
-export function isPublishedDoc(doc: { inbox: boolean }): boolean {
-  return !doc.inbox;
+export function isPublishedDoc(doc: { inbox: boolean; mergedIntoDocId?: string | null }): boolean {
+  return !doc.inbox && !isMergedDoc(doc);
 }
 
 /** 查简报的 SQL 谓词：新数据看 docKind，历史数据看标题与标签。 */

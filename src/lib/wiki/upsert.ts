@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { docWriteData, parseStringArray } from "@/lib/db-mappers";
 import { syncDocumentSources } from "@/lib/documents/sources";
-import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { mergedDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { appendSection } from "@/lib/documents/compose";
 import { createDoc } from "@/lib/documents/types";
 import { logEvent } from "@/lib/observability";
@@ -259,7 +259,8 @@ export async function wikiUpsert(
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
 
     const rows = await tx.document.findMany({
-      where: { ownerId: ctx.ownerId, docKind: TOPIC_DOC_KIND },
+      // 被并页（重定向）不参与同名命中 / 候选：它的身份已归到目标页（合并方案 §4.5）。
+      where: { ownerId: ctx.ownerId, docKind: TOPIC_DOC_KIND, ...mergedDocWhere() },
       orderBy: { updatedAt: "desc" },
       select: { id: true, title: true, inbox: true, sourceDocIds: true, content: true },
     });

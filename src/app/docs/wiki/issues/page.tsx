@@ -4,6 +4,7 @@ import { CircleAlert, History, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { WikiIssueActions } from "@/components/wiki/WikiIssueActions";
+import { MergeTopicDialog } from "@/components/wiki/MergeTopicDialog";
 import { formatRelativeTime } from "@/lib/format";
 import { redirectToLogin, sessionUser } from "@/lib/session";
 import { lintIssueKindLabel } from "@/lib/wiki/lint";
@@ -14,6 +15,7 @@ import {
   WIKI_ISSUE_STATUSES,
   WIKI_ISSUE_STATUS_LABELS,
   isWikiIssueStatus,
+  parseIssueSignature,
   type WikiIssueTier,
 } from "@/lib/wiki/issues-pure";
 import { cn } from "@/lib/utils";
@@ -169,6 +171,22 @@ export default async function WikiIssuesPage({
                         </span>
                       </div>
                       <WikiIssueActions id={issue.id} status={issue.status} />
+                      {/* 重复主题页：直接打开合并预览（人工确认后执行，不产提案，§4.6）。 */}
+                      {issue.kind === "duplicate_topic"
+                        ? (() => {
+                            const related = parseIssueSignature(issue.signature)?.relatedDocId;
+                            return related ? (
+                              <div className="mt-1">
+                                <MergeTopicDialog
+                                  fromId={issue.docId}
+                                  fromTitle={issue.title || "（无标题主题页）"}
+                                  defaultIntoId={related}
+                                  label="合并修复"
+                                />
+                              </div>
+                            ) : null;
+                          })()
+                        : null}
                     </li>
                   ))}
                 </ul>

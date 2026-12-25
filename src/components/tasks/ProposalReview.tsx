@@ -7,6 +7,7 @@ import {
   FilePenLine,
   FilePlus2,
   FolderInput,
+  GitMerge,
   Layers,
   Link2,
   ListTree,
@@ -20,7 +21,9 @@ import { REJECT_REASONS, REJECT_REASON_LABELS, type RejectReason } from "@/lib/a
 import {
   acceptProposal,
   acceptProposalsBatch,
+  mergeAcceptedTopic,
   rejectProposal,
+  type TopicConflictInfo,
 } from "@/lib/agent/proposal-client";
 import { useOptionalChatWorkspace } from "@/components/chat/chat-workspace-context";
 
@@ -135,6 +138,16 @@ export function ProposalReviewList({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [leavingIds, setLeavingIds] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * 签收撞上同源主题页（409）：不报错了事，给两个出口——
+   * 「并入该页」（先建后并，保住提案正文）与「仍然新建」（forceNewTopic）。
+   * 方案 §4.6「任务台签收页直接给并入按钮」。
+   */
+  const [conflict, setConflict] = useState<{
+    proposalId: string;
+    info: TopicConflictInfo;
+    edits?: { title?: string; content?: string };
+  } | null>(null);
 
   const groups = useMemo<ProposalGroup[]>(() => {
     const map = new Map<string, ProposalGroup>();
@@ -180,10 +193,25 @@ export function ProposalReviewList({
     setBusy(id);
     try {
       if (action === "accept") {
-        const result = await acceptProposal(id, {
-          ...(options?.title !== undefined ? { title: options.title } : {}),
-          ...(options?.content !== undefined ? { content: options.content } : {}),
-        });
+        const result = await acceptProposal(
+          id,
+          {
+            ...(options?.title !== undefined ? { title: options.title } : {}),
+            ...(options?.content !== undefined ? { content: options.content } : {}),
+          },
+          { returnConflict: true },
+        );
+        if (result.status === "conflict" && result.conflict) {
+          setConflict({
+            proposalId: id,
+            info: result.conflict,
+            edits:
+              options?.title !== undefined || options?.content !== undefined
+                ? { title: options?.title, content: options?.content }
+                : undefined,
+          });
+          return;
+        }
         if (result.status === "stale") {
           toast.info("提案已失效，可在任务详情里基于最新版重跑");
         } else {
@@ -196,6 +224,28 @@ export function ProposalReviewList({
       await refreshAfterExit([id]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "操作失败，请稍后重试");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** 409 出口：先按 forceNewTopic 建出提案正文，再把它并进已有的同源主题页。 */
+  async function resolveConflict(mode: "merge" | "force"): Promise<void> {
+    if (!conflict) return;
+    const { proposalId, info, edits } = conflict;
+    setBusy(proposalId);
+    try {
+      const result = await acceptProposal(proposalId, edits, { forceNewTopic: true });
+      if (mode === "merge" && result.docId) {
+        await mergeAcceptedTopic(result.docId, info.docId);
+        toast.success(`已并入《${info.title}》`);
+      } else {
+        toast.success("已按你的选择仍然新建");
+      }
+      setConflict(null);
+      await refreshAfterExit([proposalId]);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "处理失败，请稍后重试");
     } finally {
       setBusy(null);
     }
@@ -237,6 +287,46 @@ export function ProposalReviewList({
 
   return (
     <div className="space-y-4">
+      {conflict ? (
+        <div className="rounded-xl border border-brand/30 bg-brand/5 px-3 py-2.5">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+            <GitMerge className="size-3.5 text-brand" aria-hidden />
+            已存在同源主题页《{conflict.info.title}》
+          </p>
+          <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+            {conflict.info.matchedBy === "source"
+              ? `来源重合 ${conflict.info.similarity?.overlap ?? 0} 篇（Jaccard ${(conflict.info.similarity?.jaccard ?? 0).toFixed(2)}）。`
+              : `标题相似 ${(conflict.info.similarity?.titleScore ?? 0).toFixed(2)}。`}
+            推荐「并入该页」：先把提案正文落成新页再合并过去（来源 / 标签取并集，四节去重）。
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={busy === conflict.proposalId}
+              onClick={() => void resolveConflict("merge")}
+              className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-2xs font-medium text-background transition hover:opacity-90 disabled:opacity-50"
+            >
+              <GitMerge className="size-3" aria-hidden />
+              并入该页
+            </button>
+            <button
+              type="button"
+              disabled={busy === conflict.proposalId}
+              onClick={() => void resolveConflict("force")}
+              className="inline-flex items-center gap-1 rounded-lg border border-foreground/12 bg-background/60 px-2.5 py-1 text-2xs text-foreground transition hover:border-foreground/25 disabled:opacity-50"
+            >
+              仍然新建
+            </button>
+            <button
+              type="button"
+              onClick={() => setConflict(null)}
+              className="text-2xs text-muted-foreground transition hover:text-foreground"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      ) : null}
       {groups.map((group) => {
         const previews = group.items.filter((p) => !p.lowRisk);
         const lowRisk = group.items.filter((p) => p.lowRisk);

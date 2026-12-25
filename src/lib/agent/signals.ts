@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
-import { TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { mergedDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { normalizeTag } from "@/lib/documents/tags";
 import { parseStringArray } from "@/lib/db-mappers";
 import { logEvent } from "@/lib/observability";
@@ -216,11 +216,13 @@ export async function loadAgentSignals(ownerId: string): Promise<SignalSnapshot>
     }),
     // 主题页过期：sourceDocIds 是 JSON 字符串列，SQL 里数不了元素，取候选集在 JS 里比。
     prisma.document.findMany({
-      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
+      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false, ...mergedDocWhere() },
       select: { sourceDocIds: true, updatedAt: true },
       take: STALE_TOPIC_SCAN_LIMIT,
     }),
-    prisma.document.count({ where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false } }),
+    prisma.document.count({
+      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false, ...mergedDocWhere() },
+    }),
     // 未读评论：别人发的、我能看到的文档下的评论（自己发的不算）。
     prisma.documentComment.findMany({
       where: {
@@ -324,7 +326,7 @@ async function loadHotTopicCount(
       select: { id: true, tags: true },
     }),
     prisma.document.findMany({
-      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false },
+      where: { ownerId, docKind: TOPIC_DOC_KIND, inbox: false, ...mergedDocWhere() },
       select: { tags: true },
       take: 500,
     }),

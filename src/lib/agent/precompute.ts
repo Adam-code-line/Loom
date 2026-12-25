@@ -22,6 +22,7 @@ import {
 import {
   AGENT_WRITABLE_DOC_KINDS,
   formalDocWhere,
+  mergedDocWhere,
   TOPIC_DOC_KIND,
 } from "@/lib/documents/taxonomy";
 
@@ -123,7 +124,11 @@ export async function precompute(
     // 文档体检：规则全部在这里跑完（确定性，不花 token），模型只负责写报告与开药。
     // 范围收窄到"有写权限"的文档——修复提案只能落在这些文档上。
     const docs = await prisma.document.findMany({
-      where: { AND: [docVisibleWhere(visibility, "edit"), ...scopeFilters(scope)] },
+      // 被并页（重定向）不参与体检：它已经是同一批素材的第二种写法，
+      // 再扫一遍会让「重复主题页」问题在合并后又冒出来（合并方案 §4.4/§4.5）。
+      where: {
+        AND: [docVisibleWhere(visibility, "edit"), mergedDocWhere(), ...scopeFilters(scope)],
+      },
       orderBy: { updatedAt: "desc" },
       take: budget.scanLimit,
       select: {
@@ -335,7 +340,8 @@ export async function precompute(
     // （声明 ∪ 正文 [docId] 引用）。草稿一并取出：未转正的主题草稿也要参与判定，
     // 否则「先有草稿、后编译」会再产一篇重复页。
     const topicRows = await prisma.document.findMany({
-      where: { AND: [visible, { docKind: TOPIC_DOC_KIND }] },
+      // 被并页（重定向）不参与覆盖判定：把它当候选会让「已合并」永远覆盖新簇。
+      where: { AND: [visible, { docKind: TOPIC_DOC_KIND, ...mergedDocWhere() }] },
       orderBy: { updatedAt: "desc" },
       take: budget.scanLimit,
       select: {

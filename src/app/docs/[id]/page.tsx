@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
 
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
@@ -17,6 +18,7 @@ import { DocTitle } from "@/components/docs/DocTitle";
 import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { Backlinks } from "@/components/docs/Backlinks";
 import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
+import { MergeTopicDialog, UnmergeButton } from "@/components/wiki/MergeTopicDialog";
 import { WikiIndexChildren } from "@/components/wiki/WikiIndexChildren";
 import { TopicSources } from "@/components/wiki/TopicContext";
 import { DocAdjudicationStrip } from "@/components/wiki/AdjudicationEntry";
@@ -32,7 +34,7 @@ import {
   type ReaderNav,
 } from "@/lib/documents/reader-nav";
 import { buildDocBreadcrumb } from "@/lib/documents/breadcrumb";
-import { redirectToLogin, sessionUser } from "@/lib/session";
+import { redirectToLogin, publicOrigin, sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
 import { isIndexSnapshotDoc } from "@/lib/wiki/index-tree";
 
@@ -109,6 +111,10 @@ export default async function DocPage({
   }
 
   const doc = toDoc(row);
+  // 被并页 = 重定向页（合并方案 §4.5）：正文 / 版本 / 评论都留在原 id 上，
+  // 但阅读入口统一跳到 canonical，避免「已合并的空壳页」被继续浏览与编辑。
+  // 必须用 publicOrigin 拼绝对地址（request-origin 守卫：相对 redirect 会被补成内网）。
+  if (row.mergedIntoDocId) redirect(`${await publicOrigin()}/docs/${row.mergedIntoDocId}`);
   // 引用片段（A3）：seq 按当前正文重算（切分确定性）。文档改过 / seq 不合法
   // 时返回 null——只展示引用条是不行的（没有原文可高亮），宁可不渲染。
   const rawChunkSeq = Array.isArray(query.chunk) ? query.chunk[0] : query.chunk;
@@ -166,6 +172,17 @@ export default async function DocPage({
         title: doc.title,
         content: doc.content,
       });
+
+  // 已并入本页的主题页（合并方案 §4.5）：给 owner 一个可撤销的入口。
+  const mergedChildren =
+    isTopicDoc(row) && !row.inbox && row.ownerId === user.id
+      ? await prisma.document.findMany({
+          where: { ownerId: row.ownerId, mergedIntoDocId: row.id },
+          orderBy: { updatedAt: "desc" },
+          take: 20,
+          select: { id: true, title: true },
+        })
+      : [];
 
   // 元信息带的内容（标题下方一次给全）：状态、类型、来源、标签与所属主题。
   // 「草稿」属于**状态**而不是类型，由 DocMetaCard 单独一行展示；这里只描述内容形态。
@@ -323,6 +340,31 @@ export default async function DocPage({
           />
         ) : null}
 
+        {/* 已并入的页面（合并方案 §4.5）：保留重定向页的正文 / 版本，可一键撤销。 */}
+        {mergedChildren.length > 0 ? (
+          <section className="mt-6 rounded-xl border border-foreground/10 bg-card px-3 py-2.5">
+            <h3 className="text-xs font-medium text-foreground">
+              已并入的页面（{mergedChildren.length}）
+            </h3>
+            <p className="mt-0.5 text-3xs leading-relaxed text-muted-foreground">
+              这些页面的正文已合入本篇并通过重定向指向这里；撤销会用合并前的版本恢复。
+            </p>
+            <ul className="mt-2 space-y-1.5">
+              {mergedChildren.map((child) => (
+                <li key={child.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <Link
+                    href={`/docs/${child.id}`}
+                    className="min-w-0 truncate text-2xs text-muted-foreground transition hover:text-brand"
+                  >
+                    {child.title}
+                  </Link>
+                  <UnmergeButton docId={child.id} title={child.title} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         {/* 相关文档（P1 §4.5）：语义近邻推荐，导航层的"关联"。空/失败静默收起。
             阅读左栏「关系」直接锚到这里。 */}
         {!doc.inbox ? (
@@ -377,6 +419,10 @@ export default async function DocPage({
             ) : null}
             {/* 公开链接发布 = 写动作（edit 档）：view/comment 接收者不渲染（P1 收敛）。 */}
             {canEdit ? <DocShare id={doc.id} shareId={doc.shareId} /> : null}
+            {/* 主题页合并（合并方案 §4.5）：合并是正文变更，仅 owner、仅正式主题页。 */}
+            {isOwner && !doc.inbox && isTopicDoc(row) ? (
+              <MergeTopicDialog fromId={doc.id} fromTitle={doc.title} />
+            ) : null}
             {/* 成员/团队授权（团队协作 §七）：仅 owner 渲染；接收者看到的是
                 「与我共享」入口，授权管理面不随文档角色下发。 */}
             <DocTeamShare id={doc.id} isOwner={row.ownerId === user.id} />

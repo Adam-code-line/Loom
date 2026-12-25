@@ -45,6 +45,8 @@ type Row = {
   docKind: string;
   title: string;
   tags: string[];
+  /** 非空 = 已并入其它页（重定向页，合并方案 §4.5）。 */
+  mergedIntoDocId?: string | null;
 };
 
 /**
@@ -83,6 +85,11 @@ function matchesWhere(row: Row, where: Record<string, unknown>): boolean {
       if (!row.title.startsWith(prefix)) return false;
       continue;
     }
+    if (key === "mergedIntoDocId") {
+      // 合并方案 §4.5.8：null 表示未并入；被并页对列表 / 检索 / 来源一律不可见。
+      if ((row.mergedIntoDocId ?? null) !== value) return false;
+      continue;
+    }
     throw new Error(`taxonomy 新增了未覆盖的条件「${key}」，请同步更新本测试`);
   }
   return true;
@@ -107,6 +114,15 @@ const ROWS: Row[] = [
   },
   { id: "draft", inbox: true, docKind: "note", title: "草稿", tags: ["前端"] },
   { id: "topic", inbox: false, docKind: "synthesis", title: "主题页", tags: ["前端"] },
+  // 被并页（重定向主题页）：已转正，但不再作为知识实体出现。
+  {
+    id: "merged-topic",
+    inbox: false,
+    docKind: "synthesis",
+    title: "已并入的主题页",
+    tags: [],
+    mergedIntoDocId: "topic",
+  },
   { id: "index", inbox: false, docKind: "index", title: "知识库索引", tags: [] },
   { id: "profile", inbox: false, docKind: "profile", title: "我的偏好", tags: [] },
 ];
@@ -117,7 +133,13 @@ function formalIdsBySql(): string[] {
 
 function formalIdsByPredicate(): string[] {
   return ROWS.filter((row) =>
-    isFormalDoc({ inbox: row.inbox, docKind: row.docKind, title: row.title, tags: row.tags }),
+    isFormalDoc({
+      inbox: row.inbox,
+      docKind: row.docKind,
+      title: row.title,
+      tags: row.tags,
+      mergedIntoDocId: row.mergedIntoDocId ?? null,
+    }),
   ).map((row) => row.id);
 }
 
@@ -144,20 +166,22 @@ describe("formalDocWhere / isFormalDoc 等价", () => {
 });
 
 describe("publishedDocWhere / isPublishedDoc 等价", () => {
-  it("SQL 形态与内存谓词对同一批样本给出相同结果", () => {
+  it("SQL 形态与内存谓词对同一批样本给出相同结果（被并页也排除）", () => {
     const bySql = ROWS.filter((row) => matchesWhere(row, PUBLISHED_WHERE)).map((row) => row.id);
-    const byPredicate = ROWS.filter((row) => isPublishedDoc({ inbox: row.inbox })).map(
-      (row) => row.id,
-    );
+    const byPredicate = ROWS.filter((row) =>
+      isPublishedDoc({ inbox: row.inbox, mergedIntoDocId: row.mergedIntoDocId ?? null }),
+    ).map((row) => row.id);
     expect(bySql).toEqual(byPredicate);
+    expect(bySql).not.toContain("merged-topic");
   });
 
-  it("已转正只排除草稿：主题页 / 索引页 / 简报都算已转正", () => {
+  it("已转正 = 非草稿且未被并入：主题页 / 索引页 / 简报都算已转正", () => {
     const ids = ROWS.filter((row) => matchesWhere(row, PUBLISHED_WHERE)).map((row) => row.id);
     expect(ids).toContain("topic");
     expect(ids).toContain("index");
     expect(ids).toContain("brief-new");
     expect(ids).not.toContain("draft");
+    expect(ids).not.toContain("merged-topic");
   });
 
   it("已转正是正式文档的超集（正式文档都满足已转正）", () => {

@@ -395,6 +395,10 @@ export async function finishAgentTask(
     data: {
       output: JSON.stringify(output),
       error: null,
+      // awaiting_review 不是终态，状态机不会写 finishedAt；但待签收的复核保留期
+      // 以 finishedAt 为起点（缺失视为超期脏行，会连提案一起置 stale），
+      // 所以「产出完成时刻」必须在这里落库（守卫 reconcile-tasks.test.ts）。
+      finishedAt: new Date(),
     },
     taskEvent:
       output.summary?.trim() || (status === "awaiting_review" ? "完成，等待签收" : "完成"),

@@ -416,6 +416,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | `PrismaClient<…, never, …>` 上不存在属性 | 生成物丢了：`pnpm db:generate`，不要改业务代码；dev/build 已有 `ensure-prisma` 自检 |
 | `db:generate` 报 `EPERM: rename … query_engine-windows.dll.node` | Windows 文件锁：在跑的 `pnpm mcp:server` / dev 进程加载了引擎 DLL，停掉它再生成（MCP 可随后重启；非交互终端用 `prisma migrate deploy` 代 `migrate dev`） |
 | 新增 agent kind 后任务报 `kind_not_implemented` | 内嵌 worker（instrumentation 启动）不参与 HMR：改 `src/lib/agent/**` 后重启 dev，或 `LOOM_AGENT_INLINE=0 pnpm dev` + `pnpm agent:worker:watch`；详录踩坑文档 §12 |
+| 任务刚跑完、提案还没签收就变成「已过期」 | `awaiting_review` 不是终态，状态机不写 `finishedAt`；而待签收保留期以 `finishedAt` 为起点、缺失视为超期脏行 → 巡检（worker 重启即时 / 每 6 小时）把任务置 `expired` 并连 `pending` 提案一起标 `stale`。产出时刻必须由 `finishAgentTask` 显式落库，守卫 `verify/reconcile-tasks.test.ts` |
 | 左栏空间选择器只剩「全部主题」/ 旧 `?space=` 链接失效 | 空间已退役（2026-12-14）：分区 = 索引树**根节点子树**，切区用 `?idx=<根索引 id>`，分类只做分区内筛选；口径只在 `src/lib/wiki/navigation.ts`，不复活 Space/space API（详见 `docs/04-知识区与Wiki/索引即分区方案.md`） |
 | 新对话首轮回答完突然闪回空对话、侧栏多出新对话 | Next 15 会同步 `replaceState` 进 `usePathname()`：`/c/new → /c/<id>` 后任何 `key={pathname}` 都会重挂 ChatPanel；`PageTransition` 用 `pageTransitionKey` 把 `/c/*` 归一（守卫 `verify/chat-new-conversation-remount.test.ts`） |
 | 从首页 / 「生成主题」带 `?q=` 进新对话，冒出两条一样的提问 | 自动发送首条消息的挂载 effect 必须用 ref 幂等守卫：dev 的 StrictMode 会双跑挂载 effect，两次都读到初始闭包（`isStreaming=false`、`messages=[]`），state 判断拦不住同 tick 重复调用（`ChatPanel` 的 `initialPromptSent`，守卫同上） |

@@ -4,6 +4,8 @@
  * 契约：awaiting_review 的任务不能在提案全部处理完后仍永久挂着；
  * 超期未签收的要连提案一起过期。这里用纯函数 classifyStuckTasks 把口径焊死。
  */
+import { readFileSync } from "node:fs";
+
 import { check } from "./_harness";
 
 import { REVIEW_TTL_DAYS, classifyStuckTasks } from "../src/lib/agent/types";
@@ -89,4 +91,18 @@ check(
     return plan.expiredIds[0] === "a" && plan.expireProposalTaskIds[0] === "a";
   })(),
   "缺 finishedAt 的历史脏行也要能收口",
+);
+
+check(
+  "进入 awaiting_review 必须写 finishedAt（否则新任务被当成超期脏行立刻过期）",
+  (() => {
+    const queue = readFileSync("src/lib/agent/queue.ts", "utf8");
+    const start = queue.indexOf("export async function finishAgentTask");
+    const end = queue.indexOf("export async function failAgentTask");
+    const fn = start >= 0 && end > start ? queue.slice(start, end) : "";
+    // 状态机只在终态写 finishedAt，awaiting_review 的产出时刻只能由这里落库；
+    // 漏写会让巡检把刚跑完的待签收任务判为「缺少 finishedAt」→ 提案全标 stale。
+    return fn.includes("finishedAt");
+  })(),
+  "待签收任务的保留期起点不能丢",
 );

@@ -86,6 +86,15 @@ export interface BlockContextValue {
   surface?: "chat" | "document" | "shared";
 
   /**
+   * 聊天区实测宽度是否够「气泡 + 等宽面板」并排（判据见 lib/chat/aside-layout.ts）。
+   *
+   * 不够时块编辑 / 追问面板回退成覆盖式浮层，气泡也不左移——否则正文左半截
+   * 会被 `overflow-x: clip` 裁掉、面板右半边同样被裁（2026-12-25 用户反馈）。
+   * 缺省 false：文档页 / 分享页 / 预览没有并排这回事。
+   */
+  asideRoom?: boolean;
+
+  /**
    * 块所在的对话消息 id（工件退役 §7.1，期⑤）。
    *
    * 块级「存为文档」要用它定位服务端的源消息（块的原始围栏按
@@ -104,6 +113,7 @@ const INERT: BlockContextValue = {
   canPatch: false,
   streaming: false,
   surface: "shared",
+  asideRoom: false,
 };
 
 const BlockContext = createContext<BlockContextValue>(INERT);

@@ -70,13 +70,18 @@ export function ChatBlock({
   const ctx = useBlockContext();
   const askQuote = useMemo(() => askQuoteFor(block), [block]);
   const canAsk = Boolean(ctx.sendFollowUp) && ctx.canAsk && askQuote !== null;
+  /**
+   * 并排布局只在**实测**放得下时启用（见 lib/chat/aside-layout.ts）：
+   * 放不下就退回覆盖式浮层，气泡也不挂 `block-aside`（不左移、不会被裁）。
+   */
+  const aside = Boolean(ctx.asideRoom);
 
   return (
     /* 面板（编辑或追问）打开时挂 `block-aside` 标记类：消息气泡层用
        `has-[.block-aside]` 感知它，把气泡整体左移（编辑并排布局，见下）。 */
     <div
       className={
-        "group/block relative" + (editing || asking ? " block-aside" : "")
+        "group/block relative" + (aside && (editing || asking) ? " block-aside" : "")
       }
     >
       <BlockScheduler block={block} />
@@ -105,11 +110,16 @@ export function ChatBlock({
       ) : null}
       {editing || asking ? (
         /* 锚定浮层（方案 docs/01-渲染与块管线/块编辑方案.md §5）：不作为流内元素把后面的内容顶下去。
-           小屏覆盖在块右下（与文档页 DocBlock 同款）；2xl+ 与气泡**并排**——
-           `w-full` 就是块（=气泡内容）的宽度，`left-full` 排到右侧，配合气泡层
-           的左移（-42%）两栏大致居中对称。块与面板等宽是几何上自动成立的：
-           面板的包含块就是块本身。 */
-        <div className="panel-pop absolute right-0 top-9 z-30 max-h-[min(70vh,32rem)] w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:right-auto 2xl:top-0 2xl:ml-6 2xl:w-full">
+           并排（仅实测放得下时）：`left-full w-full` 排到块右侧，与块等宽——面板的包含块
+           就是块本身，等宽自动成立；气泡层同时左移（`block-aside`）。
+           放不下：覆盖在块右下（与文档页 DocBlock 同款），不移动气泡。 */
+        <div
+          className={`panel-pop absolute z-30 max-h-[min(70vh,32rem)] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg ${
+            aside
+              ? "left-full right-auto top-0 ml-6 w-full"
+              : "right-0 top-9 w-[min(22rem,calc(100vw-2.5rem))]"
+          }`}
+        >
           {editing ? (
             <BlockEditor block={block} onClose={() => setEditing(false)} />
           ) : (

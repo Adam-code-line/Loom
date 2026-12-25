@@ -30,6 +30,7 @@ import {
   type BlockContextValue,
 } from "@/components/render/block-context";
 import { parseBlocks } from "@/lib/chat/blocks-parser";
+import { canPlaceAsideBeside } from "@/lib/chat/aside-layout";
 import { patchBlockContent } from "@/lib/chat/block-patch";
 import { invalidateDocCaches } from "@/lib/queries/documents";
 import { invalidateTaskCaches } from "@/lib/queries/tasks";
@@ -406,10 +407,17 @@ function ChatStream({
   // 侧栏/文档栏展开后聊天区可能不够宽，逐帧 CSS 判断不了，这里实测滚动区宽度；
   // 放不下就不渲染，避免圆点压正文或溢到侧栏上。
   const [railRoom, setRailRoom] = useState(false);
+  // 块编辑 / 追问面板能否与气泡**并排**（同一次实测）：视口断点不可靠——
+  // 侧栏展开后聊天区可能只有 ~1340px，`2xl:` 仍成立但两栏根本放不下，
+  // 结果是正文左半截与面板右半截一起被裁（见 lib/chat/aside-layout.ts）。
+  const [asideRoom, setAsideRoom] = useState(false);
   useEffect(() => {
     const el = mainRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const check = () => setRailRoom(el.clientWidth - 32 >= 768 + 80);
+    const check = () => {
+      setRailRoom(el.clientWidth - 32 >= 768 + 80);
+      setAsideRoom(canPlaceAsideBeside(el.clientWidth));
+    };
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
@@ -446,8 +454,10 @@ function ChatStream({
       streaming: isStreaming,
       // 对话流是"活世界"：房间块可传送、会话落 localStorage（世界块方案 §四）
       surface: "chat",
+      // 并排面板的可用宽度（实测，随侧栏 / 文档栏展开收起变化）。
+      asideRoom,
     }),
-    [isStreaming],
+    [isStreaming, asideRoom],
   );
 
   return (

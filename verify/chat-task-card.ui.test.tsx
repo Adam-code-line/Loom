@@ -268,6 +268,59 @@ describe("对话任务工作卡", () => {
     expect(container.textContent).toContain("完成");
   });
 
+  test("签收后立刻收掉提案区，不等任务状态接口回到 pending=0", async () => {
+    // 用户反馈：签收后任务卡向上收回，但中间会卡一段「半截提案区」，
+    // 然后才变成已完成。根因是提案列表与任务状态是两个请求：列表先空、
+    // 状态后到（其间 status.proposals.pending 仍是旧值），而区块可见性只认状态。
+    let accepted = false;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/agent/tasks/t1/status") {
+        // 状态接口故意一直返回旧值（待签收 · 1 条），模拟状态请求后到。
+        return jsonResponse({
+          task: liveTask({
+            status: "awaiting_review",
+            proposals: { total: 1, pending: 1 },
+            events: [{ ordinal: 1, type: "step", summary: "第 1 步 · 翻阅文档清单" }],
+          }),
+        });
+      }
+      if (url === "/api/agent/tasks/t1/proposals") {
+        return jsonResponse({ proposals: accepted ? [] : [PROPOSAL] });
+      }
+      if (url === "/api/agent/proposals/p1/accept" && init?.method === "POST") {
+        accepted = true;
+        return jsonResponse({ ok: true, status: "accepted" });
+      }
+      return jsonResponse({}, false);
+    });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ChatTaskCard task={TASK} />
+        </QueryClientProvider>,
+      );
+    });
+    await flush();
+
+    expect(container.textContent).toContain("待签收提案 · 1 条");
+
+    const acceptButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "接受",
+    );
+    expect(acceptButton).toBeDefined();
+
+    await act(async () => {
+      acceptButton!.click();
+    });
+    await flush();
+
+    // 列表已删掉该提案 → 区块立刻整块收掉，不留"待签收提案 · N 条"的空壳。
+    expect(container.textContent).not.toContain("待签收提案");
+    expect(container.textContent).not.toContain("签收前不会改动文档");
+    expect(container.textContent).not.toContain("给草稿补上主题标签");
+  });
+
   test("已被重跑取代的旧任务：卡片跟随到新任务，不再保留旧失败状态", async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url === "/api/agent/tasks/t1/status") {

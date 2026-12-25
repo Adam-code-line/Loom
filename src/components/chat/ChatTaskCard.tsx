@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -72,14 +72,31 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
   const status = live?.status ?? "";
   const inFlight = !live || isInFlightTaskStatus(status);
   const pending = live?.proposals.pending ?? 0;
-  const showProposals =
-    live !== null && status === "awaiting_review" && pending > 0;
 
   const proposalsQuery = useQuery({
     queryKey: taskProposalsKey(task.id),
     queryFn: ({ signal }) => fetchTaskProposals(task.id, signal),
-    enabled: showProposals,
+    enabled: live !== null && status === "awaiting_review" && pending > 0,
   });
+
+  /**
+   * 刚签收 / 拒绝掉的提案 id：本地先行剔除，不等重新取数。
+   *
+   * 签收后提案列表与任务状态是**两个**请求：列表先空、状态后到（其间
+   * `live.proposals.pending` 仍是旧值）。此前只看状态里的 pending，
+   * 于是中间会露出一段"待签收提案 · N 条"的空壳（半截卡片），等到状态
+   * 回来才整块收掉。剔除了就没有这个中间态。
+   */
+  const [processedIds, setProcessedIds] = useState<ReadonlySet<string>>(new Set());
+  const proposals = useMemo(
+    () => (proposalsQuery.data ?? []).filter((p) => !processedIds.has(p.id)),
+    [proposalsQuery.data, processedIds],
+  );
+  // 列表取到过就只认列表（它是提案的准确集合）；没取到才用状态里的计数。
+  const pendingCount =
+    proposalsQuery.data !== undefined ? proposals.length : pending;
+  const showProposals =
+    live !== null && status === "awaiting_review" && pendingCount > 0;
 
   // 状态 / 待签收数 / 产出变化 → 同步左栏会话摘要、工作台任务板与对话产出。
   // 观察到「在跑 → 终态且交付了文档」时联动右栏自动弹出（刷新后首次即终态不触发）。
@@ -141,7 +158,7 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
         kind: task.kind as TaskKind,
         status,
         taskId: task.id,
-        pendingProposals: pending,
+        pendingProposals: pendingCount,
         deliverableDocId: live.deliverableDocId,
         partialReason: live.partialReason,
       })
@@ -172,9 +189,7 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
             />
           ) : null}
           {statusLabel}
-          {live && live.proposals.pending > 0
-            ? ` · ${live.proposals.pending} 条待签收`
-            : ""}
+          {live && pendingCount > 0 ? ` · ${pendingCount} 条待签收` : ""}
         </span>
         {live?.partialReason ? (
           <span className="inline-flex items-center rounded-full border border-warning/40 bg-warning/[0.06] px-1.5 py-0.5 text-3xs font-normal text-warning">
@@ -306,7 +321,7 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
         <div className="mt-3 border-t border-foreground/8 pt-2.5">
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
             <p className="text-2xs font-medium text-foreground">
-              待签收提案 · {pending} 条
+              待签收提案 · {pendingCount} 条
             </p>
             <p className="text-3xs text-muted-foreground/70">
               签收前不会改动文档
@@ -323,21 +338,21 @@ export function ChatTaskCard({ task }: { task: ChatTaskRef }) {
             </p>
           ) : (
             <ProposalReviewList
-              proposals={proposalsQuery.data ?? []}
+              proposals={proposals}
               groupByTask={false}
               emptyState={null}
-              onChanged={async () => {
+              onChanged={async (processedIds) => {
+                // 先本地剔除（立刻收掉半截空壳），再后台重取状态与提案。
+                setProcessedIds((current) => new Set([...current, ...processedIds]));
                 invalidateTaskCaches(queryClient, task.id);
                 // 签收新建文档后让「产出」Tab / 自动弹出检测看到新文档。
                 invalidateDocCaches(queryClient);
-                await Promise.all([
-                  queryClient.refetchQueries({
-                    queryKey: taskProposalsKey(task.id),
-                  }),
-                  queryClient.refetchQueries({
-                    queryKey: taskStatusKey(task.id),
-                  }),
-                ]);
+                void queryClient.refetchQueries({
+                  queryKey: taskProposalsKey(task.id),
+                });
+                void queryClient.refetchQueries({
+                  queryKey: taskStatusKey(task.id),
+                });
               }}
             />
           )}

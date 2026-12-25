@@ -119,10 +119,11 @@ export const MessageBubble = memo(function MessageBubble({
       {/* 宽度撑满内容列：AI 气泡左缘贴齐内容列左缘、右缘贴齐右缘，
           与右对齐的用户气泡共用同一条右边界（不再被 85% 上限收窄）。
           侧板并排布局：编辑/追问面板打开时（后代 `.block-aside`，见 ChatBlock
-          与下方动作行），气泡整体左移 42%（约等于让出"自身宽度的一半多一点"，
-          与右侧同宽面板合起来大致居中对称）；面板本身锚在块/动作行旁侧。
-          2xl 起才生效——更窄的视口放不下"气泡+等宽面板"两栏，维持覆盖式回退。 */}
-      <div className="w-full transition-transform duration-300 ease-out motion-reduce:transition-none has-[.block-aside]:2xl:-translate-x-[42%]">
+          与下方动作行），气泡整体左移「半个列宽 + 半个间距」，与右侧同宽面板
+          视觉对称。左移量必须与面板几何配套（放不下时面板退回覆盖式、块也就不挂
+          `.block-aside`，见 lib/chat/aside-layout.ts）——固定百分比配视口断点
+          会让正文左半截被 `overflow-x: clip` 裁掉。 */}
+      <div className="w-full transition-transform duration-300 ease-out motion-reduce:transition-none has-[.block-aside]:translate-x-[calc(-50%_-_0.75rem)]">
         <AssistantBody
           message={message}
           userQuestion={userQuestion}
@@ -165,6 +166,8 @@ function AssistantBody({
   const [asking, setAsking] = useState(false);
   const [editing, setEditing] = useState(false);
   const canAsk = Boolean(ctx.sendFollowUp) && ctx.canAsk;
+  // 并排布局只在实测放得下时启用（同 ChatBlock，见 lib/chat/aside-layout.ts）。
+  const aside = Boolean(ctx.asideRoom);
   // 整段追问**不贴全文**：上一轮问答本来就在对话历史里（每次发送都带上），
   // 再贴一遍只是浪费 token。引用的语义由一句引导语承担，问题在面板里补。
   const askQuote = userQuestion
@@ -263,12 +266,14 @@ function AssistantBody({
             {/* 动作行：复制原文 / 追问（整段）/ 存成文档。
                 只有回答定型后才给——流式途中存下来的是半句话。
                 整行悬浮浮现（group/msg）：动作是低频的，常驻会一直抢视觉；
-                追问面板打开时强制常亮且挂 `.block-aside`（气泡左移的标记，
-                面板锚在动作行右下，2xl+ 与气泡并排）。 */}
+                追问 / 编辑面板打开时强制常亮且（放得下时）挂 `.block-aside`
+                标记类：气泡左移，面板锚在动作行右下并排。 */}
             {message.done ? (
               <div
                 className={`relative mt-2 flex flex-wrap items-center gap-2 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100 ${
-                  asking || editing ? "block-aside opacity-100" : "opacity-0"
+                  asking || editing
+                    ? `opacity-100${aside ? " block-aside" : ""}`
+                    : "opacity-0"
                 }`}
               >
                 <MessageCopyButton text={message.content} />
@@ -316,7 +321,13 @@ function AssistantBody({
                   />
                 ) : null}
                 {editing && singleBlock ? (
-                  <div className="panel-pop absolute right-0 top-8 z-30 w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:top-0 2xl:ml-6 2xl:w-full">
+                  <div
+                    className={`panel-pop absolute z-30 overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg ${
+                      aside
+                        ? "left-full right-auto top-0 ml-6 w-full"
+                        : "right-0 top-8 w-[min(22rem,calc(100vw-2.5rem))]"
+                    }`}
+                  >
                     <BlockEditPanel
                       variant="popover"
                       block={singleBlock}
@@ -326,7 +337,13 @@ function AssistantBody({
                   </div>
                 ) : null}
                 {asking ? (
-                  <div className="panel-pop absolute right-0 top-8 z-30 w-[min(22rem,calc(100vw-2.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg 2xl:left-full 2xl:top-0 2xl:ml-6 2xl:w-full">
+                  <div
+                    className={`panel-pop absolute z-30 overflow-y-auto overscroll-contain rounded-xl border border-foreground/12 bg-card shadow-panel-lg ${
+                      aside
+                        ? "left-full right-auto top-0 ml-6 w-full"
+                        : "right-0 top-8 w-[min(22rem,calc(100vw-2.5rem))]"
+                    }`}
+                  >
                     <AskPanel
                       quote={askQuote}
                       quoteLabel="上一轮回答"

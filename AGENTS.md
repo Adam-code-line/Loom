@@ -435,6 +435,8 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 订阅源一直不更新 / 收不到新草稿 | 同步挂在 agent worker 旁路：同一订阅 15 分钟节流、单轮最多 20 个、连续失败 5 次自动暂停（`lastError` 在 `/settings/subscriptions` 可见，点「重试」清零）；条目按 `sourceUrl` 幂等，同一条目只会有一份草稿；feed 只按 UTF-8 解码（GBK 源会乱码并写进 `lastError`） |
 | 主题页来源数 / 归因在改完后没变，或体检报来源与原声明不一致 | 来源声明是**双写**：`sourceDocIds`（缓存）+ `DocumentSource`（关系层）。任何写来源的路径必须同事务调 `documents/sources.ts` 的 `syncDocumentSources`；读路径先查关系表、无行回落 JSON（守卫 `verify/doc-sources.test.ts`） |
 | 合并过的主题页又出现在列表 / 检索 / 来源 / 导航里 | 被并页只是重定向：所有读口径必须走 `documents/taxonomy.ts` 的 `mergedDocWhere()`（列表 / 检索 SQL / 向量 / 导航 / 候选 / `wiki_upsert`），漏一处就出现空壳页；合并 / 撤销走 `wiki/merge-topics.ts`，**不删文档**（守卫 `verify/merge-topics.test.ts`） |
+| 打开块的「编辑 / 追问」面板后，正文左半截被裁、面板右半截也被裁 | 并排布局的判据必须是**实测**聊天区宽度（`canPlaceAsideBeside`，`lib/chat/aside-layout.ts`），不是视口断点：侧栏展开后两栏放不下，固定位移会被 `overflow-x: clip` 裁两边；放不下就退回覆盖式且气泡不挂 `.block-aside`（守卫 `verify/chat-aside-layout.test.ts`） |
+| 签收最后一条提案后，任务卡中间卡一段"待签收提案 · N 条"的空壳 | 提案列表与任务状态是两个请求，区块可见性以**列表**为准（状态里的 `pending` 只在列表未到时兜底）；`onChanged` 先本地剔除再后台重取，别 `await` 两个请求才收区（守卫 `verify/chat-task-card.ui.test.tsx`） |
 
 ---
 

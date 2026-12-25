@@ -178,6 +178,8 @@ async function* openAICompatibleChunks(
         choices?: Array<{
           delta?: {
             content?: string;
+            /** DeepSeek 思考模式的思维链增量（见 types.ts ChatMessage.reasoning）。 */
+            reasoning_content?: string;
             tool_calls?: Array<{
               index?: number;
               id?: string;
@@ -198,6 +200,7 @@ async function* openAICompatibleChunks(
       const choice = json.choices?.[0];
       const delta = choice?.delta;
       const text = delta?.content ?? "";
+      const reasoning = delta?.reasoning_content ?? "";
       const finish = choice?.finish_reason;
       const usage = json.usage;
 
@@ -213,6 +216,9 @@ async function* openAICompatibleChunks(
       }
 
       if (text) yield { delta: text };
+      // 思维链单独一帧吐出：消费方（/api/chat 与 agent 循环）把它挂到 assistant
+      // 消息上，下一轮请求原样带回——DeepSeek 在带工具调用的轮次缺了它直接 400。
+      if (reasoning) yield { delta: "", reasoning };
 
       if (finish === "tool_calls") {
         const ordered = [...pending.entries()].sort((a, b) => a[0] - b[0]);
@@ -285,6 +291,7 @@ function toUpstreamMessage(m: ChatMessage): Record<string, unknown> {
       }));
     }
     if (m.toolCallId) out.tool_call_id = m.toolCallId;
+    if (m.reasoning) out.reasoning_content = m.reasoning;
     return out;
   }
 
@@ -298,6 +305,9 @@ function toUpstreamMessage(m: ChatMessage): Record<string, unknown> {
     }));
   }
   if (m.toolCallId) out.tool_call_id = m.toolCallId;
+  // 思考链回传（DeepSeek thinking mode）：带工具调用的 assistant 消息必须原样带上，
+  // 否则下一轮 400；不调工具的轮次上游会忽略这个字段。
+  if (m.reasoning) out.reasoning_content = m.reasoning;
 
   return out;
 }

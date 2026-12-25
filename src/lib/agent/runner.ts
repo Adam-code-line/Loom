@@ -296,7 +296,7 @@ async function execute(
       await finalizer.finalize(stepResult.reason);
       return;
     }
-    const { text, calls } = stepResult;
+    const { text, calls, reasoning } = stepResult;
 
     // 进度落库（任务台轮询用）：每一步一行，不随 token 刷。
     await updateTaskProgress(ctx.id, { ...stats, ms: Date.now() - startedAt });
@@ -353,7 +353,13 @@ async function execute(
       await finalizer.finishSuccess(ledger.finish!.summary);
       return;
     }
-    messages = [...messages, { role: "assistant", content: text, toolCalls: calls }, ...toolMessages];
+    // 带工具调用的 assistant 消息要原样带回本步思维链：DeepSeek thinking mode
+    // 缺 `reasoning_content` 会在下一轮直接 400（见 ChatMessage.reasoning）。
+    messages = [
+      ...messages,
+      { role: "assistant", content: text, toolCalls: calls, reasoning },
+      ...toolMessages,
+    ];
   }
 
   await finalizer.finalize("step_limit");

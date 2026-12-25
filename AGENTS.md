@@ -414,6 +414,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 扩展 `registerPack === undefined` | barrel 只导出无副作用 types/registry；框架内部用 `loader`，扩展作者用 `@/lib/extensions`（守卫 `verify/packs.ts`） |
 | 重发 / 刷新出重复消息或丢块 | 消息同步按 id upsert，必须幂等 |
 | 网关收到 `tools` 直接 400 | 启动阶段去掉工具重试一次并记住结论，不只靠 `supportsTools` 猜 |
+| 工具循环跑到中途报 HTTP 400「reasoning_content in the thinking mode must be passed back」 | 思考模式（DeepSeek）下发生过工具调用的 assistant 消息必须回传思维链：适配层 `delta.reasoning_content` → `StreamChunk.reasoning` → `ChatMessage.reasoning` → 上游同名回传，`/api/chat` 与 `agent/run-loop` 两个多步循环都要回填（守卫 `verify/provider-reasoning.test.ts`） |
 | 按名单排序时某元素排到第一 | `indexOf` 返回 -1 要先处理 |
 | `db:migrate` 报环境变量找不到但 dev 正常 | `DATABASE_URL` 放 `.env` 不放 `.env.local` |
 | 删页面后 tsc 报"找不到模块" | `.next/types` 残留：`Remove-Item -Recurse .next` 后重新 build |

@@ -167,6 +167,15 @@ export interface ChatMessage {
   toolCalls?: ToolCallRequest[];
   /** tool 消息对应哪一次调用。 */
   toolCallId?: string;
+  /**
+   * 思考模式下的思维链原文（DeepSeek `reasoning_content`）。
+   *
+   * 只对**发生过工具调用**的 assistant 消息是必需的：DeepSeek 要求这类消息的
+   * `reasoning_content` 在后续所有请求里原样回传，缺了就 HTTP 400
+   * （api-docs.deepseek.com/guides/thinking_mode#tool-calls）。不调用工具的
+   * assistant 消息带上也会被上游忽略，所以只在拿到思维链时才填。
+   */
+  reasoning?: string;
 }
 
 export interface ChatOptions {
@@ -182,6 +191,11 @@ export interface ChatOptions {
 export interface StreamChunk {
   /** Incremental text delta. Empty if this chunk carries no text. */
   delta: string;
+  /**
+   * 思考增量（DeepSeek `delta.reasoning_content`）。界面不渲染，只在多步循环里
+   * 累积成 `ChatMessage.reasoning` 回传给上游（见 ChatMessage.reasoning）。
+   */
+  reasoning?: string;
   /** Optional completion marker when provider signals end-of-turn. */
   done?: boolean;
   /** Optional usage summary, returned on the final chunk. */

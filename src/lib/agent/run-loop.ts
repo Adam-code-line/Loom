@@ -31,7 +31,7 @@ export interface ModelStepInput {
 }
 
 export type ModelStepResult =
-  | { ok: true; text: string; calls: ToolCallRequest[] }
+  | { ok: true; text: string; calls: ToolCallRequest[]; reasoning: string }
   | { ok: false; reason: string };
 
 export async function runModelStep(input: ModelStepInput): Promise<ModelStepResult> {
@@ -50,6 +50,8 @@ export async function runModelStep(input: ModelStepInput): Promise<ModelStepResu
   } = input;
 
   let text = "";
+  /** 本步的思维链（DeepSeek thinking mode）：带工具调用的 assistant 消息必须回传。 */
+  let reasoning = "";
   const calls: ToolCallRequest[] = [];
   // 本步 usage 快照（供应商在收尾帧一次性给出，多帧时取最新快照，不重复累加）。
   let stepUsage: { inputTokens?: number; cachedTokens?: number; outputTokens?: number } = {};
@@ -66,6 +68,7 @@ export async function runModelStep(input: ModelStepInput): Promise<ModelStepResu
     });
     for await (const chunk of stream) {
       if (chunk.delta) text += chunk.delta;
+      if (chunk.reasoning) reasoning += chunk.reasoning;
       if (chunk.usage) {
         stepUsage = {
           inputTokens: chunk.usage.inputTokens ?? 0,
@@ -113,5 +116,5 @@ export async function runModelStep(input: ModelStepInput): Promise<ModelStepResu
     billable: stepBillable,
     total: stats.tokens,
   });
-  return { ok: true, text, calls };
+  return { ok: true, text, calls, reasoning };
 }

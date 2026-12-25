@@ -501,6 +501,8 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
               const chunkStream = await startStream(messages);
 
               let text = "";
+              /** 本步思维链（DeepSeek thinking mode）：带工具调用时必须原样回传。 */
+              let reasoning = "";
               const calls: ToolCallRequest[] = [];
               /** 需要回传给模型的工具结果（文字型工具才有）。 */
               const toolMessages: ChatMessage[] = [];
@@ -511,6 +513,7 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                   text += chunk.delta;
                   write({ delta: chunk.delta });
                 }
+                if (chunk.reasoning) reasoning += chunk.reasoning;
                 if (chunk.usage) {
                   usage.inputTokens += chunk.usage.inputTokens ?? 0;
                   usage.outputTokens += chunk.usage.outputTokens ?? 0;
@@ -630,9 +633,11 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
               if (producedBlock || toolMessages.length === 0) break;
 
               // 没产出块：把"我调了什么"和"工具回了什么"补进上下文，让模型接着说。
+              // reasoning 一并带回：DeepSeek thinking mode 下，发生过工具调用的
+              // assistant 消息缺 `reasoning_content` 会在下一轮 400。
               messages = [
                 ...messages,
-                { role: "assistant", content: text, toolCalls: calls },
+                { role: "assistant", content: text, toolCalls: calls, reasoning },
                 ...toolMessages,
               ];
             }

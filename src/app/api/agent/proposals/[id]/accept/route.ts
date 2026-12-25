@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { jsonError, readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { acceptProposal, ReviewError, type ProposalEdits } from "@/lib/agent/review";
+import { toTopicConflictPayload } from "@/lib/wiki/topic-guard";
 import { generateIndexIntro } from "@/lib/wiki/index-intro";
 
 /**
@@ -23,12 +24,15 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const body = (await readJson(req)) as Partial<{
     title: unknown;
     content: unknown;
+    forceNewTopic: unknown;
   }> | null;
   const edits: ProposalEdits = {};
   if (typeof body?.title === "string") edits.title = body.title.slice(0, 500);
   if (typeof body?.content === "string") edits.content = body.content.slice(0, 200_000);
+  // 新建主题页撞上同源页时，人在 UI 上显式选择「仍然新建」。
+  const forceNewTopic = body?.forceNewTopic === true;
   try {
-    const outcome = await acceptProposal(id, user.id, edits);
+    const outcome = await acceptProposal(id, user.id, edits, { forceNewTopic });
     // 结构提案签收会新建索引：创建后自动生成分区导语（与手动建索引用同一入口）。
     // 响应后执行，签收本身不等 LLM；新索引的简介卡会在刷新后出现导语。
     if (outcome.createdIndexIds?.length) {
@@ -41,7 +45,15 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     }
     return Response.json(outcome);
   } catch (e) {
-    if (e instanceof ReviewError) return jsonError(e.message, e.status);
+    if (e instanceof ReviewError) {
+      if (e.conflict) {
+        return Response.json(
+          { error: e.message, conflict: toTopicConflictPayload(e.conflict) },
+          { status: e.status },
+        );
+      }
+      return jsonError(e.message, e.status);
+    }
     throw e;
   }
 });

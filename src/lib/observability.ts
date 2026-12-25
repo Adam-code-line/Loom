@@ -198,6 +198,13 @@ export type LoomEvent =
    */
   | "wiki.merge.auto_undo"
   /**
+   * 主题页重复闸（主题页重复编译防护与合并方案 §4.3）：新建 / 转正被同源页拦下。
+   * 只记目标页与相似度（不记正文）；"blocked" 说明硬闸在工作，不是故障。
+   */
+  | "wiki.topic.duplicate_blocked"
+  /** 人工显式「仍然新建」（forceNewTopic）：越过 409 的唯一出口，必须留痕。 */
+  | "wiki.topic.duplicate_override"
+  /**
    * 自动编译请求（主题页编译一致性 §5.4 / §6.3）：DB 队列的入队与派发。
    * outcome：queued / merged / skipped / deferred / dispatched / canceled / error。
    * "deferred" 是护栏在工作（owner 忙 / 冷却 / 每日预算），不是故障。

@@ -47,6 +47,7 @@
     "probe:sse": "tsx scripts/probe-raw-sse.ts",
     "probe:semantics": "tsx scripts/probe-semantics.ts",
     "eval:retrieval": "tsx scripts/eval-retrieval.ts",
+    "eval:topics": "tsx scripts/eval-topics.ts",
     "assets:mascot": "python scripts/build_mascot_assets.py",
     "db:studio": "prisma studio",
     "db:psql": "D:\\PostgreSQL\\18\\bin\\psql.exe -U postgres -d loom",

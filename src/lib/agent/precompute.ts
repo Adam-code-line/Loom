@@ -11,8 +11,14 @@ import { toDetectedIssues } from "@/lib/wiki/issues-pure";
 import { buildWikiStructureView, structureNodeMap } from "@/lib/wiki/index-structure";
 import { WIKI_STRUCTURE_PROPOSAL_LIMITS } from "@/lib/wiki/limits";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
-import { clusterByTags, type ClusterDoc } from "@/lib/wiki/clustering";
-import { documentTopicTags } from "@/lib/wiki/topics";
+import { clusterByTags, MAX_CLUSTERS, MIN_CLUSTER_DOCS, type ClusterDoc } from "@/lib/wiki/clustering";
+import { rowsToTopicCandidates } from "@/lib/wiki/topic-guard";
+import {
+  effectiveSources,
+  planClusterAction,
+  type ClusterPlan,
+  type TopicCandidate,
+} from "@/lib/wiki/topic-duplication";
 import {
   AGENT_WRITABLE_DOC_KINDS,
   formalDocWhere,
@@ -20,6 +26,7 @@ import {
 } from "@/lib/documents/taxonomy";
 
 import { scopeFilters } from "./scope";
+import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import type { TaskBudget, TaskKind, TaskScope } from "./types";
 
 /**
@@ -324,20 +331,45 @@ export async function precompute(
         updatedAt: true,
       },
     });
-    // 已有主题页要带齐"覆盖判定"需要的字段：标签（是否命中本簇）与来源声明
-    // （哪些文档已经并入了）。原来只给 id/标题/来源数，模型只能猜或重复新建。
-    const syntheses = await prisma.document.findMany({
-      where: { AND: [visible, { docKind: TOPIC_DOC_KIND, inbox: false }] },
+    // 已有主题页要带齐"覆盖判定"需要的字段：标签（辅助信号）与**有效来源**
+    // （声明 ∪ 正文 [docId] 引用）。草稿一并取出：未转正的主题草稿也要参与判定，
+    // 否则「先有草稿、后编译」会再产一篇重复页。
+    const topicRows = await prisma.document.findMany({
+      where: { AND: [visible, { docKind: TOPIC_DOC_KIND }] },
       orderBy: { updatedAt: "desc" },
       take: budget.scanLimit,
       select: {
         id: true,
         title: true,
+        docKind: true,
+        inbox: true,
         tags: true,
         sourceDocIds: true,
-        updatedAt: true,
+        content: true,
       },
     });
+    // 待签收的 new_doc 提案 = 准主题页（方案 §三-3）：不参与判定就会出现
+    // 「预计算时提案还没签收 → 判无覆盖 → 又建一篇」。只认 docKind=synthesis，
+    // 简报 / 体检报告的 sourceDocIds 是「当天变更文档」，拿来判覆盖会天天误判。
+    const pendingTopicProposals = await prisma.agentProposal.findMany({
+      where: { ownerId, status: "pending", kind: "new_doc" },
+      select: { id: true, payload: true },
+    });
+    const proposalCandidates: TopicCandidate[] = [];
+    for (const row of pendingTopicProposals) {
+      const payload = parseProposalPayload("new_doc", row.payload) as NewDocPayload | null;
+      if (!payload || payload.docKind !== TOPIC_DOC_KIND) continue;
+      proposalCandidates.push({
+        id: row.id,
+        title: payload.title,
+        kind: "proposal",
+        sources: effectiveSources({
+          sourceDocIds: payload.sourceDocIds,
+          content: payload.content,
+        }),
+        tags: payload.tags,
+      });
+    }
     const clusterDocs: ClusterDoc[] = docs.map((d) => ({
       id: d.id,
       title: d.title,
@@ -347,12 +379,20 @@ export async function precompute(
       updatedAt: d.updatedAt.getTime(),
     }));
     const clusters = clusterByTags(clusterDocs);
-    const synthesisPages: SynthesisCoveragePage[] = syntheses.map((s) => ({
-      id: s.id,
-      title: s.title,
-      tags: documentTopicTags({ tags: s.tags }),
-      sourceIds: parseStringArray(s.sourceDocIds),
-    }));
+    // 判定用**全量成员**：素材只展示 10 篇（MAX_DOCS_PER_CLUSTER），但覆盖率必须
+    // 按整个簇算，否则大簇的覆盖会被系统性低估、错判成「无覆盖」。
+    const fullClusters = clusterByTags(
+      clusterDocs,
+      MIN_CLUSTER_DOCS,
+      MAX_CLUSTERS,
+      Number.MAX_SAFE_INTEGER,
+    );
+    const fullByTag = new Map(fullClusters.map((cluster) => [cluster.tag, cluster.docs]));
+    // 覆盖判定候选：正式主题页 + 待签收提案 + 未转正草稿（同一份有效来源口径）。
+    const topicCandidates = rowsToTopicCandidates(topicRows);
+    const pages = topicCandidates.filter((candidate) => candidate.kind === "page");
+    const drafts = topicCandidates.filter((candidate) => candidate.kind === "draft");
+    const coverageCandidates = [...pages, ...proposalCandidates, ...drafts];
 
     const lines: string[] = [];
     if (clusters.length === 0) {
@@ -368,14 +408,13 @@ export async function precompute(
         `【主题页编译素材】候选主题簇 ${clusters.length} 个（按同主题文档数降序，每簇最多列 10 篇）：`,
       );
       for (const cluster of clusters) {
-        const covering = synthesisPages.filter((page) => page.tags.includes(cluster.tag));
+        const full = fullByTag.get(cluster.tag) ?? cluster.docs;
+        const clusterIds = full.map((doc) => doc.id);
+        const plan = planClusterAction(clusterIds, coverageCandidates, cluster.tag);
         lines.push(
           "",
-          `◆ 主题「${cluster.tag}」（${cluster.docs.length} 篇）`,
-          ...clusterCoverageNote(
-            cluster.docs.map((doc) => doc.id),
-            covering,
-          ),
+          `◆ 主题「${cluster.tag}」（${full.length} 篇，下列只展示最近 ${cluster.docs.length} 篇）`,
+          ...clusterActionLines(plan, clusterIds.length),
           ...cluster.docs.map((d) => {
             const summary = d.summary
               ? d.summary.replace(/\s+/g, " ").slice(0, 100)
@@ -387,14 +426,28 @@ export async function precompute(
       }
     }
     lines.push("");
-    if (syntheses.length === 0) {
+    if (pages.length === 0) {
       lines.push("【已有主题页】无——没有可并入的主题页，走 propose_new_doc（docKind=synthesis）。");
     } else {
       lines.push(
-        "【已有主题页】（覆盖关系已按标签标在上方各簇里：已被覆盖的簇只能并入，不要新建重复页）",
-        ...syntheses.map(
-          (s) => `- ${s.id} | ${s.title} | 来源 ${parseStringArray(s.sourceDocIds).length} 篇`,
-        ),
+        "【已有主题页】（覆盖结论已写在上方各簇里：命中页/提案的簇只能并入，不要新建重复页）",
+        ...pages.map((page) => `- ${page.id} | ${page.title} | 来源 ${page.sources.length} 篇`),
+      );
+    }
+    if (drafts.length > 0) {
+      lines.push(
+        "",
+        `【未转正主题草稿】${drafts.length} 篇（签收/转正前不算正式覆盖，但同源时不要另建新页）：`,
+        ...drafts.slice(0, 5).map((draft) => `- ${draft.id} | 《${draft.title}》 | 来源 ${draft.sources.length} 篇`),
+      );
+    }
+    if (proposalCandidates.length > 0) {
+      lines.push(
+        "",
+        `【待签收主题提案】${proposalCandidates.length} 条（命中同源簇时以「等待签收」为结论，不要新建）：`,
+        ...proposalCandidates
+          .slice(0, 5)
+          .map((proposal) => `- ${proposal.id} | 《${proposal.title}》 | 来源 ${proposal.sources.length} 篇`),
       );
     }
     lines.push(
@@ -662,44 +715,47 @@ function folderLines(
   ];
 }
 
-/** 覆盖判定用的主题页快照（wiki_compile 素材形态）。 */
-export interface SynthesisCoveragePage {
-  id: string;
-  title: string;
-  /** 主题页的主题标签（已归一、去伪标签）。 */
-  tags: readonly string[];
-  /** 已声明的来源文档 id。 */
-  sourceIds: readonly string[];
-}
-
 /**
- * 单个簇的覆盖结论（纯函数，verify 直测）。
+ * 单个簇的覆盖结论（渲染层，纯函数）。
  *
- * 把"并入还是新建"直接写进素材：模型只能据此选择，避免已有主题页时
- * 还新建一篇重复页（此前素材只给"最近 10 篇主题页 + 来源数"，模型只能猜）。
+ * 结论由 `wiki/topic-duplication.ts` 的 `planClusterAction` 算好，这里只负责
+ * 把它写成模型必须照做的素材文案——「禁止新建」是硬提示，不依赖模型自觉；
+ * 真正的硬闸在签收 / 转正 / 对话整理三个落库入口。
  */
-export function clusterCoverageNote(
-  clusterDocIds: readonly string[],
-  covering: readonly SynthesisCoveragePage[],
-): string[] {
-  if (covering.length === 0) {
-    return ["  覆盖：没有主题页命中本簇标签 → 只能 propose_new_doc（docKind=synthesis）。"];
-  }
-  const lines = [`  覆盖：${covering.length} 篇已有主题页命中本簇标签——`];
-  for (const page of covering.slice(0, 3)) {
-    const declared = new Set(page.sourceIds);
-    const missing = clusterDocIds.filter((id) => !declared.has(id));
+function clusterActionLines(plan: ClusterPlan, clusterSize: number): string[] {
+  const target = plan.target;
+  const lines: string[] = [];
+  if (!target) {
+    lines.push("  覆盖：没有主题页 / 待签收提案 / 草稿命中本簇来源 → 只能 propose_new_doc（docKind=synthesis）。");
+  } else if (plan.action === "covered") {
     lines.push(
-      `  - ${page.id} | 《${page.title}》| 已声明来源 ${page.sourceIds.length} 篇 | ` +
-        (missing.length === 0
-          ? "本簇文档已全部声明为来源"
-          : `本簇未声明 ${missing.length} 篇：${missing.join(", ")}`),
+      `  覆盖：与《${target.title}》(${target.id}) 来源完全一致（${plan.overlap}/${clusterSize} 篇）→ 无需动作。`,
+    );
+  } else if (plan.action === "pending") {
+    const kindLabel = target.kind === "proposal" ? "待签收提案" : "未转正草稿";
+    lines.push(
+      `  覆盖：与${kindLabel}《${target.title}》(${target.id}) 来源重合 ${Math.round(plan.containment * 100)}%` +
+        `（${plan.overlap}/${clusterSize} 篇，Jaccard ${plan.jaccard.toFixed(2)}）`,
+      "  → 禁止 propose_new_doc 新建；等它签收 / 转正后再并入。不要把它并入别的主题页。",
+    );
+  } else {
+    lines.push(
+      `  覆盖：与《${target.title}》(${target.id}) 来源重合 ${Math.round(plan.containment * 100)}%` +
+        `（${plan.overlap}/${clusterSize} 篇，Jaccard ${plan.jaccard.toFixed(2)}）`,
+      "  → 禁止 propose_new_doc；只能用 propose_edit 并入该页（sourceDocIds 补上未声明文档，只增不减）。",
+    );
+    if (plan.missing.length > 0) {
+      lines.push(`  本簇未声明 ${plan.missing.length} 篇：${plan.missing.join(", ")}`);
+    }
+  }
+  if (plan.sameTag.length > 0) {
+    lines.push(
+      `  辅助：同标签页 ${plan.sameTag
+        .slice(0, 3)
+        .map((candidate) => `《${candidate.title}》`)
+        .join(" ")}（仅提示，不改变结论）`,
     );
   }
-  lines.push(
-    "  → 必须用 propose_edit 并入命中页（sourceDocIds 补上未声明文档，只增不减），不要新建重复主题页；" +
-      "全部已声明且结论未过期时无需动作。",
-  );
   return lines;
 }
 

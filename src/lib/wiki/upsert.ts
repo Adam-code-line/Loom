@@ -11,6 +11,7 @@ import { conflictMarker, detectConflict, type ParagraphConflict } from "./confli
 import { extractDocIdRefs, filterVisibleSourceIds, unionSourceDocIds } from "./sources";
 import { splitParagraphs, tokenOverlap, tokenSet } from "./text-similarity";
 import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
+import { effectiveSources, isSourceDuplicate } from "./topic-duplication";
 import { recordContentUpdate } from "./updates-record";
 import type { ToolExecContext } from "@/lib/extensions/types";
 
@@ -162,6 +163,8 @@ interface SynthesisRow {
   title: string;
   inbox: boolean;
   sourceDocIds: string;
+  /** 正文（算有效来源用：声明 ∪ [docId] 引用）。 */
+  content: string;
 }
 
 function nearTitleCandidates(rows: SynthesisRow[], page: string): SynthesisRow[] {
@@ -173,6 +176,39 @@ function nearTitleCandidates(rows: SynthesisRow[], page: string): SynthesisRow[]
     .sort((a, b) => b.score - a.score || a.row.title.localeCompare(b.row.title, "zh"))
     .slice(0, 3);
   return scored.map((item) => item.row);
+}
+
+/**
+ * 来源重合候选（方案 §4.3 的「对话整理」入口）：同一批素材被整理成另一篇
+ * 主题页草稿时，标题可能毫不相似；这里按有效来源判重，走既有 needs_choice 流程。
+ */
+function sourceOverlapCandidates(rows: SynthesisRow[], sources: readonly string[]): SynthesisRow[] {
+  if (sources.length < 2) return [];
+  return rows
+    .filter((row) =>
+      isSourceDuplicate(
+        sources,
+        effectiveSources({
+          sourceDocIds: parseStringArray(row.sourceDocIds ?? "[]"),
+          content: row.content,
+        }),
+      ),
+    )
+    .slice(0, 3);
+}
+
+/** 两路候选合并去重（标题近似 + 来源重合），保持先出现者优先。 */
+function mergeCandidates(...lists: SynthesisRow[][]): SynthesisRow[] {
+  const seen = new Set<string>();
+  const out: SynthesisRow[] = [];
+  for (const list of lists) {
+    for (const row of list) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      out.push(row);
+    }
+  }
+  return out;
 }
 
 function toCandidate(row: SynthesisRow): WikiUpsertCandidate {
@@ -225,14 +261,17 @@ export async function wikiUpsert(
     const rows = await tx.document.findMany({
       where: { ownerId: ctx.ownerId, docKind: TOPIC_DOC_KIND },
       orderBy: { updatedAt: "desc" },
-      select: { id: true, title: true, inbox: true, sourceDocIds: true },
+      select: { id: true, title: true, inbox: true, sourceDocIds: true, content: true },
     });
 
     const target = normalizeTitle(page);
     const exact = rows.find((row) => normalizeTitle(row.title) === target);
 
     if (!exact) {
-      const candidates = nearTitleCandidates(rows, page);
+      const candidates = mergeCandidates(
+        nearTitleCandidates(rows, page),
+        sourceOverlapCandidates(rows, sourceDocIds),
+      );
       if (candidates.length > 0) {
         const list = candidates
           .map(
@@ -251,7 +290,7 @@ export async function wikiUpsert(
           docId: undefined,
           reason: "near_title" as const,
           text:
-            `已经有近似标题的主题页：${list}。` +
+            `已经有近似标题或来源重合的主题页：${list}。` +
             `**本次没有新建，也没有写入**。先问用户是并入其中一篇（用那篇的完整标题再调用一次），` +
             `还是确实要另建《${page}》。不要擅自选一个标题。`,
         } satisfies UpsertTxResult;

@@ -80,7 +80,7 @@ import {
 import { buildAgentTools, createRunLedger } from "../src/lib/agent/tools";
 import { isAutoFileableReport } from "../src/lib/agent/reports";
 import { clusterByTags, uncoveredClusters } from "../src/lib/wiki/clustering";
-import { clusterCoverageNote } from "../src/lib/agent/precompute";
+import { planClusterAction } from "../src/lib/wiki/topic-duplication";
 import {
   INBOX_BACKLOG_MIN,
   PENDING_BACKLOG_MIN,
@@ -1455,22 +1455,24 @@ check(
 );
 
 check(
-  "clusterCoverageNote：零覆盖只能新建，已覆盖必须并入并列出未声明文档（B3）",
+  "planClusterAction：零覆盖只能新建，已覆盖必须并入并列出未声明文档，待签收提案算覆盖（B3）",
   (() => {
-    const fresh = clusterCoverageNote(["a", "b"], []);
-    const partial = clusterCoverageNote(
-      ["a", "b", "c"],
-      [{ id: "s1", title: "前端", tags: ["前端"], sourceIds: ["a", "gone"] }],
-    );
-    const full = clusterCoverageNote(
-      ["a", "b"],
-      [{ id: "s1", title: "前端", tags: ["前端"], sourceIds: ["a", "b"] }],
-    );
+    const fresh = planClusterAction(["a", "b"], []);
+    const merge = planClusterAction(["a", "b", "c", "d", "e"], [
+      { id: "s1", title: "前端", kind: "page", sources: ["a", "b", "c", "d"] },
+    ]);
+    const covered = planClusterAction(["a", "b"], [
+      { id: "s1", title: "前端", kind: "page", sources: ["a", "b"] },
+    ]);
+    const pending = planClusterAction(["a", "b", "c"], [
+      { id: "prop1", title: "前端提案", kind: "proposal", sources: ["a", "b", "c"] },
+    ]);
     return (
-      fresh.join("\n").includes("propose_new_doc") &&
-      partial.join("\n").includes("propose_edit") &&
-      partial.join("\n").includes("本簇未声明 2 篇：b, c") &&
-      full.join("\n").includes("已全部声明为来源")
+      fresh.action === "new" &&
+      merge.action === "merge" &&
+      merge.missing.join(",") === "e" &&
+      covered.action === "covered" &&
+      pending.action === "pending"
     );
   })(),
 );

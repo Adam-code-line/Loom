@@ -1,6 +1,11 @@
 import { contentHash } from "./content-hash";
 import { detectConflict, splitConflictParagraphs } from "./conflict";
 import { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD } from "./title";
+import {
+  sourceSimilarity,
+  TOPIC_SOURCE_JACCARD_MIN,
+  TOPIC_SOURCE_MIN_OVERLAP,
+} from "./topic-duplication";
 import { isBriefDoc, isIndexDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
 export { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD };
@@ -250,12 +255,23 @@ export interface TopicDuplicate {
   titleScore: number;
   /** null = 至少一侧没有向量，仅按标题判断。 */
   vectorScore: number | null;
+  /** 命中判据：source = 来源集合重合（新增）；title = 标题近似（+ 向量否决）。 */
+  matchedBy: "source" | "title";
+  /** 来源交集篇数与 Jaccard（问题原因里如实展示）。 */
+  sourceOverlap: number;
+  sourceJaccard: number;
 }
 
 /**
  * 重复主题页：两两比较 synthesis 页。
- * 判据 = 标题近似（≥ 0.75）且（有向量时）向量 ≥ 0.9；有向量但低于门槛 =
- * 同题不同内容，**不报**（向量是否决权，不是补充证据）。O(n²) 只比标题，
+ *
+ * 两路判据（主题页重复编译防护方案 §4.4）：
+ *   1. **来源重合**：有效来源 Jaccard ≥ 0.8 且交集 ≥ 2 —— 标题毫不相似的同源页也能抓到；
+ *   2. **标题近似**（≥ 0.75）且（有向量时）向量 ≥ 0.9；有向量但低于门槛 =
+ *      同题不同内容，**不报**（向量是否决权，不是补充证据）。
+ *
+ * 刻意**不加**「标签 Jaccard」判据：同标签、来源不相交的两篇主题页是合法共存，
+ * 把它做成 L1 问题会让误报直接变成待签收的合并提案。O(n²) 只比标题与集合，
  * 余弦只在标题命中后才算——200 篇主题页也在毫秒级。
  */
 export function findDuplicateTopics(inputs: readonly LintDocInput[]): TopicDuplicate[] {
@@ -266,13 +282,40 @@ export function findDuplicateTopics(inputs: readonly LintDocInput[]): TopicDupli
       const a = topics[i];
       const b = topics[j];
       const titleScore = titleSimilarity(a.title, b.title);
+      const source = sourceSimilarity(a.sourceDocIds, b.sourceDocIds);
+      const bySource =
+        source.overlap >= TOPIC_SOURCE_MIN_OVERLAP && source.jaccard >= TOPIC_SOURCE_JACCARD_MIN;
+      if (bySource) {
+        out.push({
+          aId: a.id,
+          aTitle: a.title,
+          bId: b.id,
+          bTitle: b.title,
+          titleScore,
+          vectorScore: null,
+          matchedBy: "source",
+          sourceOverlap: source.overlap,
+          sourceJaccard: source.jaccard,
+        });
+        continue;
+      }
       if (titleScore < TITLE_DUPLICATE_THRESHOLD) continue;
       let vectorScore: number | null = null;
       if (a.docEmbedding?.length && b.docEmbedding?.length) {
         vectorScore = cosineSimilarity(a.docEmbedding, b.docEmbedding);
         if (vectorScore < DUPLICATE_TOPIC_VECTOR_MIN) continue;
       }
-      out.push({ aId: a.id, aTitle: a.title, bId: b.id, bTitle: b.title, titleScore, vectorScore });
+      out.push({
+        aId: a.id,
+        aTitle: a.title,
+        bId: b.id,
+        bTitle: b.title,
+        titleScore,
+        vectorScore,
+        matchedBy: "title",
+        sourceOverlap: source.overlap,
+        sourceJaccard: source.jaccard,
+      });
     }
   }
   return out;
@@ -495,8 +538,10 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
   const byId = new Map(inputs.map((input) => [input.id, input]));
   for (const dup of findDuplicateTopics(inputs)) {
     const scoreText =
-      `标题相似 ${dup.titleScore.toFixed(2)}` +
-      (dup.vectorScore === null ? "，仅按标题判断" : `，向量 ${dup.vectorScore.toFixed(3)}`);
+      dup.matchedBy === "source"
+        ? `来源重合 ${dup.sourceOverlap} 篇（Jaccard ${dup.sourceJaccard.toFixed(2)}）`
+        : `标题相似 ${dup.titleScore.toFixed(2)}` +
+          (dup.vectorScore === null ? "，仅按标题判断" : `，向量 ${dup.vectorScore.toFixed(3)}`);
     for (const [self, other] of [
       [dup.aId, dup] as const,
       [dup.bId, dup] as const,

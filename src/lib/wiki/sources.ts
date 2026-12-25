@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
+import { extractDocIdRefs } from "./doc-id-refs";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { syncDocumentSources } from "@/lib/documents/sources";
 import { formalDocWhere, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
@@ -21,23 +22,15 @@ import { recordWikiUpdate } from "@/lib/wiki/updates-record";
  */
 
 /**
- * 正文里的文档引用：`doc_` + 6–16 位 base36。
- * 生成口径是 8 位（`createDoc` 的 `Math.random().toString(36).slice(2, 10)`），
- * 放宽下限兼容历史 / 手动补的 id；上限防止把超长串误吞。
- * 两侧加边界断言：不把 `idoc_xxx` / 17 位 id 的前 16 位当成引用（截断 id 只会污染候选）。
- * 代码围栏里的示例 id 也会被提取——由调用方的可见性校验兜底（不存在的直接丢弃）。
- */
-const DOC_ID_REF = /(?<![a-z0-9_])doc_[a-z0-9]{6,16}(?![a-z0-9])/g;
-
-/**
  * 文档分类（正式 / 派生 / 简报）统一由 `@/lib/documents/taxonomy` 定义。
  * 本模块只负责**来源声明**这一层：引用解析、并集、进库前校准。
  */
 
-/** 按出现顺序去重，提取正文里的 docId 引用。 */
-export function extractDocIdRefs(content: string): string[] {
-  return [...new Set(content.match(DOC_ID_REF) ?? [])];
-}
+/**
+ * 正文引用的正则与提取已抽到纯模块 `doc-id-refs.ts`（覆盖判定 / 签收闸 / 体检共用），
+ * 这里 re-export 保持既有调用点不变。
+ */
+export { extractDocIdRefs } from "./doc-id-refs";
 
 export interface UnionSourceOptions {
   /** 自引排除：主题页把自己声明成来源没有意义。 */

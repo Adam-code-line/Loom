@@ -23,6 +23,12 @@ import { autoPlaceUnplacedTopics } from "@/lib/wiki/index-navigation";
 import { emitMembershipSignal } from "@/lib/wiki/membership-signal";
 import { logEvent } from "@/lib/observability";
 import { parseTags, reconcileManualTagEdit, sameTagSet } from "@/lib/documents/tags";
+import { effectiveSources } from "@/lib/wiki/topic-duplication";
+import {
+  describeTopicConflict,
+  findDuplicateTopicTargetInDb,
+  toTopicConflictPayload,
+} from "@/lib/wiki/topic-guard";
 
 /**
  * /api/documents/[id]
@@ -89,6 +95,8 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
     summary: string;
     docKind: string;
     baseUpdatedAt: number;
+    /** 草稿转正撞上同源主题页时，人显式选择「仍然转正」。 */
+    forceNewTopic: boolean;
   }> | null;
 
   const data: Record<string, unknown> = {};
@@ -239,6 +247,45 @@ export const PATCH = route(async (req: Request, ctx: Ctx): Promise<Response> => 
         },
         { status: 409 },
       );
+    }
+  }
+
+  /**
+   * 草稿转正闸（`主题页重复编译防护与合并方案` §4.3）：合成草稿转正式是主题页
+   * 落库入口之一，必须与签收 new_doc 同一份判据——否则「对话整理 → 转正」
+   * 就能绕过判重。排除自身（撞的是别人的页），来源同样按「声明 ∪ 正文引用」算。
+   */
+  if (current.inbox === true && body?.inbox === false && isTopicDoc(current)) {
+    const sources = effectiveSources({
+      sourceDocIds: parseStringArray(current.sourceDocIds),
+      content: typeof data.content === "string" ? data.content : current.content,
+    });
+    const duplicate = await findDuplicateTopicTargetInDb(prisma, current.ownerId, {
+      title: nextTitle,
+      sources,
+      excludeDocId: id,
+    });
+    if (duplicate && body?.forceNewTopic !== true) {
+      logEvent("wiki.topic.duplicate_blocked", {
+        docId: id,
+        target: duplicate.docId,
+        matchedBy: duplicate.matchedBy,
+      });
+      return Response.json(
+        {
+          error: describeTopicConflict(duplicate),
+          conflict: toTopicConflictPayload(duplicate),
+        },
+        { status: 409 },
+      );
+    }
+    if (duplicate) {
+      logEvent("wiki.topic.duplicate_override", {
+        docId: id,
+        target: duplicate.docId,
+        matchedBy: duplicate.matchedBy,
+        via: "promote",
+      });
     }
   }
 

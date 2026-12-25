@@ -12,6 +12,9 @@ import { autoPlaceUnplacedTopics } from "@/lib/wiki/index-navigation";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { recordDocumentCreated } from "@/lib/wiki/updates-record";
 
+import type { DuplicateTopicTarget } from "@/lib/wiki/topic-duplication";
+import type { TopicTx } from "@/lib/wiki/topic-guard";
+
 import { notifyMembership } from "./compile-signal";
 import { normalizeTag } from "./proposals";
 import { isAutoFileableReport } from "./reports";
@@ -38,6 +41,16 @@ export type FinalizeNewDocOutcome =
   | { status: "created"; docId: string }
   | { status: "conflict" };
 
+/**
+ * 事务内复检发现同源主题页：与「提案已被处理」的 conflict 区分开，
+ * 调用方（review）据此映射成 409 + conflict 载荷，而不是标 stale。
+ */
+export class TopicDuplicateError extends Error {
+  constructor(public readonly conflict: DuplicateTopicTarget) {
+    super(`已存在同源主题页《${conflict.title}》`);
+  }
+}
+
 export async function finalizeNewDoc(input: {
   ownerId: string;
   draft: NewDocDraft;
@@ -49,6 +62,11 @@ export async function finalizeNewDoc(input: {
   sourceConversationId?: string | null;
   /** 提案签收：事务内与文档创建一起抢占提案状态。 */
   claim?: { proposalId: string; edited: boolean };
+  /**
+   * 事务内重复复检（主题页专用）：返回非空表示拒绝创建。
+   * 预检与创建之间可能有并发签收，只有事务里的二次查询才是硬约束。
+   */
+  conflictGuard?: (tx: TopicTx) => Promise<DuplicateTopicTarget | null>;
 }): Promise<FinalizeNewDocOutcome> {
   const { ownerId, draft, revisionNote } = input;
   const doc = createDoc({
@@ -74,6 +92,10 @@ export async function finalizeNewDoc(input: {
         },
       });
       if (result.count === 0) return null;
+    }
+    if (input.conflictGuard) {
+      const duplicate = await input.conflictGuard(tx);
+      if (duplicate) throw new TopicDuplicateError(duplicate);
     }
     const row = await tx.document.create({
       data: { ...docWriteData(doc), ownerId, docKind },

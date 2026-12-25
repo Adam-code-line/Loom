@@ -416,7 +416,7 @@ describe("lintWiki 汇总", () => {
     const report = lintWiki(
       [
         healthy({ id: "doc_a", title: "定价策略", docKind: "synthesis", sourceDocIds: ["s1", "s2"] }),
-        healthy({ id: "doc_b", title: "定价策略分析", docKind: "synthesis", sourceDocIds: ["s1", "s2"] }),
+        healthy({ id: "doc_b", title: "定价策略分析", docKind: "synthesis", sourceDocIds: ["s3", "s4"] }),
       ],
       new Set<string>(),
     );
@@ -428,5 +428,39 @@ describe("lintWiki 汇总", () => {
     // 成对问题带对端 id：签名按它区分，不靠解析原因文案。
     expect(dups[0].relatedDocId).toBe("doc_b");
     expect(dups[1].relatedDocId).toBe("doc_a");
+  });
+
+  it("来源 Jaccard 判据：同源不同名（事故原型）也报，原因是来源重合", () => {
+    const report = lintWiki(
+      [
+        healthy({ id: "doc_a", title: "体检报告", docKind: "synthesis", sourceDocIds: ["d1", "d2", "d3"] }),
+        healthy({ id: "doc_b", title: "孤儿文档", docKind: "synthesis", sourceDocIds: ["d1", "d2", "d3"] }),
+      ],
+      new Set<string>(),
+    );
+    const dups = report.issues.filter((i) => i.kind === "duplicate_topic");
+    expect(dups).toHaveLength(2);
+    expect(dups[0].reasons[0]).toContain("来源重合 3 篇");
+    expect(dups[0].relatedDocId).toBe("doc_b");
+  });
+
+  it("标签相同但来源不相交：不报重复（标签不是判据）", () => {
+    const dups = findDuplicateTopics([
+      healthy({
+        id: "a",
+        title: "定价策略",
+        docKind: "synthesis",
+        tags: ["定价"],
+        sourceDocIds: ["s1", "s2", "s3"],
+      }),
+      healthy({
+        id: "b",
+        title: "团队协作",
+        docKind: "synthesis",
+        tags: ["定价"],
+        sourceDocIds: ["t1", "t2", "t3"],
+      }),
+    ]);
+    expect(dups).toHaveLength(0);
   });
 });

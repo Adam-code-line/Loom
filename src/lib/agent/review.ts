@@ -11,7 +11,15 @@ import { ensureIndexPage } from "@/lib/wiki/ensure-index";
 import { recordContentUpdate } from "@/lib/wiki/updates-record";
 import { applyNavigationPlanInTx, createWikiIndexInTx } from "@/lib/wiki/index-navigation";
 import { applyMove, applyTagChange, loadEditableDoc } from "./metadata-apply";
-import { finalizeNewDoc } from "./finalize";
+import { finalizeNewDoc, TopicDuplicateError } from "./finalize";
+import {
+  effectiveSources,
+  type DuplicateTopicTarget,
+} from "@/lib/wiki/topic-duplication";
+import {
+  describeTopicConflict,
+  findDuplicateTopicTargetInDb,
+} from "@/lib/wiki/topic-guard";
 import {
   extractDocIdRefs,
   filterVisibleSourceIds,
@@ -58,6 +66,8 @@ export class ReviewError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** 409 的结构化载荷（主题页重复 / 标题冲突），前端据此给「并入 / 仍然新建」。 */
+    public conflict?: DuplicateTopicTarget,
   ) {
     super(message);
   }
@@ -79,11 +89,17 @@ export interface ProposalEdits {
   content?: string;
 }
 
-/** 接受一条提案；目标失效时返回 stale 而不是抛错（stale 是合法终态）。 */
+/**
+ * 接受一条提案；目标失效时返回 stale 而不是抛错（stale 是合法终态）。
+ *
+ * `options.forceNewTopic`：新建主题页撞上同源页时，人显式选择「仍然新建」。
+ * 只有人工入口会传它；Agent 侧永远走默认（被 409 拦下）。
+ */
 export async function acceptProposal(
   proposalId: string,
   ownerId: string,
   edits?: ProposalEdits,
+  options?: { forceNewTopic?: boolean },
 ): Promise<ReviewOutcome> {
   const proposal = await prisma.agentProposal.findUnique({
     where: { id: proposalId },
@@ -138,19 +154,59 @@ export async function acceptProposal(
       where: { id: taskId, ownerId },
       select: { conversationId: true },
     });
-    const outcome = await finalizeNewDoc({
-      ownerId,
-      draft: {
+    /**
+     * 主题页重复闸（`主题页重复编译防护与合并方案` §4.3）：新建 synthesis 前
+     * 对比已有正式主题页的**有效来源**与标题。命中的是「不能新建」，不是
+     * 「提案无效」——所以给人两个出口（并入 / 仍然新建），并留 override 事件。
+     */
+    const topicSources =
+      proposal.kind === "new_doc" && docKind === TOPIC_DOC_KIND
+        ? effectiveSources({ sourceDocIds: p.sourceDocIds, content })
+        : null;
+    if (topicSources) {
+      const duplicate = await findDuplicateTopicTargetInDb(prisma, ownerId, {
         title,
-        content,
-        tags: p.tags,
-        docKind,
-        sourceDocIds: p.sourceDocIds,
-      },
-      revisionNote: edited ? "AI 提案转正（人工编辑）" : "AI 提案转正",
-      sourceConversationId: sourceTask?.conversationId ?? null,
-      claim: { proposalId: proposal.id, edited },
-    });
+        sources: topicSources,
+      });
+      if (duplicate && !options?.forceNewTopic) {
+        throw new ReviewError(409, describeTopicConflict(duplicate), duplicate);
+      }
+      if (duplicate) {
+        logEvent("wiki.topic.duplicate_override", {
+          proposalId: proposal.id,
+          target: duplicate.docId,
+          matchedBy: duplicate.matchedBy,
+          overlap: duplicate.overlap,
+          jaccard: Number(duplicate.jaccard.toFixed(2)),
+        });
+      }
+    }
+    let outcome;
+    try {
+      outcome = await finalizeNewDoc({
+        ownerId,
+        draft: {
+          title,
+          content,
+          tags: p.tags,
+          docKind,
+          sourceDocIds: p.sourceDocIds,
+        },
+        revisionNote: edited ? "AI 提案转正（人工编辑）" : "AI 提案转正",
+        sourceConversationId: sourceTask?.conversationId ?? null,
+        claim: { proposalId: proposal.id, edited },
+        // 事务内复检：两条同源提案并发签收时，预检都通过，只有这里能兜住。
+        conflictGuard:
+          topicSources && !options?.forceNewTopic
+            ? (tx) => findDuplicateTopicTargetInDb(tx, ownerId, { title, sources: topicSources })
+            : undefined,
+      });
+    } catch (e) {
+      if (e instanceof TopicDuplicateError) {
+        throw new ReviewError(409, describeTopicConflict(e.conflict), e.conflict);
+      }
+      throw e;
+    }
     if (outcome.status === "conflict") throw new ReviewError(409, "提案已被处理过");
     logEvent("agent.proposal.accepted", { kind: proposal.kind, ageMs });
     return reviewed({ status: "accepted", docId: outcome.docId });

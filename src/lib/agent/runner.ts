@@ -317,7 +317,9 @@ async function execute(
         await finalizer.finalize("idle_no_tools");
         return;
       }
-      messages = [...messages, { role: "assistant", content: text }];
+      // 只说话不调工具的中间轮也要带回思维链：请求一直带 tools，上游会校验
+      // 之前所有 assistant 消息的 reasoning_content（缺了 400）。
+      messages = [...messages, { role: "assistant", content: text, reasoning }];
       continue;
     }
     idle = 0;

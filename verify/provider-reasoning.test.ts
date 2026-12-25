@@ -14,6 +14,8 @@
  */
 import { afterAll, vi } from "vitest";
 
+import { readFileSync } from "node:fs";
+
 import { createOpenAICompatibleProvider } from "../src/lib/llm/providers/openai-compatible";
 import type { ChatMessage, StreamChunk } from "../src/lib/extensions/types";
 
@@ -137,4 +139,36 @@ check(
   "普通轮次（无思考链）不带 reasoning_content",
   !("reasoning_content" in (plainMessages[1] ?? {})),
   JSON.stringify(plainMessages[1] ?? null),
+);
+
+// ── 4. 循环里每一处 assistant 追加都必须带上 reasoning ──────────
+// 只要请求一直带 tools，上游（严格网关）会校验此前**所有** assistant 消息的
+// reasoning_content；漏掉「只说话、不调工具」的空转轮同样 400。
+// 这里按源码守住两处循环的每一行 append，避免以后新增分支时又漏。
+const runnerSrc = readFileSync("src/lib/agent/runner.ts", "utf8");
+const chatSrc = readFileSync("src/app/api/chat/route.ts", "utf8");
+
+/** 源码里所有 `role: "assistant"` 的行，都必须包含 reasoning。 */
+function everyAssistantCarriesReasoning(src: string): boolean {
+  const lines = src
+    .split(/\r?\n/)
+    .filter((line) => line.includes('role: "assistant"'));
+  return lines.length > 0 && lines.every((line) => line.includes("reasoning"));
+}
+
+check(
+  "agent 循环：每一处 assistant 追加都带 reasoning（含空转轮）",
+  everyAssistantCarriesReasoning(runnerSrc),
+  runnerSrc
+    .split(/\r?\n/)
+    .filter((l) => l.includes('role: "assistant"'))
+    .join(" | "),
+);
+check(
+  "对话工具循环：assistant 追加带 reasoning",
+  everyAssistantCarriesReasoning(chatSrc),
+  chatSrc
+    .split(/\r?\n/)
+    .filter((l) => l.includes('role: "assistant"'))
+    .join(" | "),
 );

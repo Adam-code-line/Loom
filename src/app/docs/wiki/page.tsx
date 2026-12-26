@@ -37,14 +37,6 @@ export default async function WikiPage({
   const { bundle, brief, duplicateBriefCount, badges, navigation, wikiSeenAt } =
     await loadWikiHome(user.id);
   const index = bundle.index;
-  // 今日上下文的更新活动复用「最近更新」的同一条读模型，传入已加载的树与主题卡避免重复取数。
-  const digest = await loadTodayDigest({
-    ownerId: user.id,
-    bundle,
-    badges,
-    brief,
-    updateContext: { navigation, topics: index.topics },
-  });
   const indexNav = buildWikiIndexNav(navigation);
   const sections = buildIndexSections(indexNav, index.topics);
 
@@ -55,7 +47,10 @@ export default async function WikiPage({
   const trackWikiSeen =
     section.key === SECTION_ALL_KEY && !query.category && query.view !== "all";
   const context = { navigation, topics: index.topics };
-  const [sectionUpdates, sinceLastVisit] = await Promise.all([
+  // 今日上下文的更新活动与「最近更新」同源（`listWikiUpdates`）：三路并行发起，
+  // 免去首页串行再扫一遍更新流（微条 / 面板 / 自你上次来互不依赖）。
+  const [digest, sectionUpdates, sinceLastVisit] = await Promise.all([
+    loadTodayDigest({ ownerId: user.id, bundle, badges, brief, updateContext: context }),
     loadWikiSectionUpdates(user.id, { sectionKey: section.key, context }),
     trackWikiSeen
       ? loadWikiSinceLastVisit(user.id, wikiSeenAt, context)

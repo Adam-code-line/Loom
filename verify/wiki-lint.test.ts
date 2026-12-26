@@ -512,7 +512,8 @@ describe("术语守卫：孤立（旧称不再出现）", () => {
       }
     };
     for (const dir of ["src", "scripts", "docs", "verify"]) walk(path.join(root, dir));
-    for (const file of ["agents.md", "README.md"]) {
+    // 文件名按仓库里的真实大小写写：CI 跑在 Linux 上，`agents.md` 会 ENOENT。
+    for (const file of ["AGENTS.md", "README.md"]) {
       if (readFileSync(path.join(root, file), "utf8").includes(LEGACY)) hits.push(file);
     }
     expect(hits).toEqual([]);

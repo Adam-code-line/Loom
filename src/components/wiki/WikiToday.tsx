@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Inbox,
   Loader2,
+  MessageCircle,
   RotateCw,
   Sparkles,
   type LucideIcon,
@@ -15,8 +16,7 @@ import { QuickDispatch } from "@/components/tasks/QuickDispatch";
 import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { TASK_CHAT_PROMPTS, taskChatHref } from "@/lib/agent/chat-prompts";
-import type { TodayAction, TodayActionKind, TodayDigest } from "@/lib/today/digest";
-import { cn } from "@/lib/utils";
+import type { TodayAction, TodayActionKind, TodayActivity, TodayDigest } from "@/lib/today/digest";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
 
 /**
@@ -37,7 +37,13 @@ export function WikiToday({ digest }: { digest: TodayDigest }) {
       ) : (
         <>
           <p className="mt-1.5 text-sm leading-relaxed text-foreground">{digest.verdict.text}</p>
-          {digest.state === "ready" ? <Actions digest={digest} /> : null}
+          {digest.state === "ready" ? (
+            <>
+              <Actions digest={digest} />
+              <ActivityLine activity={digest.activity} />
+              <FollowUps questions={digest.followUps} />
+            </>
+          ) : null}
         </>
       )}
       {digest.state === "cold_start" ? null : <Footer brief={digest.brief} />}
@@ -47,7 +53,7 @@ export function WikiToday({ digest }: { digest: TodayDigest }) {
 
 function Header({ digest }: { digest: TodayDigest }) {
   const { state, brief, verdict } = digest;
-  let badge =
+  const badge =
     state === "working"
       ? brief.taskStatus === "queued"
         ? "排队中"
@@ -163,6 +169,63 @@ function ActionCard({ action, index }: { action: TodayAction; index: number }) {
         </span>
       </span>
     </Link>
+  );
+}
+
+/** 变化行：7 日微条 + 三级计数 + 更新面板入口（明细仍归更新面板，§6.1 第 3 条）。 */
+function ActivityLine({ activity }: { activity: TodayActivity }) {
+  const total = activity.days.reduce((sum, day) => sum + day.count, 0);
+  if (total === 0) return null;
+  const max = Math.max(1, ...activity.days.map((day) => day.count));
+  return (
+    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <span className="flex h-5 items-end gap-0.5" aria-hidden>
+          {activity.days.map((day) => (
+            <span
+              key={day.label}
+              title={`${day.label} · ${day.count} 处更新`}
+              className="w-1.5 rounded-sm bg-foreground/15"
+              style={{
+                height: `${day.count > 0 ? Math.max(20, Math.round((day.count / max) * 100)) : 20}%`,
+                background: day.count > 0 ? "hsl(var(--chart-1))" : undefined,
+              }}
+            />
+          ))}
+        </span>
+        <span className="text-3xs text-muted-foreground">
+          近 7 天 {total} 处更新{activity.truncated ? "（已截断）" : ""}
+        </span>
+      </div>
+      <span className="flex items-center gap-2 text-3xs text-muted-foreground">
+        <span className="tabular-nums">
+          主题 {activity.byLevel.topic} · 文档 {activity.byLevel.doc} · 索引 {activity.byLevel.index}
+        </span>
+        <Link href="/docs/wiki/updates" className="text-brand hover:underline">
+          查看更新 →
+        </Link>
+      </span>
+    </div>
+  );
+}
+
+/** 接着问：把今日信号带回对话（理念② 文档反哺对话），点击走既有首条发送通路。 */
+function FollowUps({ questions }: { questions: string[] }) {
+  if (questions.length === 0) return null;
+  return (
+    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <span className="text-3xs text-muted-foreground">接着问</span>
+      {questions.map((question) => (
+        <Link
+          key={question}
+          href={taskChatHref(question)}
+          className="inline-flex max-w-full items-center gap-1 rounded-full border border-foreground/12 bg-card px-2 py-0.5 text-3xs text-foreground transition hover:border-brand/40"
+        >
+          <MessageCircle className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="truncate">{question}</span>
+        </Link>
+      ))}
+    </div>
   );
 }
 

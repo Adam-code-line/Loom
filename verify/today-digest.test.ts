@@ -7,10 +7,14 @@
  * 跑法：pnpm verify -- today-digest
  */
 import {
+  buildActivityDays,
+  buildFollowUpQuestions,
   buildTodayActions,
   buildTodayVerdict,
   resolveTodayState,
   TODAY_ACTION_LIMIT,
+  TODAY_ACTIVITY_DAYS,
+  TODAY_FOLLOW_UP_LIMIT,
   TODAY_VERDICT_MAX_CHARS,
   type TodayActionCounts,
 } from "../src/lib/today/digest-pure";
@@ -180,4 +184,60 @@ check(
   "空白摘要视同没有摘要（不产出空总评）",
   buildTodayVerdict({ ...noCounts, briefSummary: "   \n  ", updatedInWindow: 2 }).source ===
     "template",
+);
+
+// ── 7 日微条 ───────────────────────────────────────────────────
+check(
+  `7 日微条：固定 ${TODAY_ACTIVITY_DAYS} 个桶，最右是今天，窗口外忽略`,
+  (() => {
+    const now = new Date(2026, 11, 26, 12, 0, 0);
+    const at = (day: number, hour = 9) => new Date(2026, 11, day, hour, 0, 0).getTime();
+    const days = buildActivityDays([at(26), at(26, 20), at(25), at(20), at(18)], now);
+    return (
+      days.length === TODAY_ACTIVITY_DAYS &&
+      days[days.length - 1].label === "12-26" &&
+      days[days.length - 1].count === 2 &&
+      days[days.length - 2].count === 1 &&
+      days[0].label === "12-20" &&
+      days[0].count === 1
+    );
+  })(),
+);
+
+check(
+  "7 日微条：没有任何活动时每桶都是 0（不伪造高度）",
+  buildActivityDays([], new Date(2026, 11, 26, 12, 0, 0)).every((day) => day.count === 0),
+);
+
+// ── 接着问 ─────────────────────────────────────────────────────
+check(
+  "接着问：有更新与过期主题时取两条，且都来自今日信号",
+  (() => {
+    const questions = buildFollowUpQuestions({
+      pendingProposals: 0,
+      inboxDrafts: 0,
+      staleTopics: 1,
+      updatedInWindow: 3,
+      pendingTopics: 0,
+    });
+    return (
+      questions.length === TODAY_FOLLOW_UP_LIMIT &&
+      questions.some((question) => question.includes("新结论")) &&
+      questions.some((question) => question.includes("过时"))
+    );
+  })(),
+);
+
+check(
+  "接着问：全空降级为兜底问题（首屏不留空区）",
+  (() => {
+    const questions = buildFollowUpQuestions({
+      pendingProposals: 0,
+      inboxDrafts: 0,
+      staleTopics: 0,
+      updatedInWindow: 0,
+      pendingTopics: 0,
+    });
+    return questions.length === TODAY_FOLLOW_UP_LIMIT;
+  })(),
 );

@@ -14,6 +14,52 @@ export const TODAY_ACTION_LIMIT = 3;
 /** 总评字数上限：卡片里只放一句话。 */
 export const TODAY_VERDICT_MAX_CHARS = 120;
 
+/** 活动微条的窗口（天）：最左 = 6 天前，最右 = 今天。 */
+export const TODAY_ACTIVITY_DAYS = 7;
+
+/** 接着问的建议条数上限。 */
+export const TODAY_FOLLOW_UP_LIMIT = 2;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 微条的一天：`label` 用于 tooltip（MM-DD），不参与视觉判断。 */
+export interface TodayActivityDay {
+  label: string;
+  count: number;
+}
+
+/** 本地时区当日零点。 */
+function startOfLocalDay(timestamp: number): number {
+  const date = new Date(timestamp);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+/**
+ * 把时间戳聚成 7 个日桶（最左最早，最右是今天）。
+ *
+ * 窗口外的忽略；用 `Math.round` 抵消夏令时造成的毫秒偏差。
+ */
+export function buildActivityDays(
+  timestamps: number[],
+  now: Date,
+  days: number = TODAY_ACTIVITY_DAYS,
+): TodayActivityDay[] {
+  const today = startOfLocalDay(now.getTime());
+  const counts = new Array<number>(days).fill(0);
+  for (const timestamp of timestamps) {
+    const index = Math.round((today - startOfLocalDay(timestamp)) / DAY_MS);
+    if (index >= 0 && index < days) counts[index] += 1;
+  }
+  return Array.from({ length: days }, (_, offset) => {
+    const index = days - 1 - offset;
+    const date = new Date(today - index * DAY_MS);
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return { label: `${month}-${day}`, count: counts[index] };
+  });
+}
+
 /** 今日状态（穷尽枚举，新增值编译报错）。 */
 export type TodayState = "cold_start" | "quiet" | "ready" | "working";
 
@@ -153,6 +199,47 @@ export function buildTodayVerdict(input: TodayVerdictInput): TodayVerdict {
     text: head ? `今天 ${head}。` : "今天没有新的变化。",
     source: "template",
   };
+}
+
+/** 接着问的输入：与动作卡同源，只用计数决定问什么。 */
+export interface TodayFollowUpInput {
+  pendingProposals: number;
+  inboxDrafts: number;
+  staleTopics: number;
+  updatedInWindow: number;
+  pendingTopics: number;
+}
+
+/**
+ * 基于今日信号的两条建议提问（§5.2 第五层）。
+ *
+ * 只是把问题写出来，点击仍走 `/c/new?q=` 的既有首条发送通路——
+ * 这里是纯函数，不建对话、不调模型（理念②：文档反哺对话）。
+ */
+export function buildFollowUpQuestions(
+  input: TodayFollowUpInput,
+  limit: number = TODAY_FOLLOW_UP_LIMIT,
+): string[] {
+  const candidates: string[] = [];
+  if (input.updatedInWindow > 0) {
+    candidates.push("把最近更新的文档串一下，有哪些新结论？");
+  }
+  if (input.staleTopics > 0) {
+    candidates.push("哪些主题页的结论可能已经过时了？");
+  }
+  if (input.pendingProposals > 0) {
+    candidates.push("待签收的提案里，先处理哪条最划算？");
+  }
+  if (input.inboxDrafts > 0) {
+    candidates.push("收件箱里的草稿该怎么归类？");
+  }
+  if (input.pendingTopics > 0) {
+    candidates.push("哪个标签簇适合先整理成主题页？");
+  }
+  if (candidates.length === 0) {
+    candidates.push("这个知识库现在最缺什么？", "帮我回顾一下最近整理的主题。");
+  }
+  return candidates.slice(0, limit);
 }
 
 /** 压平空白 + 截断（超出补省略号）；空串返回空串。 */

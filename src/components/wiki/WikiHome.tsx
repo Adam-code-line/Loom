@@ -7,7 +7,6 @@ import { SectionSwitcher } from "@/components/knowledge/SectionSwitcher";
 import { DedupBriefButton } from "@/components/tasks/DedupBriefButton";
 import { TaskAutoRefresh } from "@/components/tasks/TaskAutoRefresh";
 import { TopicWall } from "@/components/wiki/TopicWall";
-import { WikiHero } from "@/components/wiki/WikiHero";
 import { WikiIndexDirectory } from "@/components/wiki/WikiIndexDirectory";
 import { WikiIndexTreeNav } from "@/components/wiki/WikiIndexTreeNav";
 import { WikiSectionTabs } from "@/components/wiki/WikiSectionTabs";
@@ -24,8 +23,10 @@ import {
   WikiUnplacedHint,
 } from "@/components/wiki/WikiSectionPortal";
 import { WikiUpdatePanel } from "@/components/wiki/WikiUpdatePanel";
-import type { WikiBriefView, WikiCatalogPage } from "@/components/wiki/types";
+import { WikiToday } from "@/components/wiki/WikiToday";
+import type { WikiCatalogPage } from "@/components/wiki/types";
 import { formatRelativeTime } from "@/lib/format";
+import type { TodayDigest } from "@/lib/today/digest";
 import type { WikiIndexNav } from "@/lib/wiki/index-nav";
 import {
   buildRecentUpdates,
@@ -67,7 +68,7 @@ export function WikiHome({
   indexNav,
   sections,
   docs,
-  brief,
+  digest,
   duplicateBriefCount,
   query,
   indexPages,
@@ -86,7 +87,8 @@ export function WikiHome({
   sections: WikiSection[];
   /** 正式普通文档：教程行按「来源 + 教程标签」从这份读模型筛选（D2）。 */
   docs: TopicDocInput[];
-  brief: WikiBriefView;
+  /** 今日上下文视图（状态 / 总评 / 动作），由应用层读模型装配。 */
+  digest: TodayDigest;
   duplicateBriefCount: number;
   query: WikiQuery;
   indexPages?: WikiCatalogPage[];
@@ -171,7 +173,7 @@ export function WikiHome({
       {trackWikiSeen ? (
         <WikiSinceLastVisitToast summary={sinceLastVisit ?? null} lastSeenAt={lastSeenAt} />
       ) : null}
-      <TaskAutoRefresh active={brief.state === "active"} />
+      <TaskAutoRefresh active={digest.brief.state === "active"} />
       <KnowledgeShell
         sidebar={
           <KnowledgeSidebar
@@ -216,7 +218,7 @@ export function WikiHome({
               。
             </p>
           ) : null}
-          {brief.state !== "empty" ? <WikiHero brief={brief} pending={[]} /> : null}
+          <WikiToday digest={digest} />
 
           {duplicateBriefCount > 0 ? <DedupBriefButton count={duplicateBriefCount} /> : null}
 

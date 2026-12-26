@@ -6,6 +6,7 @@ import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiHome } from "@/components/wiki/WikiHome";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { redirectToLogin, sessionUser } from "@/lib/session";
+import { loadTodayDigest } from "@/lib/today/digest";
 import { loadWikiHome } from "@/lib/today/wiki-home";
 import { parseWikiQuery, buildIndexSections, findWikiSection, SECTION_ALL_KEY } from "@/lib/wiki/navigation";
 import { logWikiQueryFallback } from "@/lib/wiki/query-observe";
@@ -35,6 +36,7 @@ export default async function WikiPage({
 
   const { bundle, brief, duplicateBriefCount, badges, navigation, wikiSeenAt } =
     await loadWikiHome(user.id);
+  const digest = await loadTodayDigest({ ownerId: user.id, bundle, badges, brief });
   const index = bundle.index;
   const indexNav = buildWikiIndexNav(navigation);
   const sections = buildIndexSections(indexNav, index.topics);
@@ -90,7 +92,7 @@ export default async function WikiPage({
         indexNav={indexNav}
         sections={sections}
         docs={bundle.docs}
-        brief={brief}
+        digest={digest}
         duplicateBriefCount={duplicateBriefCount}
         query={query}
         indexPages={bundle.indexPages}

@@ -15,6 +15,8 @@ import {
 } from "@/lib/wiki/load";
 import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 
+import type { TodayBriefSnapshot } from "./digest";
+
 /**
  * 知识库首页（/docs/wiki）的取数与「今日上下文」读模型。
  *
@@ -27,16 +29,7 @@ import { loadWikiIndexTree } from "@/lib/wiki/load-index-tree";
 
 const BRIEF_PENDING_LIMIT = 50;
 
-export interface WikiBriefSummary {
-  state: "active" | "pending" | "doc" | "empty";
-  title?: string;
-  preview?: string;
-  timeLabel?: string;
-  isToday?: boolean;
-  taskId?: string;
-  taskStatus?: string;
-  docId?: string;
-}
+export type WikiBriefSummary = TodayBriefSnapshot;
 
 export type WikiHomeBundle = TopicIndexBundle & { inFlightCompileTags: string[] };
 

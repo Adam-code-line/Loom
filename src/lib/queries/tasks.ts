@@ -111,7 +111,8 @@ export function conversationChangesKey(conversationId: string) {
  *   - 任务台 / 对话右栏「后台任务」；
  *   - 对话左栏会话摘要（含关联任务状态）；
  *   - 单个任务的状态与提案（对话任务卡；右栏签收后卡片也要立刻收掉那条提案）；
- *   - 对话右栏「产出 → 待签收」（签收 / 拒绝 / 新提案都要立刻反映）。
+ *   - 对话右栏「产出 → 待签收」（签收 / 拒绝 / 新提案都要立刻反映）；
+ *   - 对话右栏「产出 → 本次改动」（签收改已有文档的提案后，改动条目与 diff 要立刻出现）。
  */
 export function invalidateTaskCaches(queryClient: QueryClient, taskId?: string): void {
   void queryClient.invalidateQueries({ queryKey: taskBoardKey() });

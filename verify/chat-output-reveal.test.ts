@@ -202,3 +202,46 @@ describe("待签收提案进右栏守卫（2026-12-25）", () => {
     expect(workspace).toContain('source: "proposal"');
   });
 });
+
+describe("改动记录进右栏守卫（2026-12-26）", () => {
+  const read = (path: string) => readFileSync(path, "utf8");
+  const panel = read("src/components/chat/ChatOutputsPanel.tsx");
+  const changePane = read("src/components/chat/ChangePreviewPane.tsx");
+  const proposalPane = read("src/components/chat/ProposalPreviewPane.tsx");
+  const diffView = read("src/components/docs/DocDiffView.tsx");
+  const review = read("src/components/tasks/ProposalReview.tsx");
+  const tabs = read("src/components/chat/doc-sidebar-tabs.ts");
+  const content = read("src/components/chat/DocSidebarContent.tsx");
+
+  it("产出 Tab 增加「本次改动」分组，与新建产出按 docId 去重", () => {
+    expect(panel).toContain("本次改动");
+    expect(panel).toContain("fetchConversationChanges(");
+    expect(panel).toContain("standaloneChanges");
+    expect(panel).toContain("ChangePreviewPane");
+    expect(panel).toContain("diffBadgeText(");
+  });
+
+  it("改动预览是只读 diff 快照，可切全文", () => {
+    expect(changePane).toContain("DocDiffView");
+    expect(changePane).toContain("签收时的改动快照");
+    expect(changePane).toContain('label: "全文"');
+    expect(changePane).not.toContain("acceptProposal");
+  });
+
+  it("待签收整篇改写默认 diff，可切全文（编辑态仍为全文）", () => {
+    expect(proposalPane).toContain("DocDiffView");
+    expect(proposalPane).toContain("useState(hasDiff)");
+    expect(proposalPane).toContain('label: "全文"');
+  });
+
+  it("任务台与右栏共用同一份 diff 渲染（B5）", () => {
+    expect(diffView).toContain("export function DocDiffView");
+    expect(review).toContain("DocDiffView");
+    expect(proposalPane).toContain("DocDiffView");
+  });
+
+  it("右栏视图状态含改动选中，且与文档 / 提案预览互斥", () => {
+    expect(tabs).toContain("outputChangeId");
+    expect(content).toContain("onSelectChange={view.onOutputChangeChange}");
+  });
+});

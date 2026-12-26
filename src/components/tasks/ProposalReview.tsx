@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { REJECT_REASONS, REJECT_REASON_LABELS, type RejectReason } from "@/lib/agent/types";
+import { DocDiffView } from "@/components/docs/DocDiffView";
 import {
   acceptProposal,
   acceptProposalsBatch,
@@ -567,22 +568,7 @@ function ProposalCard({
                 />
               </>
             ) : proposal.edit.lines.length > 0 ? (
-              <div className="mt-1 max-h-80 overflow-auto rounded-lg border border-foreground/10 bg-muted/30 px-2 py-1.5 font-mono text-3xs leading-relaxed">
-                {proposal.edit.lines.map((line, index) => (
-                  <div
-                    key={index}
-                    className={
-                      line.kind === "add"
-                        ? "whitespace-pre-wrap break-all text-emerald-600"
-                        : line.kind === "del"
-                          ? "whitespace-pre-wrap break-all text-destructive"
-                          : "whitespace-pre-wrap break-all text-muted-foreground"
-                    }
-                  >
-                    {(line.kind === "add" ? "+ " : line.kind === "del" ? "- " : "  ") + line.text}
-                  </div>
-                ))}
-              </div>
+              <DocDiffView lines={proposal.edit.lines} className="mt-1 max-h-80" />
             ) : null}
           </div>
         ) : proposal.links ? (

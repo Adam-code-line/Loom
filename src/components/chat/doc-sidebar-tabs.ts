@@ -30,6 +30,9 @@ export interface DocSidebarViewProps {
   /** 产出 Tab 当前预览的待签收提案 id（与文档预览互斥）。 */
   outputProposalId: string | null;
   onOutputProposalChange: (id: string | null) => void;
+  /** 产出 Tab 当前预览的改动条目（存提案 id，与文档 / 提案预览互斥）。 */
+  outputChangeId: string | null;
+  onOutputChangeChange: (proposalId: string | null) => void;
   /** 有新产出但尚未查看：产出 Tab / 悬浮 tab 上显示红点。 */
   hasNewOutput: boolean;
   /** 本轮新产生、尚未点开过的产出 docId（列表行标「新」点）。 */

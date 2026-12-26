@@ -234,6 +234,8 @@ export function DocSidebarContent({
           onSelect={view.onOutputDocChange}
           selectedProposalId={view.outputProposalId}
           onSelectProposal={view.onOutputProposalChange}
+          selectedChangeId={view.outputChangeId}
+          onSelectChange={view.onOutputChangeChange}
           autoOpen={view.outputAutoOpen}
           onAutoOpenChange={view.onOutputAutoOpenChange}
           newOutputIds={view.newOutputIds}

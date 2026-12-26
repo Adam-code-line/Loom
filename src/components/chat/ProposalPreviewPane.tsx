@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ArrowLeft, Check, Loader2, PencilLine, X } from "lucide-react";
 
 import type { PendingProposalView } from "@/components/tasks/ProposalReview";
+import { DocDiffView } from "@/components/docs/DocDiffView";
 import { acceptProposal, rejectProposal } from "@/lib/agent/proposal-client";
 import { REJECT_REASONS, REJECT_REASON_LABELS, type RejectReason } from "@/lib/agent/types";
 import { DOC_PROPOSAL_KINDS, PROPOSAL_KIND_LABELS } from "@/lib/agent/proposal-defs";
@@ -54,6 +55,9 @@ export function ProposalPreviewPane({
     "";
 
   const [editing, setEditing] = useState(false);
+  // 整篇改写默认先看 diff（这次改了什么），需要通读再切「全文」；编辑态永远是全文。
+  const hasDiff = Boolean(proposal.edit && proposal.edit.lines.length > 0);
+  const [showDiff, setShowDiff] = useState(hasDiff);
   const [title, setTitle] = useState(initialTitle);
   const [content, setContent] = useState(initialContent);
   const [busy, setBusy] = useState<"accept" | "reject" | null>(null);
@@ -113,6 +117,36 @@ export function ProposalPreviewPane({
           <span className="text-muted-foreground/60">·</span>
           <span>{proposal.timeLabel}</span>
         </p>
+        {hasDiff && !editing ? (
+          <div className="mt-1 flex items-center gap-1 px-1">
+            <div className="inline-flex items-center rounded-lg bg-foreground/[0.04] p-0.5">
+              {(
+                [
+                  { value: true, label: "改动" },
+                  { value: false, label: "全文" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => setShowDiff(item.value)}
+                  aria-pressed={showDiff === item.value}
+                  className={`rounded-md px-2 py-0.5 text-2xs transition ${
+                    showDiff === item.value
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <span className="ml-auto text-3xs tabular-nums text-muted-foreground/70">
+              +{proposal.edit?.added ?? 0} / −{proposal.edit?.removed ?? 0}
+              {proposal.edit?.truncated ? "（变更过大，仅展示前段）" : ""}
+            </span>
+          </div>
+        ) : null}
       </div>
 
       {/* 正文：提案内容（签收前的文档本体）；编辑态与预览态同高，撑满剩余空间 */}
@@ -138,6 +172,21 @@ export function ProposalPreviewPane({
               className="mt-1.5 min-h-0 w-full flex-1 resize-none rounded-lg border border-foreground/15 bg-background/60 px-2 py-1.5 font-mono text-3xs leading-relaxed text-foreground outline-none focus:border-primary/60"
             />
           </>
+        ) : hasDiff && showDiff && proposal.edit ? (
+          <div>
+            {proposal.edit.title ? (
+              <p className="px-1 pb-1 text-2xs text-muted-foreground">
+                标题：{proposal.docTitle ?? "（目标文档）"} →
+                <span className="text-foreground"> {proposal.edit.title}</span>
+              </p>
+            ) : null}
+            <DocDiffView lines={proposal.edit.lines} />
+            {proposal.edit.truncated ? (
+              <p className="mt-1 px-1 text-2xs text-muted-foreground/70">
+                变更过大，仅展示前段；可切「全文」通读。
+              </p>
+            ) : null}
+          </div>
         ) : (
           <div className="rounded-lg border border-foreground/10 bg-muted/20 px-2.5 py-2">
             {content.trim() ? (

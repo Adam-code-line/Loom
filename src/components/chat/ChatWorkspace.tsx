@@ -21,7 +21,9 @@ import {
   fetchDocument,
 } from "@/lib/queries/documents";
 import {
+  conversationChangesKey,
   conversationProposalsKey,
+  fetchConversationChanges,
   fetchConversationProposals,
 } from "@/lib/queries/tasks";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
@@ -68,6 +70,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   const [docSidebarTab, setDocSidebarTab] = useState<DocSidebarTab>("docs");
   const [outputDocId, setOutputDocId] = useState<string | null>(null);
   const [outputProposalId, setOutputProposalId] = useState<string | null>(null);
+  const [outputChangeId, setOutputChangeId] = useState<string | null>(null);
   const [outputAutoOpen, setOutputAutoOpen] = useState(true);
   const [hasNewOutput, setHasNewOutput] = useState(false);
   const [newOutputIds, setNewOutputIds] = useState<string[]>([]);
@@ -108,6 +111,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   useEffect(() => {
     setOutputDocId(null);
     setOutputProposalId(null);
+    setOutputChangeId(null);
     setHasNewOutput(false);
     setNewOutputIds([]);
   }, [activeId]);
@@ -124,18 +128,30 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
   const changeOutputDocId = useCallback((id: string | null) => {
     setOutputDocId(id);
     if (id) {
-      // 文档预览与提案预览互斥：打开一篇就退出另一篇。
+      // 文档预览与提案 / 改动预览互斥：打开一篇就退出其余两篇。
       setOutputProposalId(null);
+      setOutputChangeId(null);
       setHasNewOutput(false);
       setNewOutputIds((prev) => prev.filter((item) => item !== id));
     }
   }, []);
 
-  /** 选中一篇待签收提案预览（清掉文档选中；签收前后的列表高亮靠它）。 */
+  /** 选中一篇待签收提案预览（清掉文档 / 改动选中；签收前后的列表高亮靠它）。 */
   const changeOutputProposalId = useCallback((id: string | null) => {
     setOutputProposalId(id);
     if (id) {
       setOutputDocId(null);
+      setOutputChangeId(null);
+      setHasNewOutput(false);
+    }
+  }, []);
+
+  /** 选中一条已签收改动（diff 快照）：与文档 / 提案预览互斥。 */
+  const changeOutputChangeId = useCallback((proposalId: string | null) => {
+    setOutputChangeId(proposalId);
+    if (proposalId) {
+      setOutputDocId(null);
+      setOutputProposalId(null);
       setHasNewOutput(false);
     }
   }, []);
@@ -205,6 +221,28 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
     staleTime: 0,
   });
 
+  // 当前会话的已签收改动（签收时的 diff 快照）：右栏「本次改动」与改动自动弹出共用。
+  const changesQuery = useQuery({
+    queryKey: conversationChangesKey(activeId ?? ""),
+    queryFn: ({ signal }) => fetchConversationChanges(activeId ?? "", signal),
+    enabled: Boolean(activeId),
+    staleTime: 0,
+  });
+
+  /**
+   * 在右栏打开一条已签收改动（diff 快照）：改动自动弹出与列表点开共用。
+   * 与文档 / 提案预览互斥，桌面展开常驻右栏，窄屏打开抽屉。
+   */
+  const openChange = useCallback((proposalId: string) => {
+    changeDocSidebarTab("outputs");
+    setOutputChangeId(proposalId);
+    setOutputDocId(null);
+    setOutputProposalId(null);
+    setHasNewOutput(false);
+    if (isDesktopRef.current) setDocSidebarOpen(true);
+    else setMobileDocSidebarOpen(true);
+  }, [changeDocSidebarTab]);
+
   /**
    * 在右栏「产出」打开一篇待签收提案：桌面展开常驻右栏（不回写展开偏好），
    * 窄屏打开抽屉。提案卡「在右栏查看」与新提案自动弹出都走这里。
@@ -213,6 +251,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
     changeDocSidebarTab("outputs");
     setOutputProposalId(proposalId);
     setOutputDocId(null);
+    setOutputChangeId(null);
     setHasNewOutput(false);
     if (isDesktopRef.current) setDocSidebarOpen(true);
     else setMobileDocSidebarOpen(true);
@@ -266,6 +305,8 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
         setNewOutputIds((prev) => prev.filter((id) => id !== input.docId));
         changeDocSidebarTab("outputs");
         setOutputDocId(input.docId);
+        setOutputProposalId(null);
+        setOutputChangeId(null);
         setDocSidebarOpen(true);
         logEvent("chat.output_reveal", {
           conversationId: convTag,
@@ -297,6 +338,8 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
         if (activeIdRef.current !== convId) return;
         changeDocSidebarTab("outputs");
         setOutputDocId(input.docId);
+        setOutputProposalId(null);
+        setOutputChangeId(null);
         setMobileDocSidebarOpen(true);
         setHasNewOutput(false);
         setNewOutputIds((prev) => prev.filter((id) => id !== input.docId));
@@ -450,6 +493,86 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
     });
   }, [activeId, proposalsQuery.data, openProposal]);
 
+  // 改动差集检测：签收「改已有文档」的提案后，右栏同样亮起并直接落在 diff 快照上。
+  // 与产出 / 提案共用同一套开关与端形态：桌面自动展开，窄屏只提示条 + 红点。
+  const changesWatcherRef = useRef<{
+    conversationId: string | null;
+    known: Set<string>;
+    seeded: boolean;
+  }>({ conversationId: null, known: new Set<string>(), seeded: false });
+
+  useEffect(() => {
+    if (!activeId) return;
+    const data = changesQuery.data;
+    const watcher = changesWatcherRef.current;
+
+    if (watcher.conversationId !== activeId) {
+      changesWatcherRef.current = {
+        conversationId: activeId,
+        known: new Set((data ?? []).map((change) => change.proposalId)),
+        seeded: Boolean(data),
+      };
+      return;
+    }
+    if (!data) return;
+    if (!watcher.seeded) {
+      watcher.seeded = true;
+      for (const change of data) watcher.known.add(change.proposalId);
+      return;
+    }
+
+    // 一个文档一行：去重键是"最近一次改动的提案 id"，同一篇被改两次也会再亮一次。
+    const fresh = data.filter((change) => !watcher.known.has(change.proposalId));
+    for (const change of data) watcher.known.add(change.proposalId);
+    if (fresh.length === 0) return;
+
+    const latest = fresh[0];
+    const convTag = activeId.slice(0, 8);
+    const proposalTag = latest.proposalId.slice(0, 8);
+
+    if (!outputAutoOpenRef.current) {
+      setHasNewOutput(true);
+      logEvent("chat.output_reveal", {
+        conversationId: convTag,
+        docId: proposalTag,
+        source: "change_diff",
+        outcome: "disabled",
+      });
+      return;
+    }
+
+    if (isDesktopRef.current) {
+      openChange(latest.proposalId);
+      logEvent("chat.output_reveal", {
+        conversationId: convTag,
+        docId: proposalTag,
+        source: "change_diff",
+        outcome: "opened",
+      });
+      return;
+    }
+
+    setHasNewOutput(true);
+    const convId = activeId;
+    toast(`《${latest.docTitle}》已更新`, {
+      description: `${latest.kindLabel} · 在右侧栏「产出」查看本次改动的 diff`,
+      action: {
+        label: "查看改动",
+        onClick: () => {
+          // 会话已切走时不在别的会话里打开旧改动。
+          if (activeIdRef.current !== convId) return;
+          openChange(latest.proposalId);
+        },
+      },
+    });
+    logEvent("chat.output_reveal", {
+      conversationId: convTag,
+      docId: proposalTag,
+      source: "change_diff",
+      outcome: "toast",
+    });
+  }, [activeId, changesQuery.data, openChange]);
+
   const docSidebarView = useMemo<DocSidebarViewProps>(
     () => ({
       tab: docSidebarTab,
@@ -458,6 +581,8 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       onOutputDocChange: changeOutputDocId,
       outputProposalId,
       onOutputProposalChange: changeOutputProposalId,
+      outputChangeId,
+      onOutputChangeChange: changeOutputChangeId,
       hasNewOutput,
       newOutputIds,
       outputAutoOpen,
@@ -470,6 +595,8 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
       changeOutputDocId,
       outputProposalId,
       changeOutputProposalId,
+      outputChangeId,
+      changeOutputChangeId,
       hasNewOutput,
       newOutputIds,
       outputAutoOpen,

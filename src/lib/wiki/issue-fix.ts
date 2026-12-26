@@ -10,7 +10,7 @@ import type { DetectedIssue, IssueFixResult } from "./issues-pure";
  * L0 低风险自动修复（批 3 A4，拍板 §九-3：**只碰可逆元数据**）。
  *
  * 两类动作，都是既有确定性路径的复用，不新造写路径：
- *   1. **孤儿归位**：主题页按 `planWikiAutoPlacement` 归入唯一匹配索引
+ *   1. **孤立归位**：主题页按 `planWikiAutoPlacement` 归入唯一匹配索引
  *      （`autoPlaceUnplacedTopics`，审计写 `WikiIndexChange`，可按 batchId 整批撤销）；
  *   2. **索引页重建**：索引页上的幽灵双链由 `ensureIndexPage` 重新生成清掉；
  *      「人改即冻结」照旧生效，冻结 / 没变化（`unchanged`）都不算修好。
@@ -64,7 +64,7 @@ export async function applyLowRiskIssueFixes(input: {
   const skipped: string[] = [];
   const candidates = l0.filter((issue) => !ignoredSignatures.has(issue.signature));
 
-  // 1) 孤儿主题：按文档逐个归位（同一批归位共用 batchId，可整批撤销）。
+  // 1) 孤立主题：按文档逐个归位（同一批归位共用 batchId，可整批撤销）。
   const orphansByDoc = new Map<string, DetectedIssue[]>();
   for (const issue of candidates) {
     if (issue.kind !== "orphan") continue;

@@ -312,7 +312,7 @@ export interface TopicLookup {
 
 export interface TopicCardBundle {
   card: TopicCard;
-  /** 来源文档标题（已剔除孤儿引用与草稿来源）。 */
+  /** 来源文档标题（已剔除孤立引用与草稿来源）。 */
   sourceDocs: Array<{ docId: string; title: string; updatedAt: number }>;
   relatedTopics: Array<{ docId: string; title: string }>;
 }

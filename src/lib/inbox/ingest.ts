@@ -199,7 +199,7 @@ export async function ingestInboxContent(
 
   let row: { id: string; title: string };
   try {
-    // 文档与附件记录同事务：任一失败一起回滚，避免留下孤儿附件行。
+    // 文档与附件记录同事务：任一失败一起回滚，避免留下孤立附件行。
     row = await prisma.$transaction(async (tx) => {
       const created = await tx.document.create({
         data: { ...docWriteData(doc), ownerId: userId },

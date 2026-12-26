@@ -292,7 +292,7 @@ describe("坏数据降级", () => {
     ).toEqual(["a", "b"]);
   });
 
-  it("孤儿父节点降级为根并留痕", () => {
+  it("孤立父节点降级为根并留痕", () => {
     const tree = build({
       rows: [row("tech", "missing-parent", 0)],
       documents: [indexDoc("tech")],

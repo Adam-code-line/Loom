@@ -15,7 +15,7 @@ export { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD };
  * 文档体检的纯逻辑（智库实施方案 P2，LINT 先事件留痕的拍板；A2 增三规则）。
  *
  * P2 回答三个问题——这份知识库里的文档"是否还活着、还连得上"：
- *   1. **孤儿**：无标签 / 未分类 / 无溯源 / 无共享，四条占二即孤立
+ *   1. **孤立**：无标签 / 未分类 / 无溯源 / 无共享，四条占二即孤立
  *      （单条太常见不构成问题；Foam Orphans 的判据思路）；
  *   2. **语义缺失**：生成失败，或内容已改导致 AI 建议过期（与语义生成同一个
  *      哈希判据 lib/wiki/content-hash）；
@@ -98,7 +98,7 @@ export const LINT_ISSUE_KINDS: readonly LintIssueKind[] = [
 ];
 
 export const LINT_ISSUE_KIND_LABELS: Record<LintIssueKind, string> = {
-  orphan: "孤儿文档",
+  orphan: "孤立文档",
   semantic: "语义缺失",
   dangling_source: "引用失效",
   ghost_link: "幽灵双链",
@@ -121,7 +121,7 @@ export interface LintIssue {
   docId: string;
   title: string;
   ownerId: string;
-  /** 文档分类快照：分档要用（孤儿只有主题页可自动归位、幽灵双链只有索引页可重建）。 */
+  /** 文档分类快照：分档要用（孤立只有主题页可自动归位、幽灵双链只有索引页可重建）。 */
   docKind: string;
   /** 人话原因列表（直接进报告与事件）。 */
   reasons: string[];
@@ -136,15 +136,15 @@ export interface LintReport {
   issues: LintIssue[];
 }
 
-/** 孤儿判定阈值：四条占二（方案 §五），一条不报。 */
+/** 孤立判定阈值：四条占二（方案 §五），一条不报。 */
 export const ORPHAN_MIN_REASONS = 2;
 
 /**
- * 孤儿判据的逐条核对（导出是为了测试与报告能分别说清"占了哪几条"）。
+ * 孤立判据的逐条核对（导出是为了测试与报告能分别说清"占了哪几条"）。
  * 无标签 / 未分类 / 无溯源 / 无共享，全中的文档也不一定是问题——所以占二才报。
  */
 export function orphanReasons(input: LintDocInput): string[] {
-  // 索引页是自动维护的派生目录：没有标签/溯源是设计使然，不是孤儿。
+  // 索引页是自动维护的派生目录：没有标签/溯源是设计使然，不是孤立。
   if (isIndexDoc(input)) return [];
   const reasons: string[] = [];
   if (input.tags.length === 0) reasons.push("无标签");

@@ -314,7 +314,7 @@ M1–M3 当日完成。落地物：
    `verify/` 的惯例是纯函数 + 静态扫描不连库（team-collab 先例）——行为验收
    改由新增的 `pnpm mcp:smoke` 承担（方案原本只写了 Inspector 手测，脚本化更可复跑）。
 4. **冒烟脚本不走 shell spawn**：Windows 下 `shell:true` 时 kill 只杀 cmd 壳、
-   留下孤儿 node 进程；改为 `process.execPath` 直跑 `node_modules/tsx/dist/cli.mjs`。
+   留下孤立 node 进程；改为 `process.execPath` 直跑 `node_modules/tsx/dist/cli.mjs`。
 5. **`read_doc` 无 summary 模式**：与方案一致（outline/full 两段式），Agent 工具面
    的三档式没有照搬——站外出口的默认值更保守（outline）。
 

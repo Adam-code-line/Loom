@@ -137,7 +137,7 @@ const folders: FolderRow[] = [
   check("附件：只带导出文档引用到的", p.attachments.length === 1 && p.attachments[0].attachmentId === "a1");
   check("附件：路径 = attachments/<storageKey>", p.attachments[0].path === `${ATTACHMENT_EXPORT_DIR}/${p.attachments[0].storageKey}`);
   check("附件：manifest 记站内 URL 映射", p.manifest.attachments[0].url === "/api/attachments/a1");
-  check("附件：孤儿与他文档附件不带", p.manifest.attachments.every((a) => a.id !== "a2" && a.id !== "a3"));
+  check("附件：孤立与他文档附件不带", p.manifest.attachments.every((a) => a.id !== "a2" && a.id !== "a3"));
 }
 
 // ── 路由静态口径 ──

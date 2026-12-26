@@ -120,7 +120,7 @@
 | --- | --- | --- |
 | Karpathy LLM Wiki gist | INGEST 同时更新 `index.md`、记录 `log.md`；LINT 建议新问题与新来源 | 补索引页生成与 wiki 变更日志；命中驱动的编译建议 |
 | [Pratiyush/llm-wiki](https://github.com/Pratiyush/llm-wiki) | 7 工具面：query/search/list_sources/read_page/lint/sync/export | 补齐 MCP 侧「索引/体检/导出」缺口时的能力清单 |
-| [Foam](https://github.com/foambubble/foam) | Orphans / Placeholders / Related Notes 三视图 | 孤儿与幽灵双链已有；「Related」对应缺失交叉引用建议 |
+| [Foam](https://github.com/foambubble/foam) | Orphans / Placeholders / Related Notes 三视图 | 孤立与幽灵双链已有；「Related」对应缺失交叉引用建议 |
 | [DeepWiki-Open](https://github.com/AsyncFuncAI/deepwiki-open) | 从语料批量生成互联 wiki 站 | 索引页与主题页批量重建的交互参照 |
 
 ### 4.2 机制借鉴：记忆与知识系统（只借鉴，不引依赖）
@@ -440,7 +440,7 @@
 ### 11.3 与方案的偏差（有意为之）
 
 1. **P3-3 变更日志未做**：方案本身标为"可选、低优先"，本轮不做，避免再引入一个人工维护的视图；
-2. **索引页不参与孤儿 / 语义 / 缺失互链规则**：派生目录没有标签与溯源是设计使然，
+2. **索引页不参与孤立 / 语义 / 缺失互链规则**：派生目录没有标签与溯源是设计使然，
    不排除会让每篇索引页在体检里稳定制造 2–3 条噪音；反链列表同样排除索引页，
    否则每篇主题页的反链都会多一条「知识库索引」；
 3. **P2-2 的实现是「索引页优先检索」**，没有额外生成一份"目录裁剪文本"：

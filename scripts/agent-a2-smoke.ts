@@ -68,7 +68,7 @@ async function main(): Promise<void> {
     console.log(`[a2-smoke] owner=${user.email}`);
 
     // ── 1. 种子三篇问题文档（scope 收窄到它们） ─────────────────
-    // C：链接目标 + 编辑目标（只有"无共享"一条特质，不构成孤儿）。
+    // C：链接目标 + 编辑目标（只有"无共享"一条特质，不构成孤立）。
     const docC = createDoc({
       title: `${PREFIX}定价策略`,
       content: "# 定价策略\n\n结论先行：按用量分档。\n",
@@ -80,7 +80,7 @@ async function main(): Promise<void> {
     });
     createdDocIds.add(docC.id);
 
-    // A：孤儿（无标签 + 未分类 + 无溯源 + 无共享）+ 幽灵双链。
+    // A：孤立（无标签 + 未分类 + 无溯源 + 无共享）+ 幽灵双链。
     const docA = createDoc({
       title: `${PREFIX}定价策略备忘`,
       content: "# 定价策略备忘\n\n散记。参考 [[幽灵主题]] 的讨论。\n",

@@ -136,7 +136,7 @@ describe("合并预览", () => {
       },
       b: {
         id: "doc_b",
-        title: "孤儿文档",
+        title: "孤立文档",
         content: ["## 结论", "", "A", "", "## 待确认", "", "?"].join("\n"),
         sources: ["d1", "d2", "d3"],
         createdAt: 2,

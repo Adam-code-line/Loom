@@ -403,7 +403,7 @@ export function DocComments({
 
   /**
    * 线程分组：顶层按位置排序，回复挂在父评论下。
-   * 父评论被删（级联应删）或数据异常时，孤儿回复按顶层显示，不吞内容。
+   * 父评论被删（级联应删）或数据异常时，孤立回复按顶层显示，不吞内容。
    */
   const threads = useMemo(() => {
     const ids = new Set(items.map((item) => item.id));

@@ -70,7 +70,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
     });
     return Response.json({ id: attachment.id, url: `/api/attachments/${attachment.id}` }, { status: 201 });
   } catch (error) {
-    // 元数据写失败 → 把已落盘的文件删掉，不留孤儿。
+    // 元数据写失败 → 把已落盘的文件删掉，不留孤立。
     await removeAttachment(storageKey);
     throw error;
   }

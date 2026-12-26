@@ -177,7 +177,7 @@ export function buildExportPlan(input: ExportPlanInput): ExportPlan {
     });
   }
 
-  // 只带导出文档引用到的附件；孤儿附件（documentId=null）不属于任何稿子，不带。
+  // 只带导出文档引用到的附件；孤立附件（documentId=null）不属于任何稿子，不带。
   const exportedIds = new Set(files.map((file) => file.docId));
   const attachments: ExportAttachmentEntry[] = [];
   const manifestAttachments: ExportManifestAttachment[] = [];

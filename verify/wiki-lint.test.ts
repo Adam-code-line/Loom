@@ -4,18 +4,23 @@
  *   npx vitest run verify/wiki-lint.test.ts
  *
  * 覆盖：
- *   1. 孤儿四条判据各自成立、占一不报 / 占二才报
+ *   1. 孤立四条判据各自成立、占一不报 / 占二才报
  *   2. 语义缺失：failed / 哈希过期 / 从未生成；草稿跳过
  *   3. 引用失效：存在/缺失混合、顺序保持
  *   4. A2 新规则：幽灵双链 / 空壳主题 / 重复主题（标题 Dice + 向量否决）
  *   5. lintWiki 汇总：六类问题一次算完、checked 计数、重复主题成对记账
  */
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import { contentHash } from "../src/lib/wiki/content-hash";
 import {
   DUPLICATE_TOPIC_VECTOR_MIN,
   EMPTY_TOPIC_MAX_SOURCES,
+  LINT_ISSUE_KIND_LABELS,
   ORPHAN_MIN_REASONS,
   TITLE_DUPLICATE_THRESHOLD,
   cosineSimilarity,
@@ -57,7 +62,7 @@ function healthy(partial: Partial<LintDocInput> = {}): LintDocInput {
   };
 }
 
-describe("孤儿判据（四条占二）", () => {
+describe("孤立判据（四条占二）", () => {
   it("健康文档零原因", () => {
     expect(orphanReasons(healthy())).toEqual([]);
   });
@@ -331,7 +336,7 @@ describe("索引页人改冻结（P1-1）", () => {
     // 非索引页不参与
     expect(indexManualReasons(healthy({ docKind: "note", derivedHash: "" }))).toEqual([]);
   });
-  it("索引页不参与孤儿/语义/关系规则（派生目录不是待整理文档）", () => {
+  it("索引页不参与孤立/语义/关系规则（派生目录不是待整理文档）", () => {
     const index = healthy({
       id: "idx",
       title: "知识库索引",
@@ -404,7 +409,7 @@ describe("lintWiki 汇总", () => {
     expect(report.issues[4].docKind).toBe("synthesis");
   });
 
-  it("同一文档可同时中多条（孤儿 + 引用失效并存）", () => {
+  it("同一文档可同时中多条（孤立 + 引用失效并存）", () => {
     const report = lintWiki(
       [healthy({ id: "doc_1", tags: [], shared: false, sourceDocIds: ["doc_gone"] })],
       new Set<string>(),
@@ -434,7 +439,7 @@ describe("lintWiki 汇总", () => {
     const report = lintWiki(
       [
         healthy({ id: "doc_a", title: "体检报告", docKind: "synthesis", sourceDocIds: ["d1", "d2", "d3"] }),
-        healthy({ id: "doc_b", title: "孤儿文档", docKind: "synthesis", sourceDocIds: ["d1", "d2", "d3"] }),
+        healthy({ id: "doc_b", title: "孤立文档", docKind: "synthesis", sourceDocIds: ["d1", "d2", "d3"] }),
       ],
       new Set<string>(),
     );
@@ -462,5 +467,54 @@ describe("lintWiki 汇总", () => {
       }),
     ]);
     expect(dups).toHaveLength(0);
+  });
+});
+
+/**
+ * 术语守卫：体检标签统一叫「孤立文档」，旧叫法不许再回来。
+ *
+ * 背景：2026-12-26 统一术语（旧称 → 孤立）。展示名只在
+ * `LINT_ISSUE_KIND_LABELS` 一处定义，体检报告 / 问题清单页 / CLI 都消费它；
+ * 但注释、文档与夹具里若写回旧词，会顺着提示词与报告漏到用户面前。
+ *
+ * 白名单：`verify/fixtures/retrieval-*`——其中旧词是**用户库里的真实标签与
+ * 查询语料**（检索评测靠它命中真实文档），不是产品名称；库里数据改名后随
+ * `pnpm eval:retrieval --save` 一起刷新。
+ */
+describe("术语守卫：孤立（旧称不再出现）", () => {
+  // 旧术语用码点拼接，避免本文件自身命中下面的全库扫描。
+  const LEGACY = "\u5b64\u513f";
+  const ALLOWED = new Set([
+    "verify/fixtures/retrieval-baseline.json",
+    "verify/fixtures/retrieval-golden.input.ts",
+  ]);
+
+  it("体检标签用「孤立文档」", () => {
+    expect(LINT_ISSUE_KIND_LABELS.orphan).toBe("孤立文档");
+  });
+
+  it("产品代码 / 文档 / 夹具里不再出现旧术语", () => {
+    const root = fileURLToPath(new URL("..", import.meta.url));
+    const skipDirs = new Set(["node_modules", ".next", "migrations"]);
+    const exts = /\.(ts|tsx|md|json)$/;
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (!skipDirs.has(entry.name)) walk(full);
+          continue;
+        }
+        if (!exts.test(entry.name)) continue;
+        const rel = path.relative(root, full).split(path.sep).join("/");
+        if (ALLOWED.has(rel)) continue;
+        if (readFileSync(full, "utf8").includes(LEGACY)) hits.push(rel);
+      }
+    };
+    for (const dir of ["src", "scripts", "docs", "verify"]) walk(path.join(root, dir));
+    for (const file of ["agents.md", "README.md"]) {
+      if (readFileSync(path.join(root, file), "utf8").includes(LEGACY)) hits.push(file);
+    }
+    expect(hits).toEqual([]);
   });
 });

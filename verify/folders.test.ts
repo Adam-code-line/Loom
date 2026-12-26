@@ -53,7 +53,7 @@ check(
 
 // 数据坏掉时"看起来不对"好过"东西不见了"：父节点缺失的行升为根。
 const orphan = buildTree([
-  { id: "x", name: "孤儿", parentId: "missing", order: 0 },
+  { id: "x", name: "孤立", parentId: "missing", order: 0 },
   { id: "y", name: "正常", parentId: null, order: 1 },
 ]);
 check("父节点不存在的行升为根（不消失）", orphan.length === 2, String(orphan.length));

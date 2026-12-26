@@ -581,7 +581,7 @@ export async function clipWebPage(
 
   let row: { id: string; title: string };
   try {
-    // 文档与附件记录同事务：新建失败 / 并发 P2002 时一起回滚，避免留下孤儿行。
+    // 文档与附件记录同事务：新建失败 / 并发 P2002 时一起回滚，避免留下孤立行。
     row = await prisma.$transaction(async (tx) => {
       const created = await tx.document.create({
         data: { ...docWriteData(doc), ownerId: ctx.ownerId },

@@ -52,7 +52,7 @@ function build(overrides: Partial<TopicIndexInput>): ReturnType<typeof buildTopi
 }
 
 describe("来源计数与状态", () => {
-  it("孤儿引用不计入来源数，且标记「引用失效」", () => {
+  it("孤立引用不计入来源数，且标记「引用失效」", () => {
     const index = build({
       docs: [doc({ id: "a", updatedAt: 10 })],
       syntheses: [topic({ id: "s", sourceDocIds: ["a", "gone", "s"], updatedAt: 50 })],

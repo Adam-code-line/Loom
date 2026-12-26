@@ -7,7 +7,7 @@
  * "告诉人哪里病了"，治不治、怎么治由人决定（防幻觉沉淀的同一思路）。
  *
  * 查十类问题（判据见 src/lib/wiki/lint.ts）：
- *   孤儿、语义缺失、引用失效、幽灵双链、空壳/重复主题页、缺失互链、
+ *   孤立、语义缺失、引用失效、幽灵双链、空壳/重复主题页、缺失互链、
  *   疑似矛盾、索引页人工编辑、主题页结构缺失。体检视图（文档区入口）随 P3，
  *   先用本报告。
  *
@@ -17,7 +17,7 @@
 import { prisma } from "../src/lib/db";
 import { installSink, logEvent } from "../src/lib/observability";
 import { createPinoSink } from "../src/lib/observability-pino";
-import { lintWiki, LINT_ISSUE_KINDS, LINT_ISSUE_KIND_LABELS } from "../src/lib/wiki/lint";
+import { lintWiki, LINT_ISSUE_KINDS, LINT_ISSUE_KIND_LABELS, type LintIssueKind } from "../src/lib/wiki/lint";
 import type { LintDocInput } from "../src/lib/wiki/lint";
 
 // 脚本独立进程，门面层的 sink 没人装：这里显式装一个 pino sink。与
@@ -107,27 +107,15 @@ async function main(): Promise<void> {
   const report = lintWiki(inputs, existingIds);
 
   // summary 事件：跨次运行可对比趋势（这是"事件留痕"这一拍板的主产物）。
-  const counts = {
-    orphan: report.issues.filter((i) => i.kind === "orphan").length,
-    semantic: report.issues.filter((i) => i.kind === "semantic").length,
-    dangling_source: report.issues.filter((i) => i.kind === "dangling_source").length,
-    ghost_link: report.issues.filter((i) => i.kind === "ghost_link").length,
-    empty_topic: report.issues.filter((i) => i.kind === "empty_topic").length,
-    duplicate_topic: report.issues.filter((i) => i.kind === "duplicate_topic").length,
-    missing_link: report.issues.filter((i) => i.kind === "missing_link").length,
-    conflict_suspect: report.issues.filter((i) => i.kind === "conflict_suspect").length,
-    index_manual: report.issues.filter((i) => i.kind === "index_manual").length,
-    page_schema: report.issues.filter((i) => i.kind === "page_schema").length,
-  };
+  const counts = Object.fromEntries(
+    LINT_ISSUE_KINDS.map((kind) => [kind, report.issues.filter((i) => i.kind === kind).length]),
+  ) as Record<LintIssueKind, number>;
   logEvent("wiki.lint", { checked: report.checked, ...counts });
 
   // 控制台报告（emit-stats 风格：一眼看到总量，再按类细看）。
   console.log(`\n文档体检：共 ${report.checked} 份，问题 ${report.issues.length} 项`);
   console.log(
-    `  孤儿 ${counts.orphan} ｜ 语义缺失 ${counts.semantic} ｜ 引用失效 ${counts.dangling_source}` +
-      ` ｜ 幽灵双链 ${counts.ghost_link} ｜ 空壳主题 ${counts.empty_topic} ｜ 重复主题 ${counts.duplicate_topic}` +
-      ` ｜ 缺失互链 ${counts.missing_link} ｜ 疑似矛盾 ${counts.conflict_suspect}` +
-      ` ｜ 索引人工编辑 ${counts.index_manual} ｜ 主题页结构 ${counts.page_schema}\n`,
+    `  ${LINT_ISSUE_KINDS.map((kind) => `${LINT_ISSUE_KIND_LABELS[kind]} ${counts[kind]}`).join(" ｜ ")}\n`,
   );
 
   for (const kind of LINT_ISSUE_KINDS) {

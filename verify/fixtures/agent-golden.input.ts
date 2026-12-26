@@ -14,7 +14,7 @@ import type { LintDocInput } from "../../src/lib/wiki/lint";
 
 export const GOLDEN_DATE = "2026-12-24";
 
-/** 覆盖孤儿 / 语义缺失 / 引用失效 / 幽灵双链 / 重复主题页 / 缺失互链六类问题。 */
+/** 覆盖孤立 / 语义缺失 / 引用失效 / 幽灵双链 / 重复主题页 / 缺失互链六类问题。 */
 export const LINT_DOCS: LintDocInput[] = [
   {
     id: "doc-orphan",

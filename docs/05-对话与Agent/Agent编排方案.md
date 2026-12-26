@@ -330,7 +330,7 @@ if (claimed.count === 0) continue; // 被别人抢了
 
 ### 6.2 `lint_audit` 文档体检
 
-- **输入**：`lint.ts` 规则（孤儿 / 语义缺失 / 源文档已删）+ 新增规则：
+- **输入**：`lint.ts` 规则（孤立 / 语义缺失 / 源文档已删）+ 新增规则：
   过时摘要（`semanticsHash` 过期）、幽灵双链（resolved=false）、空壳主题页（sources≤1）、
   重复主题页（标题近似 + 向量≥0.9）。
 - **步骤**：规则清单已由服务端预计算注入 → Agent 只负责"生成修复提案"与"写报告"。
@@ -602,7 +602,7 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 - **验收**：手工改文档让提案 stale；接受 edit 后版本抽屉出现「AI 提案转正」。
 
 > **A2 实施记录（2026-12-03，验收全绿，`pnpm agent:a2` 可复跑）**：
-> - 端到端冒烟：种子 3 篇问题文档（孤儿特质 + 幽灵双链 / 空壳 synthesis /
+> - 端到端冒烟：种子 3 篇问题文档（孤立特质 + 幽灵双链 / 空壳 synthesis /
 >   正常链接目标），任务 scope 收窄到这三篇——模型不会碰真实用户文档 →
 >   `lint_audit` 3 步 / 23k tokens / 67–94s 收尾 `awaiting_review`，产出
 >   **5 条提案**：《体检报告》new_doc（docKind=analysis，结构符合提示词）+

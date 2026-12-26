@@ -4,7 +4,7 @@ import type { ClusterLabel, TopicPairLabel } from "../../src/lib/wiki/topic-eval
 /**
  * 主题页判重的黄金集（`pnpm eval:topics` 与 `verify/topic-duplication.test.ts` 共用）。
  *
- * 来源：2026-12-25 真实事故（同三份体检报告编译成《体检报告》与《孤儿文档》两篇）
+ * 来源：2026-12-25 真实事故（同三份体检报告编译成《体检报告》与《孤立文档》两篇）
  * 加上边界样本——同标签不同来源、低重合、巨页吞并、待签收提案、未转正草稿。
  * 只放纯数据，判据与算分在 `lib/wiki/topic-duplication.ts` / `topic-eval.ts`。
  */
@@ -19,7 +19,7 @@ export interface TopicGoldenPage {
 export const TOPIC_GOLDEN_PAGES: TopicGoldenPage[] = [
   // 事故原型：同一批体检报告被写成两篇（标题毫不相似）。
   { id: "p1", title: "体检报告", sources: ["d1", "d2", "d3"], tags: ["体检"] },
-  { id: "p2", title: "孤儿文档", sources: ["d1", "d2", "d3"], tags: ["孤儿文档"] },
+  { id: "p2", title: "孤立文档", sources: ["d1", "d2", "d3"], tags: ["孤立文档"] },
   // 同标签、来源只重合 2 篇：合法共存（不应判重）。
   { id: "p3", title: "体检报告 2026-12-23", sources: ["d1", "d2", "d4"], tags: ["体检"] },
   // 渠道：Jaccard 恰为 0.8（4 篇交集 / 5 篇并集）——阈值边界。
@@ -212,7 +212,7 @@ export const TOPIC_GOLDEN_MERGES: TopicGoldenMerge[] = [
       "- [[养生]]",
     ].join("\n"),
     merged: [
-      "# 孤儿文档",
+      "# 孤立文档",
       "",
       "## 结论",
       "",
@@ -228,15 +228,15 @@ export const TOPIC_GOLDEN_MERGES: TopicGoldenMerge[] = [
       "",
       "- 是否需要药物干预待医生确认",
     ].join("\n"),
-    mergedTitle: "孤儿文档",
+    mergedTitle: "孤立文档",
     expect: {
       includes: [
         "## 待确认",
-        "> 并入自《孤儿文档》（2026-12-25）",
+        "> 并入自《孤立文档》（2026-12-25）",
         "报告 doc_d2 显示睡眠不足影响代谢",
       ],
-      once: ["血脂偏高，需要调整饮食。", "报告 doc_d1 显示总胆固醇偏高", "> 并入自《孤儿文档》"],
-      excludes: ["# 孤儿文档"],
+      once: ["血脂偏高，需要调整饮食。", "报告 doc_d1 显示总胆固醇偏高", "> 并入自《孤立文档》"],
+      excludes: ["# 孤立文档"],
       minAppended: 2,
     },
     note: "缺 待确认 小节被补齐；完全相同的结论段与依据段不重复",

@@ -41,7 +41,7 @@ function startServer(env: Record<string, string>): {
   stderrText: () => string;
 } {
   // 直接用 node 跑 tsx CLI（不走 shell）：Windows 下 shell:true 会让 kill 只杀
-  // cmd 壳而留下孤儿 node 进程。
+  // cmd 壳而留下孤立 node 进程。
   const child = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "scripts/mcp-server.ts"], {
     env: { ...process.env, ...env },
     cwd: process.cwd(),

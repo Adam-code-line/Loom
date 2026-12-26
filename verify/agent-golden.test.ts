@@ -104,7 +104,7 @@ check(
   "样本确实覆盖了多类问题（避免快照变成空报告的空转）",
   (() => {
     const kinds = new Set(
-      (snapshot.lint.content.match(/### (孤儿文档|语义缺失|引用失效|幽灵双链|空壳主题页|重复主题页|缺失互链|疑似矛盾|索引页人工编辑|主题页结构缺失)/g) ?? []),
+      (snapshot.lint.content.match(/### (孤立文档|语义缺失|引用失效|幽灵双链|空壳主题页|重复主题页|缺失互链|疑似矛盾|索引页人工编辑|主题页结构缺失)/g) ?? []),
     );
     return kinds.size >= 3 && snapshot.clusters.length >= 2;
   })(),

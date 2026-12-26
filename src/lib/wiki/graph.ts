@@ -130,7 +130,7 @@ function shareTag(a: Set<string>, b: Set<string>): boolean {
 
 /**
  * 从文档行构建图谱。输入顺序无关：输出节点保持输入顺序，边去重
- * （同类型同对只留一条）。不校验存在性以外的数据——孤儿引用（指向
+ * （同类型同对只留一条）。不校验存在性以外的数据——孤立引用（指向
  * 已删文档）被静默丢弃，那是体检（LINT）的职责，图谱只画存在的。
  */
 export function buildWikiGraph(
@@ -207,7 +207,7 @@ export function buildWikiGraph(
   }
 
   // 显式双链（P3）：第一类边——用户亲手写的关联，置信度高于一切派生边。
-  // 两端都必须在本图节点集里（孤儿链接静默丢，与 cite 同口径）。
+  // 两端都必须在本图节点集里（孤立链接静默丢，与 cite 同口径）。
   for (const l of options.explicitLinks ?? []) {
     if (l.sourceId === l.targetId) continue;
     if (byId.has(l.sourceId) && byId.has(l.targetId)) {

@@ -399,7 +399,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
     守卫 `verify/agent-batch3.test.ts`。
 23. **体检问题状态只走 `wiki/issues.ts`**：`WikiIssue` 的 `open / ignored / resolved / superseded`
     只能由 `syncWikiIssues`（体检同步）或 `setWikiIssueStatus`（人显式操作，`ignored` 必须写原因）
-    迁移；分档唯一来源 `issues-pure.ts`（L0 只碰可逆元数据：孤儿归位 / 索引页重建，
+    迁移；分档唯一来源 `issues-pure.ts`（L0 只碰可逆元数据：孤立归位 / 索引页重建，
     正文永远走 L1 提案）。守卫 `verify/wiki-issue-lifecycle.test.ts`。
 
 ---
@@ -411,6 +411,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 症状 | 规则 |
 | --- | --- |
 | 体检报告看完就忘、同一问题每周重复出现 | 问题有生命周期：`WikiIssue` 按签名去重，`/docs/wiki/issues` 可忽略（写原因）/ 已处理；L0 只碰可逆元数据（§7.2-23） |
+| 文档体检里又冒出旧称字样 | 展示名统一叫「孤立文档」，唯一来源 `lint.ts` 的 `LINT_ISSUE_KIND_LABELS`（报告 / 问题页 / CLI 全消费它）；旧词在 src/scripts/docs/verify 里被 `wiki-lint.test.ts` 的术语守卫拦下（白名单只有已应用迁移与检索评测语料） |
 | 扩展 `registerPack === undefined` | barrel 只导出无副作用 types/registry；框架内部用 `loader`，扩展作者用 `@/lib/extensions`（守卫 `verify/packs.ts`） |
 | 重发 / 刷新出重复消息或丢块 | 消息同步按 id upsert，必须幂等 |
 | 网关收到 `tools` 直接 400 | 启动阶段去掉工具重试一次并记住结论，不只靠 `supportsTools` 猜 |

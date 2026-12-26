@@ -4,7 +4,7 @@
  *   npx vitest run verify/wiki-issue-lifecycle.test.ts
  *
  * 覆盖：
- *   1. 分档：孤儿只有主题页可自动归位、幽灵双链只有索引页可重建；其余按 kind 表；
+ *   1. 分档：孤立只有主题页可自动归位、幽灵双链只有索引页可重建；其余按 kind 表；
  *   2. 签名：原因文案变化不影响去重；成对问题按对端区分；缺失来源集合排序；
  *   3. 状态机：open / ignored / resolved / superseded 的唯一迁移表；
  *   4. 同步计划：只对扫描到的文档判"消失"、删除置 superseded、忽略优先、L0 修好直接落 resolved；
@@ -60,7 +60,7 @@ describe("分档（L0 / L1 / L2）", () => {
     expect(Object.keys(LINT_ISSUE_KIND_LABELS).sort()).toEqual([...LINT_ISSUE_KINDS].sort());
   });
 
-  it("孤儿：主题页 L0（可归位），普通文档 L2（不改正文）", () => {
+  it("孤立：主题页 L0（可归位），普通文档 L2（不改正文）", () => {
     expect(classifyIssueTier(issue({ kind: "orphan", docKind: "synthesis" }))).toBe("L0");
     expect(classifyIssueTier(issue({ kind: "orphan", docKind: "note" }))).toBe("L2");
   });

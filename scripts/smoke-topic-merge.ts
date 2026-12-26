@@ -70,7 +70,7 @@ async function main(): Promise<void> {
       "- [[养生]]",
     ].join("\n");
     const redirectContent = [
-      "# 孤儿文档",
+      "# 孤立文档",
       "",
       "## 依据",
       "",
@@ -96,10 +96,10 @@ async function main(): Promise<void> {
     });
     await makeDoc({
       id: "doc_topic_b",
-      title: "孤儿文档",
+      title: "孤立文档",
       content: redirectContent,
       docKind: "synthesis",
-      tags: ["体检", "孤儿文档"],
+      tags: ["体检", "孤立文档"],
       sourceDocIds: ["doc_src1", "doc_src2", "doc_src3"],
       pinned: true,
     });
@@ -155,11 +155,11 @@ async function main(): Promise<void> {
     const countOnce = (needle: string) => canonical.content.split(needle).length - 1;
 
     assert(JSON.stringify(sources) === JSON.stringify(["doc_src1", "doc_src2", "doc_src3"]), `来源并集错误：${sources.join(",")}`);
-    assert(JSON.stringify(tags) === JSON.stringify(["体检", "孤儿文档"].sort()), `标签并集错误：${tags.join(",")}`);
+    assert(JSON.stringify(tags) === JSON.stringify(["体检", "孤立文档"].sort()), `标签并集错误：${tags.join(",")}`);
     assert(canonical.pinned, "置顶没有继承");
     assert(sourceRows.length === 3, `关系表未双写：${sourceRows.length} 行`);
     assert(canonical.content.includes("## 待确认"), "缺少补齐的「待确认」小节");
-    assert(canonical.content.includes("> 并入自《孤儿文档》"), "缺少「并入自」锚点");
+    assert(canonical.content.includes("> 并入自《孤立文档》"), "缺少「并入自」锚点");
     assert(!canonical.content.includes("## 背景"), "其它小节被写成了二级标题");
     assert(canonical.content.includes("**背景**"), "其它小节没有折进依据");
     assert(countOnce("doc_src1 显示总胆固醇偏高") === 1, "重复段落没有去重");

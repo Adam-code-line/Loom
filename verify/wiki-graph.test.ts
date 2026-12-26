@@ -4,7 +4,7 @@
  *   npx vitest run verify/wiki-graph.test.ts
  *
  * 图谱的"炫酷"建立在边的真实性上（方案 §1.2 红线）：这里锁三种边的
- * 派生规则与去重、孤儿引用的静默丢弃、语义阈值行为——任何一条变了，
+ * 派生规则与去重、孤立引用的静默丢弃、语义阈值行为——任何一条变了，
  * 图谱上"这条线凭什么存在"就说不清了。
  */
 import { describe, expect, it } from "vitest";
@@ -34,7 +34,7 @@ function linkOf(links: GraphLink[], type: string, a: string, b: string): GraphLi
 }
 
 describe("引用边（cite）", () => {
-  it("sourceDocIds 指向存在的文档才画线；孤儿引用静默丢弃", () => {
+  it("sourceDocIds 指向存在的文档才画线；孤立引用静默丢弃", () => {
     const g = buildWikiGraph([
       doc({ id: "a", sourceDocIds: ["b", "gone", "a"] }),
       doc({ id: "b" }),
@@ -139,7 +139,7 @@ describe("双链边（link，P3）", () => {
       explicitLinks: [
         { sourceId: "a", targetId: "b" },
         { sourceId: "b", targetId: "a" },
-        { sourceId: "a", targetId: "gone" }, // 孤儿：静默丢
+        { sourceId: "a", targetId: "gone" }, // 孤立：静默丢
         { sourceId: "a", targetId: "a" }, // 自链：不算
       ],
     });

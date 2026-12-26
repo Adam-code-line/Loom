@@ -79,7 +79,7 @@ export interface TopicCard {
   title: string;
   lead: string;
   status: TopicStatus;
-  /** 仍然存在的来源文档 id（孤儿引用已剔除）。 */
+  /** 仍然存在的来源文档 id（孤立引用已剔除）。 */
   sourceDocIds: string[];
   sourceCount: number;
   /**
@@ -162,7 +162,7 @@ export interface TopicIndexInput {
   /** 正式索引页（v1 只用于目录占位与统计，不参与主题派生）。 */
   indexes: TopicDocInput[];
   folders: Array<{ id: string; name: string; parentId: string | null }>;
-  /** 库里仍然存在的文档 id（孤儿引用据此剔除）。 */
+  /** 库里仍然存在的文档 id（孤立引用据此剔除）。 */
   existingDocIds: Set<string>;
   /** 主题页之间的 [[双链]]（DocumentLink 的 resolved 行，方向 source→target）。 */
   explicitLinks?: Array<{ sourceId: string; targetId: string }>;
@@ -215,7 +215,7 @@ function topicTags(doc: TopicDocInput): string[] {
   return documentTopicTags(doc);
 }
 
-/** 文档的有效来源（去自引、去孤儿，保持声明顺序）。 */
+/** 文档的有效来源（去自引、去孤立，保持声明顺序）。 */
 function validSourceIds(doc: TopicDocInput, existing: Set<string>): string[] {
   const seen = new Set<string>();
   const out: string[] = [];

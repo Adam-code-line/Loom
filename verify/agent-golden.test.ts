@@ -20,7 +20,7 @@ import { check } from "./_harness";
 
 import { buildBriefReport, buildLintReport } from "../src/lib/agent/precompute";
 import { outlineOf } from "../src/lib/documents/read";
-import { clusterByTags, uncoveredClusters } from "../src/lib/wiki/clustering";
+import { clusterByTags } from "../src/lib/wiki/clustering";
 import { lintWiki } from "../src/lib/wiki/lint";
 import {
   BRIEF_CHANGED_DOCS,
@@ -60,7 +60,6 @@ function buildSnapshot() {
       tag: cluster.tag,
       docs: cluster.docs.map((doc) => doc.id),
     })),
-    uncovered: uncoveredClusters(CLUSTER_DOCS, SYNTHESIS_TAGS).map((cluster) => cluster.tag),
     outline: outlineOf(SAMPLE_MARKDOWN),
   };
 }
@@ -107,6 +106,6 @@ check(
     const kinds = new Set(
       (snapshot.lint.content.match(/### (孤儿文档|语义缺失|引用失效|幽灵双链|空壳主题页|重复主题页|缺失互链|疑似矛盾|索引页人工编辑|主题页结构缺失)/g) ?? []),
     );
-    return kinds.size >= 3 && snapshot.clusters.length >= 2 && snapshot.uncovered.length >= 1;
+    return kinds.size >= 3 && snapshot.clusters.length >= 2;
   })(),
 );

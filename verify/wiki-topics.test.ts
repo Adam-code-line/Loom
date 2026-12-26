@@ -261,6 +261,29 @@ describe("待编译、未归档与统计", () => {
     expect(index.pending).toHaveLength(0);
   });
 
+  it("主题页标签不同但已声明簇内文档为来源时，同样不算待编译（体检实例，2026-12-25）", () => {
+    const docs = [
+      doc({ id: "r1", tags: '["体检"]' }),
+      doc({ id: "r2", tags: '["体检"]' }),
+      doc({ id: "r3", tags: '["体检"]' }),
+    ];
+    const index = build({
+      docs,
+      syntheses: [
+        topic({
+          id: "s",
+          title: "体检报告",
+          tags: '["体检报告"]',
+          sourceDocIds: ["r1", "r2", "r3"],
+        }),
+      ],
+      existingDocIds: new Set(["r1", "r2", "r3", "s"]),
+    });
+    // 来源已被声明 → 只能并入，不再提示「待生成」；否则点一次就重复编译一次。
+    expect(index.pending).toHaveLength(0);
+    expect(index.stats.pendingCount).toBe(0);
+  });
+
   it("只有草稿主题时不算覆盖：不进待编译，改标「已有草稿待转正」（D9 / M7）", () => {
     const docs = ["a", "b", "c"].map((id) => doc({ id, tags: ["设计"] }));
     const index = build({

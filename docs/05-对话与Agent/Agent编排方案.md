@@ -409,7 +409,7 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 | 手动 | 任务台按钮 / 模板卡 / 聊天 `dispatch_task` | 直接建 AgentTask | A1 |
 | 信号 | inbox ≥ 5；距上次体检 > 7 天；主题页空壳 ≥ 3 | **打开任务台时现算**（不落表、不后台扫），显示建议条 | A3 |
 | 定时 | 每日简报 08:00；每周一体检 | worker 内置调度：每天 HH:mm / 每周 X HH:mm（自实现，够用） | A3 |
-| 供给侧信号（A4 补） | 同标签 ≥ 3 篇且无主题页覆盖的簇 → 建议编译 | 打开任务台时现算：复用 `clusterByTags` + `uncoveredClusters`，覆盖判定按主题页标签（零新表） | A4 |
+| 供给侧信号（A4 补） | 同标签 ≥ 3 篇、且簇内文档未被主题页声明为来源的簇 → 建议编译 | 打开任务台时现算：`clusterByTags` + `planClusterAction`（来源口径，2026-12-25 起；原 `uncoveredClusters` 标签口径已删除） | A4 |
 | 需求侧信号（后置） | 同一主题 7 天内被注入检索 ≥ K 次且无主题页 → 建议编译 | 需轻量检索统计表；`context.inject` 事件目前只进 pino。**当前由上一行的供给侧信号替代**——需求侧依赖流量，库小的时候等不到数（见 §13-A4 补记） | 暂不做 |
 
 - 定时任务默认**不自动签收**，只把提案放进任务台；
@@ -711,10 +711,9 @@ pending ──accept──▶ accepted（appliedDocId 回填）
 >   补「任务台」入口（此前只有对话侧边栏有）。
 > - 补记（同日，第三条）：**供给侧可编译主题簇建议信号**（用户拍板：不做检索命中
 >   统计表——需求侧依赖流量，库小的时候永远等不到数）。实现：打开任务台时对非草稿
->   文档（人工 ∪ AI 标签）跑 `clusterByTags`，`uncoveredClusters` 剔除已被主题页
->   覆盖的簇（覆盖判定 = 归一标签命中任一 synthesis 页的 `tags`，与产出口径对齐——
->   prompt 要求主题页带簇标签；不看标题包含，避免「ai」这类短标签误判），有剩余
->   就出「可编译主题页」芯片，一键下发 `wiki_compile`。零新表、零新依赖；纯函数
+>   文档（人工 ∪ AI 标签）跑 `clusterByTags`，再用 `planClusterAction` 按**来源**剔除
+>   已被主题页声明覆盖的簇（2026-12-25 起；原标签口径 `uncoveredClusters` 已删除），
+>   有剩余就出「可编译主题页」芯片，一键下发 `wiki_compile`。零新表、零新依赖；纯函数
 >   有回归（verify/agent.test.ts）。
 
 ---

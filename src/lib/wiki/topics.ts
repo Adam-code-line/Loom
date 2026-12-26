@@ -19,10 +19,17 @@
  */
 
 import {
+  clusterByTags,
+  MAX_CLUSTERS,
+  MIN_CLUSTER_DOCS,
   normalizeClusterTag,
-  uncoveredClusters,
   type ClusterDoc,
 } from "@/lib/wiki/clustering";
+import {
+  effectiveSources,
+  planClusterAction,
+  type TopicCandidate,
+} from "@/lib/wiki/topic-duplication";
 import { normalizeTag } from "@/lib/documents/tags";
 import { markdownToPlainText } from "@/lib/format";
 
@@ -590,10 +597,15 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
       updatedAt: doc.updatedAt,
     }));
 
-  // ── 待编译（复用既有聚类口径；标签已被主题页覆盖的簇不再提示）──
+  // ── 待编译（复用既有聚类口径；标签**或来源**已被主题页覆盖的簇都不再提示）──
   // D9（主流程审查 M7）：覆盖只认**正式**主题页——与 membership 的 inbox:false
   // 同口径；只有草稿主题时不算已覆盖，标签单独进 draftCoveredTags，
   // 建议条提示「已有草稿待转正」，不重复建议新建。
+  //
+  // 2026-12-25（主题页重复编译防护 §4.1 收尾）：覆盖不能只看标签——「体检」簇
+  // 的三篇 analysis 已被《体检报告》声明为来源（两页标签不同），只按标签判断会
+  // 永远把它列成「待生成」，点一次就重复编译一次。判据与编译素材 / 签收闸共用
+  // `planClusterAction`（§7.2-14），簇成员按**全量**算（展示才截断）。
   const clusterDocs: ClusterDoc[] = docs.map((doc) => ({
     id: doc.id,
     title: doc.title,
@@ -601,23 +613,44 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
     summary: doc.summary,
     updatedAt: doc.updatedAt,
   }));
+  const topicCandidates: TopicCandidate[] = [...published, ...drafts].map((doc) => ({
+    id: doc.id,
+    title: doc.title,
+    kind: doc.inbox ? "draft" : "page",
+    sources: effectiveSources({
+      sourceDocIds: parseStringList(doc.sourceDocIds),
+      content: doc.content,
+    }),
+    tags: documentTopicTags(doc),
+  }));
   const publishedTags = published.flatMap((doc) => [...parseStringList(doc.tags)]);
   const draftTags = drafts.flatMap((doc) => [...parseStringList(doc.tags)]);
-  // 草稿覆盖同样不进待生成（D9：不重复建议新建），只是口径上不算「已覆盖」。
-  const pending: PendingTopic[] = uncoveredClusters(clusterDocs, [
-    ...publishedTags,
-    ...draftTags,
-  ]).map(
-    (cluster) => ({
+  const publishedTagKeys = new Set(publishedTags.map(normalizeClusterTag).filter(Boolean));
+  const draftTagKeys = new Set(draftTags.map(normalizeClusterTag).filter(Boolean));
+  const pending: PendingTopic[] = clusterByTags(
+    clusterDocs,
+    MIN_CLUSTER_DOCS,
+    MAX_CLUSTERS,
+    Number.POSITIVE_INFINITY,
+  )
+    .filter((cluster) => {
+      const key = normalizeClusterTag(cluster.tag);
+      // 旧口径（标签命中）：这页会通过「待并入」吸收簇内文档，不再建议新建。
+      if (publishedTagKeys.has(key) || draftTagKeys.has(key)) return false;
+      // 新口径（来源命中）：某页已声明这批文档（≥80%）→ 只能并入，不新建。
+      const plan = planClusterAction(
+        cluster.docs.map((doc) => doc.id),
+        topicCandidates,
+        cluster.tag,
+      );
+      return plan.action === "new";
+    })
+    .map((cluster) => ({
       tag: cluster.tag,
       docIds: cluster.docs.map((doc) => doc.id),
       docCount: cluster.docs.length,
-    }),
-  );
-  const publishedTagKeys = new Set(publishedTags.map(normalizeClusterTag).filter(Boolean));
-  const draftCoveredTags = [
-    ...new Set(draftTags.map(normalizeClusterTag).filter(Boolean)),
-  ]
+    }));
+  const draftCoveredTags = [...draftTagKeys]
     .filter((tag) => !publishedTagKeys.has(tag))
     .sort((a, b) => a.localeCompare(b, "zh"));
 

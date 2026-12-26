@@ -79,7 +79,7 @@ import {
 } from "../src/lib/agent/prompts";
 import { buildAgentTools, createRunLedger } from "../src/lib/agent/tools";
 import { isAutoFileableReport } from "../src/lib/agent/reports";
-import { clusterByTags, uncoveredClusters } from "../src/lib/wiki/clustering";
+import { clusterByTags } from "../src/lib/wiki/clustering";
 import { planClusterAction } from "../src/lib/wiki/topic-duplication";
 import {
   INBOX_BACKLOG_MIN,
@@ -1429,38 +1429,6 @@ check(
       3,
       10,
     ).length === 3,
-);
-
-check(
-  "uncoveredClusters：已被主题页标签覆盖的簇剔除（归一比较），未覆盖的保留",
-  (() => {
-    const docs = [
-      { id: "a", title: "A", tags: ["定价策略"] },
-      { id: "b", title: "B", tags: ["定价策略"] },
-      { id: "c", title: "C", tags: ["定价策略"] },
-      { id: "d", title: "D", tags: ["Agent编排"] },
-      { id: "e", title: "E", tags: ["Agent编排"] },
-      { id: "f", title: "F", tags: ["Agent编排"] },
-    ];
-    const open = uncoveredClusters(docs, [" 定价策略 ", "主题页"]);
-    return open.length === 1 && open[0].tag === "agent编排" && open[0].docs.length === 3;
-  })(),
-);
-
-check(
-  "uncoveredClusters：不足门槛的簇不出现；全部被覆盖时为空",
-  (() => {
-    const twoDocs = [
-      { id: "a", title: "A", tags: ["x"] },
-      { id: "b", title: "B", tags: ["x"] },
-    ];
-    const threeDocs = [...twoDocs, { id: "c", title: "C", tags: ["x"] }];
-    return (
-      uncoveredClusters(twoDocs, []).length === 0 &&
-      uncoveredClusters(threeDocs, ["X"]).length === 0 &&
-      uncoveredClusters(threeDocs, []).length === 1
-    );
-  })(),
 );
 
 check(

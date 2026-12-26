@@ -7,10 +7,10 @@ import { redirectToLogin, sessionUser } from "@/lib/session";
 import { makeQueryClient } from "@/lib/query-client";
 import { conversationKey } from "@/lib/queries/conversation";
 import { loadConversation } from "@/lib/queries/conversation.server";
-import { ensureExtensions } from "@/lib/extensions/loader";
-import { getProvider } from "@/lib/extensions/registry";
-import { AUTO_MODEL, AUTO_MODEL_ID } from "@/lib/chat/model-option";
-import type { ModelOption } from "@/lib/chat/types";
+import {
+  resolveDefaultChatModel,
+  resolveModelOption,
+} from "@/lib/chat/model-option.server";
 
 /**
  * 对话主页 /c/[conversationId]
@@ -92,35 +92,11 @@ export default async function ConversationPage({
               )
             : null
         }
+        // Auto 在模型目录到达前的落点：服务端按"第一个已配置供应商"算好，
+        // 避免首屏把请求发给没配 Key 的默认供应商（公网只配 qwen 的典型场景）。
+        fallbackModel={await resolveDefaultChatModel()}
         initialPrompt={q}
       />
     </HydrationBoundary>
   );
-}
-
-/**
- * 把库里存的 (providerId, modelId) 还原成下拉框需要的展示信息。
- *
- * 若该 Provider 已从扩展里移除（或模型下线），退化为只带 id 的最小选项——
- * 下拉框会直接显示 id，用户仍然看得出"这个会话用的是哪个已不可用的模型"，
- * 而不是看到一个空白下拉框却不知道为什么。
- */
-async function resolveModelOption(
-  providerId: string,
-  modelId: string,
-): Promise<ModelOption> {
-  // Auto 是会话里合法存下来的一种选择（用默认模型），不去 Registry 里查。
-  if (providerId === AUTO_MODEL_ID) return AUTO_MODEL;
-  ensureExtensions();
-  const provider = getProvider(providerId);
-  // listModels 允许同步或异步实现（见 ProviderSpec），统一用 Promise.resolve 兼容。
-  const models = provider ? await Promise.resolve(provider.listModels()) : [];
-  const info = models.find((m) => m.id === modelId);
-
-  return {
-    providerId,
-    providerDisplayName: provider?.displayName ?? providerId,
-    modelId,
-    modelDisplayName: info?.displayName ?? modelId,
-  };
 }

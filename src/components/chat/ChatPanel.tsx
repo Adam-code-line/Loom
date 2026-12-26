@@ -94,6 +94,7 @@ function ChatStream({
   initialPrompt,
   model,
   activeModel,
+  fallbackModel,
   supportsTools = false,
   catalog,
   catalogLoading,
@@ -109,6 +110,8 @@ function ChatStream({
   model: ModelOption;
   /** 解析后的真实模型（Auto 已在上一层解析）；请求只发它。 */
   activeModel: ModelOption;
+  /** Auto 在目录到达前的服务端默认值（选择器 Auto 行与请求解析共用）。 */
+  fallbackModel?: ModelOption | null;
   /** 当前模型能否调工具；决定提示词里组件那一节的兜底措辞（见 buildChatSystemPrompt）。 */
   supportsTools?: boolean;
   /** 模型目录（选择器面板用；与 supportsTools 同一份）。 */
@@ -521,6 +524,7 @@ function ChatStream({
                 conversationId={sync.conversationId ?? conversationId}
                 model={model}
                 onModelChange={onModelChange}
+                fallbackModel={fallbackModel}
                 catalog={catalog}
                 catalogLoading={catalogLoading}
                 usage={stream.totalUsage}
@@ -555,6 +559,7 @@ function ChatPanelInner({
   conversationId = null,
   initialMessages,
   initialModel,
+  fallbackModel = null,
   initialPrompt,
   conversationLoading,
   conversationError,
@@ -566,6 +571,8 @@ function ChatPanelInner({
   initialMessages?: ChatMessage[];
   /** 该会话上次使用的模型；决定刷新后下拉框显示什么。 */
   initialModel?: ModelOption | null;
+  /** Auto 在模型目录到达前的落点（服务端按"第一个已配置供应商"算出）。 */
+  fallbackModel?: ModelOption | null;
   initialPrompt?: string;
   /** 会话数据是否仍在取：只影响中间内容区，侧栏保持常驻。 */
   conversationLoading: boolean;
@@ -648,8 +655,8 @@ function ChatPanelInner({
 
   /** 这一轮真正要用的模型：Auto 在这里解析成具体供应商 / 模型。 */
   const activeModel = useMemo(
-    () => resolveChatModel(model, catalog),
-    [model, catalog],
+    () => resolveChatModel(model, catalog, fallbackModel ?? undefined),
+    [model, catalog, fallbackModel],
   );
 
   /**
@@ -850,6 +857,7 @@ function ChatPanelInner({
             initialPrompt={initialPrompt}
             model={model}
             activeModel={activeModel}
+            fallbackModel={fallbackModel}
             supportsTools={supportsTools}
             catalog={catalog}
             catalogLoading={catalogLoading}
@@ -885,6 +893,8 @@ export function ChatPanel(props: {
   title: string;
   conversationId?: string | null;
   initialModel?: ModelOption | null;
+  /** Auto 在模型目录到达前的落点（服务端按"第一个已配置供应商"算出）。 */
+  fallbackModel?: ModelOption | null;
   initialPrompt?: string;
 }) {
   const conversationId = props.conversationId ?? null;

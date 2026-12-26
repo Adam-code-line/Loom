@@ -111,6 +111,7 @@ export function ModelSwitcher({
   value,
   onChange,
   catalog,
+  fallbackModel = null,
   loading = false,
   usage,
 }: {
@@ -119,6 +120,8 @@ export function ModelSwitcher({
   onChange: (next: ModelOption) => void;
   /** 模型目录；null 表示还没到。 */
   catalog: ModelCatalog | null;
+  /** Auto 在目录到达前的服务端默认值（与请求解析共用同一份）。 */
+  fallbackModel?: ModelOption | null;
   loading?: boolean;
   /** 本会话累计 token（来自流式收尾帧的累加）。 */
   usage?: ChatUsage | null;
@@ -126,8 +129,8 @@ export function ModelSwitcher({
   const [open, setOpen] = useState(false);
 
   const autoTarget = useMemo(
-    () => resolveChatModel(AUTO_MODEL, catalog),
-    [catalog],
+    () => resolveChatModel(AUTO_MODEL, catalog, fallbackModel ?? undefined),
+    [catalog, fallbackModel],
   );
 
   /** Auto 当前解析到的模型在目录里的条目（供悬停卡片展示定位说明）。 */

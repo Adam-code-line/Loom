@@ -208,6 +208,10 @@ ssh -i ~/.ssh/loom_ecs root@39.106.61.71
 3. `systemctl restart loom-web loom-worker`，浏览器选「自定义 OpenAI-兼容」模型聊天验证。
 4. 删除本机临时文件。百炼控制台开「免费额度用完即停」防误扣；300 元券抵推理费。
 
+> Auto 语义（2026-12-26 起）：默认模型由服务端算——**第一个配好 Key 的供应商的第一个模型**。
+> 公网只配了 `CUSTOM_OPENAI_*`（`MODELS=qwen-flash,qwen-plus`）时，Auto 就落在 `qwen-flash`，
+> 不需要额外配 DeepSeek Key，也不需要在代码里改默认值。
+
 ### 4.2 QQ 邮箱 SMTP 发魔法链接（无域名过渡通道，2026-12-21）
 
 代码侧：`src/lib/mail.ts` 是唯一发信出口（Resend 优先 → SMTP 三件套 → 日志/跳过），

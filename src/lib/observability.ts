@@ -69,6 +69,11 @@ export type LoomEvent =
    */
   | "chat.output_reveal"
   /**
+   * 上游看门狗（/api/chat）：上游首帧 / 空闲超时被主动中断。
+   * reason = first_frame / idle；只记模型名，不记请求内容。
+   */
+  | "chat.watchdog"
+  /**
    * 会话归类与任务绑定（任务对话分流 P1）：chat → task 单向升级与任务回绑。
    * outcome: bound / promoted（正常留痕）或 failed（不挡任务，消息同步会兜底回填）。
    */
@@ -629,6 +634,9 @@ function defaultLevel(
     case "chat.profile":
       // 正常注入 / 无画像是静默路径；注入报错要看得见（但不打断对话）。
       return outcome === "error" ? "warn" : "debug";
+    case "chat.watchdog":
+      // 上游超时中断是用户可感知的失败（表现为"回答中断"），必须留痕。
+      return "warn";
     case "agent.user_task":
       // 模板文件写坏是静默失效的入口（用户以为模板在跑，其实没加载）：必须 warn。
       return outcome === "fired" ? "debug" : "warn";

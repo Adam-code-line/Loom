@@ -112,6 +112,7 @@ export function InputBar({
   conversationId,
   model,
   onModelChange,
+  fallbackModel,
   catalog,
   catalogLoading,
   usage,
@@ -128,6 +129,8 @@ export function InputBar({
   /** 当前模型选择（缺省 Auto）：选择器按它显示，切换后下一轮生效。 */
   model?: ModelOption;
   onModelChange?: (next: ModelOption) => void;
+  /** Auto 在目录到达前的服务端默认值（选择器 Auto 行显示它解析到哪个模型）。 */
+  fallbackModel?: ModelOption | null;
   /** 模型目录（选择器面板用）；由 ChatPanel 统一拉取。 */
   catalog?: ModelCatalog | null;
   catalogLoading?: boolean;
@@ -551,6 +554,7 @@ export function InputBar({
               <ModelSwitcher
                 value={model ?? AUTO_MODEL}
                 onChange={onModelChange ?? NOOP_MODEL_CHANGE}
+                fallbackModel={fallbackModel}
                 catalog={catalog ?? null}
                 loading={catalogLoading}
                 usage={usage}

@@ -11,6 +11,7 @@ import {
 } from "@/lib/chat/doc-refs";
 import type { ChatMessage, ChatStreamStatus, ChatUsage } from "@/lib/chat/types";
 import { taskRefFromStatus } from "@/lib/chat/agent-task";
+import { finalizeAssistantMessage } from "@/lib/chat/stream-finalize";
 
 /**
  * 把一个提交安排到下一个动画帧。
@@ -239,7 +240,12 @@ export function useChatStream(options: {
         });
 
         if (!res.ok || !res.body) {
-          throw new Error(`聊天流请求失败：HTTP ${res.status}`);
+          // 服务端在**建流之前**就失败（未配置 Key、限流、参数错误）时回的是
+          // JSON 错误体，把它带出来比只显示 HTTP 码有用得多。
+          const detail = (await res
+            .json()
+            .catch(() => null)) as { error?: string } | null;
+          throw new Error(detail?.error ?? `聊天流请求失败：HTTP ${res.status}`);
         }
 
         // 逐行消费 NDJSON。delta 先进合帧缓冲，由 rAF 每帧提交一次。
@@ -354,6 +360,10 @@ export function useChatStream(options: {
         setStreamStatus(null);
         abortRef.current = null;
         bufferRef.current = null;
+        // 收尾这条回答：没有 done 帧时它会一直停在 `done: false`，
+        // 界面上的"正在思考… 已等待 Ns"就永远不结束（见 stream-finalize）。
+        const assistantId = assistantMsg.id;
+        setMessages((prev) => finalizeAssistantMessage(prev, assistantId));
       }
     },
     [options.providerId, options.model, options.systemPrompt, isStreaming],

@@ -26,12 +26,13 @@ export function isAutoModel(option: Pick<ModelOption, "modelId">): boolean {
 }
 
 /**
- * 首屏兜底模型（目录到达前、Auto 解析时的默认候选）。
+ * 静态兜底模型：**只在既没有服务端默认值、也没有模型目录时**才会用到。
  *
- * 选 flash 而不是 pro：旗舰模型（deepseek-v4-pro）带思考模式，首 token 常常要等
- * 十几秒，而思考期间的输出走 `delta.reasoning_content`，解析器只读 `delta.content`
- * （见 lib/llm/providers/openai-compatible.ts），那段时间界面上一个字都没有。
- * 默认给响应更快的 flash，需要更长推理的用户在下拉里自己切 pro。
+ * 正常链路下 Auto 的落点由服务端算（`model-option.server.ts` 的
+ * `resolveDefaultChatModel`：第一个配好凭据的供应商的第一个模型）——
+ * 公网只配了 qwen 就解析到 qwen-flash，本地只配了 DeepSeek 就解析到
+ * deepseek-flash，不在客户端写死任何一家。这里保留 DeepSeek Flash 是为了
+ * "目录没取到 + 服务端没给默认值"的极端降级（本地开发最常见）。
  *
  * modelId 必须与 lib/llm/providers/deepseek.ts 里 defaultModels 的 id 完全一致，
  * 否则选择器会显示成一个"模型不存在"的名字。
@@ -49,16 +50,20 @@ export function defaultModelOption(): ModelOption {
  * 把用户的选择解析成这一次请求真正要用的模型。
  *
  *   - 具体模型：原样返回（用户显式选的就按他选的走）；
- *   - Auto：目录未到时用首屏兜底；目录到达后优先默认供应商（DeepSeek），
- *     它没配 Key 再退到第一个"已配置且有模型"的供应商。
+ *   - Auto：目录未到时用 `fallback`（服务端算好的默认值，缺省静态兜底）；
+ *     目录到达后，`fallback` 指向的供应商可用就继续用它，否则退到目录里
+ *     第一个"已配置且有模型"的供应商。
+ *
+ * `fallback` 由服务端页面算好后传下来：目录是客户端异步拉的，首屏那几百毫秒
+ * 里 Auto 也得落在一个**真的配了 Key** 的供应商上，否则会把请求发给没配置的
+ * 默认供应商（表现是"一发消息就报未配置 API Key"）。
  */
 export function resolveChatModel(
   option: ModelOption,
   catalog: ModelCatalog | null,
+  fallback: ModelOption = defaultModelOption(),
 ): ModelOption {
   if (!isAutoModel(option)) return option;
-
-  const fallback = defaultModelOption();
   if (!catalog) return fallback;
 
   const usable = (provider: ModelCatalog["providers"][number]) =>

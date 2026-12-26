@@ -85,6 +85,19 @@ const MAX_MESSAGE_CHARS = 32_000;
 const MAX_TOKENS = 8192;
 const CHAT_LIMIT_PER_MIN = 20;
 
+/**
+ * 上游看门狗："正在思考"永远不会自己结束的根治。
+ *
+ * `fetch` 与流读取都没有默认超时：上游网关挂了、连接被半开、或者吐完正文却
+ * 不关连接（部分兼容网关不发 `[DONE]` 也不断流），请求就会一直挂着，
+ * 前端只能对着"正在思考… 已等待 Ns"干等。两档超时统一在这里兜：
+ *   - 首帧超时：请求发出后 60 秒一帧都没收到 → 判定上游无响应；
+ *   - 空闲超时：已经开始出字后 120 秒没有新帧 → 判定断流。
+ * 超时主动 abort 上游并把原因写成错误帧（前端据此结束等待态并展示原因）。
+ */
+const UPSTREAM_FIRST_FRAME_TIMEOUT_MS = 60_000;
+const UPSTREAM_IDLE_TIMEOUT_MS = 120_000;
+
 type ChatRequestMessage = ChatMessage & { docRefs?: ChatDocRef[] };
 
 /** 把一节上下文追加进首条 system 消息；没有 system 就在最前面补一条。 */
@@ -196,6 +209,17 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
       { status: 404 },
     );
   }
+  // 凭据闸门：供应商没配 Key 时在建流之前就回 4xx，而不是先建流、再在
+  // streamChat 里抛错——那种失败一旦错误帧丢失（或流没关），前端就停在
+  // "正在思考"上。这里给出可行动的原因，用户换模型即可。
+  if (provider.isConfigured?.() === false) {
+    return Response.json(
+      {
+        error: `模型供应商「${provider.displayName}」未配置调用凭据，请换一个已配置的模型，或在服务端补齐它的 API Key 环境变量`,
+      },
+      { status: 400 },
+    );
+  }
 
   // 工具：把"块由谁产出"从模型手里拿回来。
   //
@@ -257,10 +281,49 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
-          const write = (frame: unknown) =>
-            controller.enqueue(encoder.encode(JSON.stringify(frame) + "\n"));
+          const write = (frame: unknown) => {
+            try {
+              controller.enqueue(encoder.encode(JSON.stringify(frame) + "\n"));
+            } catch {
+              // 客户端已断开（用户点停止 / 关页面）：写不进去不算错误。
+            }
+          };
 
           const usage = { inputTokens: 0, outputTokens: 0 };
+
+          /**
+           * 上游信号：客户端断开与看门狗合并成一份，provider 的 fetch 只认它。
+           * （直接传 req.signal 的话，上游挂住时我们没有任何手段中断。）
+           */
+          const upstream = new AbortController();
+          const onClientAbort = () => upstream.abort();
+          if (req.signal.aborted) upstream.abort();
+          else req.signal.addEventListener("abort", onClientAbort);
+
+          /** 看门狗：每收到一帧就重排一次；超时 abort 上游并记下原因。 */
+          let watchdog: ReturnType<typeof setTimeout> | null = null;
+          let sawFrame = false;
+          let watchdogReason: "first_frame" | "idle" | null = null;
+          const disarmWatchdog = () => {
+            if (watchdog) {
+              clearTimeout(watchdog);
+              watchdog = null;
+            }
+          };
+          const armWatchdog = () => {
+            disarmWatchdog();
+            watchdog = setTimeout(
+              () => {
+                watchdogReason = sawFrame ? "idle" : "first_frame";
+                upstream.abort();
+              },
+              sawFrame ? UPSTREAM_IDLE_TIMEOUT_MS : UPSTREAM_FIRST_FRAME_TIMEOUT_MS,
+            );
+          };
+          const cleanupWatchdog = () => {
+            disarmWatchdog();
+            req.signal.removeEventListener("abort", onClientAbort);
+          };
           // 图片上下文收敛（docs/02-3D与世界块/画板方案.md §4.2）：只对声明了 supportsVision 的模型
           // 发图；只保留最近 N 条消息内的图片，其余替换成占位文本。收敛只影响
           // 这次请求，存储层（Message.attachments）仍是完整图片。
@@ -453,10 +516,11 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                   temperature: params.temperature,
                   maxTokens,
                   tools: toolDefs,
-                  signal: req.signal,
+                  signal: upstream.signal,
                 } satisfies ChatOptions);
               } catch (e) {
-                if (toolDefs.length === 0) throw e;
+                // 被看门狗 / 客户端断开中止时不再重试：信号已作废，重试只会立刻再失败。
+                if (toolDefs.length === 0 || upstream.signal.aborted) throw e;
                 toolDefs = []; // 后续步骤也不再带工具，否则每一步都会先撞一次 400
                 // 4xx 才记：它是"网关不接受这个请求形状"，结论稳定，值得记住；
                 // 5xx / 网络错误是暂时的，不能因为抖一下就把工具永久关掉。
@@ -488,7 +552,7 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                   messages: retryMessages,
                   temperature: params.temperature,
                   maxTokens,
-                  signal: req.signal,
+                  signal: upstream.signal,
                 } satisfies ChatOptions);
               }
             };
@@ -498,6 +562,9 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
             const retrievalBudget = new RetrievalTurnBudget();
 
             for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
+              // 每一步都是一次新的上游请求：首帧计时重来。
+              sawFrame = false;
+              armWatchdog();
               const chunkStream = await startStream(messages);
 
               let text = "";
@@ -509,6 +576,9 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
               let producedBlock = false;
 
               for await (const chunk of chunkStream) {
+                // 收到任何一帧（正文 / 思维链 / 工具 / 用量）都算"上游还活着"。
+                sawFrame = true;
+                armWatchdog();
                 if (chunk.delta) {
                   text += chunk.delta;
                   write({ delta: chunk.delta });
@@ -628,6 +698,9 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
                 }
               }
 
+              // 本步的上游流已结束：工具执行 / 下一轮准备不计入"上游空闲"。
+              disarmWatchdog();
+
               // 产出过块就收工：块本身就是这一轮要给的东西，再续一轮只是多烧一次请求。
               // 模型想在块后面补话，应该在调用工具之前说完（提示词里会讲明）。
               if (producedBlock || toolMessages.length === 0) break;
@@ -646,9 +719,27 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
             controller.close();
           } catch (e) {
             // 单帧错误不会让前端拿不到已经吐出的内容；只把错误作为尾帧。
-            const message = e instanceof Error ? e.message : String(e);
+            const base = e instanceof Error ? e.message : String(e);
+            // 看门狗触发的中止换成用户能看懂的原因：不暴露 AbortError 这种内部措辞。
+            const message = watchdogReason
+              ? watchdogReason === "first_frame"
+                ? `上游 ${UPSTREAM_FIRST_FRAME_TIMEOUT_MS / 1000} 秒没有返回任何内容，已中断本次请求（可直接重试，或换个模型）`
+                : `上游 ${UPSTREAM_IDLE_TIMEOUT_MS / 1000} 秒没有新数据，已中断本次请求（可直接重试）`
+              : base;
+            if (watchdogReason) {
+              logEvent(
+                "chat.watchdog",
+                { reason: watchdogReason, model: params.model },
+                "warn",
+              );
+            }
             write({ error: message });
+            // 收尾帧：错误也必须显式结束这一轮，否则前端（以及未来的其它消费者）
+            // 会一直停在"正在思考"上。
+            write({ done: true, usage });
             controller.close();
+          } finally {
+            cleanupWatchdog();
           }
         },
       });

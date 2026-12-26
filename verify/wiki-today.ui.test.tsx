@@ -124,8 +124,9 @@ check(
 );
 
 check(
-  "ready：柱下带星期标签（悬浮层写明当天是周几）",
-  readyHtml.includes(">六<") && readyHtml.includes("周六"),
+  "ready：没有更新的日子保留矮柱占位（不出现空缺口）",
+  (readyHtml.match(/aria-label="12-2[0-6] 有 0 处更新，查看最近更新"/g) ?? []).length === 4 &&
+    readyHtml.includes("bg-foreground/15"),
 );
 
 check(

@@ -184,9 +184,9 @@ function ActivityLine({ activity }: { activity: TodayActivity }) {
   if (total === 0) return null;
   const max = Math.max(1, ...activity.days.map((day) => day.count));
   return (
-    <div className="mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
-      <div className="flex items-end gap-2.5">
-        <div className="flex items-end gap-1.5">
+    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div className="flex items-center gap-2">
+        <div className="flex items-end gap-1">
           {activity.days.map((day, index) => (
             <ActivityBar
               key={day.label}
@@ -197,11 +197,11 @@ function ActivityLine({ activity }: { activity: TodayActivity }) {
             />
           ))}
         </div>
-        <span className="pb-4 text-3xs text-muted-foreground">
+        <span className="text-3xs text-muted-foreground">
           近 7 天 {total} 处更新{activity.truncated ? "（已截断）" : ""}
         </span>
       </div>
-      <span className="flex items-center gap-2 pb-4 text-3xs text-muted-foreground">
+      <span className="flex items-center gap-2 text-3xs text-muted-foreground">
         <span className="tabular-nums">
           主题 {activity.byLevel.topic} · 文档 {activity.byLevel.doc} · 索引 {activity.byLevel.index}
         </span>
@@ -213,7 +213,7 @@ function ActivityLine({ activity }: { activity: TodayActivity }) {
   );
 }
 
-/** 一天一根柱子：高度按当天热度，悬浮出当天条目摘要，点击滚到更新面板。 */
+/** 一天一根柱子：沿用原微条的比例放大 2 倍，悬浮出当天条目摘要，点击滚到更新面板。 */
 function ActivityBar({
   day,
   max,
@@ -225,9 +225,9 @@ function ActivityBar({
   index: number;
   lastIndex: number;
 }) {
-  const isToday = index === lastIndex;
   const isEmpty = day.count === 0;
-  const heightPercent = isEmpty ? 6 : Math.max(12, Math.round((day.count / max) * 100));
+  // 没有更新的日子也留一根矮柱占位（原微条约 20% 的灰条，等比例放大）。
+  const heightPercent = isEmpty ? 20 : Math.max(20, Math.round((day.count / max) * 100));
   // 浮层宽 224px ≈ 整组柱子宽度，首尾各两天向内对齐，避免贴边被裁。
   const align =
     index <= 1
@@ -241,30 +241,22 @@ function ActivityBar({
     <Link
       href="#wiki-updates"
       aria-label={`${day.label} 有 ${day.count} 处更新，查看最近更新`}
-      className="group/day relative flex w-7 flex-col items-center gap-1"
+      className="group/day relative flex h-10 w-3 items-end justify-center"
     >
-      <span className="flex h-12 w-full items-end justify-center">
-        <span
-          className={cn(
-            "w-4 origin-bottom rounded-t-sm transition-[height,opacity,transform] duration-base ease-weave",
-            "motion-safe:group-hover/day:-translate-y-0.5 motion-safe:group-focus-visible/day:-translate-y-0.5",
-            "motion-reduce:transition-none",
-            isEmpty ? "opacity-40 group-hover/day:opacity-60" : "opacity-85 group-hover/day:opacity-100",
-          )}
-          style={{
-            height: `${heightPercent}%`,
-            background: isEmpty ? undefined : "hsl(var(--chart-1))",
-          }}
-        />
-      </span>
       <span
         className={cn(
-          "text-3xs tabular-nums",
-          isToday ? "font-medium text-foreground" : "text-muted-foreground",
+          "w-3 rounded-sm transition-[height,opacity,transform] duration-base ease-weave",
+          "motion-safe:group-hover/day:-translate-y-0.5 motion-safe:group-focus-visible/day:-translate-y-0.5",
+          "motion-reduce:transition-none",
+          isEmpty
+            ? "bg-foreground/15 group-hover/day:bg-foreground/25"
+            : "opacity-85 group-hover/day:opacity-100",
         )}
-      >
-        {day.weekday}
-      </span>
+        style={{
+          height: `${heightPercent}%`,
+          background: isEmpty ? undefined : "hsl(var(--chart-1))",
+        }}
+      />
 
       <div
         role="tooltip"

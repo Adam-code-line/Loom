@@ -306,6 +306,11 @@ export type LoomEvent =
   /** 定时任务真的触发了吗（A3）：自动调度是否在跑的唯一证据。 */
   | "agent.schedule.fired"
   /**
+   * 定时简报被成本闸跳过（今日上下文重构 §5.4 P0）：空库 / 无变化不值得跑模型。
+   * 只记原因（cold_start / quiet），不记内容。
+   */
+  | "agent.brief.skipped"
+  /**
    * 用户自定义任务模板（批 5 A8）：加载期校验失败 / id 重复 / 定时模板派发。
    * 只记文件名、id 与原因，不记目标正文（可观测性规矩）。
    */
@@ -658,6 +663,7 @@ function defaultLevel(
     case "agent.task.deduped":
     case "agent.brief.deduped":
     case "agent.schedule.fired":
+    case "agent.brief.skipped":
     case "agent.worker":
       return "debug";
     case "mcp.start":

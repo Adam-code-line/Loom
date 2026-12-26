@@ -5,6 +5,7 @@ import { logEvent } from "@/lib/observability";
 import { briefDocWhere } from "@/lib/documents/taxonomy";
 
 import { briefPayloadWhere } from "@/lib/documents/brief";
+import { loadBriefGate } from "./brief-gate";
 import {
   SCHEDULED_KINDS,
   taskDefinition,
@@ -184,6 +185,16 @@ export async function runScheduledTick(
       // 今天已经有简报提案或简报文档（可能来自手动派发）——不再补一条。
       if (fire.kind === "daily_brief" && (await briefAvailableToday(ownerId, now))) {
         continue;
+      }
+      // 成本闸（今日上下文重构 §5.4 P0）：空库 / 无变化时定时派发不值得跑模型。
+      // 只作用于定时派发，手动「生成今日上下文」不经过这里；两个闸串联——
+      // `briefAvailableToday` 防「今天重复」，本闸防「今天空跑」。
+      if (fire.kind === "daily_brief") {
+        const gate = await loadBriefGate(ownerId, now);
+        if (!gate.run) {
+          logEvent("agent.brief.skipped", { reason: gate.reason });
+          continue;
+        }
       }
       try {
         const task = await createAgentTask({

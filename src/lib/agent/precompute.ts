@@ -26,6 +26,7 @@ import {
   TOPIC_DOC_KIND,
 } from "@/lib/documents/taxonomy";
 
+import { BRIEF_WINDOW_DAYS } from "./brief-gate";
 import { scopeFilters } from "./scope";
 import { parseProposalPayload, type NewDocPayload } from "./proposals";
 import type { TaskBudget, TaskKind, TaskScope } from "./types";
@@ -255,7 +256,8 @@ export async function precompute(
   if (kind === "daily_brief") {
     // 每日简报（方案 §6.3）：变更扫描 + 待签收 + 收件箱 + 最近对话，全部确定性查询。
     // 时间窗口默认 2 天——覆盖周末：周一早上也能看到周六日的变更（scope.sinceDays 可调）。
-    const sinceDays = scope.sinceDays ?? 2;
+    // 默认值与成本闸同源（BRIEF_WINDOW_DAYS），改窗口只改一处。
+    const sinceDays = scope.sinceDays ?? BRIEF_WINDOW_DAYS;
     const since = new Date(Date.now() - sinceDays * DAY_MS);
     const [changedDocs, pendingByKind, inboxCount, conversations] = await Promise.all([
       prisma.document.findMany({

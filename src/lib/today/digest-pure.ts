@@ -1,4 +1,5 @@
 import { COLD_START_MIN_DOCS } from "@/lib/agent/brief-gate";
+import { dayKeyOf } from "@/lib/wiki/updates-pure";
 
 /**
  * 今日上下文的纯派生逻辑（docs/04-知识区与Wiki/今日上下文重构方案.md §5）。
@@ -42,6 +43,8 @@ export type TodayActivityItem = Omit<TodayActivityEntry, "createdAt">;
 
 /** 微条的一天：`label` / `weekday` 用于坐标与悬浮层，`items` 是最多 3 条的摘要。 */
 export interface TodayActivityDay {
+  /** `YYYY-MM-DD`：点击柱子去「最近更改」按这一天筛选。 */
+  key: string;
   label: string;
   weekday: string;
   /** 当天更新处数（`items` 可能更少，调用方据此如实标注）。 */
@@ -82,6 +85,7 @@ export function buildActivityDays(
     const month = String(date.getMonth() + 1).padStart(2, "0");
     const day = String(date.getDate()).padStart(2, "0");
     return {
+      key: dayKeyOf(date.getTime()),
       label: `${month}-${day}`,
       weekday: WEEKDAY_LABELS[date.getDay()],
       count: counts[index],

@@ -49,6 +49,7 @@ const days = (
   items: Record<number, TodayDigest["activity"]["days"][number]["items"]> = {},
 ): TodayDigest["activity"]["days"] =>
   counts.map((count, index) => ({
+    key: `2026-12-${20 + index}`,
     label: `12-${20 + index}`,
     weekday: WEEKDAYS[index],
     count,
@@ -111,9 +112,9 @@ check(
 );
 
 check(
-  "ready：7 根柱子都是可聚焦链接，点了滚到「最近更新」面板",
-  (readyHtml.match(/href="#wiki-updates"/g) ?? []).length >= 7 &&
-    readyHtml.includes('aria-label="12-26 有 1 处更新，查看最近更新"'),
+  "ready：7 根柱子都是链接，点了去「最近更改」并按这一天筛选",
+  (readyHtml.match(/href="\/docs\/wiki\/updates\?day=2026-12-2[0-6]"/g) ?? []).length === 7 &&
+    readyHtml.includes('aria-label="12-26 有 1 处更新，查看当天更新"'),
 );
 
 check(
@@ -125,7 +126,7 @@ check(
 
 check(
   "ready：没有更新的日子保留矮柱占位（不出现空缺口）",
-  (readyHtml.match(/aria-label="12-2[0-6] 有 0 处更新，查看最近更新"/g) ?? []).length === 4 &&
+  (readyHtml.match(/aria-label="12-2[0-6] 有 0 处更新，查看当天更新"/g) ?? []).length === 4 &&
     readyHtml.includes("bg-foreground/15"),
 );
 

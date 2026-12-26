@@ -413,12 +413,13 @@ export function unfiledHref(params: { q?: string; page?: number; section?: strin
 
 /** 最近更改独立页地址：分区与分类筛选。 */
 export function updatesHref(
-  params: { section?: string; category?: string; level?: WikiUpdateLevel } = {},
+  params: { section?: string; category?: string; level?: WikiUpdateLevel; day?: string } = {},
 ): string {
   const search = new URLSearchParams();
   if (params.section && params.section !== SECTION_ALL_KEY) search.set("idx", params.section);
   if (params.category) search.set("cat", params.category);
   if (params.level) search.set("level", params.level);
+  if (params.day) search.set("day", params.day);
   const query = search.toString();
   return query ? `/docs/wiki/updates?${query}` : "/docs/wiki/updates";
 }

@@ -19,14 +19,17 @@ import {
   WIKI_UPDATE_LEVEL_LABELS,
   WIKI_UPDATE_VIAS,
   buildTopicUpdateDetail,
+  dayKeyOf,
   describeWikiUpdateCounts,
   diffSourceIds,
   diffTopicContent,
   emptyWikiUpdateCounts,
   formatWikiUpdateLine,
   groupSinceLastVisit,
+  isInDayRange,
   mapIndexChangeKind,
   mergeWikiUpdateDetail,
+  parseDayKey,
   parseTopicSections,
   parseWikiUpdateDetail,
   summarizeUpdateCounts,
@@ -588,5 +591,35 @@ describe("更新流展示投影（updates-view）", () => {
     const ids = newUpdateIdsOf(summary);
     expect([...ids].sort()).toEqual(["d1", "i1", "t1"]);
     expect(newUpdateIdsOf(null).size).toBe(0);
+  });
+});
+
+describe("更新时间筛选（?day=YYYY-MM-DD）", () => {
+  it("dayKeyOf 用本地日期（含跨天边界）", () => {
+    expect(dayKeyOf(new Date(2026, 11, 26, 0, 0, 0).getTime())).toBe("2026-12-26");
+    expect(dayKeyOf(new Date(2026, 11, 26, 23, 59, 59).getTime())).toBe("2026-12-26");
+    expect(dayKeyOf(new Date(2026, 11, 27, 0, 0, 0).getTime())).toBe("2026-12-27");
+  });
+
+  it("parseDayKey 给出左闭右开的当日区间", () => {
+    const range = parseDayKey("2026-12-26");
+    expect(range?.key).toBe("2026-12-26");
+    expect(range?.start).toBe(new Date(2026, 11, 26, 0, 0, 0).getTime());
+    expect(range?.end).toBe(new Date(2026, 11, 27, 0, 0, 0).getTime());
+  });
+
+  it("非法格式 / 假日期 / 非字符串一律返回 null（回落全部时间）", () => {
+    for (const value of ["", "2026-12", "2026/12/26", "2026-02-30", "abc", undefined, 42]) {
+      expect(parseDayKey(value)).toBeNull();
+    }
+  });
+
+  it("isInDayRange 左闭右开：当日零点计入、次日零点不计入", () => {
+    const range = parseDayKey("2026-12-26");
+    expect(isInDayRange(new Date(2026, 11, 26, 0, 0, 0).getTime(), range)).toBe(true);
+    expect(isInDayRange(new Date(2026, 11, 26, 23, 59, 59, 999).getTime(), range)).toBe(true);
+    expect(isInDayRange(new Date(2026, 11, 27, 0, 0, 0).getTime(), range)).toBe(false);
+    expect(isInDayRange(new Date(2026, 11, 25, 23, 59, 59).getTime(), range)).toBe(false);
+    expect(isInDayRange(123, null)).toBe(true);
   });
 });

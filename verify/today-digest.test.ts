@@ -220,6 +220,7 @@ check(
     return (
       days.length === TODAY_ACTIVITY_DAYS &&
       days[days.length - 1].label === "12-26" &&
+      days[days.length - 1].key === "2026-12-26" &&
       days[days.length - 1].count === 2 &&
       days[days.length - 1].weekday === "六" &&
       days[days.length - 2].count === 1 &&

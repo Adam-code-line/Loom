@@ -19,6 +19,60 @@ import { TOPIC_PAGE_SECTIONS } from "@/lib/wiki/lint";
 export const WIKI_UPDATE_LEVELS = ["index", "topic", "doc"] as const;
 export type WikiUpdateLevel = (typeof WIKI_UPDATE_LEVELS)[number];
 
+/* ---------------------------------- 时间筛选 ---------------------------------- */
+
+const DAY_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** 一天的时间区间（本地时区，左闭右开）。 */
+export interface DayRange {
+  /** `YYYY-MM-DD`（回显到 URL 与筛选条）。 */
+  key: string;
+  /** 当日零点毫秒。 */
+  start: number;
+  /** 次日零点毫秒。 */
+  end: number;
+}
+
+/** 时间戳 → 本地日期 key（`YYYY-MM-DD`），用于筛选链接与分桶。 */
+export function dayKeyOf(timestamp: number): string {
+  const date = new Date(timestamp);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * URL 里的 `?day=YYYY-MM-DD` 合法化：格式或日期非法一律返回 null（回落「全部时间」）。
+ * 用回读校验挡掉 `2026-02-30` 这类会被 Date 归一化的假日期。
+ */
+export function parseDayKey(value: unknown): DayRange | null {
+  if (typeof value !== "string") return null;
+  const match = DAY_KEY_PATTERN.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const start = new Date(year, month - 1, day);
+  if (
+    start.getFullYear() !== year ||
+    start.getMonth() !== month - 1 ||
+    start.getDate() !== day
+  ) {
+    return null;
+  }
+  return {
+    key: value,
+    start: start.getTime(),
+    end: new Date(year, month - 1, day + 1).getTime(),
+  };
+}
+
+/** 条目是否落在该日区间；未指定日期视为全通过。 */
+export function isInDayRange(timestamp: number, range: DayRange | null): boolean {
+  if (!range) return true;
+  return timestamp >= range.start && timestamp < range.end;
+}
+
 export const WIKI_UPDATE_KINDS = [
   "index_created",
   "topic_placed",

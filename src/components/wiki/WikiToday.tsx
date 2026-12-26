@@ -213,7 +213,7 @@ function ActivityLine({ activity }: { activity: TodayActivity }) {
   );
 }
 
-/** 一天一根柱子：沿用原微条的比例放大 2 倍，悬浮出当天条目摘要，点击滚到更新面板。 */
+/** 一天一根柱子：沿用原微条的比例放大 2 倍，悬浮出当天条目摘要，点击去「最近更改」按这一天的筛选。 */
 function ActivityBar({
   day,
   max,
@@ -236,11 +236,12 @@ function ActivityBar({
         ? "right-0"
         : "left-1/2 -translate-x-1/2";
   const hiddenCount = day.count - day.items.length;
+  const href = `/docs/wiki/updates?day=${day.key}`;
 
   return (
     <Link
-      href="#wiki-updates"
-      aria-label={`${day.label} 有 ${day.count} 处更新，查看最近更新`}
+      href={href}
+      aria-label={`${day.label} 有 ${day.count} 处更新，查看当天更新`}
       className="group/day relative flex h-10 w-3 items-end justify-center"
     >
       <span
@@ -297,7 +298,7 @@ function ActivityBar({
           <p className="mt-1 text-3xs text-muted-foreground">还有 {hiddenCount} 处…</p>
         ) : null}
         <p className="mt-1.5 border-t border-foreground/10 pt-1 text-3xs text-brand">
-          查看最近更新 ↓
+          查看当天全部更新 →
         </p>
       </div>
     </Link>

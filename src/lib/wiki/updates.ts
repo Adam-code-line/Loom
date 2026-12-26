@@ -24,9 +24,11 @@ import {
   WIKI_UPDATE_KIND_LEVEL,
   WIKI_UPDATE_KIND_LABELS,
   groupSinceLastVisit,
+  isInDayRange,
   isWikiUpdateKind,
   isWikiUpdateLevel,
   mapIndexChangeKind,
+  parseDayKey,
   parseWikiUpdateDetail,
   summarizeUpdateCounts,
   summarizeWikiUpdate,
@@ -72,6 +74,8 @@ export interface ListWikiUpdatesOptions {
   level?: WikiUpdateLevel;
   /** 只取 createdAt > since 的更新（毫秒时间戳）。 */
   since?: number;
+  /** 只取该本地日（`YYYY-MM-DD`）的更新；非法 / 缺省不筛。 */
+  day?: string;
   limit?: number;
   /** 页面已加载过树与主题卡时直接传入，避免重复取数。 */
   context?: WikiUpdateContext;
@@ -310,13 +314,17 @@ interface ScopedUpdateEntries {
   scanTruncated: boolean;
 }
 
-/** 归并两路数据源 + 当前树解析，按分区 / 分类 / 游标过滤（不按层级筛、不限量）。 */
+/** 归并两路数据源 + 当前树解析，按分区 / 分类 / 游标 / 日期过滤（不按层级筛、不限量）。 */
 async function collectScopedUpdateEntries(
   ownerId: string,
-  options: Pick<ListWikiUpdatesOptions, "sectionKey" | "categoryKey" | "since" | "context">,
+  options: Pick<
+    ListWikiUpdatesOptions,
+    "sectionKey" | "categoryKey" | "since" | "day" | "context"
+  >,
 ): Promise<ScopedUpdateEntries> {
   const { rows, truncated: scanTruncated } = await loadRawUpdateRows(ownerId, options.since);
   const byLevel: Record<WikiUpdateLevel, number> = { index: 0, topic: 0, doc: 0 };
+  const dayRange = parseDayKey(options.day);
   if (rows.length === 0) {
     return { entries: [], byLevel, scanTruncated };
   }
@@ -343,6 +351,7 @@ async function collectScopedUpdateEntries(
     .filter((entry) => {
       if (!matchesSection(entry, options.sectionKey)) return false;
       if (options.categoryKey && entry.categoryKey !== options.categoryKey) return false;
+      if (!isInDayRange(entry.createdAt, dayRange)) return false;
       return true;
     });
   for (const entry of entries) byLevel[entry.level] += 1;
@@ -381,6 +390,8 @@ export async function loadWikiSectionUpdates(
   options: {
     sectionKey?: string;
     categoryKey?: string;
+    /** 只取该本地日（`YYYY-MM-DD`）；缺省 / 非法不筛。 */
+    day?: string;
     context?: WikiUpdateContext;
     limits?: Partial<WikiSectionUpdateLimits>;
   } = {},
@@ -388,6 +399,7 @@ export async function loadWikiSectionUpdates(
   const { entries, scanTruncated } = await collectScopedUpdateEntries(ownerId, {
     sectionKey: options.sectionKey,
     categoryKey: options.categoryKey,
+    day: options.day,
     context: options.context,
   });
   return buildWikiSectionUpdates(entries, { limits: options.limits, scanTruncated });

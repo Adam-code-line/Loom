@@ -4,6 +4,12 @@ import { loadWikiIssues } from "@/lib/wiki/issues";
 import { countTopicsByStatus } from "@/lib/wiki/navigation";
 import type { KnowledgeBadges, TopicIndexBundle } from "@/lib/wiki/load";
 import type { TopicStatus } from "@/lib/wiki/topics";
+import {
+  listWikiUpdates,
+  WIKI_UPDATE_SCAN_CAP,
+  type WikiUpdateContext,
+  type WikiUpdateEntry,
+} from "@/lib/wiki/updates";
 
 import {
   buildActivityDays,
@@ -14,6 +20,7 @@ import {
   TODAY_ACTIVITY_DAYS,
   type TodayAction,
   type TodayActivityDay,
+  type TodayActivityEntry,
   type TodayState,
   type TodayVerdict,
 } from "./digest-pure";
@@ -21,11 +28,13 @@ import {
 export {
   TODAY_ACTION_LIMIT,
   TODAY_ACTIVITY_DAYS,
+  TODAY_DAY_ITEM_LIMIT,
   TODAY_FOLLOW_UP_LIMIT,
   TODAY_STATE_BADGE,
   type TodayAction,
   type TodayActionKind,
   type TodayActivityDay,
+  type TodayActivityItem,
   type TodayState,
 } from "./digest-pure";
 
@@ -33,12 +42,9 @@ export {
  * 今日上下文的读模型（docs/04-知识区与Wiki/今日上下文重构方案.md §5.3）。
  *
  * 依赖方向：today（应用装配层）→ agent / wiki / documents，单向。
- * 首屏只新增 2 条轻查询（更新活动 + 体检问题计数），其余全部复用已加载的
- * `TopicIndex` 与 `loadKnowledgeBadges`——不在首页搬工作台的完整信号扫描。
+ * 更新活动**复用「最近更新」的同一条读模型**（`listWikiUpdates`）：微条计数与
+ * 悬浮条目因此和更新面板同源，不另写一套扫描与标题解析。
  */
-
-/** 活动扫描上限：只统计「变了多少处」，超过即标注为下界（§7.2-17）。 */
-const ACTIVITY_SCAN_LIMIT = 500;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -58,7 +64,7 @@ export interface TodayBriefSnapshot {
 export interface TodayActivity {
   /** 近 `BRIEF_WINDOW_DAYS` 天的更新处数。 */
   recentCount: number;
-  /** 近 7 天每日更新处数（最左最早，最右今天）。 */
+  /** 近 7 天每日更新处数与悬浮摘要（最左最早，最右今天）。 */
   days: TodayActivityDay[];
   /** 近 7 天按层级的更新处数（与微条同窗口）。 */
   byLevel: { topic: number; doc: number; index: number };
@@ -91,6 +97,8 @@ export interface TodayDigestInput {
   bundle: TopicIndexBundle;
   badges: KnowledgeBadges;
   brief: TodayBriefSnapshot;
+  /** 页面已加载的导航树与主题卡：传入后更新流读模型不再重复取数。 */
+  updateContext?: WikiUpdateContext;
   now?: Date;
 }
 
@@ -101,7 +109,7 @@ export async function loadTodayDigest(input: TodayDigestInput): Promise<TodayDig
 
   const staleTopics = countTopicsByStatus(index.topics, "stale" satisfies TopicStatus);
   const [activity, issues] = await Promise.all([
-    loadActivity(input.ownerId, now),
+    loadActivity(input.ownerId, now, input.updateContext),
     loadWikiIssues(input.ownerId, { status: "open", limit: 1 }),
   ]);
 
@@ -157,49 +165,66 @@ export async function loadTodayDigest(input: TodayDigestInput): Promise<TodayDig
 /**
  * 近 7 天的更新活动。
  *
- * 主来源是 `WikiUpdate`（文档新增 / 编辑 / 主题编译都已记录）；窗口内一条都没有时
- * 降级查 `Document.updatedAt`——旧库或功能上线前写入的内容不会显示成「今天没变化」。
+ * 直接复用「最近更新」的同一条读模型 `listWikiUpdates`（日志 + 导航审计归并、
+ * 标题按当前树解析）：微条计数、悬浮条目与更新面板因此天然同源，不另写一套扫描。
+ * 窗口内一条都没有时降级查 `Document.updatedAt`——旧库或功能上线前写入的内容
+ * 不会显示成「今天没变化」。
  */
-async function loadActivity(ownerId: string, now: Date): Promise<TodayActivity> {
-  const since = new Date(now.getTime() - TODAY_ACTIVITY_DAYS * DAY_MS);
-  const rows = await prisma.wikiUpdate.findMany({
-    where: { ownerId, createdAt: { gte: since } },
-    orderBy: { createdAt: "desc" },
-    take: ACTIVITY_SCAN_LIMIT,
-    select: { createdAt: true, level: true },
+async function loadActivity(
+  ownerId: string,
+  now: Date,
+  context?: WikiUpdateContext,
+): Promise<TodayActivity> {
+  const since = now.getTime() - TODAY_ACTIVITY_DAYS * DAY_MS;
+  const feed = await listWikiUpdates(ownerId, {
+    since,
+    limit: WIKI_UPDATE_SCAN_CAP,
+    context,
   });
-  if (rows.length > 0) {
+  if (feed.entries.length > 0) {
     const byLevel = { topic: 0, doc: 0, index: 0 };
-    for (const row of rows) {
-      if (row.level === "topic") byLevel.topic += 1;
-      else if (row.level === "index") byLevel.index += 1;
-      else byLevel.doc += 1;
-    }
-    return toActivity(
-      rows.map((row) => row.createdAt.getTime()),
-      byLevel,
-      rows.length >= ACTIVITY_SCAN_LIMIT,
-      "wiki_update",
-      now,
-    );
+    const entries: TodayActivityEntry[] = feed.entries.map((entry) => {
+      byLevel[entry.level] += 1;
+      return toActivityEntry(entry);
+    });
+    return toActivity(entries, byLevel, feed.truncated, "wiki_update", now);
   }
   const docs = await prisma.document.findMany({
-    where: { ownerId, updatedAt: { gte: since } },
+    where: { ownerId, updatedAt: { gte: new Date(since) } },
     select: { updatedAt: true },
-    take: ACTIVITY_SCAN_LIMIT,
+    take: WIKI_UPDATE_SCAN_CAP,
   });
-  const timestamps = docs.map((row) => row.updatedAt.getTime());
+  const legacy: TodayActivityEntry[] = docs.map((row, index) => ({
+    id: `legacy:${index}`,
+    level: "doc",
+    title: "",
+    kindLabel: "",
+    summary: "",
+    createdAt: row.updatedAt.getTime(),
+  }));
   return toActivity(
-    timestamps,
-    { topic: 0, doc: timestamps.length, index: 0 },
-    docs.length >= ACTIVITY_SCAN_LIMIT,
+    legacy,
+    { topic: 0, doc: legacy.length, index: 0 },
+    docs.length >= WIKI_UPDATE_SCAN_CAP,
     "document",
     now,
   );
 }
 
+/** 读模型条目 → 微条条目（标题 / 类型文案与更新面板同一份读模型）。 */
+function toActivityEntry(entry: WikiUpdateEntry): TodayActivityEntry {
+  return {
+    id: entry.id,
+    level: entry.level,
+    title: entry.title,
+    kindLabel: entry.kindLabel,
+    summary: entry.summary,
+    createdAt: entry.createdAt,
+  };
+}
+
 function toActivity(
-  timestamps: number[],
+  entries: TodayActivityEntry[],
   byLevel: TodayActivity["byLevel"],
   truncated: boolean,
   source: TodayActivity["source"],
@@ -207,8 +232,8 @@ function toActivity(
 ): TodayActivity {
   const recentFrom = now.getTime() - BRIEF_WINDOW_DAYS * DAY_MS;
   return {
-    recentCount: timestamps.filter((timestamp) => timestamp >= recentFrom).length,
-    days: buildActivityDays(timestamps, now),
+    recentCount: entries.filter((entry) => entry.createdAt >= recentFrom).length,
+    days: buildActivityDays(entries, now),
     byLevel,
     truncated,
     source,

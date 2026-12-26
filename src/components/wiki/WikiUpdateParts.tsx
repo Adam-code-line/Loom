@@ -7,6 +7,7 @@ import { formatRelativeTime } from "@/lib/format";
 import type { WikiRecentUpdate } from "@/lib/wiki/navigation";
 import type { TopicStatus } from "@/lib/wiki/topics";
 import type { WikiUpdateEntry } from "@/lib/wiki/updates-pure";
+import { updateEntryHref } from "@/lib/wiki/updates-pure";
 
 /**
  * 知识回流（F1）的更新条目展示件：右栏行、统一更新面板（索引提示 / 主题行 /
@@ -76,7 +77,7 @@ export function CompactUpdateRow({
   entry: WikiUpdateEntry;
   isNew?: boolean;
 }) {
-  const href = entry.available ? `/docs/${entry.documentId}` : null;
+  const href = updateEntryHref(entry);
   const meta = [
     entry.kindLabel,
     entry.summary,
@@ -147,6 +148,7 @@ export function WikiIndexUpdateHint({
 
   if (entries.length === 1) {
     const entry = entries[0];
+    const href = updateEntryHref(entry);
     const text = `索引有变动：${entry.title} · ${describe(entry)}`;
     const content = (
       <>
@@ -158,9 +160,9 @@ export function WikiIndexUpdateHint({
         <span className="shrink-0 text-3xs">{formatRelativeTime(entry.createdAt)}</span>
       </>
     );
-    return entry.available ? (
+    return href ? (
       <Link
-        href={`/docs/${entry.documentId}`}
+        href={href}
         className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1.5 text-2xs text-muted-foreground transition hover:bg-secondary/40 hover:text-foreground"
       >
         {content}
@@ -205,7 +207,7 @@ export function WikiUpdateEntryRow({
   entry: WikiUpdateEntry;
   status?: TopicStatus;
 }) {
-  const href = entry.available ? `/docs/${entry.documentId}` : null;
+  const href = updateEntryHref(entry);
   const secondary = [
     entry.level === "doc" && entry.topicTitle ? `主题《${entry.topicTitle}》` : null,
     entry.summary,

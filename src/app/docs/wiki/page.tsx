@@ -36,8 +36,15 @@ export default async function WikiPage({
 
   const { bundle, brief, duplicateBriefCount, badges, navigation, wikiSeenAt } =
     await loadWikiHome(user.id);
-  const digest = await loadTodayDigest({ ownerId: user.id, bundle, badges, brief });
   const index = bundle.index;
+  // 今日上下文的更新活动复用「最近更新」的同一条读模型，传入已加载的树与主题卡避免重复取数。
+  const digest = await loadTodayDigest({
+    ownerId: user.id,
+    bundle,
+    badges,
+    brief,
+    updateContext: { navigation, topics: index.topics },
+  });
   const indexNav = buildWikiIndexNav(navigation);
   const sections = buildIndexSections(indexNav, index.topics);
 

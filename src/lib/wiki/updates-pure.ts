@@ -599,6 +599,13 @@ export interface WikiUpdateEntry {
   sourceStale: boolean;
 }
 
+/** 更新条目的目标地址；已删除 / 不可见的文档返回 null（不渲染死链）。 */
+export function updateEntryHref(
+  entry: Pick<WikiUpdateEntry, "documentId" | "available">,
+): string | null {
+  return entry.available ? `/docs/${entry.documentId}` : null;
+}
+
 export interface WikiUpdateCounts {
   index: number;
   topic: number;

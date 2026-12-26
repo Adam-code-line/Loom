@@ -14,9 +14,11 @@ import {
   resolveTodayState,
   TODAY_ACTION_LIMIT,
   TODAY_ACTIVITY_DAYS,
+  TODAY_DAY_ITEM_LIMIT,
   TODAY_FOLLOW_UP_LIMIT,
   TODAY_VERDICT_MAX_CHARS,
   type TodayActionCounts,
+  type TodayActivityEntry,
 } from "../src/lib/today/digest-pure";
 
 import { check } from "./_harness";
@@ -187,16 +189,39 @@ check(
 );
 
 // ── 7 日微条 ───────────────────────────────────────────────────
+const activityEntry = (
+  id: string,
+  createdAt: number,
+  title = `条目 ${id}`,
+): TodayActivityEntry => ({
+  id,
+  level: "doc",
+  title,
+  kindLabel: "新增文档",
+  summary: "",
+  createdAt,
+});
+
 check(
   `7 日微条：固定 ${TODAY_ACTIVITY_DAYS} 个桶，最右是今天，窗口外忽略`,
   (() => {
     const now = new Date(2026, 11, 26, 12, 0, 0);
     const at = (day: number, hour = 9) => new Date(2026, 11, day, hour, 0, 0).getTime();
-    const days = buildActivityDays([at(26), at(26, 20), at(25), at(20), at(18)], now);
+    const days = buildActivityDays(
+      [
+        activityEntry("a", at(26)),
+        activityEntry("b", at(26, 20)),
+        activityEntry("c", at(25)),
+        activityEntry("d", at(20)),
+        activityEntry("e", at(18)),
+      ],
+      now,
+    );
     return (
       days.length === TODAY_ACTIVITY_DAYS &&
       days[days.length - 1].label === "12-26" &&
       days[days.length - 1].count === 2 &&
+      days[days.length - 1].weekday === "六" &&
       days[days.length - 2].count === 1 &&
       days[0].label === "12-20" &&
       days[0].count === 1
@@ -207,6 +232,35 @@ check(
 check(
   "7 日微条：没有任何活动时每桶都是 0（不伪造高度）",
   buildActivityDays([], new Date(2026, 11, 26, 12, 0, 0)).every((day) => day.count === 0),
+);
+
+check(
+  `7 日微条：每天最多列 ${TODAY_DAY_ITEM_LIMIT} 条摘要，但 count 仍是全量`,
+  (() => {
+    const now = new Date(2026, 11, 26, 12, 0, 0);
+    const at = (minute: number) => new Date(2026, 11, 26, 9, minute, 0).getTime();
+    const days = buildActivityDays(
+      Array.from({ length: 5 }, (_, index) => activityEntry(`x${index}`, at(index))),
+      now,
+    );
+    const today = days[days.length - 1];
+    return (
+      today.count === 5 &&
+      today.items.length === TODAY_DAY_ITEM_LIMIT &&
+      today.items[0].id === "x4"
+    );
+  })(),
+);
+
+check(
+  "7 日微条：无标题的条目只计数、不进悬浮列表（避免空白行）",
+  (() => {
+    const now = new Date(2026, 11, 26, 12, 0, 0);
+    const at = new Date(2026, 11, 26, 9, 0, 0).getTime();
+    const days = buildActivityDays([activityEntry("blank", at, "  ")], now);
+    const today = days[days.length - 1];
+    return today.count === 1 && today.items.length === 0;
+  })(),
 );
 
 // ── 接着问 ─────────────────────────────────────────────────────

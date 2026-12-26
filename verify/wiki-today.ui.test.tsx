@@ -42,8 +42,18 @@ import type { TodayDigest } from "../src/lib/today/digest";
 
 import { check } from "./_harness";
 
-const days = (counts: number[]): TodayDigest["activity"]["days"] =>
-  counts.map((count, index) => ({ label: `12-${20 + index}`, count }));
+const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
+
+const days = (
+  counts: number[],
+  items: Record<number, TodayDigest["activity"]["days"][number]["items"]> = {},
+): TodayDigest["activity"]["days"] =>
+  counts.map((count, index) => ({
+    label: `12-${20 + index}`,
+    weekday: WEEKDAYS[index],
+    count,
+    items: items[index] ?? [],
+  }));
 
 const readyDigest: TodayDigest = {
   state: "ready",
@@ -57,7 +67,15 @@ const readyDigest: TodayDigest = {
   remainingActionKinds: 1,
   activity: {
     recentCount: 4,
-    days: days([0, 1, 0, 2, 0, 0, 1]),
+    days: days([0, 1, 0, 2, 0, 0, 1], {
+      6: [
+        { id: "u1", level: "doc", title: "会议纪要", kindLabel: "编辑文档", summary: "" },
+      ],
+      3: [
+        { id: "u2", level: "topic", title: "排期与里程碑", kindLabel: "编译主题页", summary: "" },
+        { id: "u3", level: "doc", title: "旧稿", kindLabel: "编辑文档", summary: "" },
+      ],
+    }),
     byLevel: { topic: 2, doc: 5, index: 1 },
     truncated: false,
     source: "wiki_update",
@@ -90,6 +108,24 @@ check(
     readyHtml.includes("主题 2") &&
     readyHtml.includes("文档 5") &&
     readyHtml.includes("索引 1"),
+);
+
+check(
+  "ready：7 根柱子都是可聚焦链接，点了滚到「最近更新」面板",
+  (readyHtml.match(/href="#wiki-updates"/g) ?? []).length >= 7 &&
+    readyHtml.includes('aria-label="12-26 有 1 处更新，查看最近更新"'),
+);
+
+check(
+  "ready：柱子悬浮层列出当天真实条目（复用更新读模型）与截断提示",
+  readyHtml.includes("会议纪要") &&
+    readyHtml.includes("编辑文档") &&
+    readyHtml.includes("排期与里程碑"),
+);
+
+check(
+  "ready：柱下带星期标签（悬浮层写明当天是周几）",
+  readyHtml.includes(">六<") && readyHtml.includes("周六"),
 );
 
 check(

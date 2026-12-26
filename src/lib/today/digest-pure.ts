@@ -17,15 +17,36 @@ export const TODAY_VERDICT_MAX_CHARS = 120;
 /** 活动微条的窗口（天）：最左 = 6 天前，最右 = 今天。 */
 export const TODAY_ACTIVITY_DAYS = 7;
 
+/** 每天悬浮层里最多列几条（明细仍归「最近更新」面板）。 */
+export const TODAY_DAY_ITEM_LIMIT = 3;
+
 /** 接着问的建议条数上限。 */
 export const TODAY_FOLLOW_UP_LIMIT = 2;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** 微条的一天：`label` 用于 tooltip（MM-DD），不参与视觉判断。 */
+const WEEKDAY_LABELS = ["日", "一", "二", "三", "四", "五", "六"] as const;
+
+/** 微条里的一天要展示的更新条目（复用「最近更新」读模型的条目字段）。 */
+export interface TodayActivityEntry {
+  id: string;
+  level: "index" | "topic" | "doc";
+  title: string;
+  kindLabel: string;
+  summary: string;
+  createdAt: number;
+}
+
+/** 悬浮层条目（去掉时间戳，日期由所在日桶给出）。 */
+export type TodayActivityItem = Omit<TodayActivityEntry, "createdAt">;
+
+/** 微条的一天：`label` / `weekday` 用于坐标与悬浮层，`items` 是最多 3 条的摘要。 */
 export interface TodayActivityDay {
   label: string;
+  weekday: string;
+  /** 当天更新处数（`items` 可能更少，调用方据此如实标注）。 */
   count: number;
+  items: TodayActivityItem[];
 }
 
 /** 本地时区当日零点。 */
@@ -36,27 +57,46 @@ function startOfLocalDay(timestamp: number): number {
 }
 
 /**
- * 把时间戳聚成 7 个日桶（最左最早，最右是今天）。
+ * 把更新条目聚成 7 个日桶（最左最早，最右是今天）。
  *
+ * 每天保留最新 `TODAY_DAY_ITEM_LIMIT` 条用于悬浮层；`count` 仍是当天全量计数。
  * 窗口外的忽略；用 `Math.round` 抵消夏令时造成的毫秒偏差。
  */
 export function buildActivityDays(
-  timestamps: number[],
+  entries: TodayActivityEntry[],
   now: Date,
   days: number = TODAY_ACTIVITY_DAYS,
 ): TodayActivityDay[] {
   const today = startOfLocalDay(now.getTime());
   const counts = new Array<number>(days).fill(0);
-  for (const timestamp of timestamps) {
-    const index = Math.round((today - startOfLocalDay(timestamp)) / DAY_MS);
-    if (index >= 0 && index < days) counts[index] += 1;
+  const buckets: TodayActivityEntry[][] = Array.from({ length: days }, () => []);
+  for (const entry of entries) {
+    const index = Math.round((today - startOfLocalDay(entry.createdAt)) / DAY_MS);
+    if (index < 0 || index >= days) continue;
+    counts[index] += 1;
+    buckets[index].push(entry);
   }
   return Array.from({ length: days }, (_, offset) => {
     const index = days - 1 - offset;
     const date = new Date(today - index * DAY_MS);
     const month = String(date.getMonth() + 1).padStart(2, "0");
     const day = String(date.getDate()).padStart(2, "0");
-    return { label: `${month}-${day}`, count: counts[index] };
+    return {
+      label: `${month}-${day}`,
+      weekday: WEEKDAY_LABELS[date.getDay()],
+      count: counts[index],
+      items: buckets[index]
+        .filter((entry) => entry.title.trim().length > 0)
+        .sort((left, right) => right.createdAt - left.createdAt)
+        .slice(0, TODAY_DAY_ITEM_LIMIT)
+        .map((entry) => ({
+          id: entry.id,
+          level: entry.level,
+          title: entry.title,
+          kindLabel: entry.kindLabel,
+          summary: entry.summary,
+        })),
+    };
   });
 }
 

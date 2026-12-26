@@ -17,6 +17,7 @@ import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { TASK_CHAT_PROMPTS, taskChatHref } from "@/lib/agent/chat-prompts";
 import type { TodayAction, TodayActionKind, TodayActivity, TodayDigest } from "@/lib/today/digest";
+import { cn } from "@/lib/utils";
 import { WIKI_SEED_PROMPTS } from "@/lib/wiki/seed-prompts";
 
 /**
@@ -172,40 +173,142 @@ function ActionCard({ action, index }: { action: TodayAction; index: number }) {
   );
 }
 
-/** 变化行：7 日微条 + 三级计数 + 更新面板入口（明细仍归更新面板，§6.1 第 3 条）。 */
+/**
+ * 变化行：7 日柱状图 + 三级计数 + 更新面板入口（明细仍归更新面板，§6.1 第 3 条）。
+ *
+ * 每根柱子就是一个可聚焦的链接，悬浮 / 键盘聚焦时浮出当天的更新摘要——
+ * 数据与更新面板同源（`listWikiUpdates`），点一下滚到「最近更新」看完整明细。
+ */
 function ActivityLine({ activity }: { activity: TodayActivity }) {
   const total = activity.days.reduce((sum, day) => sum + day.count, 0);
   if (total === 0) return null;
   const max = Math.max(1, ...activity.days.map((day) => day.count));
   return (
-    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <span className="flex h-5 items-end gap-0.5" aria-hidden>
-          {activity.days.map((day) => (
-            <span
+    <div className="mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+      <div className="flex items-end gap-2.5">
+        <div className="flex items-end gap-1.5">
+          {activity.days.map((day, index) => (
+            <ActivityBar
               key={day.label}
-              title={`${day.label} · ${day.count} 处更新`}
-              className="w-1.5 rounded-sm bg-foreground/15"
-              style={{
-                height: `${day.count > 0 ? Math.max(20, Math.round((day.count / max) * 100)) : 20}%`,
-                background: day.count > 0 ? "hsl(var(--chart-1))" : undefined,
-              }}
+              day={day}
+              max={max}
+              index={index}
+              lastIndex={activity.days.length - 1}
             />
           ))}
-        </span>
-        <span className="text-3xs text-muted-foreground">
+        </div>
+        <span className="pb-4 text-3xs text-muted-foreground">
           近 7 天 {total} 处更新{activity.truncated ? "（已截断）" : ""}
         </span>
       </div>
-      <span className="flex items-center gap-2 text-3xs text-muted-foreground">
+      <span className="flex items-center gap-2 pb-4 text-3xs text-muted-foreground">
         <span className="tabular-nums">
           主题 {activity.byLevel.topic} · 文档 {activity.byLevel.doc} · 索引 {activity.byLevel.index}
         </span>
-        <Link href="/docs/wiki/updates" className="text-brand hover:underline">
-          查看更新 →
+        <Link href="#wiki-updates" className="text-brand hover:underline">
+          查看最近更新 ↓
         </Link>
       </span>
     </div>
+  );
+}
+
+/** 一天一根柱子：高度按当天热度，悬浮出当天条目摘要，点击滚到更新面板。 */
+function ActivityBar({
+  day,
+  max,
+  index,
+  lastIndex,
+}: {
+  day: TodayActivity["days"][number];
+  max: number;
+  index: number;
+  lastIndex: number;
+}) {
+  const isToday = index === lastIndex;
+  const isEmpty = day.count === 0;
+  const heightPercent = isEmpty ? 6 : Math.max(12, Math.round((day.count / max) * 100));
+  // 浮层宽 224px ≈ 整组柱子宽度，首尾各两天向内对齐，避免贴边被裁。
+  const align =
+    index <= 1
+      ? "left-0"
+      : index >= lastIndex - 1
+        ? "right-0"
+        : "left-1/2 -translate-x-1/2";
+  const hiddenCount = day.count - day.items.length;
+
+  return (
+    <Link
+      href="#wiki-updates"
+      aria-label={`${day.label} 有 ${day.count} 处更新，查看最近更新`}
+      className="group/day relative flex w-7 flex-col items-center gap-1"
+    >
+      <span className="flex h-12 w-full items-end justify-center">
+        <span
+          className={cn(
+            "w-4 origin-bottom rounded-t-sm transition-[height,opacity,transform] duration-base ease-weave",
+            "motion-safe:group-hover/day:-translate-y-0.5 motion-safe:group-focus-visible/day:-translate-y-0.5",
+            "motion-reduce:transition-none",
+            isEmpty ? "opacity-40 group-hover/day:opacity-60" : "opacity-85 group-hover/day:opacity-100",
+          )}
+          style={{
+            height: `${heightPercent}%`,
+            background: isEmpty ? undefined : "hsl(var(--chart-1))",
+          }}
+        />
+      </span>
+      <span
+        className={cn(
+          "text-3xs tabular-nums",
+          isToday ? "font-medium text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {day.weekday}
+      </span>
+
+      <div
+        role="tooltip"
+        className={cn(
+          "pointer-events-none absolute bottom-full z-30 mb-1 w-56 translate-y-1 rounded-xl border border-foreground/10 bg-popover p-2 opacity-0 shadow-panel transition-[opacity,transform] duration-base ease-weave",
+          "group-hover/day:translate-y-0 group-hover/day:opacity-100",
+          "group-focus-visible/day:translate-y-0 group-focus-visible/day:opacity-100",
+          "motion-reduce:transition-none",
+          align,
+        )}
+      >
+        <p className="flex items-baseline justify-between gap-2">
+          <span className="text-2xs font-medium text-foreground">
+            {day.label} · 周{day.weekday}
+          </span>
+          <span className="text-3xs tabular-nums text-muted-foreground">{day.count} 处更新</span>
+        </p>
+        {day.items.length > 0 ? (
+          <ul className="mt-1.5 space-y-1">
+            {day.items.map((item) => (
+              <li key={item.id} className="flex min-w-0 items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="size-1 shrink-0 rounded-full"
+                  style={{ background: "hsl(var(--chart-1))" }}
+                />
+                <span className="min-w-0 flex-1 truncate text-2xs text-foreground">
+                  {item.title}
+                </span>
+                <span className="shrink-0 text-3xs text-muted-foreground">{item.kindLabel}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1.5 text-3xs text-muted-foreground">这一天没有记录到条目。</p>
+        )}
+        {hiddenCount > 0 ? (
+          <p className="mt-1 text-3xs text-muted-foreground">还有 {hiddenCount} 处…</p>
+        ) : null}
+        <p className="mt-1.5 border-t border-foreground/10 pt-1 text-3xs text-brand">
+          查看最近更新 ↓
+        </p>
+      </div>
+    </Link>
   );
 }
 

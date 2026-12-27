@@ -58,6 +58,7 @@ export function ChatImageGalleryPanel() {
             mimeType: selected.mime,
             docId: selected.docId,
             docTitle: selected.docTitle,
+            ...(selected.caption ? { caption: selected.caption } : {}),
           })
         }
       />
@@ -72,7 +73,7 @@ export function ChatImageGalleryPanel() {
           <input
             value={queryInput}
             onChange={(event) => setQueryInput(event.target.value)}
-            placeholder="搜索图片所在文档"
+            placeholder="搜索文档标题或图片说明"
             className="min-w-0 flex-1 border-0 bg-transparent py-1 text-xs text-foreground outline-none placeholder:text-muted-foreground"
           />
         </div>

@@ -249,6 +249,12 @@ export type LoomEvent =
    */
   | "gallery.thumb"
   /**
+   * AI 图片描述（P2，图片画廊方案 §5.5）：
+   * result = ok / skip（no_model / locked）/ fail。跳过与失败都是静默降级，
+   * 不留痕就查不到"为什么这批图没有描述"。
+   */
+  | "gallery.caption"
+  /**
    * 文档体检（智库实施方案 P2，scripts/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
    */
@@ -600,6 +606,9 @@ function defaultLevel(
     case "gallery.thumb":
       // 生成失败会回退原图（用户无感，但首屏变慢）：必须能被看见。
       return fields.result === "fail" ? "warn" : "debug";
+    case "gallery.caption":
+      // 视觉调用失败要看得见；no_model 是配置缺口，警告；其余按调试留痕。
+      return fields.result === "fail" || fields.reason === "no_model" ? "warn" : "debug";
     case "wiki.update.record":
       return "debug";
     case "wiki.update.record_failed":

@@ -276,7 +276,8 @@ export function InputBar({
           setNotice("图片过大，压缩后仍超过 2MB");
           return;
         }
-        addImages([image]);
+        const caption = ref.caption?.trim();
+        addImages([caption ? { ...image, caption } : image]);
         if (ref.docId && ref.docTitle) {
           addDocRefs([{ id: ref.docId, title: ref.docTitle, mode: "reference" }]);
         }

@@ -83,6 +83,9 @@ const GALLERY_SELECT = {
   width: true,
   height: true,
   originalName: true,
+  caption: true,
+  captionEdited: true,
+  captionRejected: true,
   createdAt: true,
   document: {
     select: {
@@ -128,15 +131,27 @@ async function indexSubtreeDocIds(ownerId: string, rootId: string): Promise<Set<
   return ids;
 }
 
-/** 作用域 → 附件 where（不含游标）。`docIds` 为检索 / 索引求交后的文档集。 */
+/**
+ * 作用域 → 文档 id 约束。
+ *   - `hard`：索引分支等"必须在其中"的文档集（收窄，null = 不限）；
+ *   - `qHits`：查询词命中的文档 id（与 caption 命中取并集）。
+ * 两者分开：查询词是**并集**（文档标题 / 正文命中 ∪ 图片描述命中），
+ * 索引分支是**交集**（分区内筛选），混在一起会把描述命中挤出分区。
+ */
+interface ScopeDocIds {
+  hard: string[] | null;
+  qHits: string[] | null;
+}
+
+/** 作用域 → 附件 where（不含游标）。 */
 function buildWhere(
   scope: GalleryScope,
-  docIds: string[] | null,
+  docIds: ScopeDocIds,
   cursor: { createdAt: number; id: string } | null,
   sort: "recent" | "oldest",
 ): Prisma.DocumentAttachmentWhereInput {
   const docWhere: Prisma.DocumentWhereInput = {
-    // 权限与附件读取路由同一谓词；P0 默认只看自己的文档。
+    // 权限与附件读取路由同一谓词；默认只看自己的文档。
     ...(scope.includeShared ? docVisibleWhere(scope.viewer) : { ownerId: scope.viewer.userId }),
     // 被并主题页是重定向，不是知识实体：其附图也不进画廊。
     ...mergedDocWhere(),
@@ -148,7 +163,7 @@ function buildWhere(
       : {}),
     ...(scope.source === "clip" ? { sourceType: "clip" } : {}),
     ...(scope.source === "upload" ? { sourceType: { not: "clip" } } : {}),
-    ...(docIds ? { id: { in: docIds } } : {}),
+    ...(docIds.hard ? { id: { in: docIds.hard } } : {}),
   };
 
   const conditions: Prisma.DocumentAttachmentWhereInput[] = [
@@ -156,6 +171,18 @@ function buildWhere(
     { documentId: { not: null } },
     { document: docWhere },
   ];
+
+  // 查询词：文档检索命中 ∪ 图片描述命中（P2 caption 进搜索）。
+  const q = scope.q?.trim();
+  if (q) {
+    const match: Prisma.DocumentAttachmentWhereInput[] = [
+      { caption: { contains: q, mode: "insensitive" } },
+    ];
+    if (docIds.qHits && docIds.qHits.length > 0) {
+      match.push({ document: { id: { in: docIds.qHits } } });
+    }
+    conditions.push({ OR: match });
+  }
 
   // 单篇文档过滤走外键列（命中 (documentId) 索引），不必再拼一层关系条件。
   if (scope.docId) conditions.push({ documentId: scope.docId });
@@ -207,6 +234,9 @@ function toItem(
     width: row.width,
     height: row.height,
     originalName: row.originalName,
+    caption: row.caption,
+    captionEdited: row.captionEdited,
+    captionRejected: row.captionRejected,
     createdAt: row.createdAt.getTime(),
     docId: doc.id,
     docTitle: doc.title,
@@ -234,13 +264,12 @@ async function loadIndexPaths(
   return picked;
 }
 
-/** 作用域 → 求交后的文档 id 集（null = 不限）。 */
-async function resolveScopeDocIds(scope: GalleryScope): Promise<string[] | null> {
-  const hits = await searchScopeDocIds(scope);
-  if (!scope.indexRootId) return hits;
+/** 作用域 → 文档 id 约束（硬收窄 + 查询命中，口径见 ScopeDocIds）。 */
+async function resolveScopeDocIds(scope: GalleryScope): Promise<ScopeDocIds> {
+  const qHits = await searchScopeDocIds(scope);
+  if (!scope.indexRootId) return { hard: null, qHits };
   const subtree = await indexSubtreeDocIds(scope.viewer.userId, scope.indexRootId);
-  if (!hits) return [...subtree];
-  return hits.filter((id) => subtree.has(id));
+  return { hard: [...subtree], qHits };
 }
 
 /** 一页图片（游标分页）。 */
@@ -254,7 +283,7 @@ export async function loadGalleryPage(
   const cursor = decodeGalleryCursor(options.cursor ?? null);
 
   const docIds = await resolveScopeDocIds(scope);
-  if (docIds && docIds.length === 0) return { images: [], total: 0, nextCursor: null };
+  if (docIds.hard && docIds.hard.length === 0) return { images: [], total: 0, nextCursor: null };
 
   const where = buildWhere(scope, docIds, cursor, sort);
   const countWhere = buildWhere(scope, docIds, null, sort);
@@ -300,7 +329,7 @@ export async function loadGalleryPage(
 /** 图库概览（右栏未选中时）：总数 + 剪藏 / 上传占比。 */
 export async function loadGalleryStats(scope: GalleryScope): Promise<GalleryStats> {
   const docIds = await resolveScopeDocIds(scope);
-  if (docIds && docIds.length === 0) return { total: 0, clip: 0, upload: 0 };
+  if (docIds.hard && docIds.hard.length === 0) return { total: 0, clip: 0, upload: 0 };
 
   const base = buildWhere(scope, docIds, null, "recent");
   const clipWhere: Prisma.DocumentAttachmentWhereInput = {

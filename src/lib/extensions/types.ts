@@ -155,6 +155,11 @@ export interface ModelInfo {
 export interface MessageImage {
   mimeType: string;
   dataUrl: string;
+  /**
+   * 图片说明（P2 图片画廊引入时附带）：模型不支持视觉时用它兜底，
+   * 让"引入对话"至少带上可读的图片信息。持久化照常（attachments JSON）。
+   */
+  caption?: string;
 }
 
 export interface ChatMessage {

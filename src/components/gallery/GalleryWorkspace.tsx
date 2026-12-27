@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, ImageOff, ImagePlus, Images, Loader2 } from "lucide-react";
 
 import { GalleryMasonry } from "@/components/gallery/GalleryMasonry";
@@ -312,6 +312,103 @@ function GalleryOverview({ stats }: { stats: GalleryStats }) {
   );
 }
 
+/**
+ * 图片描述编辑（P2）：生成 / 保存 / 拒绝三种动作，与后端
+ * `POST /api/attachments/<id>/caption` 一一对应。
+ *
+ * 治理口径（与标签一致）：AI 只填空、不覆盖；人改即冻结；拒绝后不再生成。
+ * 成功后用 `invalidateQueries` 前缀刷新画廊列表——卡片与详情共用同一份读模型。
+ */
+function CaptionEditor({ item }: { item: GalleryItem }) {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState(item.caption ?? "");
+  const [busy, setBusy] = useState<"generate" | "save" | "reject" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // 切换图片 / 列表刷新后同步本地草稿。
+  useEffect(() => {
+    setDraft(item.caption ?? "");
+    setError(null);
+  }, [item.attachmentId, item.caption]);
+
+  const call = async (action: "generate" | "save" | "reject") => {
+    setBusy(action);
+    setError(null);
+    try {
+      const res = await fetch(`/api/attachments/${item.attachmentId}/caption`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          action === "save" ? { action, caption: draft } : { action },
+        ),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { caption?: string | null; error?: string }
+        | null;
+      if (!res.ok) {
+        setError(data?.error ?? "操作失败，请重试");
+        return;
+      }
+      if (typeof data?.caption === "string") setDraft(data.caption);
+      if (action === "reject") setDraft("");
+      void queryClient.invalidateQueries({ queryKey: ["gallery-image"] });
+    } catch {
+      setError("网络异常，请重试");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <p className="flex items-center gap-1.5 text-3xs text-muted-foreground">
+        图片描述
+        {item.captionEdited ? <span>· 已人工锁定</span> : null}
+        {item.captionRejected ? <span>· 已拒绝自动描述</span> : null}
+      </p>
+      <textarea
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        rows={2}
+        maxLength={120}
+        placeholder="一句话说明这张图，方便以后搜到它"
+        className="w-full resize-none rounded-lg border border-foreground/12 bg-background/60 px-2 py-1.5 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60"
+      />
+      <div className="flex flex-wrap items-center gap-1.5 text-2xs">
+        {!item.caption ? (
+          <button
+            type="button"
+            onClick={() => void call("generate")}
+            disabled={busy !== null}
+            className="inline-flex items-center gap-1 rounded-lg border border-foreground/15 px-2 py-1 text-foreground transition hover:border-foreground/30 disabled:opacity-60"
+          >
+            {busy === "generate" ? "生成中…" : "AI 生成描述"}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => void call("save")}
+          disabled={busy !== null || draft.trim().length === 0}
+          className="inline-flex items-center gap-1 rounded-lg border border-foreground/15 px-2 py-1 text-foreground transition hover:border-foreground/30 disabled:opacity-60"
+        >
+          {busy === "save" ? "保存中…" : "保存描述"}
+        </button>
+        {item.caption ? (
+          <button
+            type="button"
+            onClick={() => void call("reject")}
+            disabled={busy !== null}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted-foreground transition hover:text-destructive disabled:opacity-60"
+          >
+            拒绝并清空
+          </button>
+        ) : null}
+      </div>
+      {error ? <p className="text-3xs text-destructive">{error}</p> : null}
+    </div>
+  );
+}
+
 function GalleryDetail({
   item,
   related,
@@ -332,6 +429,7 @@ function GalleryDetail({
       mimeType: item.mime,
       docId: item.docId,
       docTitle: item.docTitle,
+      ...(item.caption ? { caption: item.caption } : {}),
     });
     setAttached(true);
     window.setTimeout(() => setAttached(false), 2000);
@@ -369,6 +467,8 @@ function GalleryDetail({
             : ""}
         </p>
       </div>
+
+      <CaptionEditor item={item} />
 
       <div className="flex flex-wrap items-center gap-1.5 text-2xs">
         <button

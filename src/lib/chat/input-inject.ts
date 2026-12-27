@@ -28,6 +28,8 @@ export interface ImageAttachRef {
   mimeType: string;
   docId?: string;
   docTitle?: string;
+  /** P2：图片描述（附带进消息，模型无视觉时兜底）。 */
+  caption?: string;
 }
 
 export interface InputInject {

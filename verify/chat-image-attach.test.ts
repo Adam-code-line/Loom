@@ -16,6 +16,7 @@ import {
   type InputInject,
 } from "../src/lib/chat/input-inject";
 import { fitWithin, CHAT_IMAGE_MAX_EDGE } from "../src/lib/chat/image-compress";
+import { applyImageContext } from "../src/lib/chat/image-context";
 import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "../src/lib/chat/image-context";
 
 import { check } from "./_harness";
@@ -73,8 +74,30 @@ async function main() {
     MAX_IMAGE_BYTES === 2 * 1024 * 1024 && MAX_IMAGES_PER_MESSAGE === 4,
   );
 
-  // ── 3. 接线守卫：引入路径必须压缩，右栏 Tab 必须存在 ────────────
-  const inputBar = await readSource("src/components/chat/InputBar.tsx");
+  // P2：模型无视觉时，占位文本要带上图片描述（引入对话时不白丢信息）。
+  const [withCaption] = applyImageContext(
+    [
+      {
+        role: "user",
+        content: "看看这张图",
+        images: [
+          {
+            mimeType: "image/png",
+            dataUrl: "data:image/png;base64,AAAA",
+            caption: "三层服务架构图",
+          },
+        ],
+      },
+    ],
+    { supportsVision: false },
+  );
+  check(
+    "无视觉模型时占位文本附带图片描述",
+    withCaption.content.includes("三层服务架构图") && withCaption.images === undefined,
+    withCaption.content,
+  );
+
+  // ── 3. 接线守卫：引入路径必须压缩，右栏 Tab 必须存在 ────────────  const inputBar = await readSource("src/components/chat/InputBar.tsx");
   check(
     "InputBar 对 imageRef 走 compressBlobToImage，再 addImages",
     inputBar.includes("compressBlobToImage") &&

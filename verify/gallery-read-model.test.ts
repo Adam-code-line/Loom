@@ -19,6 +19,11 @@ import {
   parseThumbWidth,
 } from "../src/lib/media/gallery-shared";
 import { galleryHref } from "../src/lib/media/gallery-href";
+import {
+  CAPTION_MAX_CHARS,
+  captionEnabled,
+  normalizeCaption,
+} from "../src/lib/media/caption";
 
 import { check } from "./_harness";
 
@@ -111,6 +116,37 @@ async function main() {
   check(
     "单篇文档 / 含共享筛选进读模型（?doc= 走外键，共享走 searchAllDocumentIds 的 visibility）",
     readModel.includes("scope.docId") && readModel.includes("visibility: scope.viewer"),
+  );
+
+  // ── 5. 图片描述（P2）：归一与开关 ─────────────────────────────
+  check(
+    "描述归一：去前缀 / 引号，取首个非空行",
+    normalizeCaption("图片描述：一只橘猫趴在键盘上\n第二行忽略") === "一只橘猫趴在键盘上" &&
+      normalizeCaption("“架构图：三层服务”") === "架构图：三层服务",
+    normalizeCaption("图片描述：一只橘猫趴在键盘上\n第二行忽略"),
+  );
+  check(
+    "描述归一：空输入返回空串（调用方据此判定 empty_output）",
+    normalizeCaption("   \n\t") === "" && normalizeCaption("") === "",
+  );
+  check(
+    "描述超长截断到上限（带省略号）",
+    normalizeCaption("图".repeat(CAPTION_MAX_CHARS + 20)).length === CAPTION_MAX_CHARS &&
+      normalizeCaption("图".repeat(CAPTION_MAX_CHARS + 20)).endsWith("…"),
+  );
+  const previousFlag = process.env.LOOM_IMAGE_CAPTION;
+  process.env.LOOM_IMAGE_CAPTION = "0";
+  const disabled = captionEnabled();
+  process.env.LOOM_IMAGE_CAPTION = previousFlag;
+  check(
+    "LOOM_IMAGE_CAPTION=0 关闭图片描述（默认开启）",
+    disabled === false && captionEnabled() === true,
+    `disabled=${disabled}`,
+  );
+  check(
+    "视觉模型必须显式配置（不回落默认文本模型）",
+    readModel.includes("IMAGE_CAPTION_MODEL") ||
+      (await readSource("src/lib/media/caption.ts")).includes("IMAGE_CAPTION_MODEL"),
   );
 }
 

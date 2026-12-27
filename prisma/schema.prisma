@@ -987,6 +987,10 @@ model DocumentAttachment {
   /// 像素宽高（图片才有；图片画廊瀑布流占位与免布局抖动）。写入点见 docs/04-知识区与Wiki/图片画廊与对话图片引用方案.md §5.1。
   width        Int?
   height       Int?
+  /// AI 一句话描述（P2）：进画廊搜索、卡片与详情；人改即冻结（captionEdited），拒绝后不再生成（captionRejected）。
+  caption          String?
+  captionRejected  Boolean   @default(false)
+  captionEdited    Boolean   @default(false)
   createdAt    DateTime  @default(now())
 
   @@index([ownerId, createdAt])

@@ -123,7 +123,7 @@ export default async function GalleryPage({
             <input
               name="q"
               defaultValue={q}
-              placeholder="搜索图片所在文档"
+              placeholder="搜索文档标题或图片说明"
               className="w-40 rounded-lg border border-foreground/12 bg-background/60 py-1.5 pl-7 pr-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/60 sm:w-56"
             />
           </form>

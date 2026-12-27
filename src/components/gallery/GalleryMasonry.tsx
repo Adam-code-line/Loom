@@ -53,29 +53,35 @@ export function GalleryMasonry({
       spacing={compact ? 8 : 12}
       onClick={({ photo }) => onSelect(photo.item)}
       render={{
-        extras: (_, { photo }) => (
-          <div className={cn("min-w-0 text-left", compact ? "px-1.5 pb-1.5 pt-1" : "px-2 pb-2 pt-1.5")}>
-            <p
-              className={cn(
-                "line-clamp-2 leading-snug text-foreground",
-                compact ? "text-2xs" : "text-xs",
-              )}
-              title={photo.item.docTitle}
-            >
-              {photo.item.docTitle}
-            </p>
-            <p className="mt-0.5 flex items-center gap-1 text-3xs text-muted-foreground">
-              {photo.item.inbox ? (
-                <span className="shrink-0 rounded border border-foreground/15 px-1 leading-4">
-                  草稿
+        extras: (_, { photo }) => {
+          const caption = photo.item.caption?.trim();
+          return (
+            <div className={cn("min-w-0 text-left", compact ? "px-1.5 pb-1.5 pt-1" : "px-2 pb-2 pt-1.5")}>
+              <p
+                className={cn(
+                  "line-clamp-2 leading-snug text-foreground",
+                  compact ? "text-2xs" : "text-xs",
+                )}
+                title={caption || photo.item.docTitle}
+              >
+                {/* P2：有描述时描述是主文案（"这张图是什么"），文档标题退到第二行。 */}
+                {caption || photo.item.docTitle}
+              </p>
+              <p className="mt-0.5 flex items-center gap-1 text-3xs text-muted-foreground">
+                {photo.item.inbox ? (
+                  <span className="shrink-0 rounded border border-foreground/15 px-1 leading-4">
+                    草稿
+                  </span>
+                ) : null}
+                <span className="truncate" title={photo.item.originalName}>
+                  {caption
+                    ? photo.item.docTitle
+                    : gallerySourceLabel(photo.item.sourceUrl, photo.item.originalName)}
                 </span>
-              ) : null}
-              <span className="truncate" title={photo.item.originalName}>
-                {gallerySourceLabel(photo.item.sourceUrl, photo.item.originalName)}
-              </span>
-            </p>
-          </div>
-        ),
+              </p>
+            </div>
+          );
+        },
       }}
       componentsProps={{
         // 有 onClick 时库渲染的是 `<button class="react-photo-album--photo">`，

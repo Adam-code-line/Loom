@@ -49,6 +49,12 @@ export interface GalleryItem {
   width: number | null;
   height: number | null;
   originalName: string;
+  /** AI 一句话描述（P2）：卡片 / 详情主文案，也参与搜索。 */
+  caption: string | null;
+  /** 人工编辑过（= 冻结，不再自动生成）。 */
+  captionEdited: boolean;
+  /** 人工拒绝（= 清空且不再生成）。 */
+  captionRejected: boolean;
   /** 加入时间（毫秒），排序与展示共用。 */
   createdAt: number;
   docId: string;

@@ -70,8 +70,13 @@ export function applyImageContext(
       notes.push(`[另有 ${dropped} 张图片因超出体积/数量上限未发送]`);
     }
     if (!options.supportsVision) {
+      // 有描述就带上：模型看不了图，至少能读到"这张图是什么"。
+      const captions = images
+        .map((image) => image.caption?.trim())
+        .filter((caption): caption is string => Boolean(caption));
+      const captionNote = captions.length > 0 ? `；图片说明：${captions.join("；")}` : "";
       notes.push(
-        `[用户随这条消息附了 ${images.length} 张图片（草图/截图），当前模型不支持图像输入，图片内容未提供]`,
+        `[用户随这条消息附了 ${images.length} 张图片（草图/截图），当前模型不支持图像输入，图片内容未提供${captionNote}]`,
       );
     } else if (index < windowStart) {
       notes.push(

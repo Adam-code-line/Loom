@@ -252,6 +252,12 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
     `PATCH` / `DELETE` 对被并页返回 409。合并与撤销只走 `wiki/merge-topics.ts`（人工执行 + 审计 +
     合并前版本快照），Agent 只产体检问题与提示（方案见 `docs/04-知识区与Wiki/主题页重复编译防护与合并方案.md`）。
 
+11. **定稿贴图外置、正文语义不变**：`/api/documents` 四条写入路径在文档行建立后统一调
+    `documents/image-externalize.ts`，把 markdown 里的 `data:image/...;base64` 搬成附件并改写为
+    `/api/attachments/<id>`（单张失败保留原图）。派生列（blocks / searchText / 向量）都先过
+    `stripInlineImages`，它现在同时剥离附件 URL，所以外置前后派生结果等价、**不要重算**；
+    历史版本不回写。存量走 `pnpm db:externalize-inline-images`（默认 dry-run）。
+
 ### 5.5 对话缓存（TanStack Query）
 
 | 场景 | 走哪条路 |
@@ -286,7 +292,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 所有静默路径打事件：`src/lib/observability.ts`，一行一条 JSON，`grep "[loom]"` 可读。
 事件语义稳定（`chat.tools` / `tool.call` / `component.describe` / `component.emit` / `block.degraded` /
 `prompt.picks` / `retrieval.rerank` / `mcp.*` / `wiki.clip` / `wiki.issue.sync|status|auto_fix` / `inbox.parse` /
-`inbox.subscription` / `chat.profile` / `agent.user_task`），
+`inbox.subscription` / `chat.profile` / `agent.user_task` / `gallery.thumb` / `gallery.caption` / `doc.images`），
 改名要连 `verify/observability.test.ts` 一起改。
 
 四条硬规矩：只记结构与原因不记内容；服务端常开、客户端仅开发模式；流式反复解析用 `logEventOnce`；
@@ -477,7 +483,7 @@ Agent 编排（任务/提案/签收）、智库能力层与感知层、网页剪
 | `docs/04-知识区与Wiki/Wiki统一索引树方案.md` | 动 Wiki 索引树 / 主题导航归属 / 阅读知识树 / 全局索引快照前 |
 | `docs/04-知识区与Wiki/索引树可视化维护与自动归位方案.md` | 动索引自动归位 / 结构工作台 / 拖拽排序 / 导航审计与撤销前 |
 | `docs/04-知识区与Wiki/今日上下文重构方案.md` | 动知识库首页「今日上下文」（`WikiToday` / `today/digest` / `daily_brief` 定时派发）前（**P0–P2 已实施 2026-12-26**：信号面板替代每日 AI 日报，空库与无变化不跑模型） |
-| `docs/04-知识区与Wiki/图片画廊与对话图片引用方案.md` | 动图片画廊 / 对话右栏「图片」Tab / 把库内图片引入对话前（**P0 + P1 已实施 2026-12-27**：读模型 `lib/media/gallery.ts` + `?w=` 按需缩略图 + 画廊页与右栏入口 + 深链 `?doc=`/`?focus=`/「问问 AI」预挂图 /「含共享」；不新建图片实体、不新造权限与索引） |
+| `docs/04-知识区与Wiki/图片画廊与对话图片引用方案.md` | 动图片画廊 / 对话右栏「图片」Tab / 把库内图片引入对话前（**P0 + P1 + P2 主体已实施 2026-12-27**：读模型 `lib/media/gallery.ts` + `?w=` 按需缩略图 + 画廊页与右栏入口 + 深链 / 预挂图 / 含共享 + AI 描述（`IMAGE_CAPTION_MODEL` 显式配置）+ 定稿内联图外置 + MCP `list_images`；不新建图片实体、不新造权限与索引） |
 | `docs/05-对话与Agent/Agent编排方案.md` | 动 `src/lib/agent/*` 前；**Agent 永不直接改定稿文档** |
 | `docs/05-对话与Agent/Agent任务预算与上下文治理方案.md` | 动任务预算 / token 统计 / 软着陆 / 上下文裁剪前（**P0–P3 已实施 2026-12-23**：软预算 + 优雅收尾 + 上下文治理；P4 按需触发，Redis/Agent 框架仅预留边界） |
 | `docs/05-对话与Agent/任务对话与对话内任务交互方案.md` | 动对话派发 / 左栏会话分流 / 任务卡 / 工作台派发入口前（**已实施 P1–P3**；任务对话分流、对话内任务工作卡、完成后追问再派发；P4 运行中补充说明暂缓） |

@@ -104,6 +104,7 @@ stdio transport 下 stdout 是 JSON-RPC 信道，**任何一行杂音都会断�
 ## 四、工具面设计
 
 三个工具，命名与 Agent 工具面（`list_docs` / `read_doc`）风格对齐。
+（P1 追加 `get_context` / `get_topic` / `get_related` / `list_docs`；P2 追加 `list_images`，见 §4.4。）
 **description 写给对方模型看**，承担"先编译知识、后长尾检索"的引导（理念见 §一）。
 
 ### 4.1 `search_docs`
@@ -141,7 +142,17 @@ stdio transport 下 stdout 是 JSON-RPC 信道，**任何一行杂音都会断�
 docKind 取值以 `lib/retrieval/pack.ts` 的编译知识层为准（`index` / `synthesis`），
 不另造名单——将来 docKind 扩展时两处一起改。
 
-### 4.4 错误口径
+### 4.4 `list_docs` / `get_context` / `get_topic` / `get_related` / `list_images`（P1 / P2 追加）
+
+| 工具 | 入参要点 | 通路 |
+| --- | --- | --- |
+| `list_docs` | `folderId?` / `updatedAfter?` | 复用文档列表读模型（可见、正式文档，最多 20 条） |
+| `get_context` | `query` / `budget?` | 复用 `buildContextPack`（三级注入，同对话上下文） |
+| `get_topic` | `docId` | 主题页卡片 + 来源文档 |
+| `get_related` | `docId` | 代表向量近邻（只返回可见正式文档） |
+| `list_images`（P2） | `query?` / `docId?` / `limit`（默认 12，上限 20）/ `offset`（上限 40） | 复用 `lib/media/gallery.ts` 读模型：可见性 + 被并页 + 草稿不出站 + 描述搜索全部同源；图本体走 `/api/attachments/<id>`（登录态） |
+
+### 4.5 错误口径
 
 所有 handler 失败返回 MCP 的 `isError: true` + 一句中文原因（结构化，不落正文）。
 不抛裸异常给 transport；参数校验失败由 SDK 的 schema 层直接挡回。

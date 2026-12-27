@@ -63,6 +63,13 @@ export interface GalleryItem {
   indexPath: WikiIndexPathCrumb[];
 }
 
+/** 图库概览（右栏未选中时）：总数 + 剪藏 / 上传占比。 */
+export interface GalleryStats {
+  total: number;
+  clip: number;
+  upload: number;
+}
+
 /** keyset 游标：`createdAt` 毫秒 + 附件 id（id 不含冒号，解析无歧义）。 */
 export interface GalleryCursor {
   createdAt: number;

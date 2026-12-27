@@ -10,6 +10,7 @@ import {
   galleryImageUrl,
   galleryThumbUrl,
   type GalleryItem,
+  type GalleryStats,
   type GalleryThumbWidth,
 } from "@/lib/media/gallery-shared";
 import { searchAllDocumentIds } from "@/lib/retrieval";
@@ -65,7 +66,7 @@ export interface GalleryPageOptions {
 }
 
 export interface GalleryPage {
-  items: GalleryItem[];
+  images: GalleryItem[];
   /** 当前筛选下的总张数（独立 count，不受 take 截断影响）。 */
   total: number;
   /** 下一页游标；null = 没有更多。 */
@@ -244,7 +245,7 @@ export async function loadGalleryPage(
   const cursor = decodeGalleryCursor(options.cursor ?? null);
 
   const docIds = await resolveScopeDocIds(scope);
-  if (docIds && docIds.length === 0) return { items: [], total: 0, nextCursor: null };
+  if (docIds && docIds.length === 0) return { images: [], total: 0, nextCursor: null };
 
   const where = buildWhere(scope, docIds, cursor, sort);
   const countWhere = buildWhere(scope, docIds, null, sort);
@@ -270,16 +271,16 @@ export async function loadGalleryPage(
       )
     : new Map<string, WikiIndexPathCrumb[]>();
 
-  const items: GalleryItem[] = [];
+  const images: GalleryItem[] = [];
   for (const row of pageRows) {
     const docId = row.document?.id;
     const item = toItem(row, thumbWidth, docId ? (paths.get(docId) ?? []) : []);
-    if (item) items.push(item);
+    if (item) images.push(item);
   }
 
   const last = pageRows[pageRows.length - 1];
   return {
-    items,
+    images,
     total,
     nextCursor: hasMore && last
       ? encodeGalleryCursor({ createdAt: last.createdAt.getTime(), id: last.id })
@@ -288,12 +289,6 @@ export async function loadGalleryPage(
 }
 
 /** 图库概览（右栏未选中时）：总数 + 剪藏 / 上传占比。 */
-export interface GalleryStats {
-  total: number;
-  clip: number;
-  upload: number;
-}
-
 export async function loadGalleryStats(scope: GalleryScope): Promise<GalleryStats> {
   const docIds = await resolveScopeDocIds(scope);
   if (docIds && docIds.length === 0) return { total: 0, clip: 0, upload: 0 };

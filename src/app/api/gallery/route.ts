@@ -51,7 +51,7 @@ export const GET = route(async (req: Request): Promise<Response> => {
   );
 
   return Response.json({
-    images: page.items,
+    images: page.images,
     total: page.total,
     nextCursor: page.nextCursor,
   });

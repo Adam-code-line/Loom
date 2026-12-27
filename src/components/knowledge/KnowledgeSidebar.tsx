@@ -7,6 +7,7 @@ import {
   FolderTree,
   Home,
   Inbox,
+  Images,
   ListTodo,
   Network,
   Scale,
@@ -28,6 +29,7 @@ export type KnowledgeView =
   | "topics"
   | "docs"
   | "graph"
+  | "gallery"
   | "search"
   | "updates"
   | "unfiled"
@@ -105,6 +107,13 @@ export function KnowledgeSidebar({
               icon={<Network className="size-3.5" />}
               label="图谱"
               active={view === "graph"}
+            />
+            <SidebarLink
+              href="/docs/gallery"
+              icon={<Images className="size-3.5" />}
+              label="图片画廊"
+              active={view === "gallery"}
+              title="浏览文档附图：剪藏配图与上传插图，可回到来源文档"
             />
             <SidebarLink
               href="/docs/wiki/search"
@@ -260,6 +269,12 @@ export function KnowledgeSidebar({
               label="图谱"
               active={view === "graph"}
               icon={<Network className="size-3" />}
+            />
+            <MobileLink
+              href="/docs/gallery"
+              label="图片画廊"
+              active={view === "gallery"}
+              icon={<Images className="size-3" />}
             />
             <MobileLink
               href="/docs/wiki/search"

@@ -30,6 +30,9 @@ export const GET = route(async (req: Request): Promise<Response> => {
   if (source && source !== "clip" && source !== "upload") {
     return jsonError("source 只支持 clip / upload", 422);
   }
+  // 深链只看某篇文档；文档可见性在读模型里再判一次（不可见 = 0 张，不漏）。
+  const doc = (url.searchParams.get("doc") ?? "").trim();
+  const includeShared = url.searchParams.get("shared") === "1";
   const takeRaw = Number.parseInt(url.searchParams.get("take") ?? "", 10);
   const thumbWidth = parseThumbWidth(url.searchParams.get("w"));
 
@@ -39,6 +42,8 @@ export const GET = route(async (req: Request): Promise<Response> => {
       viewer,
       // 默认含草稿：剪藏文档默认 inbox，排除草稿会让画廊当场空掉。
       includeDrafts: url.searchParams.get("inbox") !== "formal",
+      includeShared,
+      ...(doc ? { docId: doc } : {}),
       ...(q ? { q } : {}),
       ...(source ? { source: source as "clip" | "upload" } : {}),
     },

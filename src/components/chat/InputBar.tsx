@@ -118,6 +118,7 @@ export function InputBar({
   catalog,
   catalogLoading,
   usage,
+  initialImage,
 }: {
   disabled?: boolean;
   isStreaming: boolean;
@@ -138,6 +139,8 @@ export function InputBar({
   catalogLoading?: boolean;
   /** 本会话累计 token（选择器面板顶部展示）。 */
   usage?: ChatUsage | null;
+  /** `/c/new?image=` 预挂的库内图片：挂载时引入一次，不自动发送。 */
+  initialImage?: ImageAttachRef;
 }) {
   const [text, setText] = useState("");
   /** 待发送的图片：粘贴 / 草稿注入 / 画板浮层导出，发送后清空。 */
@@ -301,6 +304,14 @@ export function InputBar({
     });
     return unsubscribe;
   }, [addDocRefs, attachImageRef]);
+
+  // `/c/new?image=`：挂载后引入一次。ref 守卫——dev 的 StrictMode 会双跑挂载 effect。
+  const initialImageAttached = useRef(false);
+  useEffect(() => {
+    if (!initialImage || initialImageAttached.current) return;
+    initialImageAttached.current = true;
+    void attachImageRef(initialImage);
+  }, [attachImageRef, initialImage]);
 
   // 剪贴板粘贴：截图（Ctrl+V）直接进待发送区，与画板共用同一条图片通道。
   const onPaste = useCallback(

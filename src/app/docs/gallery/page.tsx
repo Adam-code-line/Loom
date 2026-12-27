@@ -6,7 +6,14 @@ import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { KnowledgeShell } from "@/components/knowledge/KnowledgeShell";
 import { KnowledgeSidebar } from "@/components/knowledge/KnowledgeSidebar";
 import { AppShell } from "@/components/layout/AppShell";
-import { loadGalleryPage, loadGalleryStats, type GalleryScope } from "@/lib/media/gallery";
+import { loadVisibility } from "@/lib/documents/access";
+import {
+  loadGalleryDocTitle,
+  loadGalleryItem,
+  loadGalleryPage,
+  loadGalleryStats,
+  type GalleryScope,
+} from "@/lib/media/gallery";
 import { galleryHref } from "@/lib/media/gallery-href";
 import { redirectToLogin, sessionUser } from "@/lib/session";
 import { buildWikiIndexNav } from "@/lib/wiki/index-nav";
@@ -37,6 +44,9 @@ export default async function GalleryPage({
     sort?: string;
     days?: string;
     idx?: string;
+    doc?: string;
+    focus?: string;
+    shared?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -46,16 +56,29 @@ export default async function GalleryPage({
   const sort = params.sort === "oldest" ? ("oldest" as const) : ("recent" as const);
   const days = params.days === "7" ? (7 as const) : null;
   const rawIdx = (params.idx ?? "").trim();
+  const rawDoc = (params.doc ?? "").trim();
+  const focusId = (params.focus ?? "").trim();
+  const includeShared = params.shared === "1";
 
   const user = await sessionUser();
   if (!user) {
-    const next = galleryHref({ q: q || undefined, source, inbox: onlyFormal ? "formal" : null, sort: sort === "oldest" ? "oldest" : null, days, idx: rawIdx || null });
+    const next = galleryHref({
+      q: q || undefined,
+      source,
+      inbox: onlyFormal ? "formal" : null,
+      sort: sort === "oldest" ? "oldest" : null,
+      days,
+      idx: rawIdx || null,
+    });
     return redirectToLogin(next);
   }
 
-  const [badges, navigation] = await Promise.all([
+  const viewer = await loadVisibility(user.id);
+  const [badges, navigation, docInfo] = await Promise.all([
     loadKnowledgeBadges(user.id),
     loadWikiIndexTree(user.id),
+    // `?doc=` 深链：校验可见性，不可见 / 不存在就回落到「全部」（不报 404）。
+    rawDoc ? loadGalleryDocTitle(rawDoc, viewer) : Promise.resolve(null),
   ]);
   const indexNav = buildWikiIndexNav(navigation);
 
@@ -64,18 +87,21 @@ export default async function GalleryPage({
   const activeIndexTitle = findIndexTitle(indexNav, idx);
 
   const scope: GalleryScope = {
-    // P0 只看自己的文档（与「我的文档」同口径）；团队共享图随 P1 的筛选一起打开。
-    viewer: { userId: user.id, teamIds: [] },
+    viewer,
     includeDrafts: !onlyFormal,
+    includeShared,
     ...(q ? { q } : {}),
     ...(source ? { source } : {}),
+    ...(docInfo ? { docId: docInfo.id } : {}),
     ...(idx ? { indexRootId: idx } : {}),
     ...(days ? { from: new Date(Date.now() - days * 24 * 60 * 60 * 1000) } : {}),
   };
 
-  const [page, stats] = await Promise.all([
+  const [page, stats, focusItem] = await Promise.all([
     loadGalleryPage(scope, { take: PAGE_SIZE, sort, withIndexPath: true }),
     loadGalleryStats(scope),
+    // `?focus=` 深链：直接打开某张图的详情（右栏），列表仍按当前筛选加载。
+    focusId ? loadGalleryItem(focusId, viewer, { withIndexPath: true }) : Promise.resolve(null),
   ]);
 
   return (
@@ -91,6 +117,8 @@ export default async function GalleryPage({
             {sort === "oldest" ? <input type="hidden" name="sort" value="oldest" /> : null}
             {days ? <input type="hidden" name="days" value="7" /> : null}
             {idx ? <input type="hidden" name="idx" value={idx} /> : null}
+            {docInfo ? <input type="hidden" name="doc" value={docInfo.id} /> : null}
+            {includeShared ? <input type="hidden" name="shared" value="1" /> : null}
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               name="q"
@@ -116,6 +144,8 @@ export default async function GalleryPage({
                   sort: sort === "oldest" ? "oldest" : null,
                   days,
                   idx,
+                  doc: docInfo?.id ?? null,
+                  shared: includeShared,
                 }}
               />
             }
@@ -125,9 +155,20 @@ export default async function GalleryPage({
       >
         <GalleryWorkspace
           initialPage={page}
-          filters={{ q, source, inbox: onlyFormal ? "formal" : "all", sort, days, idx }}
+          filters={{
+            q,
+            source,
+            inbox: onlyFormal ? "formal" : "all",
+            sort,
+            days,
+            idx,
+            doc: docInfo?.id ?? null,
+            docTitle: docInfo?.title ?? null,
+            shared: includeShared,
+          }}
           stats={stats}
           activeIndexTitle={activeIndexTitle}
+          initialFocus={focusItem}
         />
       </KnowledgeShell>
     </AppShell>

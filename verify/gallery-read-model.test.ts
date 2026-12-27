@@ -74,6 +74,11 @@ async function main() {
       "/docs/gallery?q=%E6%9E%B6%E6%9E%84%E5%9B%BE&source=clip&idx=idx1",
     galleryHref({ q: " 架构图 ", idx: "idx1", source: "clip" }),
   );
+  check(
+    "galleryHref 带上单篇文档与含共享（P1 深链）",
+    galleryHref({ doc: "d1", shared: true }) === "/docs/gallery?doc=d1&shared=1",
+    galleryHref({ doc: "d1", shared: true }),
+  );
 
   // ── 4. 架构：页面不直接查库，读模型单点 ────────────────────────
   const page = await readSource("src/app/docs/gallery/page.tsx");
@@ -102,6 +107,10 @@ async function main() {
   check(
     "读模型用独立 count 返回 total（不是拿 take 结果当计数）",
     readModel.includes("documentAttachment.count"),
+  );
+  check(
+    "单篇文档 / 含共享筛选进读模型（?doc= 走外键，共享走 searchAllDocumentIds 的 visibility）",
+    readModel.includes("scope.docId") && readModel.includes("visibility: scope.viewer"),
   );
 }
 

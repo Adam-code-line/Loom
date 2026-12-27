@@ -12,6 +12,7 @@ import {
   fetchConversation,
 } from "@/lib/queries/conversation";
 
+import type { ImageAttachRef } from "@/lib/chat/input-inject";
 import { useChatStream } from "@/lib/hooks/use-chat-stream";
 import { useConversationSync } from "@/lib/hooks/use-conversation-sync";
 import { useMascotChatBinding } from "@/lib/mascot/bind";
@@ -92,6 +93,7 @@ function ChatStream({
   conversationId = null,
   initialMessages,
   initialPrompt,
+  initialImage,
   model,
   activeModel,
   fallbackModel,
@@ -106,6 +108,8 @@ function ChatStream({
   /** 历史消息。由外壳从 Query 缓存取来（首屏那份来自 SSR 预取 + hydrate）。 */
   initialMessages?: ChatMessage[];
   initialPrompt?: string;
+  /** `/c/new?image=` 预挂的库内图片（只进待发送区，不自动发送）。 */
+  initialImage?: ImageAttachRef;
   /** 用户的选择（可能是 Auto）；选择器按它显示，会话也按它落库。 */
   model: ModelOption;
   /** 解析后的真实模型（Auto 已在上一层解析）；请求只发它。 */
@@ -528,6 +532,7 @@ function ChatStream({
                 catalog={catalog}
                 catalogLoading={catalogLoading}
                 usage={stream.totalUsage}
+                initialImage={initialImage}
               />
             </div>
           </div>
@@ -561,6 +566,7 @@ function ChatPanelInner({
   initialModel,
   fallbackModel = null,
   initialPrompt,
+  initialImage,
   conversationLoading,
   conversationError,
 }: {
@@ -574,6 +580,8 @@ function ChatPanelInner({
   /** Auto 在模型目录到达前的落点（服务端按"第一个已配置供应商"算出）。 */
   fallbackModel?: ModelOption | null;
   initialPrompt?: string;
+  /** `/c/new?image=` 预挂的库内图片（只进待发送区，不自动发送）。 */
+  initialImage?: ImageAttachRef;
   /** 会话数据是否仍在取：只影响中间内容区，侧栏保持常驻。 */
   conversationLoading: boolean;
   /** 会话取数失败：同样只在中间区展示，侧栏仍可操作。 */
@@ -855,6 +863,7 @@ function ChatPanelInner({
             conversationId={conversationId}
             initialMessages={initialMessages}
             initialPrompt={initialPrompt}
+            initialImage={initialImage}
             model={model}
             activeModel={activeModel}
             fallbackModel={fallbackModel}
@@ -896,6 +905,8 @@ export function ChatPanel(props: {
   /** Auto 在模型目录到达前的落点（服务端按"第一个已配置供应商"算出）。 */
   fallbackModel?: ModelOption | null;
   initialPrompt?: string;
+  /** `/c/new?image=` 预挂的库内图片（只进待发送区，不自动发送）。 */
+  initialImage?: ImageAttachRef;
 }) {
   const conversationId = props.conversationId ?? null;
 

@@ -32,6 +32,11 @@ interface WorkspaceFilters {
   sort: "recent" | "oldest";
   days: 7 | null;
   idx: string | null;
+  /** 只看某篇文档（文档页「本文 N 张图」入口）。 */
+  doc: string | null;
+  docTitle: string | null;
+  /** 含团队共享（默认只看自己）。 */
+  shared: boolean;
 }
 
 export function GalleryWorkspace({
@@ -39,22 +44,38 @@ export function GalleryWorkspace({
   filters,
   stats,
   activeIndexTitle,
+  initialFocus,
 }: {
   initialPage: GalleryQueryResult;
   filters: WorkspaceFilters;
   stats: GalleryStats;
   activeIndexTitle?: string;
+  /** `?focus=` 深链预选的图（可能不在首屏列表里，详情仍需可看）。 */
+  initialFocus?: GalleryItem | null;
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialFocus?.attachmentId ?? null,
+  );
 
   const query = useInfiniteQuery({
-    queryKey: [...galleryKey({ q: filters.q, inbox: filters.inbox, source: filters.source ?? undefined }), filters.sort],
+    queryKey: [
+      ...galleryKey({
+        q: filters.q,
+        inbox: filters.inbox,
+        source: filters.source ?? undefined,
+        doc: filters.doc,
+        shared: filters.shared,
+      }),
+      filters.sort,
+    ],
     queryFn: ({ pageParam, signal }) =>
       fetchGalleryImages(
         {
           q: filters.q,
           inbox: filters.inbox,
           source: filters.source ?? undefined,
+          doc: filters.doc,
+          shared: filters.shared,
           sort: filters.sort,
           cursor: pageParam,
           take: 48,
@@ -71,7 +92,9 @@ export function GalleryWorkspace({
     [query.data],
   );
   const total = query.data?.pages[0]?.total ?? initialPage.total;
-  const selected = items.find((item) => item.attachmentId === selectedId) ?? null;
+  const selected =
+    items.find((item) => item.attachmentId === selectedId) ??
+    (selectedId && selectedId === initialFocus?.attachmentId ? initialFocus : null);
 
   // 滚动到底自动续页（提前 400px 预取）；按钮保留为兜底与键盘可达入口。
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -96,6 +119,8 @@ export function GalleryWorkspace({
     sort: filters.sort === "oldest" ? "oldest" : null,
     days: filters.days,
     idx: filters.idx,
+    doc: filters.doc,
+    shared: filters.shared,
   };
 
   return (
@@ -130,6 +155,18 @@ export function GalleryWorkspace({
           >
             仅正式
           </FilterChip>
+          <FilterChip
+            href={galleryHref({ ...state, shared: !filters.shared })}
+            active={filters.shared}
+            title="包含团队成员共享给我的文档里的图"
+          >
+            含共享
+          </FilterChip>
+          {filters.doc && filters.docTitle ? (
+            <FilterChip href={galleryHref({ ...state, doc: null })} active important>
+              {`本文档：${filters.docTitle}`}
+            </FilterChip>
+          ) : null}
           {activeIndexTitle ? (
             <FilterChip href={galleryHref({ ...state, idx: null })} active important>
               {activeIndexTitle}
@@ -152,7 +189,17 @@ export function GalleryWorkspace({
         </div>
 
         {items.length === 0 ? (
-          <GalleryEmpty hasFilters={Boolean(filters.q || filters.source || filters.days || filters.idx || filters.inbox === "formal")} />
+          <GalleryEmpty
+            hasFilters={Boolean(
+              filters.q ||
+                filters.source ||
+                filters.days ||
+                filters.idx ||
+                filters.doc ||
+                filters.shared ||
+                filters.inbox === "formal",
+            )}
+          />
         ) : (
           <GalleryMasonry
             items={items}
@@ -338,6 +385,13 @@ function GalleryDetail({
         >
           打开文档
           <ArrowUpRight className="size-3" aria-hidden />
+        </Link>
+        {/* 问问 AI：只预挂图片与来源引用，不自动发送（方案 §7.2 / P1）。 */}
+        <Link
+          href={`/c/new?image=${item.attachmentId}`}
+          className="inline-flex items-center gap-1 rounded-lg border border-foreground/15 px-2 py-1 text-foreground transition hover:border-foreground/30"
+        >
+          问问 AI
         </Link>
         <a
           href={item.imageUrl}

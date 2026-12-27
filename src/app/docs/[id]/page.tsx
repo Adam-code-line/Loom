@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, FileText, MessagesSquare } from "lucide-react";
+import { ArrowLeft, FileText, Images, MessagesSquare } from "lucide-react";
 
 import { KnowledgeChrome } from "@/components/knowledge/KnowledgeChrome";
 import { ReaderFrame } from "@/components/knowledge/ReaderFrame";
@@ -36,6 +36,7 @@ import {
 import { buildDocBreadcrumb } from "@/lib/documents/breadcrumb";
 import { redirectToLogin, publicOrigin, sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
+import { loadDocumentImageCount } from "@/lib/media/gallery";
 import { isIndexSnapshotDoc } from "@/lib/wiki/index-tree";
 
 /**
@@ -115,6 +116,8 @@ export default async function DocPage({
   // 但阅读入口统一跳到 canonical，避免「已合并的空壳页」被继续浏览与编辑。
   // 必须用 publicOrigin 拼绝对地址（request-origin 守卫：相对 redirect 会被补成内网）。
   if (row.mergedIntoDocId) redirect(`${await publicOrigin()}/docs/${row.mergedIntoDocId}`);
+  // 「本文 N 张图」入口：只看这篇文档附图（权限已在上面过；空结果值为 0 不渲染）。
+  const imageCount = await loadDocumentImageCount(doc.id);
   // 引用片段（A3）：seq 按当前正文重算（切分确定性）。文档改过 / seq 不合法
   // 时返回 null——只展示引用条是不行的（没有原文可高亮），宁可不渲染。
   const rawChunkSeq = Array.isArray(query.chunk) ? query.chunk[0] : query.chunk;
@@ -251,18 +254,33 @@ export default async function DocPage({
    *   - xl：右栏（`railInfo`），标题到正文这一整排因此可以收窄到与正文同宽。
    */
   const metaCard = (variant: "band" | "rail") => (
-    <DocMetaCard
-      docId={doc.id}
-      updatedAt={doc.updatedAt}
-      tags={doc.tags}
-      viewer={vis}
-      kindLabel={kindLabel}
-      source={sourceMeta}
-      showTopics={!doc.inbox}
-      inbox={doc.inbox}
-      isOwner={isOwner}
-      variant={variant}
-    />
+    <>
+      <DocMetaCard
+        docId={doc.id}
+        updatedAt={doc.updatedAt}
+        tags={doc.tags}
+        viewer={vis}
+        kindLabel={kindLabel}
+        source={sourceMeta}
+        showTopics={!doc.inbox}
+        inbox={doc.inbox}
+        isOwner={isOwner}
+        variant={variant}
+      />
+      {/* 文档附图入口（图片画廊 P1）：只出现在 xl 右栏，避免与正文信息重复占位。 */}
+      {variant === "rail" && imageCount > 0 ? (
+        <Link
+          href={`/docs/gallery?doc=${doc.id}`}
+          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-foreground/10 bg-card px-2.5 py-2 text-xs text-foreground transition hover:border-foreground/25"
+        >
+          <span className="flex items-center gap-1.5">
+            <Images className="size-3.5 text-muted-foreground" aria-hidden />
+            本文 {imageCount} 张图
+          </span>
+          <span className="text-3xs text-muted-foreground">去画廊</span>
+        </Link>
+      ) : null}
+    </>
   );
 
   const content = (

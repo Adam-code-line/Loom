@@ -95,6 +95,33 @@ async function main() {
       panel.includes("emitImageAttach") &&
       !panel.includes("/api/chat"),
   );
+
+  // ── 4. `/c/new?image=`：服务端取图、输入栏挂载即预挂，不自动发送 ─────
+  const newPage = await readSource("src/app/c/new/page.tsx");
+  check(
+    "新对话页按可见性取图并交给 ChatPanel（不自动发送）",
+    newPage.includes("loadGalleryItem") &&
+      newPage.includes("initialImage") &&
+      !newPage.includes("sendMessage"),
+  );
+
+  const chatPanel = await readSource("src/components/chat/ChatPanel.tsx");
+  check(
+    "ChatPanel 把 initialImage 透传到输入栏",
+    chatPanel.includes("initialImage={initialImage}") &&
+      chatPanel.includes("initialImage?: ImageAttachRef"),
+  );
+
+  check(
+    "InputBar 用 ref 守卫只预挂一次（StrictMode 双跑不重复引入）",
+    inputBar.includes("initialImageAttached") && inputBar.includes("attachImageRef(initialImage)"),
+  );
+
+  const galleryWorkspace = await readSource("src/components/gallery/GalleryWorkspace.tsx");
+  check(
+    "画廊详情的「问问 AI」只带 image 参数（不自动发送）",
+    galleryWorkspace.includes("/c/new?image=") && !galleryWorkspace.includes("sendMessage"),
+  );
 }
 
 await main();

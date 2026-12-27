@@ -14,6 +14,10 @@ export interface GalleryQueryParams {
   q?: string;
   inbox?: GalleryInboxScope;
   source?: GallerySourceFilter;
+  /** 只看某篇文档的图（文档页入口 / 深链）。 */
+  doc?: string | null;
+  /** 含团队共享（默认只看自己）。 */
+  shared?: boolean;
   /** 上一页返回的 nextCursor；首屏不传。 */
   cursor?: string | null;
   take?: number;
@@ -28,16 +32,18 @@ export interface GalleryQueryResult {
   nextCursor: string | null;
 }
 
-/** 列表缓存粒度 = 搜索词 × 草稿口径 × 来源 × 缩略图档位。 */
+/** 列表缓存粒度 = 搜索词 × 草稿口径 × 来源 × 文档 × 共享 × 缩略图档位。 */
 export function galleryKey(
-  params: Pick<GalleryQueryParams, "q" | "inbox" | "source" | "thumbWidth"> = {},
-): readonly ["gallery-image", string, string, string, number] {
+  params: Pick<GalleryQueryParams, "q" | "inbox" | "source" | "thumbWidth" | "doc" | "shared"> = {},
+): readonly ["gallery-image", string, string, string, number, string, string] {
   return [
     "gallery-image",
     params.q?.trim() ?? "",
     params.inbox ?? "all",
     params.source ?? "",
     params.thumbWidth ?? 480,
+    params.doc ?? "",
+    params.shared ? "shared" : "",
   ] as const;
 }
 
@@ -51,6 +57,8 @@ export async function fetchGalleryImages(
   if (keyword) search.set("q", keyword);
   if (params.inbox === "formal") search.set("inbox", "formal");
   if (params.source) search.set("source", params.source);
+  if (params.doc) search.set("doc", params.doc);
+  if (params.shared) search.set("shared", "1");
   if (params.cursor) search.set("cursor", params.cursor);
   if (params.take) search.set("take", String(params.take));
   if (params.sort === "oldest") search.set("sort", "oldest");

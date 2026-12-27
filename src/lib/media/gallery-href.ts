@@ -16,6 +16,10 @@ export interface GalleryUrlState {
   days?: 7 | null;
   /** 索引分支（根 / 子索引文档 id）。 */
   idx?: string | null;
+  /** 只看某篇文档（文档页「本文 N 张图」入口）。 */
+  doc?: string | null;
+  /** 含团队共享（默认只看自己）。 */
+  shared?: boolean | null;
 }
 
 export function galleryHref(state: GalleryUrlState): string {
@@ -26,6 +30,8 @@ export function galleryHref(state: GalleryUrlState): string {
   if (state.sort === "oldest") search.set("sort", "oldest");
   if (state.days) search.set("days", String(state.days));
   if (state.idx) search.set("idx", state.idx);
+  if (state.doc) search.set("doc", state.doc);
+  if (state.shared) search.set("shared", "1");
   const query = search.toString();
   return query ? `/docs/gallery?${query}` : "/docs/gallery";
 }

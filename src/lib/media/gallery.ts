@@ -48,6 +48,8 @@ export interface GalleryScope {
   docKind?: string;
   /** 已展开成"自己 + 子目录"的目录 id 列表；空 = 不限。 */
   folderIds?: string[] | null;
+  /** 只看某篇文档的图（文档页「本文 N 张图」入口）。 */
+  docId?: string;
   /** 索引分支：根索引 / 子索引文档 id（子树筛选，口径同「索引即分区」）。 */
   indexRootId?: string;
   /** 加入时间范围（附件 createdAt）。 */
@@ -101,7 +103,11 @@ async function searchScopeDocIds(scope: GalleryScope): Promise<string[] | null> 
   const q = scope.q?.trim();
   if (!q) return null;
   return searchAllDocumentIds(q, {
-    ownerId: scope.viewer.userId,
+    // 「含共享」时在"我的 + 共享给我的"全集里搜（与 AI 上下文注入同一谓词）；
+    // 否则与列表一致只搜自己的文档。
+    ...(scope.includeShared
+      ? { visibility: scope.viewer }
+      : { ownerId: scope.viewer.userId }),
     // 草稿口径与列表一致：默认排除草稿的检索命中只用于「仅正式」筛选。
     inbox: scope.includeDrafts === false ? false : undefined,
   });
@@ -150,6 +156,9 @@ function buildWhere(
     { documentId: { not: null } },
     { document: docWhere },
   ];
+
+  // 单篇文档过滤走外键列（命中 (documentId) 索引），不必再拼一层关系条件。
+  if (scope.docId) conditions.push({ documentId: scope.docId });
 
   if (scope.from || scope.to) {
     conditions.push({
@@ -302,6 +311,25 @@ export async function loadGalleryStats(scope: GalleryScope): Promise<GalleryStat
     prisma.documentAttachment.count({ where: clipWhere }),
   ]);
   return { total, clip, upload: Math.max(0, total - clip) };
+}
+
+/** 单篇文档的图片数（文档页「本文 N 张图」入口；页面已做可见性校验）。 */
+export async function loadDocumentImageCount(documentId: string): Promise<number> {
+  return prisma.documentAttachment.count({
+    where: { documentId, mime: { startsWith: "image/" } },
+  });
+}
+
+/** `?doc=` 深链的标题（校验可见性；不可见 / 不存在返回 null，由页面回落到「全部」）。 */
+export async function loadGalleryDocTitle(
+  documentId: string,
+  viewer: Visibility,
+): Promise<{ id: string; title: string } | null> {
+  const doc = await prisma.document.findFirst({
+    where: { id: documentId, ...mergedDocWhere(), ...docVisibleWhere(viewer) },
+    select: { id: true, title: true },
+  });
+  return doc ?? null;
 }
 
 /** 单张图（深链 / 详情）：与附件读取路由同一可见性谓词。 */

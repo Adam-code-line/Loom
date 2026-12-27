@@ -1,0 +1,83 @@
+import type { WikiIndexPathCrumb } from "@/lib/wiki/index-nav";
+
+/**
+ * 图片画廊的共享口径（客户端可安全 import：无 prisma、无 node 内置模块）。
+ *
+ * 单一来源清单：
+ *   - 缩略图宽度档位（附件路由 `?w=` 只认这两个值，生成侧同源）；
+ *   - 图片 / 缩略图 URL 拼法；
+ *   - 卡片与详情共用的 `GalleryItem` 形状；
+ *   - 游标编解码（`(createdAt, id)` keyset）。
+ *
+ * 读模型在 `lib/media/gallery.ts`（服务端），生成在 `lib/media/thumbs.ts`；
+ * 页面与右栏只消费本文件 + 查询模块，不自己拼 URL 或游标。
+ */
+
+/** 缩略图宽度档位：右栏 320、知识区瀑布流 480。 */
+export const GALLERY_THUMB_WIDTHS = [320, 480] as const;
+export type GalleryThumbWidth = (typeof GALLERY_THUMB_WIDTHS)[number];
+export const GALLERY_DEFAULT_THUMB_WIDTH: GalleryThumbWidth = 480;
+
+/** 规范化 `?w=`：非法值返回 null（调用方保留原图，不报错）。 */
+export function parseThumbWidth(raw: string | null | undefined): GalleryThumbWidth | null {
+  if (!raw) return null;
+  const value = Number.parseInt(raw, 10);
+  return (GALLERY_THUMB_WIDTHS as readonly number[]).includes(value)
+    ? (value as GalleryThumbWidth)
+    : null;
+}
+
+export function galleryImageUrl(attachmentId: string): string {
+  return `/api/attachments/${attachmentId}`;
+}
+
+export function galleryThumbUrl(
+  attachmentId: string,
+  width: GalleryThumbWidth = GALLERY_DEFAULT_THUMB_WIDTH,
+): string {
+  return `/api/attachments/${attachmentId}?w=${width}`;
+}
+
+/** 一张图的卡片 + 详情字段（来源文档与索引路径随条目带出，页面不再二次查库）。 */
+export interface GalleryItem {
+  attachmentId: string;
+  imageUrl: string;
+  thumbUrl: string;
+  mime: string;
+  size: number;
+  /** 像素宽高：瀑布流按真实比例占位；存量 / 取不到时为 null。 */
+  width: number | null;
+  height: number | null;
+  originalName: string;
+  /** 加入时间（毫秒），排序与展示共用。 */
+  createdAt: number;
+  docId: string;
+  docTitle: string;
+  docKind: string;
+  /** 草稿标记：画廊默认含草稿，卡片要打徽标（方案 §5.4）。 */
+  inbox: boolean;
+  /** 文档来源（clip / 空 = 上传或人工）；卡片角标用它区分剪藏图。 */
+  sourceType: string | null;
+  sourceUrl: string | null;
+  /** 索引路径：只在详情 / hover 展示；右栏等轻量场景默认不加载（空数组）。 */
+  indexPath: WikiIndexPathCrumb[];
+}
+
+/** keyset 游标：`createdAt` 毫秒 + 附件 id（id 不含冒号，解析无歧义）。 */
+export interface GalleryCursor {
+  createdAt: number;
+  id: string;
+}
+
+export function encodeGalleryCursor(cursor: GalleryCursor): string {
+  return `${cursor.createdAt}:${cursor.id}`;
+}
+
+export function decodeGalleryCursor(raw: string | null | undefined): GalleryCursor | null {
+  if (!raw) return null;
+  const match = /^(\d+):(.+)$/.exec(raw);
+  if (!match) return null;
+  const createdAt = Number.parseInt(match[1], 10);
+  if (!Number.isFinite(createdAt)) return null;
+  return { createdAt, id: match[2] };
+}

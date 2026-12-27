@@ -243,6 +243,12 @@ export type LoomEvent =
    */
   | "doc.delete"
   /**
+   * 图片画廊缩略图（docs/04-知识区与Wiki/图片画廊与对话图片引用方案.md §5.2）：
+   * result = miss（首次生成）/ fail（回退原图）。生成失败是静默降级路径，
+   * 必须留痕，否则"画廊首屏越来越慢"永远查不到原因。
+   */
+  | "gallery.thumb"
+  /**
    * 文档体检（智库实施方案 P2，scripts/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
    */
@@ -591,6 +597,9 @@ function defaultLevel(
     case "doc.delete":
       // 删稿正常；附件文件清理失败（partial）说明磁盘有残留，需要看得见。
       return outcome === "partial" ? "warn" : "debug";
+    case "gallery.thumb":
+      // 生成失败会回退原图（用户无感，但首屏变慢）：必须能被看见。
+      return fields.result === "fail" ? "warn" : "debug";
     case "wiki.update.record":
       return "debug";
     case "wiki.update.record_failed":

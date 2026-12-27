@@ -3,9 +3,11 @@ import { jsonError, route } from "@/lib/api";
 import { sessionUser } from "@/lib/session";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { readAttachment } from "@/lib/documents/attachments";
+import { parseThumbWidth } from "@/lib/media/gallery-shared";
+import { loadThumbnail } from "@/lib/media/thumbs";
 
 /**
- * GET /api/attachments/[id]
+ * GET /api/attachments/[id][?w=320|480]
  *
  * 附件读取（D3）。文件在 `data/uploads/`，不挂 public，所以这里是唯一出口：
  *
@@ -14,6 +16,9 @@ import { readAttachment } from "@/lib/documents/attachments";
  *   - 文档已发布（shareId 非空）→ 允许匿名读取（公开分享页的图片要能显示）；
  *   - 其余一律 404（项目口径：无权 = 不存在）。
  *
+ * `?w=` 是图片画廊的缩略图档位：命中 / 按需生成 WebP（lib/media/thumbs），
+ * 生成失败回退原图——**不新增第二个鉴权出口**，权限逻辑只有上面这一份。
+ *
  * 缓存用 private：同一 URL 的可见性可能随撤共享变化，不做共享缓存。
  */
 export const runtime = "nodejs";
@@ -21,7 +26,7 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export const GET = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
+export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   const { id } = await ctx.params;
 
   const attachment = await prisma.documentAttachment.findUnique({
@@ -47,20 +52,35 @@ export const GET = route(async (_req: Request, ctx: Ctx): Promise<Response> => {
   if (!allowed && attachment.document?.shareId) allowed = true;
   if (!allowed) return jsonError("附件不存在", 404);
 
-  let body: Buffer;
-  try {
-    body = await readAttachment(attachment.storageKey);
-  } catch {
-    // 元数据在、文件不在（手工清理/迁移遗漏）：404 比 500 更诚实。
-    return jsonError("附件文件已丢失", 404);
+  const width = parseThumbWidth(new URL(req.url).searchParams.get("w"));
+  let body: Buffer | null = null;
+  let contentType = attachment.mime;
+  let cacheControl = "private, max-age=3600";
+
+  if (width && attachment.mime.startsWith("image/")) {
+    body = await loadThumbnail(attachment.storageKey, width);
+    if (body) {
+      contentType = "image/webp";
+      // 缩略图内容稳定（由原件派生），可以比原图缓存更久；仍是 private。
+      cacheControl = "private, max-age=86400";
+    }
+  }
+
+  if (!body) {
+    try {
+      body = await readAttachment(attachment.storageKey);
+    } catch {
+      // 元数据在、文件不在（手工清理/迁移遗漏）：404 比 500 更诚实。
+      return jsonError("附件文件已丢失", 404);
+    }
   }
 
   return new Response(new Uint8Array(body), {
     headers: {
-      "Content-Type": attachment.mime,
+      "Content-Type": contentType,
       "Content-Length": String(body.byteLength),
       "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(attachment.originalName)}`,
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": cacheControl,
       "X-Content-Type-Options": "nosniff",
     },
   });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { INGEST_FILE_MAX_BYTES } from "@/lib/limits";
@@ -145,6 +145,16 @@ export function attachmentPath(storageKey: string): string {
   return path.join(uploadRoot(), storageKey);
 }
 
+/**
+ * 派生的缩略图目录（图片画廊按需生成的 WebP）。
+ *
+ * 与原件同根、随 `LOOM_DATA_DIR` 走：缩略图是可再生的派生数据，
+ * 备份只需管原件。命名 `<storageKey>.<宽度>.webp`，删除按前缀清理。
+ */
+export function thumbRoot(): string {
+  return path.join(uploadRoot(), "thumbs");
+}
+
 /** 落盘：目录不存在就建；返回存储键（也是 URL 的最后一段）。 */
 export async function saveAttachment(bytes: Uint8Array, ext: AttachmentExt): Promise<string> {
   const storageKey = `${randomUUID()}.${ext}`;
@@ -160,12 +170,30 @@ export async function readAttachment(storageKey: string): Promise<Buffer> {
 
 /** 数据库写入失败时回滚已落盘的文件（避免半截状态）；返回是否实际删除了文件。 */
 export async function removeAttachment(storageKey: string): Promise<boolean> {
+  // 派生缩略图随原件一起清：只删原件会留下永久泄漏的 WebP。
+  await removeThumbnails(storageKey);
   try {
     await unlink(attachmentPath(storageKey));
     return true;
   } catch {
     // 文件本来就不在：幂等清理，不抛。
     return false;
+  }
+}
+
+/** 删掉某个存储键的全部缩略图档位（目录不存在 = 没生成过，正常路径）。 */
+async function removeThumbnails(storageKey: string): Promise<void> {
+  try {
+    const dir = thumbRoot();
+    const prefix = `${storageKey}.`;
+    const files = await readdir(dir);
+    await Promise.all(
+      files
+        .filter((file) => file.startsWith(prefix))
+        .map((file) => unlink(path.join(dir, file)).catch(() => undefined)),
+    );
+  } catch {
+    // 清派生数据失败不阻断主流程（原件删除结果照常返回）。
   }
 }
 

@@ -44,7 +44,7 @@ import { ingestExternalId } from "../src/lib/inbox/ingest";
 /* ── 1. 工具面与 schema ───────────────────────────────────── */
 
 check(
-  "只读工具面与方案一致（三件套 + P1 四个读工具）",
+  "只读工具面与方案一致（三件套 + P1 四个读工具 + P2 list_images）",
   JSON.stringify(MCP_TOOLS.map((t) => t.name)) ===
     JSON.stringify([
       "search_docs",
@@ -54,6 +54,7 @@ check(
       "get_topic",
       "get_related",
       "list_docs",
+      "list_images",
     ]),
 );
 check("每个工具都有写给对方模型的 description", MCP_TOOLS.every((t) => t.description.length > 20));

@@ -39,6 +39,7 @@
     "db:backfill-attachment-meta": "tsx scripts/backfill-attachment-meta.ts",
     "images:caption": "tsx scripts/caption-images.ts",
     "db:externalize-inline-images": "tsx scripts/externalize-inline-images.ts",
+    "db:cleanup-thumbs": "tsx scripts/cleanup-thumbs.ts",
     "db:rename-orphan-tag": "tsx scripts/rename-orphan-tag.ts",
     "ctx:check": "tsx scripts/context-status.ts",
     "doc:perf": "tsx scripts/doc-perf.ts",

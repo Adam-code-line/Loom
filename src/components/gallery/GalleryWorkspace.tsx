@@ -4,9 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowUpRight, ImageOff, ImagePlus, Images, Loader2 } from "lucide-react";
-import { MasonryPhotoAlbum, type Photo } from "react-photo-album";
-import "react-photo-album/masonry.css";
 
+import { GalleryMasonry } from "@/components/gallery/GalleryMasonry";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { emitImageAttach } from "@/lib/chat/input-inject";
 import { formatRelativeTime } from "@/lib/format";
@@ -33,10 +32,6 @@ interface WorkspaceFilters {
   sort: "recent" | "oldest";
   days: 7 | null;
   idx: string | null;
-}
-
-interface GalleryPhoto extends Photo {
-  item: GalleryItem;
 }
 
 export function GalleryWorkspace({
@@ -93,20 +88,6 @@ export function GalleryWorkspace({
     observer.observe(node);
     return () => observer.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-
-  const photos: GalleryPhoto[] = useMemo(
-    () =>
-      items.map((item) => ({
-        key: item.attachmentId,
-        src: item.thumbUrl,
-        // 存量图没有宽高：按 4:3 占位（首屏不抖，加载后由浏览器等比重绘）。
-        width: item.width ?? 480,
-        height: item.height ?? 360,
-        alt: `${item.docTitle} · 图片`,
-        item,
-      })),
-    [items],
-  );
 
   const state: GalleryUrlState = {
     q: filters.q || undefined,
@@ -173,27 +154,10 @@ export function GalleryWorkspace({
         {items.length === 0 ? (
           <GalleryEmpty hasFilters={Boolean(filters.q || filters.source || filters.days || filters.idx || filters.inbox === "formal")} />
         ) : (
-          <MasonryPhotoAlbum<GalleryPhoto>
-            photos={photos}
-            columns={(width) => (width < 560 ? 2 : width < 960 ? 3 : 4)}
-            spacing={12}
-            onClick={({ photo }) => setSelectedId(photo.item.attachmentId)}
-            componentsProps={{
-              wrapper: ({ photo }) => ({
-                className: cn(
-                  "overflow-hidden rounded-xl border bg-card transition",
-                  selectedId === photo.item.attachmentId
-                    ? "border-primary/60 ring-1 ring-primary/40"
-                    : "border-foreground/10 hover:border-foreground/25",
-                ),
-              }),
-              button: { className: "block w-full focus-visible:outline-none" },
-              image: {
-                className: "h-auto w-full transition duration-200",
-                loading: "lazy",
-                decoding: "async",
-              },
-            }}
+          <GalleryMasonry
+            items={items}
+            selectedId={selectedId}
+            onSelect={(item) => setSelectedId(item.attachmentId)}
           />
         )}
 

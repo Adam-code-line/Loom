@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, ImagePlus, Loader2, Search } from "lucide-react";
 
 import { emitImageAttach } from "@/lib/chat/input-inject";
+import { GalleryMasonry } from "@/components/gallery/GalleryMasonry";
 import { formatRelativeTime } from "@/lib/format";
 import type { GalleryItem } from "@/lib/media/gallery-shared";
 import { fetchGalleryImages, galleryKey } from "@/lib/queries/gallery";
@@ -114,31 +115,8 @@ export function ChatImageGalleryPanel() {
             <p className="px-2 pb-1.5 pt-1 text-2xs text-muted-foreground">
               共 {query.data?.total ?? images.length} 张 · 点图预览，可引入对话
             </p>
-            <ul className="grid grid-cols-2 gap-1.5">
-              {images.map((item) => (
-                <li key={item.attachmentId}>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(item.attachmentId)}
-                    title={item.docTitle}
-                    className="group relative block w-full overflow-hidden rounded-lg border border-foreground/10 transition hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <img
-                      src={item.thumbUrl}
-                      alt={`${item.docTitle} · ${item.originalName}`}
-                      className="aspect-square w-full object-cover"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                    {item.inbox ? (
-                      <span className="absolute left-1 top-1 rounded bg-card/90 px-1 text-3xs text-muted-foreground">
-                        草稿
-                      </span>
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {/* 小红书式阅读流：两列不等高，图下带标题与来源（尺寸来自附件宽高）。 */}
+            <GalleryMasonry compact items={images} onSelect={(item) => setSelectedId(item.attachmentId)} />
           </>
         ) : null}
       </div>

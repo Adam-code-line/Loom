@@ -63,6 +63,31 @@ export interface GalleryItem {
   indexPath: WikiIndexPathCrumb[];
 }
 
+/**
+ * 卡片第二行的来源标签：剪藏图展示原文域名，其它图展示清洗后的文件名。
+ * 与详情面板同口径（卡片不重复展示"来源文档"——标题已经在第一行）。
+ */
+export function gallerySourceLabel(
+  sourceUrl: string | null,
+  originalName: string,
+): string {
+  if (sourceUrl) {
+    try {
+      return new URL(sourceUrl).hostname.replace(/^www\./, "");
+    } catch {
+      // 非法 URL 落回文件名，不抛错。
+    }
+  }
+  return cleanImageName(originalName);
+}
+
+/** 文件名可读化：去扩展名、下划线转空格、超长截断（卡片一行放得下）。 */
+export function cleanImageName(name: string): string {
+  const base = name.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_-]+/g, " ").trim();
+  const text = base || name;
+  return text.length > 48 ? `${text.slice(0, 47)}…` : text;
+}
+
 /** 图库概览（右栏未选中时）：总数 + 剪藏 / 上传占比。 */
 export interface GalleryStats {
   total: number;

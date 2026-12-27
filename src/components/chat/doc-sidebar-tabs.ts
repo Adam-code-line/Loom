@@ -1,10 +1,10 @@
-import { FileText, Layers, Sparkles, type LucideIcon } from "lucide-react";
+import { FileText, Images, Layers, Sparkles, type LucideIcon } from "lucide-react";
 
 /**
- * 对话右栏的三个 Tab（唯一配置源）：右栏头部与折叠态悬浮 tab 共用同一份
+ * 对话右栏的四个 Tab（唯一配置源）：右栏头部与折叠态悬浮 tab 共用同一份
  * 值 / 文案 / 图标，避免两处各写一套映射（B5）。
  */
-export type DocSidebarTab = "docs" | "outputs" | "context";
+export type DocSidebarTab = "docs" | "images" | "outputs" | "context";
 
 export interface DocSidebarTabItem {
   value: DocSidebarTab;
@@ -16,6 +16,12 @@ export interface DocSidebarTabItem {
 
 export const DOC_SIDEBAR_TABS: readonly DocSidebarTabItem[] = [
   { value: "docs", label: "我的文档", title: "查看我的全部文档", icon: FileText },
+  {
+    value: "images",
+    label: "图片",
+    title: "浏览知识库图片，并引入对话",
+    icon: Images,
+  },
   { value: "outputs", label: "产出", title: "本对话产出的文档", icon: Sparkles },
   { value: "context", label: "上下文", title: "后台任务与对话来源", icon: Layers },
 ];

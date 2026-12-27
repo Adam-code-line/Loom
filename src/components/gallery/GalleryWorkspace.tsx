@@ -3,11 +3,12 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ArrowUpRight, ImageOff, Images, Loader2 } from "lucide-react";
+import { ArrowUpRight, ImageOff, ImagePlus, Images, Loader2 } from "lucide-react";
 import { MasonryPhotoAlbum, type Photo } from "react-photo-album";
 import "react-photo-album/masonry.css";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { emitImageAttach } from "@/lib/chat/input-inject";
 import { formatRelativeTime } from "@/lib/format";
 import type { GalleryItem, GalleryStats } from "@/lib/media/gallery-shared";
 import { galleryHref, type GalleryUrlState } from "@/lib/media/gallery-href";
@@ -293,7 +294,22 @@ function GalleryDetail({
   related: GalleryItem[];
   compact?: boolean;
 }) {
+  const [attached, setAttached] = useState(false);
   const sizeText = item.width && item.height ? `${item.width}×${item.height}` : "尺寸未知";
+
+  /** 引入对话 = 放进输入框待发送区（不自动发送）；来源文档引用由输入栏自动附带。 */
+  const attach = () => {
+    emitImageAttach({
+      attachmentId: item.attachmentId,
+      name: item.originalName,
+      mimeType: item.mime,
+      docId: item.docId,
+      docTitle: item.docTitle,
+    });
+    setAttached(true);
+    window.setTimeout(() => setAttached(false), 2000);
+  };
+
   return (
     <div className={cn("space-y-3", compact ? null : "rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel")}>
       <div className="overflow-hidden rounded-lg bg-secondary/40">
@@ -328,6 +344,14 @@ function GalleryDetail({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 text-2xs">
+        <button
+          type="button"
+          onClick={attach}
+          className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2 py-1 text-background transition hover:opacity-90"
+        >
+          <ImagePlus className="size-3" aria-hidden />
+          {attached ? "已放入输入框" : "引入对话"}
+        </button>
         <Link
           href={`/docs/${item.docId}`}
           className="inline-flex items-center gap-1 rounded-lg border border-foreground/15 px-2 py-1 text-foreground transition hover:border-foreground/30"

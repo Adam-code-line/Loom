@@ -23,6 +23,7 @@ import { emitDocRefAttach } from "@/lib/chat/input-inject";
 import type { ConversationSource } from "@/lib/chat/conversation-sources";
 import type { DocSummary } from "@/lib/documents/types";
 import { ChatContextPanel } from "./ChatContextPanel";
+import { ChatImageGalleryPanel } from "./ChatImageGalleryPanel";
 import { ChatOutputsPanel } from "./ChatOutputsPanel";
 import { DocPreviewPane } from "./DocPreviewPane";
 import {
@@ -227,6 +228,8 @@ export function DocSidebarContent({
 
       {tab === "context" ? (
         <ChatContextPanel conversationId={conversationId} sources={sources} />
+      ) : tab === "images" ? (
+        <ChatImageGalleryPanel />
       ) : tab === "outputs" ? (
         <ChatOutputsPanel
           conversationId={conversationId}

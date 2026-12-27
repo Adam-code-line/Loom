@@ -45,7 +45,9 @@ import {
 import {
   insertTextInto,
   subscribeInputInject,
+  type ImageAttachRef,
 } from "@/lib/chat/input-inject";
+import { compressBlobToImage } from "@/lib/chat/image-compress";
 import {
   DOC_REF_MODE_SHORT_LABELS,
   MAX_DOC_REFS_PER_MESSAGE,
@@ -212,22 +214,6 @@ export function InputBar({
     taRef.current?.focus();
   }, []);
 
-  // 文档侧栏等的「引用」注入（不在 ChatStream 子树的组件走事件总线，
-  // 见 input-inject.ts）：文本填进输入框、文档引用挂到待发送区，不自动发送。
-  useEffect(() => {
-    const unsubscribe = subscribeInputInject((inject) => {
-      if (inject.docRef) addDocRefs([inject.docRef]);
-      if (inject.text) {
-        setText((prev) => {
-          const base = prev.trim();
-          return base ? `${base}\n\n${inject.text}` : inject.text;
-        });
-      }
-      taRef.current?.focus();
-    });
-    return unsubscribe;
-  }, [addDocRefs]);
-
   /** 拖放：接收 text/plain（文档侧栏拖拽的块原文），插到光标处。 */
   const onDragOverText = useCallback(
     (e: React.DragEvent<HTMLTextAreaElement>) => {
@@ -269,6 +255,52 @@ export function InputBar({
       return [...prev, ...accepted];
     });
   }, []);
+
+  /**
+   * 右栏「图片」Tab 的引入：回源拉原图（同一鉴权出口）→ 浏览器端压到 2MB 内
+   * → 进待发送区，并默认附带来源文档的 `reference` 引用（用户可手动摘除）。
+   */
+  const attachImageRef = useCallback(
+    async (ref: ImageAttachRef) => {
+      try {
+        const res = await fetch(`/api/attachments/${ref.attachmentId}`);
+        if (!res.ok) {
+          setNotice("这张图片暂时读不到（可能没有权限）");
+          return;
+        }
+        const image = await compressBlobToImage(await res.blob());
+        if (!image) {
+          setNotice("图片过大，压缩后仍超过 2MB");
+          return;
+        }
+        addImages([image]);
+        if (ref.docId && ref.docTitle) {
+          addDocRefs([{ id: ref.docId, title: ref.docTitle, mode: "reference" }]);
+        }
+      } catch {
+        setNotice("图片读取失败");
+      }
+    },
+    [addDocRefs, addImages],
+  );
+
+  // 文档侧栏等的「引用」注入（不在 ChatStream 子树的组件走事件总线，
+  // 见 input-inject.ts）：文本填进输入框、文档引用挂到待发送区，不自动发送。
+  // 图片注入（右栏「图片」Tab）：见 attachImageRef，同样不自动发送。
+  useEffect(() => {
+    const unsubscribe = subscribeInputInject((inject) => {
+      if (inject.docRef) addDocRefs([inject.docRef]);
+      if (inject.imageRef) void attachImageRef(inject.imageRef);
+      if (inject.text) {
+        setText((prev) => {
+          const base = prev.trim();
+          return base ? `${base}\n\n${inject.text}` : inject.text;
+        });
+      }
+      taRef.current?.focus();
+    });
+    return unsubscribe;
+  }, [addDocRefs, attachImageRef]);
 
   // 剪贴板粘贴：截图（Ctrl+V）直接进待发送区，与画板共用同一条图片通道。
   const onPaste = useCallback(

@@ -14,11 +14,29 @@
 
 import type { ChatDocRef } from "./doc-refs";
 
+/**
+ * 从右栏「图片」Tab 引入一张库内图片。
+ *
+ * 只带附件 id 与展示信息，**不带 dataUrl**：注入是瞬时事件，图片本体由
+ * InputBar 收到后回源 `/api/attachments/<id>` 拉取并压缩（权限走同一出口）。
+ * 带来源文档时默认附带一条 `reference` 引用（可手动摘除），让 AI 知道图从哪来。
+ */
+export interface ImageAttachRef {
+  attachmentId: string;
+  /** 原始文件名（待发送区的名称与 alt）。 */
+  name: string;
+  mimeType: string;
+  docId?: string;
+  docTitle?: string;
+}
+
 export interface InputInject {
   /** 要注入的草稿文本（注入端决定追加还是覆盖语义）；只挂文档时为空串。 */
   text: string;
   /** 要追加到待发送区的文档引用（整篇带入 / 引用检索）。 */
   docRef?: ChatDocRef;
+  /** 要引入到待发送区的库内图片（图片画廊 / 对话右栏「图片」Tab）。 */
+  imageRef?: ImageAttachRef;
   /** 单调递增：区分两次内容相同的注入。 */
   nonce: number;
 }
@@ -40,6 +58,13 @@ export function emitInputInject(text: string): void {
 export function emitDocRefAttach(docRef: ChatDocRef): void {
   nonce += 1;
   const inject: InputInject = { text: "", docRef, nonce };
+  for (const listener of listeners) listener(inject);
+}
+
+/** 从右栏「图片」Tab / 画廊把一张库内图片引入待发送区（不自动发送）。 */
+export function emitImageAttach(imageRef: ImageAttachRef): void {
+  nonce += 1;
+  const inject: InputInject = { text: "", imageRef, nonce };
   for (const listener of listeners) listener(inject);
 }
 

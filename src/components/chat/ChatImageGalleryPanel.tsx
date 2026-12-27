@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowUpRight, ImagePlus, Loader2, Search } from "lucide-reac
 
 import { emitImageAttach } from "@/lib/chat/input-inject";
 import { GalleryMasonry } from "@/components/gallery/GalleryMasonry";
+import { GalleryImage } from "@/components/gallery/GalleryImage";
 import { formatRelativeTime } from "@/lib/format";
 import type { GalleryItem } from "@/lib/media/gallery-shared";
 import { fetchGalleryImages, galleryKey } from "@/lib/queries/gallery";
@@ -148,10 +149,13 @@ function ImagePreview({
       </div>
 
       <div className="overflow-hidden rounded-lg border border-foreground/10 bg-secondary/40">
-        <img
+        <GalleryImage
           src={item.imageUrl}
           alt={`${item.docTitle} · ${item.originalName}`}
-          className="max-h-[46vh] w-full object-contain"
+          imageClassName="max-h-[46vh] object-contain"
+          width={item.width}
+          height={item.height}
+          loading="eager"
         />
       </div>
 

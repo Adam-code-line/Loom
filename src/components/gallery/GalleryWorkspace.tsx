@@ -6,6 +6,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, ImageOff, ImagePlus, Images, Loader2 } from "lucide-react";
 
 import { GalleryMasonry } from "@/components/gallery/GalleryMasonry";
+import { GalleryImage } from "@/components/gallery/GalleryImage";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { emitImageAttach } from "@/lib/chat/input-inject";
 import { formatRelativeTime } from "@/lib/format";
@@ -464,10 +465,13 @@ function GalleryDetail({
     <div className={cn("space-y-3", compact ? null : "rounded-xl border border-foreground/10 bg-card/70 p-3.5 shadow-panel")}>
       <div className="overflow-hidden rounded-lg bg-secondary/40">
         {/* 灯箱和右栏都看原图：缩略图只用于网格。 */}
-        <img
+        <GalleryImage
           src={item.imageUrl}
           alt={`${item.docTitle} · ${item.originalName}`}
-          className="max-h-[52vh] w-full object-contain"
+          imageClassName="max-h-[52vh] object-contain"
+          width={item.width}
+          height={item.height}
+          loading="eager"
         />
       </div>
 
@@ -551,11 +555,10 @@ function GalleryDetail({
                 className="overflow-hidden rounded-md border border-foreground/10"
                 title={image.originalName}
               >
-                <img
+                <GalleryImage
                   src={image.thumbUrl}
                   alt={image.originalName}
-                  className="aspect-square w-full object-cover"
-                  loading="lazy"
+                  imageClassName="aspect-square object-cover"
                 />
               </a>
             ))}

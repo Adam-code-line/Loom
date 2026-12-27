@@ -3,6 +3,7 @@
 import { MasonryPhotoAlbum, type Photo } from "react-photo-album";
 import "react-photo-album/masonry.css";
 
+import { GalleryImage } from "@/components/gallery/GalleryImage";
 import { gallerySourceLabel, type GalleryItem } from "@/lib/media/gallery-shared";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +54,17 @@ export function GalleryMasonry({
       spacing={compact ? 8 : 12}
       onClick={({ photo }) => onSelect(photo.item)}
       render={{
+        // 加载占位 + 淡入（缩略图按需生成，首次请求要等转码）。
+        // 相册库的 `img` 自带 `aspect-ratio`，容器高度由它撑——骨架尺寸天然与图一致。
+        image: ({ src, alt, className, style, ...rest }, { photo }) => (
+          <GalleryImage
+            src={typeof src === "string" ? src : photo.src}
+            alt={alt ?? `${photo.item.docTitle} · ${photo.item.originalName}`}
+            imageClassName={className}
+            imageStyle={style}
+            imgProps={rest}
+          />
+        ),
         extras: (_, { photo }) => {
           const caption = photo.item.caption?.trim();
           return (
@@ -96,7 +108,6 @@ export function GalleryMasonry({
           ),
         }),
         image: {
-          className: "h-auto w-full transition duration-200",
           loading: "lazy",
           decoding: "async",
         },

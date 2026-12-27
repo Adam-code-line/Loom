@@ -213,6 +213,39 @@ async function main() {
     "体检问题页对图片缺描述给出画廊筛选入口",
     issuesPage.includes("images_missing_caption") && issuesPage.includes("caption=missing"),
   );
+
+  // ── 8. 图片加载占位：同一份 GalleryImage 覆盖网格 / 详情 / 右栏 ──
+  const image = await readSource("src/components/gallery/GalleryImage.tsx");
+  check(
+    "占位骨架复用全局 shimmer，并在 reduced-motion 下停",
+    image.includes("shimmer") &&
+      image.includes("animate-shimmer") &&
+      image.includes("motion-reduce:animate-none"),
+  );
+  check(
+    "加载完成淡入 + 失败态不伪造占位图（ImageOff）",
+    image.includes("opacity-0") &&
+      image.includes("opacity-100") &&
+      image.includes("transition-opacity") &&
+      image.includes("ImageOff") &&
+      image.includes("onError"),
+  );
+  check(
+    "命中缓存 / SSR 时 onLoad 漏掉也不会卡在骨架（complete 补判）",
+    image.includes("img.complete") && image.includes("naturalWidth"),
+  );
+  check(
+    "网格 / 详情 / 右栏预览共用 GalleryImage（不再各自裸 img）",
+    (await readSource("src/components/gallery/GalleryMasonry.tsx")).includes(
+      "<GalleryImage",
+    ) &&
+      (await readSource("src/components/gallery/GalleryWorkspace.tsx")).includes(
+        "<GalleryImage",
+      ) &&
+      (await readSource("src/components/chat/ChatImageGalleryPanel.tsx")).includes(
+        "<GalleryImage",
+      ),
+  );
 }
 
 await main();

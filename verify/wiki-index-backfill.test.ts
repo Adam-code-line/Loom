@@ -47,6 +47,8 @@ const topicCard = (
   relatedTopicIds: [],
   updatedAt: 0,
   tags: [],
+  imageCount: 0,
+  imageCover: null,
   ...overrides,
 });
 

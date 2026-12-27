@@ -47,6 +47,8 @@ function card(partial: Partial<TopicCard> & { id: string }): TopicCard {
     relatedTopicIds: [],
     updatedAt: 0,
     tags: [],
+    imageCount: 0,
+    imageCover: null,
     ...partial,
   };
 }

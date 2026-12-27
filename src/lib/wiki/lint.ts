@@ -6,7 +6,7 @@ import {
   TOPIC_SOURCE_JACCARD_MIN,
   TOPIC_SOURCE_MIN_OVERLAP,
 } from "./topic-duplication";
-import { isBriefDoc, isIndexDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
+import { isBriefDoc, isIndexDoc, isTopicDoc, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 
 export { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD };
 
@@ -41,6 +41,9 @@ export { normalizeTitle, titleSimilarity, TITLE_DUPLICATE_THRESHOLD };
  */
 
 /** 体检输入：脚本从 Document 行 + DocumentShare 算好传入（shared 是算好的布尔）。 */
+/** 图片缺描述提示的阈值：少于这个数不值得单独列一条（零星补即可）。 */
+export const MISSING_CAPTION_HINT_MIN = 3;
+
 export interface LintDocInput {
   id: string;
   title: string;
@@ -66,6 +69,11 @@ export interface LintDocInput {
   docEmbedding?: number[] | null;
   /** 自动维护类文档（索引页）上次生成时的 content 哈希（P1-1 人改冻结）。 */
   derivedHash?: string;
+  /**
+   * 图片统计（P3「图片缺描述」）：该文档正式附图的张数与其中缺描述的张数。
+   * 由调用方批量取数后填入，纯函数不查库；缺省视为 0。
+   */
+  imageStats?: { total: number; uncaptioned: number };
 }
 
 export type LintIssueKind =
@@ -78,7 +86,8 @@ export type LintIssueKind =
   | "missing_link"
   | "conflict_suspect"
   | "index_manual"
-  | "page_schema";
+  | "page_schema"
+  | "images_missing_caption";
 
 /**
  * 体检类型的展示顺序与中文名（唯一来源）：脚本、报告骨架、问题清单页共用，
@@ -95,6 +104,7 @@ export const LINT_ISSUE_KINDS: readonly LintIssueKind[] = [
   "conflict_suspect",
   "index_manual",
   "page_schema",
+  "images_missing_caption",
 ];
 
 export const LINT_ISSUE_KIND_LABELS: Record<LintIssueKind, string> = {
@@ -108,6 +118,7 @@ export const LINT_ISSUE_KIND_LABELS: Record<LintIssueKind, string> = {
   conflict_suspect: "疑似矛盾",
   index_manual: "索引页人工编辑",
   page_schema: "主题页结构缺失",
+  images_missing_caption: "图片缺描述",
 };
 
 /** 展示用标签：存储里读到未知 kind（旧数据）时原样显示，降级只在这里一处。 */
@@ -454,6 +465,12 @@ export function findConflictSuspects(inputs: readonly LintDocInput[]): ConflictS
 /** 全量体检：十张清单一次算完，不碰库。 */
 export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string>): LintReport {
   const issues: LintIssue[] = [];
+  // 图片统计按文档索引一次，供主题页跨来源汇总（避免每个主题再扫一遍）。
+  const imageStatsById = new Map(
+    inputs
+      .filter((input) => input.imageStats)
+      .map((input) => [input.id, input.imageStats as { total: number; uncaptioned: number }] as const),
+  );
   for (const input of inputs) {
     const orphan = orphanReasons(input);
     if (orphan.length >= ORPHAN_MIN_REASONS) {
@@ -532,6 +549,26 @@ export function lintWiki(inputs: LintDocInput[], existingIds: ReadonlySet<string
         docKind: input.docKind,
         reasons: schema,
       });
+    }
+    // 图片缺描述（P3）：主题页来源文档的正式附图里，缺描述的多到值得补一轮。
+    // 只提示、不自动调用视觉模型（补描述按张计费，必须人点）。
+    if (isTopicDoc(input) && input.sourceDocIds.length > 0) {
+      const uncaptioned = input.sourceDocIds.reduce(
+        (sum, id) => sum + (imageStatsById.get(id)?.uncaptioned ?? 0),
+        0,
+      );
+      if (uncaptioned >= MISSING_CAPTION_HINT_MIN) {
+        issues.push({
+          kind: "images_missing_caption",
+          docId: input.id,
+          title: input.title,
+          ownerId: input.ownerId,
+          docKind: input.docKind,
+          reasons: [
+            `来源文档有 ${uncaptioned} 张图还没有描述（可在画廊筛选「缺描述」逐张生成）`,
+          ],
+        });
+      }
     }
   }
   // 重复主题是成对关系：两侧各记一条（报告与提案都按文档组织）。

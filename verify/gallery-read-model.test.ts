@@ -169,6 +169,50 @@ async function main() {
     "定稿落库先外置内联图再存版本（create 与 merge 两条路都接上）",
     docsRoute.includes("settleInlineImages") && docsRoute.includes("externalizeInlineImages"),
   );
+
+  // ── 7. P3：主题页 / 索引页封面与「缺描述」筛选 ────────────────
+  check(
+    "读模型支持主题来源与缺描述筛选（topicId / captionMissing 进 buildWhere）",
+    readModel.includes("scope.topicId") &&
+      readModel.includes("scope.captionMissing") &&
+      readModel.includes("captionRejected: false"),
+  );
+  check(
+    "封面与计数只用正式文档（inbox:false）并排除被并页",
+    readModel.includes("loadSourceImageBadges") &&
+      readModel.includes("loadUncaptionedImageCounts") &&
+      /inbox: false, \.\.\.mergedDocWhere\(\)/.test(readModel),
+  );
+  check(
+    "galleryHref 承载 topic / 缺描述（URL 是唯一状态来源）",
+    galleryHref({ topic: "t1" }) === "/docs/gallery?topic=t1" &&
+      galleryHref({ topic: "t1", inbox: "formal", captionMissing: true }) ===
+        "/docs/gallery?inbox=formal&topic=t1&caption=missing",
+    galleryHref({ topic: "t1", inbox: "formal", captionMissing: true }),
+  );
+  const coverStrip = await readSource("src/components/wiki/IndexCoverStrip.tsx");
+  check(
+    "索引图片带无图不渲染（不造假视觉）且跳转带 inbox=formal",
+    coverStrip.includes("if (total === 0) return null") && coverStrip.includes("inbox=formal"),
+  );
+  const topicWall = await readSource("src/components/wiki/TopicWall.tsx");
+  check(
+    "主题卡封面与图片数都进画廊（带 topic 与 inbox=formal）",
+    topicWall.includes("card.imageCover") &&
+      topicWall.includes("card.imageCount") &&
+      topicWall.includes("topic=") &&
+      topicWall.includes("inbox=formal"),
+  );
+  const wikiLoad = await readSource("src/lib/wiki/load.ts");
+  check(
+    "主题卡图片数 / 封面一次批量取（不逐卡查库）",
+    wikiLoad.includes("loadSourceImageBadges") && !wikiLoad.includes("await loadSourceImageBadges(ownerId, [id])"),
+  );
+  const issuesPage = await readSource("src/app/docs/wiki/issues/page.tsx");
+  check(
+    "体检问题页对图片缺描述给出画廊筛选入口",
+    issuesPage.includes("images_missing_caption") && issuesPage.includes("caption=missing"),
+  );
 }
 
 await main();

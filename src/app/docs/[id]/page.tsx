@@ -19,6 +19,7 @@ import { RelatedDocs } from "@/components/docs/RelatedDocs";
 import { Backlinks } from "@/components/docs/Backlinks";
 import { WikiLinkProvider } from "@/components/wiki/WikiLinkProvider";
 import { MergeTopicDialog, UnmergeButton } from "@/components/wiki/MergeTopicDialog";
+import { IndexCoverStrip } from "@/components/wiki/IndexCoverStrip";
 import { WikiIndexChildren } from "@/components/wiki/WikiIndexChildren";
 import { TopicSources } from "@/components/wiki/TopicContext";
 import { DocAdjudicationStrip } from "@/components/wiki/AdjudicationEntry";
@@ -36,7 +37,11 @@ import {
 import { buildDocBreadcrumb } from "@/lib/documents/breadcrumb";
 import { redirectToLogin, publicOrigin, sessionUser } from "@/lib/session";
 import { toDoc } from "@/lib/db-mappers";
-import { loadDocumentImageCount } from "@/lib/media/gallery";
+import {
+  loadDocumentImageCount,
+  loadGalleryPage,
+  loadGalleryStats,
+} from "@/lib/media/gallery";
 import { isIndexSnapshotDoc } from "@/lib/wiki/index-tree";
 
 /**
@@ -217,6 +222,20 @@ export default async function DocPage({
   // - 都不命中（或共享文档）回退到同目录列表，保证左栏永远有内容。
   const readerTree = isOwner ? await loadReaderTree(user.id, doc.id) : null;
 
+  // 分区图片带（P3）：只给正式索引页，4 张拼贴 + 独立计数；
+  // 点击进画廊带 `inbox=formal`，保证"这里 N 张"与"点进去 N 张"一致。
+  const indexGallery =
+    !doc.inbox && readerTree?.currentIndex && !isIndexSnapshotDoc(row)
+      ? await (async () => {
+          const scope = { viewer: vis, includeDrafts: false, indexRootId: doc.id };
+          const [page, stats] = await Promise.all([
+            loadGalleryPage(scope, { take: 4 }),
+            loadGalleryStats(scope),
+          ]);
+          return { images: page.images, total: stats.total };
+        })()
+      : null;
+
   let readerNav: ReaderNav;
   if (!isOwner) {
     readerNav = { items: [] };
@@ -327,7 +346,16 @@ export default async function DocPage({
             全局《知识库索引》的正文本身就是完整目录，这里跳过避免重复。
             空索引由组件渲染空状态与维护入口（P3 空状态与引导）。 */}
         {!doc.inbox && readerTree?.currentIndex && !isIndexSnapshotDoc(row) ? (
-          <WikiIndexChildren node={readerTree.currentIndex} isOwner={isOwner} />
+          <>
+            {indexGallery ? (
+              <IndexCoverStrip
+                indexId={doc.id}
+                images={indexGallery.images}
+                total={indexGallery.total}
+              />
+            ) : null}
+            <WikiIndexChildren node={readerTree.currentIndex} isOwner={isOwner} />
+          </>
         ) : null}
       </div>
 

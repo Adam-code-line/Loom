@@ -21,6 +21,7 @@ import {
   DUPLICATE_TOPIC_VECTOR_MIN,
   EMPTY_TOPIC_MAX_SOURCES,
   LINT_ISSUE_KIND_LABELS,
+  MISSING_CAPTION_HINT_MIN,
   ORPHAN_MIN_REASONS,
   TITLE_DUPLICATE_THRESHOLD,
   cosineSimilarity,
@@ -467,6 +468,46 @@ describe("lintWiki 汇总", () => {
       }),
     ]);
     expect(dups).toHaveLength(0);
+  });
+});
+
+describe("图片缺描述提示（P3）", () => {
+  /** 主题页 + 两篇来源文档：imageStats 由调用方批量取数后填入。 */
+  const topic = (stats: {
+    s1?: { total: number; uncaptioned: number };
+    s2?: { total: number; uncaptioned: number };
+  }) =>
+    lintWiki(
+      [
+        healthy({ id: "topic_1", docKind: "synthesis", sourceDocIds: ["s1", "s2"] }),
+        healthy({ id: "s1", imageStats: stats.s1 }),
+        healthy({ id: "s2", imageStats: stats.s2 }),
+      ],
+      new Set(["topic_1", "s1", "s2"]),
+    );
+
+  it("来源缺描述合计达到阈值才报（跨来源汇总）", () => {
+    const below = topic({
+      s1: { total: 2, uncaptioned: 1 },
+      s2: { total: 3, uncaptioned: 1 },
+    });
+    expect(below.issues.some((issue) => issue.kind === "images_missing_caption")).toBe(false);
+
+    const at = topic({
+      s1: { total: 2, uncaptioned: 2 },
+      s2: { total: 3, uncaptioned: 1 },
+    });
+    const issue = at.issues.find((item) => item.kind === "images_missing_caption");
+    expect(issue?.docId).toBe("topic_1");
+    expect(issue?.reasons[0]).toContain(`${MISSING_CAPTION_HINT_MIN} 张图还没有描述`);
+  });
+
+  it("普通笔记不报（只对主题页汇总来源）", () => {
+    const report = lintWiki(
+      [healthy({ id: "note_1", imageStats: { total: 5, uncaptioned: 5 } })],
+      new Set(["note_1"]),
+    );
+    expect(report.issues.some((issue) => issue.kind === "images_missing_caption")).toBe(false);
   });
 });
 

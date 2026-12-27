@@ -66,6 +66,12 @@ export function WikiFeaturedTopics({
           </p>
           <div className="relative mt-auto flex flex-wrap items-center gap-1.5 pt-2.5 text-3xs text-muted-foreground">
             <span>{lead.sourceCount} 篇来源</span>
+            {lead.imageCount > 0 ? (
+              <>
+                <span aria-hidden>·</span>
+                <span>{lead.imageCount} 图</span>
+              </>
+            ) : null}
             <span aria-hidden>·</span>
             <span>{formatRelativeTime(lead.updatedAt)}</span>
             <StatusDot status={lead.status} className="ml-auto" />
@@ -95,6 +101,7 @@ export function WikiFeaturedTopics({
                 </span>
                 <span className="mt-0.5 block truncate text-3xs text-muted-foreground">
                   {card.categoryName} · {card.sourceCount} 篇来源
+                  {card.imageCount > 0 ? ` · ${card.imageCount} 图` : ""}
                 </span>
               </span>
               <StatusDot status={card.status} />

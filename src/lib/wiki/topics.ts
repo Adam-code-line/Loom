@@ -95,6 +95,20 @@ export interface TopicCard {
   updatedAt: number;
   /** 主题标签（人工 ∪ AI，已去伪标签、归一）。 */
   tags: string[];
+  /**
+   * 正式附图数（P3）：来源文档附图合计，0 = 不显示徽标。
+   * 由应用层（`wiki/load.ts`）一次批量填充，纯函数不查库。
+   */
+  imageCount: number;
+  /** 主题卡封面（P3）：优先有描述的图；null = 无图不占位（§6.1 不造假视觉）。 */
+  imageCover: TopicImageCover | null;
+}
+
+export interface TopicImageCover {
+  attachmentId: string;
+  thumbUrl: string;
+  width: number | null;
+  height: number | null;
 }
 
 export interface TopicCategory {
@@ -511,6 +525,8 @@ export function buildTopicIndex(input: TopicIndexInput): TopicIndex {
       relatedTopicIds: [],
       updatedAt: doc.updatedAt,
       tags: topicTags(doc),
+      imageCount: 0,
+      imageCover: null,
     };
   };
 

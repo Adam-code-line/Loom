@@ -54,6 +54,8 @@ export const ISSUE_TIER_BY_KIND: Record<LintIssueKind, WikiIssueTier> = {
   conflict_suspect: "L2",
   index_manual: "L2",
   page_schema: "L1",
+  // 图片缺描述只提示：补描述会调用视觉模型（按张计费），必须人来点。
+  images_missing_caption: "L2",
 };
 
 /**

@@ -35,8 +35,13 @@ interface WorkspaceFilters {
   /** 只看某篇文档（文档页「本文 N 张图」入口）。 */
   doc: string | null;
   docTitle: string | null;
+  /** 只看某主题页的来源文档附图（主题卡封面 / 徽标入口）。 */
+  topic: string | null;
+  topicTitle: string | null;
   /** 含团队共享（默认只看自己）。 */
   shared: boolean;
+  /** 只看缺描述的图（P3 体检入口）。 */
+  captionMissing: boolean;
 }
 
 export function GalleryWorkspace({
@@ -64,7 +69,9 @@ export function GalleryWorkspace({
         inbox: filters.inbox,
         source: filters.source ?? undefined,
         doc: filters.doc,
+        topic: filters.topic,
         shared: filters.shared,
+        captionMissing: filters.captionMissing,
       }),
       filters.sort,
     ],
@@ -75,7 +82,9 @@ export function GalleryWorkspace({
           inbox: filters.inbox,
           source: filters.source ?? undefined,
           doc: filters.doc,
+          topic: filters.topic,
           shared: filters.shared,
+          captionMissing: filters.captionMissing,
           sort: filters.sort,
           cursor: pageParam,
           take: 48,
@@ -120,7 +129,9 @@ export function GalleryWorkspace({
     days: filters.days,
     idx: filters.idx,
     doc: filters.doc,
+    topic: filters.topic,
     shared: filters.shared,
+    captionMissing: filters.captionMissing,
   };
 
   return (
@@ -162,9 +173,21 @@ export function GalleryWorkspace({
           >
             含共享
           </FilterChip>
+          <FilterChip
+            href={galleryHref({ ...state, captionMissing: !filters.captionMissing })}
+            active={filters.captionMissing}
+            title="只看还没有描述的图（体检提醒的来源）"
+          >
+            缺描述
+          </FilterChip>
           {filters.doc && filters.docTitle ? (
             <FilterChip href={galleryHref({ ...state, doc: null })} active important>
               {`本文档：${filters.docTitle}`}
+            </FilterChip>
+          ) : null}
+          {filters.topic && filters.topicTitle ? (
+            <FilterChip href={galleryHref({ ...state, topic: null })} active important>
+              {`主题：${filters.topicTitle}`}
             </FilterChip>
           ) : null}
           {activeIndexTitle ? (
@@ -196,7 +219,9 @@ export function GalleryWorkspace({
                 filters.days ||
                 filters.idx ||
                 filters.doc ||
+                filters.topic ||
                 filters.shared ||
+                filters.captionMissing ||
                 filters.inbox === "formal",
             )}
           />

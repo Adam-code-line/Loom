@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { loadSourceDocIdsMap, resolveSourceDocIds } from "@/lib/documents/sources";
+import { loadUncaptionedImageCounts } from "@/lib/media/gallery";
 import { MAX_FULL_READ_DOCS } from "@/lib/documents/read";
 import { lintWiki, LINT_ISSUE_KINDS, LINT_ISSUE_KIND_LABELS } from "@/lib/wiki/lint";
 import type { LintDocInput, LintReport } from "@/lib/wiki/lint";
@@ -196,6 +197,9 @@ export async function precompute(
         )
       : new Set<string>();
 
+    // P3：体检的「图片缺描述」输入（正式附图张数 / 缺描述张数），一次批量取。
+    // 带上来源文档：主题页按来源汇总，来源可能不在本次体检的 docs 范围内。
+    const imageStats = await loadUncaptionedImageCounts(ownerId, [...ids, ...allSourceIds]);
     const inputs: LintDocInput[] = docs.map((d) => ({
       id: d.id,
       title: d.title,
@@ -213,6 +217,7 @@ export async function precompute(
       sourceDocIds: sourcesOf(d),
       ghostLinkTitles: ghostByDoc.get(d.id) ?? [],
       docEmbedding: parseEmbedding(d.docEmbedding),
+      imageStats: imageStats.get(d.id),
     }));
     const report = lintWiki(inputs, existingIds);
     // 问题生命周期（批 3 A4）：先跑 L0 低风险修复（只是可逆元数据），

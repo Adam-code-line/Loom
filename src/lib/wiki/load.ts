@@ -1,3 +1,4 @@
+import { loadSourceImageBadges } from "@/lib/media/gallery";
 import { prisma } from "@/lib/db";
 import { parseStringArray } from "@/lib/db-mappers";
 import { markdownToPlainText } from "@/lib/format";
@@ -266,6 +267,26 @@ export async function loadTopicIndex(
       : null,
     showPendingMerge: prefs.autoCompile !== "off",
   });
+
+  // P3：主题卡封面与图片数（正式文档、本人）。一次批量取，页面不再逐卡查库。
+  const cards = [...index.topics, ...index.draftTopics];
+  const cardSourceIds = [...new Set(cards.flatMap((card) => card.sourceDocIds))];
+  if (cardSourceIds.length > 0) {
+    const badges = await loadSourceImageBadges(ownerId, cardSourceIds);
+    for (const card of cards) {
+      card.imageCount = card.sourceDocIds.reduce(
+        (sum, id) => sum + (badges.counts.get(id) ?? 0),
+        0,
+      );
+      for (const sourceId of card.sourceDocIds) {
+        const cover = badges.covers.get(sourceId);
+        if (cover) {
+          card.imageCover = cover;
+          break;
+        }
+      }
+    }
+  }
 
   return {
     index,

@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { docVisibleWhere, type Visibility } from "@/lib/documents/access";
+import { loadSourceDocIdsMap, resolveSourceDocIds } from "@/lib/documents/sources";
 import { mergedDocWhere } from "@/lib/documents/taxonomy";
 import {
   decodeGalleryCursor,
@@ -50,11 +51,15 @@ export interface GalleryScope {
   folderIds?: string[] | null;
   /** 只看某篇文档的图（文档页「本文 N 张图」入口）。 */
   docId?: string;
+  /** 只看某个主题页的来源文档附图（主题卡封面 / 图片数徽标点进来的入口）。 */
+  topicId?: string;
   /** 索引分支：根索引 / 子索引文档 id（子树筛选，口径同「索引即分区」）。 */
   indexRootId?: string;
   /** 加入时间范围（附件 createdAt）。 */
   from?: Date;
   to?: Date;
+  /** 只看缺描述的图（P3 体检「图片缺描述」入口；被拒绝的不算缺）。 */
+  captionMissing?: boolean;
 }
 
 export interface GalleryPageOptions {
@@ -187,6 +192,11 @@ function buildWhere(
   // 单篇文档过滤走外键列（命中 (documentId) 索引），不必再拼一层关系条件。
   if (scope.docId) conditions.push({ documentId: scope.docId });
 
+  // 缺描述：人工拒绝过的不算（那是有意留空，不该反复提醒）。
+  if (scope.captionMissing) {
+    conditions.push({ caption: null }, { captionRejected: false });
+  }
+
   if (scope.from || scope.to) {
     conditions.push({
       createdAt: {
@@ -267,9 +277,36 @@ async function loadIndexPaths(
 /** 作用域 → 文档 id 约束（硬收窄 + 查询命中，口径见 ScopeDocIds）。 */
 async function resolveScopeDocIds(scope: GalleryScope): Promise<ScopeDocIds> {
   const qHits = await searchScopeDocIds(scope);
-  if (!scope.indexRootId) return { hard: null, qHits };
-  const subtree = await indexSubtreeDocIds(scope.viewer.userId, scope.indexRootId);
-  return { hard: [...subtree], qHits };
+  let hard: string[] | null = null;
+  if (scope.indexRootId) {
+    hard = [...(await indexSubtreeDocIds(scope.viewer.userId, scope.indexRootId))];
+  }
+  if (scope.topicId) {
+    // 主题页的"图"= 它的来源文档附图（与来源数同口径：关系表优先、JSON 回落）。
+    const sources = await loadTopicSourceDocIds(scope.topicId);
+    hard = hard ? hard.filter((id) => sources.includes(id)) : sources;
+  }
+  return { hard, qHits };
+}
+
+/** 主题页的来源文档 id（只读口径；合并 / 可见性由调用方（页面）先校验）。 */
+async function loadTopicSourceDocIds(topicId: string): Promise<string[]> {
+  const row = await prisma.document.findUnique({
+    where: { id: topicId },
+    select: { sourceDocIds: true },
+  });
+  if (!row) return [];
+  let jsonIds: string[] = [];
+  try {
+    const parsed = JSON.parse(row.sourceDocIds) as unknown;
+    if (Array.isArray(parsed)) {
+      jsonIds = parsed.filter((value): value is string => typeof value === "string");
+    }
+  } catch {
+    // 坏 JSON 按空处理：关系表仍是权威来源。
+  }
+  const map = await loadSourceDocIdsMap([topicId]);
+  return resolveSourceDocIds(jsonIds, map.get(topicId));
 }
 
 /** 一页图片（游标分页）。 */
@@ -384,4 +421,127 @@ export async function loadGalleryItem(
     options.thumbWidth ?? GALLERY_DEFAULT_THUMB_WIDTH,
     paths.get(row.document.id) ?? [],
   );
+}
+
+/* ------------------------- 主题 / 索引页封面与徽标 ------------------------- */
+/** 封面候选张数上限：只用于"有没有一张好看的封面"，不参与计数（AGENTS §7.2-17）。 */
+export const COVER_SCAN_LIMIT = 600;
+
+export interface GalleryCover {
+  attachmentId: string;
+  thumbUrl: string;
+  width: number | null;
+  height: number | null;
+}
+
+export interface SourceImageBadges {
+  /** 文档 id → 正式附图总数（独立 groupBy，不用 take 结果计数）。 */
+  counts: Map<string, number>;
+  /** 文档 id → 封面（优先有描述的，其次最新；扫描窗口内没有就缺省）。 */
+  covers: Map<string, GalleryCover>;
+}
+
+/**
+ * 批量取"来源文档"的图片数与封面候选（主题卡 / 索引页用）。
+ *
+ * 三条口径与画廊一致：正式文档（`inbox:false`）、排除被并页、只看本人。
+ * 封面是**展示降级**：最近 `COVER_SCAN_LIMIT` 张里挑不到就不显示，不承诺全量。
+ */
+export async function loadSourceImageBadges(
+  ownerId: string,
+  docIds: readonly string[],
+): Promise<SourceImageBadges> {
+  const ids = [...new Set(docIds)];
+  const counts = new Map<string, number>();
+  const covers = new Map<string, GalleryCover>();
+  if (ids.length === 0) return { counts, covers };
+
+  const where: Prisma.DocumentAttachmentWhereInput = {
+    documentId: { in: ids },
+    mime: { startsWith: "image/" },
+    document: { ownerId, inbox: false, ...mergedDocWhere() },
+  };
+
+  const [groups, rows] = await Promise.all([
+    prisma.documentAttachment.groupBy({
+      by: ["documentId"],
+      where,
+      _count: { _all: true },
+    }),
+    prisma.documentAttachment.findMany({
+      where,
+      select: { id: true, documentId: true, width: true, height: true, caption: true },
+      orderBy: { createdAt: "desc" },
+      take: COVER_SCAN_LIMIT,
+    }),
+  ]);
+
+  for (const group of groups) {
+    if (group.documentId) counts.set(group.documentId, group._count._all);
+  }
+
+  const newest = new Map<string, GalleryCover>();
+  const captioned = new Map<string, GalleryCover>();
+  for (const row of rows) {
+    if (!row.documentId) continue;
+    const cover: GalleryCover = {
+      attachmentId: row.id,
+      thumbUrl: galleryThumbUrl(row.id, 480),
+      width: row.width,
+      height: row.height,
+    };
+    if (!newest.has(row.documentId)) newest.set(row.documentId, cover);
+    if (row.caption && !captioned.has(row.documentId)) captioned.set(row.documentId, cover);
+  }
+  for (const [docId, cover] of newest) {
+    covers.set(docId, captioned.get(docId) ?? cover);
+  }
+  return { counts, covers };
+}
+
+/** 单个文档的图片统计（体检「图片缺描述」用）。 */
+export interface DocImageStats {
+  total: number;
+  uncaptioned: number;
+}
+
+/**
+ * 批量取"文档正式附图的张数与缺描述张数"（P3 体检输入）。
+ *
+ * 口径与画廊一致：正式文档、排除被并页、只看本人；人工拒绝过的描述不计入
+ * `uncaptioned`（那是有意留空，不该在体检里反复提示）。
+ */
+export async function loadUncaptionedImageCounts(
+  ownerId: string,
+  docIds: readonly string[],
+): Promise<Map<string, DocImageStats>> {
+  const ids = [...new Set(docIds)];
+  const result = new Map<string, DocImageStats>();
+  if (ids.length === 0) return result;
+
+  const base: Prisma.DocumentAttachmentWhereInput = {
+    documentId: { in: ids },
+    mime: { startsWith: "image/" },
+    document: { ownerId, inbox: false, ...mergedDocWhere() },
+  };
+
+  const [totalGroups, missingGroups] = await Promise.all([
+    prisma.documentAttachment.groupBy({ by: ["documentId"], where: base, _count: { _all: true } }),
+    prisma.documentAttachment.groupBy({
+      by: ["documentId"],
+      where: { ...base, caption: null, captionRejected: false },
+      _count: { _all: true },
+    }),
+  ]);
+
+  for (const group of totalGroups) {
+    if (group.documentId) result.set(group.documentId, { total: group._count._all, uncaptioned: 0 });
+  }
+  for (const group of missingGroups) {
+    if (!group.documentId) continue;
+    const stats = result.get(group.documentId) ?? { total: 0, uncaptioned: 0 };
+    stats.uncaptioned = group._count._all;
+    result.set(group.documentId, stats);
+  }
+  return result;
 }

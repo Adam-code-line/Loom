@@ -32,7 +32,10 @@ export const GET = route(async (req: Request): Promise<Response> => {
   }
   // 深链只看某篇文档；文档可见性在读模型里再判一次（不可见 = 0 张，不漏）。
   const doc = (url.searchParams.get("doc") ?? "").trim();
+  // 主题卡封面 / 徽标：只看某主题页的来源文档附图。
+  const topic = (url.searchParams.get("topic") ?? "").trim();
   const includeShared = url.searchParams.get("shared") === "1";
+  const captionMissing = url.searchParams.get("caption") === "missing";
   const takeRaw = Number.parseInt(url.searchParams.get("take") ?? "", 10);
   const thumbWidth = parseThumbWidth(url.searchParams.get("w"));
 
@@ -43,7 +46,9 @@ export const GET = route(async (req: Request): Promise<Response> => {
       // 默认含草稿：剪藏文档默认 inbox，排除草稿会让画廊当场空掉。
       includeDrafts: url.searchParams.get("inbox") !== "formal",
       includeShared,
+      captionMissing,
       ...(doc ? { docId: doc } : {}),
+      ...(topic ? { topicId: topic } : {}),
       ...(q ? { q } : {}),
       ...(source ? { source: source as "clip" | "upload" } : {}),
     },

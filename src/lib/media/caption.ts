@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { prisma } from "@/lib/db";
 import { readAttachment } from "@/lib/documents/attachments";
 import { getProvider } from "@/lib/extensions";
+import { ensureExtensions } from "@/lib/extensions/loader";
 import { completeText, type ResolvedTextModel } from "@/lib/llm/oneshot";
 import { logEvent } from "@/lib/observability";
 
@@ -61,6 +62,8 @@ export function normalizeCaption(raw: string): string {
 
 /** 视觉模型：显式配置 + supportsVision 双闸，任一不满足返回 null。 */
 async function resolveCaptionModel(): Promise<ResolvedTextModel | null> {
+  // Route Handler 与 instrumentation 不共享模块实例：读 Registry 前必须自行引导。
+  ensureExtensions();
   const explicit = process.env.IMAGE_CAPTION_MODEL?.trim();
   if (!explicit) return null;
   const [providerId, ...rest] = explicit.split("/");

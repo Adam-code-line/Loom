@@ -171,6 +171,17 @@ export default async function WikiIssuesPage({
                         </span>
                       </div>
                       <WikiIssueActions id={issue.id} status={issue.status} />
+                      {/* 图片缺描述：直接跳到画廊的「缺描述」筛选，逐张生成（按张计费，人来点）。 */}
+                      {issue.kind === "images_missing_caption" ? (
+                        <div className="mt-1">
+                          <Link
+                            href={`/docs/gallery?topic=${encodeURIComponent(issue.docId)}&inbox=formal&caption=missing`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-foreground/10 px-2 py-1 text-2xs text-muted-foreground transition hover:text-foreground"
+                          >
+                            去画廊补描述
+                          </Link>
+                        </div>
+                      ) : null}
                       {/* 重复主题页：直接打开合并预览（人工确认后执行，不产提案，§4.6）。 */}
                       {issue.kind === "duplicate_topic"
                         ? (() => {

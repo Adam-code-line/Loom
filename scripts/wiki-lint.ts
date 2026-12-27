@@ -19,6 +19,7 @@ import { installSink, logEvent } from "../src/lib/observability";
 import { createPinoSink } from "../src/lib/observability-pino";
 import { lintWiki, LINT_ISSUE_KINDS, LINT_ISSUE_KIND_LABELS, type LintIssueKind } from "../src/lib/wiki/lint";
 import type { LintDocInput } from "../src/lib/wiki/lint";
+import { loadUncaptionedImageCounts } from "../src/lib/media/gallery";
 
 // 脚本独立进程，门面层的 sink 没人装：这里显式装一个 pino sink。与
 // instrumentation 的 pinoSinkFromEnv 有两处刻意不同——
@@ -103,6 +104,21 @@ async function main(): Promise<void> {
     ghostLinkTitles: ghostByDoc.get(d.id) ?? [],
     docEmbedding: parseEmbedding(d.docEmbedding),
   }));
+
+  // P3：图片缺描述统计（按 owner 分组批量取；lintWiki 仍是纯函数）。
+  const docsByOwner = new Map<string, string[]>();
+  for (const d of docs) {
+    const list = docsByOwner.get(d.ownerId) ?? [];
+    list.push(d.id);
+    docsByOwner.set(d.ownerId, list);
+  }
+  for (const [ownerId, ownerDocIds] of docsByOwner) {
+    const stats = await loadUncaptionedImageCounts(ownerId, ownerDocIds);
+    for (const input of inputs) {
+      const hit = stats.get(input.id);
+      if (hit) input.imageStats = hit;
+    }
+  }
 
   const report = lintWiki(inputs, existingIds);
 

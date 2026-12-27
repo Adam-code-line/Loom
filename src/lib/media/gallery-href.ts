@@ -18,8 +18,12 @@ export interface GalleryUrlState {
   idx?: string | null;
   /** 只看某篇文档（文档页「本文 N 张图」入口）。 */
   doc?: string | null;
+  /** 只看某个主题页的来源文档附图（主题卡封面 / 徽标入口）。 */
+  topic?: string | null;
   /** 含团队共享（默认只看自己）。 */
   shared?: boolean | null;
+  /** 只看缺描述的图（体检入口）。 */
+  captionMissing?: boolean | null;
 }
 
 export function galleryHref(state: GalleryUrlState): string {
@@ -31,7 +35,9 @@ export function galleryHref(state: GalleryUrlState): string {
   if (state.days) search.set("days", String(state.days));
   if (state.idx) search.set("idx", state.idx);
   if (state.doc) search.set("doc", state.doc);
+  if (state.topic) search.set("topic", state.topic);
   if (state.shared) search.set("shared", "1");
+  if (state.captionMissing) search.set("caption", "missing");
   const query = search.toString();
   return query ? `/docs/gallery?${query}` : "/docs/gallery";
 }

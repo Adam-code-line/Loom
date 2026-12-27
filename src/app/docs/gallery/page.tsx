@@ -45,8 +45,10 @@ export default async function GalleryPage({
     days?: string;
     idx?: string;
     doc?: string;
+    topic?: string;
     focus?: string;
     shared?: string;
+    caption?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -57,8 +59,10 @@ export default async function GalleryPage({
   const days = params.days === "7" ? (7 as const) : null;
   const rawIdx = (params.idx ?? "").trim();
   const rawDoc = (params.doc ?? "").trim();
+  const rawTopic = (params.topic ?? "").trim();
   const focusId = (params.focus ?? "").trim();
   const includeShared = params.shared === "1";
+  const captionMissing = params.caption === "missing";
 
   const user = await sessionUser();
   if (!user) {
@@ -74,11 +78,13 @@ export default async function GalleryPage({
   }
 
   const viewer = await loadVisibility(user.id);
-  const [badges, navigation, docInfo] = await Promise.all([
+  const [badges, navigation, docInfo, topicInfo] = await Promise.all([
     loadKnowledgeBadges(user.id),
     loadWikiIndexTree(user.id),
     // `?doc=` 深链：校验可见性，不可见 / 不存在就回落到「全部」（不报 404）。
     rawDoc ? loadGalleryDocTitle(rawDoc, viewer) : Promise.resolve(null),
+    // `?topic=`：主题卡封面 / 徽标点进来的入口，同样校验可见性。
+    rawTopic ? loadGalleryDocTitle(rawTopic, viewer) : Promise.resolve(null),
   ]);
   const indexNav = buildWikiIndexNav(navigation);
 
@@ -90,9 +96,11 @@ export default async function GalleryPage({
     viewer,
     includeDrafts: !onlyFormal,
     includeShared,
+    captionMissing,
     ...(q ? { q } : {}),
     ...(source ? { source } : {}),
     ...(docInfo ? { docId: docInfo.id } : {}),
+    ...(topicInfo ? { topicId: topicInfo.id } : {}),
     ...(idx ? { indexRootId: idx } : {}),
     ...(days ? { from: new Date(Date.now() - days * 24 * 60 * 60 * 1000) } : {}),
   };
@@ -118,7 +126,9 @@ export default async function GalleryPage({
             {days ? <input type="hidden" name="days" value="7" /> : null}
             {idx ? <input type="hidden" name="idx" value={idx} /> : null}
             {docInfo ? <input type="hidden" name="doc" value={docInfo.id} /> : null}
+            {topicInfo ? <input type="hidden" name="topic" value={topicInfo.id} /> : null}
             {includeShared ? <input type="hidden" name="shared" value="1" /> : null}
+            {captionMissing ? <input type="hidden" name="caption" value="missing" /> : null}
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               name="q"
@@ -145,7 +155,9 @@ export default async function GalleryPage({
                   days,
                   idx,
                   doc: docInfo?.id ?? null,
+                  topic: topicInfo?.id ?? null,
                   shared: includeShared,
+                  captionMissing,
                 }}
               />
             }
@@ -164,7 +176,10 @@ export default async function GalleryPage({
             idx,
             doc: docInfo?.id ?? null,
             docTitle: docInfo?.title ?? null,
+            topic: topicInfo?.id ?? null,
+            topicTitle: topicInfo?.title ?? null,
             shared: includeShared,
+            captionMissing,
           }}
           stats={stats}
           activeIndexTitle={activeIndexTitle}

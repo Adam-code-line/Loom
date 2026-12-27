@@ -15,6 +15,8 @@
  *   npx tsx scripts/externalize-inline-images.ts
  *   npx tsx scripts/externalize-inline-images.ts --apply
  */
+import "./_env";
+
 import { prisma } from "../src/lib/db";
 import {
   externalizeInlineImages,

@@ -14,6 +14,8 @@
  *   npx tsx scripts/backfill-attachment-meta.ts           # 先看差异
  *   npx tsx scripts/backfill-attachment-meta.ts --apply   # 确认后写入
  */
+import "./_env";
+
 import { prisma } from "../src/lib/db";
 import { readAttachment } from "../src/lib/documents/attachments";
 import { readImageSize } from "../src/lib/media/image-meta";

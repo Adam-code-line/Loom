@@ -135,8 +135,9 @@ export async function generateAttachmentCaption(attachmentId: string): Promise<C
         { role: "system", content: "你是知识库的图片标注助手，输出一句可检索的中文描述。" },
         { role: "user", content: CAPTION_PROMPT, images: [{ mimeType: "image/jpeg", dataUrl }] },
       ],
-      // 思考型模型会吃预算：给足空间，拿不到正文时按 empty_output 处理。
-      { temperature: 0.2, maxTokens: 500, timeoutMs: 45_000 },
+      // 思考型模型（DeepSeek V4 系列默认开思考）的思维链也吃输出预算：
+      // 预算太小会"想完没答"，表现为 empty_output。给足空间再截断。
+      { temperature: 0.2, maxTokens: 1500, timeoutMs: 60_000 },
     );
     const caption = normalizeCaption(text);
     if (!caption) {

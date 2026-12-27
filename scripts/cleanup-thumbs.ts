@@ -10,6 +10,8 @@
  *   npx tsx scripts/cleanup-thumbs.ts           # 只统计
  *   npx tsx scripts/cleanup-thumbs.ts --apply   # 确认后删除
  */
+import "./_env";
+
 import { readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 

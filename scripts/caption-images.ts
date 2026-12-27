@@ -13,6 +13,8 @@
  *   npx tsx scripts/caption-images.ts --apply --limit 20
  *   npx tsx scripts/caption-images.ts --apply --limit 50 --doc <docId>
  */
+import "./_env";
+
 import { prisma } from "../src/lib/db";
 import { captionEnabled, generateAttachmentCaption } from "../src/lib/media/caption";
 

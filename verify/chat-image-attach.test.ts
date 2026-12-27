@@ -48,7 +48,7 @@ async function main() {
   );
   check(
     "imageRef 里没有 dataUrl（图片本体由输入栏回源拉取）",
-    !("dataUrl" in (inject.imageRef as Record<string, unknown>)),
+    !Object.prototype.hasOwnProperty.call(inject.imageRef ?? {}, "dataUrl"),
   );
 
   const afterOff: InputInject[] = [];

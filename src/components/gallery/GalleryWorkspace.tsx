@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowUpRight, ImageOff, ImagePlus, Images, Loader2 } from "lucide-react";
@@ -77,6 +77,22 @@ export function GalleryWorkspace({
   );
   const total = query.data?.pages[0]?.total ?? initialPage.total;
   const selected = items.find((item) => item.attachmentId === selectedId) ?? null;
+
+  // 滚动到底自动续页（提前 400px 预取）；按钮保留为兜底与键盘可达入口。
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node || !hasNextPage) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !isFetchingNextPage) void fetchNextPage();
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const photos: GalleryPhoto[] = useMemo(
     () =>
@@ -182,7 +198,7 @@ export function GalleryWorkspace({
         )}
 
         {query.hasNextPage ? (
-          <div className="mt-6 flex justify-center print:hidden">
+          <div ref={sentinelRef} className="mt-6 flex justify-center print:hidden">
             <button
               type="button"
               onClick={() => void query.fetchNextPage()}

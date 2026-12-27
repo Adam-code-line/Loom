@@ -13,8 +13,11 @@ import {
   CLIP_IMAGE_LIMITS,
   clipImageOriginalName,
   collectHtmlImageUrls,
+  collectMarkdownImageUrls,
   localizeHtmlImagesWith,
+  localizeImageUrlsWith,
   rewriteHtmlImages,
+  rewriteMarkdownImages,
   type ClipImageDeps,
   type ClipImageLimits,
 } from "@/lib/wiki/clip-images";
@@ -342,3 +345,66 @@ check(
     backgroundSrc.includes("embeddedCount: extracted.embeddedCount") &&
     backgroundSrc.includes("Math.min(99"),
 );
+
+/* ── 9. 存量回填：markdown 层的收集 / 改写（db:relocalize-clip-images） ── */
+
+const MARKDOWN = [
+  "正文一段",
+  "![图一](https://cdn.example/a.png)",
+  "![图二](https://cdn.example/b.png?x=1&y=2 \"标题\")",
+  "![重复](https://cdn.example/a.png)",
+  "![站内](/api/attachments/abc)",
+  "```md",
+  "![示例](https://cdn.example/inside-fence.png)",
+  "```",
+].join("\n");
+
+const mdUrls = collectMarkdownImageUrls(MARKDOWN);
+check(
+  "markdown 收集：只收围栏外的 http(s)，按出现顺序去重",
+  mdUrls.length === 2 &&
+    mdUrls[0] === "https://cdn.example/a.png" &&
+    mdUrls[1] === "https://cdn.example/b.png?x=1&y=2",
+  JSON.stringify(mdUrls),
+);
+
+const mdRewritten = rewriteMarkdownImages(
+  MARKDOWN,
+  new Map([
+    ["https://cdn.example/a.png", "/api/attachments/img-a"],
+    ["https://cdn.example/b.png?x=1&y=2", "/api/attachments/img-b"],
+  ]),
+);
+check(
+  "markdown 改写：命中换附件、同 URL 多处一起换、title 保留、围栏内不动",
+  (mdRewritten.match(/\/api\/attachments\/img-a/g) ?? []).length === 2 &&
+    mdRewritten.includes('![图二](/api/attachments/img-b "标题")') &&
+    mdRewritten.includes("![示例](https://cdn.example/inside-fence.png)") &&
+    mdRewritten.includes("![站内](/api/attachments/abc)"),
+  mdRewritten,
+);
+check(
+  "markdown 改写：无映射时原样返回（幂等）",
+  rewriteMarkdownImages(MARKDOWN, new Map()) === MARKDOWN,
+);
+
+{
+  const result = await localizeImageUrlsWith(
+    ["https://cdn.example/a.png", "https://cdn.example/b.png"],
+    makeDeps({
+      download: async (url) =>
+        url.endsWith("a.png") ? { ok: true, bytes: PNG } : { ok: false, reason: "image_fetch_failed" },
+    }),
+    STRICT_LIMITS,
+  );
+  check(
+    "URL 级本地化：成功的进映射，失败的计入 failed（正文保留原 URL）",
+    result.replacements.size === 1 &&
+      result.replacements.get("https://cdn.example/a.png") ===
+        attachmentUrl(result.attachments[0].id) &&
+      result.stats.localized === 1 &&
+      result.stats.failed === 1 &&
+      result.stats.reasons?.image_fetch_failed === 1,
+    JSON.stringify(result.stats),
+  );
+}

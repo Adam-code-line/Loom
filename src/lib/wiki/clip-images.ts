@@ -82,6 +82,13 @@ export interface LocalizeHtmlImagesResult {
   stats: ClipImageStats;
 }
 
+/** URL 级本地化结果（HTML 与 Markdown 两个入口共用）。 */
+export interface LocalizeImageUrlsResult {
+  replacements: Map<string, string>;
+  attachments: StagedAttachment[];
+  stats: ClipImageStats;
+}
+
 function emptyStats(): ClipImageStats {
   return { localized: 0, failed: 0, skipped: 0 };
 }
@@ -92,8 +99,13 @@ function addReason(stats: ClipImageStats, reason: ClipImageFailureReason, count 
   stats.reasons[reason] = (stats.reasons[reason] ?? 0) + count;
 }
 
-/** 收集正文 HTML 里可本地化的图片 URL（http/https，按出现顺序去重）。 */
-export function collectHtmlImageUrls(html: string): string[] {
+/**
+ * markdown 图片：`![alt](http(s)://…)`，允许 URL 后跟 title。
+ * 只匹配 http(s)——站内附件路径与 data URL 不需要本地化。
+ */
+const MARKDOWN_IMAGE_RE = /!\[([^\]]*)\]\(\s*(https?:\/\/[^)\s]+)((?:\s+"[^"]*")?\s*)\)/g;
+
+/** 收集正文 HTML 里可本地化的图片 URL（http/https，按出现顺序去重）。 */export function collectHtmlImageUrls(html: string): string[] {
   const { document } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
   const urls: string[] = [];
   const seen = new Set<string>();
@@ -136,20 +148,20 @@ export function clipImageOriginalName(url: string): string {
   }
 }
 
-/** 图片本地化核心（IO 依赖可注入，便于纯逻辑测试）：把正文 HTML 里的图片换成附件路径。 */
-export async function localizeHtmlImagesWith(
-  html: string,
+/** 图片本地化核心（IO 依赖可注入，便于纯逻辑测试）：逐张下载 → 落盘 → 记映射。 */
+export async function localizeImageUrlsWith(
+  urls: readonly string[],
   deps: ClipImageDeps,
   limits: ClipImageLimits = CLIP_IMAGE_LIMITS,
-): Promise<LocalizeHtmlImagesResult> {
-  const urls = collectHtmlImageUrls(html);
+): Promise<LocalizeImageUrlsResult> {
   const stats = emptyStats();
-  if (urls.length === 0) {
-    return { html, changed: false, attachments: [], stats };
+  const unique = [...new Set(urls)];
+  if (unique.length === 0) {
+    return { replacements: new Map(), attachments: [], stats };
   }
   const now = deps.now ?? Date.now;
-  const candidates = urls.slice(0, limits.maxCount);
-  const overflow = urls.length - candidates.length;
+  const candidates = unique.slice(0, limits.maxCount);
+  const overflow = unique.length - candidates.length;
   if (overflow > 0) {
     stats.skipped += overflow;
     addReason(stats, "image_skipped_limit", overflow);
@@ -224,12 +236,51 @@ export async function localizeHtmlImagesWith(
     }),
   );
 
-  const rewritten = rewriteHtmlImages(html, replacements);
+  return { replacements, attachments, stats };
+}
+
+/** 图片本地化核心（HTML 版）：把正文 HTML 里的图片换成附件路径。 */
+export async function localizeHtmlImagesWith(
+  html: string,
+  deps: ClipImageDeps,
+  limits: ClipImageLimits = CLIP_IMAGE_LIMITS,
+): Promise<LocalizeHtmlImagesResult> {
+  const urls = collectHtmlImageUrls(html);
+  if (urls.length === 0) {
+    return { html, changed: false, attachments: [], stats: emptyStats() };
+  }
+  const { replacements, attachments, stats } = await localizeImageUrlsWith(urls, deps, limits);
   return {
-    html: rewritten,
+    html: rewriteHtmlImages(html, replacements),
     changed: replacements.size > 0,
     attachments,
     stats,
+  };
+}
+
+/** 真实 IO 依赖（SSRF 守卫 + 有界抓取 + 魔数校验 + 落盘暂存）。 */
+export function clipImageDeps(): ClipImageDeps {
+  return {
+    download: async (url, maxBytes, timeoutMs) => {
+      const res = await safeFetchBytes(url, {
+        maxBytes,
+        timeoutMs,
+        maxRedirects: CLIP_MAX_REDIRECTS,
+        headers: {
+          "user-agent": "Mozilla/5.0 (compatible; LoomClip/0.1)",
+          // 显式只接受四种位图：避免源站内容协商返回 AVIF 等附件白名单不认的格式。
+          accept: "image/png,image/jpeg,image/gif,image/webp,*/*;q=0.5",
+        },
+      });
+      if (!res.ok) {
+        if (res.failure.error === "too_large") return { ok: false, reason: "image_too_large" };
+        return { ok: false, reason: "image_fetch_failed" };
+      }
+      return { ok: true, bytes: res.bytes };
+    },
+    store: saveAttachment,
+    newId: () => randomUUID(),
+    now: Date.now,
   };
 }
 
@@ -244,30 +295,77 @@ export async function localizeClipHtmlImages(
   if (process.env.LOOM_CLIP_LOCALIZE_IMAGES === "0") {
     return { html, changed: false, attachments: [], stats: emptyStats() };
   }
-  return localizeHtmlImagesWith(
-    html,
-    {
-      download: async (url, maxBytes, timeoutMs) => {
-        const res = await safeFetchBytes(url, {
-          maxBytes,
-          timeoutMs,
-          maxRedirects: CLIP_MAX_REDIRECTS,
-          headers: {
-            "user-agent": "Mozilla/5.0 (compatible; LoomClip/0.1)",
-            // 显式只接受四种位图：避免源站内容协商返回 AVIF 等附件白名单不认的格式。
-            accept: "image/png,image/jpeg,image/gif,image/webp,*/*;q=0.5",
-          },
-        });
-        if (!res.ok) {
-          if (res.failure.error === "too_large") return { ok: false, reason: "image_too_large" };
-          return { ok: false, reason: "image_fetch_failed" };
-        }
-        return { ok: true, bytes: res.bytes };
-      },
-      store: saveAttachment,
-      newId: () => randomUUID(),
-      now: Date.now,
-    },
-    limits,
-  );
+  return localizeHtmlImagesWith(html, clipImageDeps(), limits);
+}
+
+/**
+ * URL 级真实 IO 入口：给**存量文档回填**用（正文是 markdown，不是 HTML）。
+ *
+ * 只负责"下载 + 落盘 + 映射"，正文怎么改由调用方决定（`rewriteMarkdownImages`）；
+ * 与剪藏主链路共用同一份预算、SSRF 守卫与 `LOOM_CLIP_LOCALIZE_IMAGES` 开关。
+ */
+export async function localizeClipImageUrls(
+  urls: readonly string[],
+  limits: ClipImageLimits = CLIP_IMAGE_LIMITS,
+): Promise<LocalizeImageUrlsResult> {
+  if (process.env.LOOM_CLIP_LOCALIZE_IMAGES === "0") {
+    return { replacements: new Map(), attachments: [], stats: emptyStats() };
+  }
+  return localizeImageUrlsWith(urls, clipImageDeps(), limits);
+}
+
+/** markdown 图片语法里可本地化的 http(s) URL（按出现顺序去重；代码围栏内不算）。 */
+export function collectMarkdownImageUrls(markdown: string): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  for (const line of outsideFences(markdown)) {
+    for (const match of line.matchAll(MARKDOWN_IMAGE_RE)) {
+      const url = match[2];
+      if (seen.has(url)) continue;
+      seen.add(url);
+      urls.push(url);
+    }
+  }
+  return urls;
+}
+
+/**
+ * 把 markdown 里命中的图片 URL 换成附件路径（未命中的保留原样）。
+ *
+ * 逐行处理并跳过 ``` / ~~~ 围栏：正文里贴的"图片语法示例"不能被当成真图片改写。
+ */
+export function rewriteMarkdownImages(
+  markdown: string,
+  replacements: Map<string, string>,
+): string {
+  if (replacements.size === 0) return markdown;
+  let fenced = false;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) {
+        fenced = !fenced;
+        return line;
+      }
+      if (fenced) return line;
+      return line.replace(MARKDOWN_IMAGE_RE, (whole, alt: string, url: string, tail: string) => {
+        const next = replacements.get(url);
+        return next ? `![${alt}](${next}${tail})` : whole;
+      });
+    })
+    .join("\n");
+}
+
+/** 围栏外的行（简化状态机：只按 ``` / ~~~ 行切换，够覆盖正文里的示例块）。 */
+function outsideFences(markdown: string): string[] {
+  const out: string[] = [];
+  let fenced = false;
+  for (const line of markdown.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (!fenced) out.push(line);
+  }
+  return out;
 }

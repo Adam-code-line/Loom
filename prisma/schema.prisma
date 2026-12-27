@@ -984,6 +984,9 @@ model DocumentAttachment {
   originalName String
   mime         String
   size         Int
+  /// 像素宽高（图片才有；图片画廊瀑布流占位与免布局抖动）。写入点见 docs/04-知识区与Wiki/图片画廊与对话图片引用方案.md §5.1。
+  width        Int?
+  height       Int?
   createdAt    DateTime  @default(now())
 
   @@index([ownerId, createdAt])

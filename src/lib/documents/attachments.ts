@@ -184,6 +184,9 @@ export interface StagedAttachment {
   originalName: string;
   mime: string;
   size: number;
+  /** 像素宽高（图片才有；取不到时为空，图片画廊按默认比例占位）。 */
+  width?: number | null;
+  height?: number | null;
 }
 
 /** 丢弃暂存附件文件（建稿失败 / 并发重复 / 字样超限回滚时调用）。 */

@@ -597,6 +597,8 @@ export async function clipWebPage(
             originalName: attachment.originalName,
             mime: attachment.mime,
             size: attachment.size,
+            width: attachment.width ?? null,
+            height: attachment.height ?? null,
           })),
         });
       }

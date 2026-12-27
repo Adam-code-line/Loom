@@ -17,6 +17,7 @@ import {
   CLIP_IMAGE_TOTAL_MAX_BYTES,
 } from "@/lib/limits";
 import { CLIP_MAX_REDIRECTS, safeFetchBytes } from "@/lib/wiki/safe-fetch";
+import { readImageSize } from "@/lib/media/image-meta";
 
 /**
  * 剪藏正文图片本地化（网页剪藏整体优化方案 §6.3 方案 A）。
@@ -192,12 +193,16 @@ export async function localizeHtmlImagesWith(
     const id = deps.newId();
     try {
       const storageKey = await deps.store(downloaded.bytes, validation.ext);
+      // 尺寸只用于画廊占位：解析失败留空，不影响本地化结果。
+      const dims = await readImageSize(downloaded.bytes);
       attachments.push({
         id,
         storageKey,
         originalName: clipImageOriginalName(url),
         mime: validation.mime,
         size,
+        width: dims?.width ?? null,
+        height: dims?.height ?? null,
       });
       replacements.set(url, attachmentUrl(id));
       stats.localized += 1;

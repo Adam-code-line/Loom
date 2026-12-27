@@ -5,6 +5,7 @@ import { docWriteData, parseAttachments, toDoc } from "@/lib/db-mappers";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { composeDraft, composeConversationDraft, mergeConversationSections, mergeIntoDoc, titleFromAnswer } from "@/lib/documents/compose";
 import { logEvent } from "@/lib/observability";
+import { externalizeInlineImages } from "@/lib/documents/image-externalize";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { loadDocListPage } from "@/lib/documents/list";
@@ -40,6 +41,23 @@ export const dynamic = "force-dynamic";
 const LIST_LIMIT = 200;
 
 /**
+ * 定稿统一收尾（P2 图片画廊）：把正文里的内联 base64 图搬成附件并回写正文。
+ *
+ * 为什么不用重算派生列：blocks / searchText / 向量都先过 `stripInlineImages`，
+ * 内联与外置两种形态派生结果逐字相同；只换 content 本身。
+ * 返回最新正文（没有可外置的图就原样返回）。
+ */
+async function settleInlineImages(
+  row: { id: string; content: string },
+  ownerId: string,
+): Promise<string> {
+  const result = await externalizeInlineImages(row.content, { ownerId, documentId: row.id });
+  if (result.saved === 0) return row.content;
+  await prisma.document.update({ where: { id: row.id }, data: { content: result.content } });
+  return result.content;
+}
+
+/**
  * 直接写入的落库（形态④）：与定稿同款（建稿 → 版本快照 → 语义调度）。
  * 由 to-document 端点与块级迁移路径共用，规则不抄两份。
  */
@@ -57,9 +75,11 @@ async function createDocumentDirect(
   const row = await prisma.document.create({
     data: { ...docWriteData(doc), ownerId: userId, ...(docKind ? { docKind } : {}) },
   });
+  // 定稿收尾：内联图外置成附件（进图片画廊），再存版本。
+  const finalContent = await settleInlineImages(row, userId);
   await snapshotDocument(row.id, "定稿", userId);
   scheduleSemantics(row.id, 0);
-  await syncDocumentLinks(row.id, userId, doc.content); // 双链派生表重算（P3）
+  await syncDocumentLinks(row.id, userId, finalContent); // 双链派生表重算（P3）
   await recordDocumentCreated({
     ownerId: userId,
     documentId: row.id,
@@ -67,7 +87,7 @@ async function createDocumentDirect(
     channel: "manual",
     actorId: userId,
   });
-  return toDoc(row);
+  return toDoc({ ...row, content: finalContent });
 }
 
 export const GET = route(async (req: Request): Promise<Response> => {
@@ -218,7 +238,13 @@ export const POST = route(async (req: Request): Promise<Response> => {
         }
         const next: Doc = {
           ...toDoc(existing),
-          content: merged.content,
+          // 追加进来的新图（用户贴图）当场外置成附件，正文不落 base64。
+          content: (
+            await externalizeInlineImages(merged.content, {
+              ownerId: user.id,
+              documentId: existing.id,
+            })
+          ).content,
           sourceMessageIds: merged.sourceMessageIds,
         };
         const write = docWriteData(next);
@@ -232,7 +258,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
             sourceMessageIds: write.sourceMessageIds,
           },
         });
-        await syncDocumentLinks(existing.id, user.id, merged.content); // 双链派生表重算（P3）
+        await syncDocumentLinks(existing.id, user.id, write.content); // 双链派生表重算（P3）
         return Response.json({ document: toDoc(row), appended: true }, { status: 201 });
       }
     }
@@ -247,9 +273,11 @@ export const POST = route(async (req: Request): Promise<Response> => {
     const row = await prisma.document.create({
       data: { ...docWriteData(doc), ownerId: user.id },
     });
+    // 定稿收尾：整会话里的用户贴图外置成附件（进图片画廊），再存版本。
+    const content = await settleInlineImages(row, user.id);
     await snapshotDocument(row.id, "定稿", user.id);
     scheduleSemantics(row.id, 0);
-    await syncDocumentLinks(row.id, user.id, doc.content); // 双链派生表重算（P3）
+    await syncDocumentLinks(row.id, user.id, content); // 双链派生表重算（P3）
     await recordDocumentCreated({
       ownerId: user.id,
       documentId: row.id,
@@ -257,7 +285,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
       channel: "conversation",
       actorId: user.id,
     });
-    return Response.json({ document: toDoc(row) }, { status: 201 });
+    return Response.json({ document: toDoc({ ...row, content }) }, { status: 201 });
   }
 
   // 消息的归属沿会话传导：会话不是你的 → 消息对你不存在。
@@ -315,7 +343,13 @@ export const POST = route(async (req: Request): Promise<Response> => {
 
       const next: Doc = {
         ...toDoc(existing),
-        content: merged.content,
+        // 追加进来的用户贴图当场外置成附件（正文不落 base64）。
+        content: (
+          await externalizeInlineImages(merged.content, {
+            ownerId: user.id,
+            documentId: existing.id,
+          })
+        ).content,
         sourceMessageIds: merged.sourceMessageIds,
       };
       const write = docWriteData(next);
@@ -329,7 +363,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
           sourceMessageIds: write.sourceMessageIds,
         },
       });
-      await syncDocumentLinks(existing.id, user.id, merged.content); // 双链派生表重算（P3）
+      await syncDocumentLinks(existing.id, user.id, write.content); // 双链派生表重算（P3）
       return Response.json({ document: toDoc(row), appended: true }, { status: 201 });
     }
   }
@@ -343,7 +377,9 @@ export const POST = route(async (req: Request): Promise<Response> => {
   });
 
   const row = await prisma.document.create({ data: { ...docWriteData(doc), ownerId: user.id } });
-  await syncDocumentLinks(row.id, user.id, doc.content); // 双链派生表重算（P3）
+  // 定稿收尾：提问里的贴图外置成附件（进图片画廊），再存版本。
+  const content = await settleInlineImages(row, user.id);
+  await syncDocumentLinks(row.id, user.id, content); // 双链派生表重算（P3）
   // 定稿这一刻存一条版本：之后无论怎么改，"最初从对话里定下来的样子"都能找回来。
   await snapshotDocument(row.id, "定稿", user.id);
   // 定稿即生成语义字段（§3.2 的触发点①）：响应不等它，后台异步跑。
@@ -355,7 +391,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
     channel: "conversation",
     actorId: user.id,
   });
-  return Response.json({ document: toDoc(row) }, { status: 201 });
+  return Response.json({ document: toDoc({ ...row, content }) }, { status: 201 });
 });
 
 /**

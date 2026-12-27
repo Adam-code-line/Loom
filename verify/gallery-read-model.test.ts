@@ -24,6 +24,8 @@ import {
   captionEnabled,
   normalizeCaption,
 } from "../src/lib/media/caption";
+import { stripInlineImages } from "../src/lib/documents/images";
+import { hasInlineImages } from "../src/lib/documents/image-externalize";
 
 import { check } from "./_harness";
 
@@ -147,6 +149,25 @@ async function main() {
     "视觉模型必须显式配置（不回落默认文本模型）",
     readModel.includes("IMAGE_CAPTION_MODEL") ||
       (await readSource("src/lib/media/caption.ts")).includes("IMAGE_CAPTION_MODEL"),
+  );
+
+  // ── 6. 定稿内联图外置化（P2）：派生口径内外置前后一致 ─────────
+  const dataImage = "![用户附图 1](data:image/png;base64,QUJD)";
+  const urlImage = "![用户附图 1](/api/attachments/att1)";
+  check(
+    "识别内联 data URL（仅当正文真的含图才跑外置管线）",
+    hasInlineImages(`看图\n${dataImage}`) && !hasInlineImages(`看图\n${urlImage}`),
+  );
+  check(
+    "派生路径对两种图片形态给出同一占位（外置化不改变检索 / 摘要口径）",
+    stripInlineImages(dataImage) === "（附图：用户附图 1）" &&
+      stripInlineImages(urlImage) === "（附图：用户附图 1）",
+    `${stripInlineImages(dataImage)} / ${stripInlineImages(urlImage)}`,
+  );
+  const docsRoute = await readSource("src/app/api/documents/route.ts");
+  check(
+    "定稿落库先外置内联图再存版本（create 与 merge 两条路都接上）",
+    docsRoute.includes("settleInlineImages") && docsRoute.includes("externalizeInlineImages"),
   );
 }
 

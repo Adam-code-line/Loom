@@ -17,9 +17,13 @@ import type { MessageImage } from "@/lib/extensions/types";
 /** 只放行站内实际会产生的位图 data URL：SVG 可内嵌脚本，不能进文档。 */
 const DATA_IMAGE_RE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
-/** 匹配一节内联图片 markdown（含被 `> ` 引用前缀包住的情形，替换只吃图片本身）。 */
-const INLINE_IMAGE_MD_RE =
-  /!\[([^\]]*)\]\(data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+\)/g;
+/**
+ * 匹配一节 markdown 图片（含被 `> ` 引用前缀包住的情形，替换只吃图片本身）。
+ * P2 起定稿图会外置成 `/api/attachments/<id>`，所以这里匹配**任意图片 URL**：
+ * 派生路径对"内联 base64"与"附件 URL"必须给出同一个占位，否则外置化
+ * 会让同一篇文档的检索 / 摘要口径悄悄变化。
+ */
+const INLINE_IMAGE_MD_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
 
 /** 这个 URL 是不是我们自己写进文档的「内联附图」（渲染层据此放行 urlTransform）。 */
 export function isInlineImageDataUrl(url: string): boolean {
@@ -44,11 +48,11 @@ export function inlineImageLines(
 }
 
 /**
- * 派生路径用：把内联图片的 base64 换成一句人话。
+ * 派生路径用：把图片（内联 base64 **或** 外置后的附件 URL）换成一句人话。
  *
  * 用在 `buildSearchText` / `buildSemanticsPrompt` / `chunkDocument` /
  * `deriveDocumentBlocks` 之前——这些地方要么按词切分、要么发给模型，
- * 几 MB 的 base64 既没有语义还会把 token/索引打爆；content 原文不动。
+ * 几 MB 的 base64 与附件 URL 都没有语义（还会污染检索 token）；content 原文不动。
  */
 export function stripInlineImages(content: string): string {
   return content.replace(INLINE_IMAGE_MD_RE, (_match, alt: string) => `（附图：${alt}）`);

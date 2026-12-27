@@ -97,7 +97,8 @@ async function main() {
     withCaption.content,
   );
 
-  // ── 3. 接线守卫：引入路径必须压缩，右栏 Tab 必须存在 ────────────  const inputBar = await readSource("src/components/chat/InputBar.tsx");
+  // ── 3. 接线守卫：引入路径必须压缩，右栏 Tab 必须存在 ────────────
+  const inputBar = await readSource("src/components/chat/InputBar.tsx");
   check(
     "InputBar 对 imageRef 走 compressBlobToImage，再 addImages",
     inputBar.includes("compressBlobToImage") &&

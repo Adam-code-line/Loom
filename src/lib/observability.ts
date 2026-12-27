@@ -255,6 +255,11 @@ export type LoomEvent =
    */
   | "gallery.caption"
   /**
+   * 定稿内联图外置化（P2）：把 content 里的 base64 图搬成附件。
+   * result = ok / partial（部分图没搬成功，保留原 data URL）。
+   */
+  | "doc.images"
+  /**
    * 文档体检（智库实施方案 P2，scripts/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
    */
@@ -609,6 +614,9 @@ function defaultLevel(
     case "gallery.caption":
       // 视觉调用失败要看得见；no_model 是配置缺口，警告；其余按调试留痕。
       return fields.result === "fail" || fields.reason === "no_model" ? "warn" : "debug";
+    case "doc.images":
+      // 部分图没搬成功（保留 base64）不会坏文档，但体积与画廊覆盖会变差。
+      return fields.result === "partial" ? "warn" : "debug";
     case "wiki.update.record":
       return "debug";
     case "wiki.update.record_failed":

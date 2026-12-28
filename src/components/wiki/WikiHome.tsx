@@ -49,7 +49,7 @@ import {
 import { toRecentUpdateItem, topicStatusMapOf, type WikiSectionUpdates } from "@/lib/wiki/updates-view";
 import type { KnowledgeBadges } from "@/lib/wiki/load";
 import { WIKI_INDEX_LIMITS, type WikiIndexTruncated } from "@/lib/wiki/limits";
-import type { TopicCard, TopicDocInput, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
+import type { TopicCard, TopicDocInput, TopicImageCover, TopicIndex, TopicStatus } from "@/lib/wiki/topics";
 import type { WikiSinceLastVisit } from "@/lib/wiki/updates-pure";
 
 /**
@@ -79,6 +79,7 @@ export function WikiHome({
   sinceLastVisit,
   trackWikiSeen = false,
   lastSeenAt = null,
+  indexCovers = new Map(),
 }: {
   index: TopicIndex;
   /** 统一索引树投影：左栏知识目录与中栏索引门户的主结构。 */
@@ -105,6 +106,8 @@ export function WikiHome({
   trackWikiSeen?: boolean;
   /** 进入本次页面前的旧游标（wikiSeenAt）；弹层据此区分首次访问 / 零更新的上次来过时间。 */
   lastSeenAt?: number | null;
+  /** 当前分区索引子树封面（根索引 + 直属子索引）：瓦片与简介卡与主题卡同一推导口径。 */
+  indexCovers?: ReadonlyMap<string, TopicImageCover>;
 }) {
   const { stats } = index;
   const section = findWikiSection(sections, query.section);
@@ -150,7 +153,11 @@ export function WikiHome({
     sectionTopics,
     section.key === SECTION_ALL_KEY ? 3 : 1,
   );
-  const tiles = pickSectionTiles(section, sectionTopics);
+  const tiles = pickSectionTiles(section, sectionTopics, 12, indexCovers);
+  // 简介卡封面 = 分区根索引的子树封面（与瓦片 / 主题卡同一推导口径）。
+  const sectionIndexCover = section.rootIndexId
+    ? (indexCovers.get(section.rootIndexId) ?? null)
+    : null;
   // 教程行只属于真实分区：「全部」的教程 = 全库教程，没有分区含义。
   const tutorials = section.rootIndexId ? pickSectionTutorials(docs, sectionTopics) : [];
   const portals = groupCategoryPortals(
@@ -229,6 +236,7 @@ export function WikiHome({
                   section={section}
                   lead={sectionIndexPage?.lead}
                   frozen={sectionIndexPage?.frozen ?? false}
+                  cover={sectionIndexCover}
                 />
               ) : null}
               <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-8 text-center text-xs text-muted-foreground">
@@ -258,6 +266,7 @@ export function WikiHome({
                   section={section}
                   lead={sectionIndexPage?.lead}
                   frozen={sectionIndexPage?.frozen ?? false}
+                  cover={sectionIndexCover}
                 />
               ) : section.key === SECTION_UNPLACED_KEY ? (
                 <WikiUnplacedHint count={section.topicCount} />

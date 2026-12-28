@@ -6,6 +6,7 @@ import { WikiClipButton } from "@/components/wiki/WikiClip";
 import { WikiHome } from "@/components/wiki/WikiHome";
 import { WikiImportButton } from "@/components/wiki/WikiImport";
 import { redirectToLogin, sessionUser } from "@/lib/session";
+import { loadIndexCovers } from "@/lib/media/gallery";
 import { loadTodayDigest } from "@/lib/today/digest";
 import { loadWikiHome } from "@/lib/today/wiki-home";
 import { parseWikiQuery, buildIndexSections, findWikiSection, SECTION_ALL_KEY } from "@/lib/wiki/navigation";
@@ -47,14 +48,20 @@ export default async function WikiPage({
   const trackWikiSeen =
     section.key === SECTION_ALL_KEY && !query.category && query.view !== "all";
   const context = { navigation, topics: index.topics };
-  // 今日上下文的更新活动与「最近更新」同源（`listWikiUpdates`）：三路并行发起，
-  // 免去首页串行再扫一遍更新流（微条 / 面板 / 自你上次来互不依赖）。
-  const [digest, sectionUpdates, sinceLastVisit] = await Promise.all([
+  // 分区门户封面：根索引 + 直属子索引（子树口径与主题卡一致，一次批量扫描）。
+  const coverIndexIds = [
+    ...(section.rootIndexId ? [section.rootIndexId] : []),
+    ...section.children.filter((tile) => tile.kind === "index").map((tile) => tile.id),
+  ];
+  // 今日上下文的更新活动与「最近更新」同源（`listWikiUpdates`）：四路并行发起，
+  // 免去首页串行再扫一遍更新流（微条 / 面板 / 自你上次来 / 封面互不依赖）。
+  const [digest, sectionUpdates, sinceLastVisit, indexCovers] = await Promise.all([
     loadTodayDigest({ ownerId: user.id, bundle, badges, brief, updateContext: context }),
     loadWikiSectionUpdates(user.id, { sectionKey: section.key, context }),
     trackWikiSeen
       ? loadWikiSinceLastVisit(user.id, wikiSeenAt, context)
       : Promise.resolve(null),
+    loadIndexCovers(user.id, coverIndexIds),
   ]);
   const currentCategory = query.category
     ? index.categories.find((category) => category.key === query.category)?.name
@@ -105,6 +112,7 @@ export default async function WikiPage({
         sinceLastVisit={sinceLastVisit}
         trackWikiSeen={trackWikiSeen}
         lastSeenAt={trackWikiSeen ? wikiSeenAt : null}
+        indexCovers={indexCovers}
       />
     </AppShell>
   );

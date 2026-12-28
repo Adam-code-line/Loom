@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { ArrowRight, Star } from "lucide-react";
 
+import { GalleryImage } from "@/components/gallery/GalleryImage";
 import { CategoryMark } from "@/components/wiki/CategoryMark";
 import { StatusDot } from "@/components/wiki/TopicStatusMark";
 import { formatRelativeTime } from "@/lib/format";
-import { categoryHref, wikiHref, type WikiPortal } from "@/lib/wiki/navigation";
+import { categoryHref, topicGalleryHref, wikiHref, type WikiPortal } from "@/lib/wiki/navigation";
 import { categoryAccentVar } from "@/lib/wiki/style";
 import type { TopicCard } from "@/lib/wiki/topics";
 
@@ -47,34 +48,52 @@ export function WikiFeaturedTopics({
               backgroundImage: `linear-gradient(135deg, hsl(var(${accent}) / 0.14), transparent 62%)`,
             }}
           />
-          <div className="relative flex items-center gap-2">
-            <CategoryMark
-              categoryKey={lead.categoryKey}
-              categoryName={lead.categoryName}
-              className="size-6"
-            />
-            <span className="text-3xs text-muted-foreground">{lead.categoryName}</span>
-            {lead.pinned ? (
-              <Star className="size-3.5 fill-brand/20 text-brand" aria-label="置顶" />
-            ) : null}
-          </div>
-          <h3 className="relative mt-2 line-clamp-2 text-lg font-semibold leading-snug text-foreground transition group-hover:text-brand">
-            {lead.title}
-          </h3>
-          <p className="relative mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-            {lead.lead}
-          </p>
-          <div className="relative mt-auto flex flex-wrap items-center gap-1.5 pt-2.5 text-3xs text-muted-foreground">
-            <span>{lead.sourceCount} 篇来源</span>
-            {lead.imageCount > 0 ? (
-              <>
+          <div className="relative flex min-w-0 flex-1 items-stretch gap-3">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <div className="flex items-center gap-2">
+                <CategoryMark
+                  categoryKey={lead.categoryKey}
+                  categoryName={lead.categoryName}
+                  className="size-6"
+                />
+                <span className="text-3xs text-muted-foreground">{lead.categoryName}</span>
+                {lead.pinned ? (
+                  <Star className="size-3.5 fill-brand/20 text-brand" aria-label="置顶" />
+                ) : null}
+              </div>
+              <h3 className="mt-2 line-clamp-2 text-lg font-semibold leading-snug text-foreground transition group-hover:text-brand">
+                {lead.title}
+              </h3>
+              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                {lead.lead}
+              </p>
+              <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2.5 text-3xs text-muted-foreground">
+                <span>{lead.sourceCount} 篇来源</span>
+                {lead.imageCount > 0 ? (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span>{lead.imageCount} 图</span>
+                  </>
+                ) : null}
                 <span aria-hidden>·</span>
-                <span>{lead.imageCount} 图</span>
-              </>
+                <span>{formatRelativeTime(lead.updatedAt)}</span>
+                <StatusDot status={lead.status} className="ml-auto" />
+              </div>
+            </div>
+            {lead.imageCover ? (
+              // 封面只是入口：点击进画廊（不打断卡片本体的"打开主题页"）。
+              <Link
+                href={topicGalleryHref(lead.id)}
+                aria-label={`浏览《${lead.title}》的图片`}
+                className="relative z-10 w-28 shrink-0 self-start overflow-hidden rounded-lg border border-foreground/10 bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <GalleryImage
+                  src={lead.imageCover.thumbUrl}
+                  alt=""
+                  imageClassName="aspect-[4/3] object-cover transition duration-quick ease-weave group-hover:scale-[1.03] motion-reduce:transition-none"
+                />
+              </Link>
             ) : null}
-            <span aria-hidden>·</span>
-            <span>{formatRelativeTime(lead.updatedAt)}</span>
-            <StatusDot status={lead.status} className="ml-auto" />
           </div>
           <Link
             href={`/docs/${lead.id}`}
@@ -104,6 +123,19 @@ export function WikiFeaturedTopics({
                   {card.imageCount > 0 ? ` · ${card.imageCount} 图` : ""}
                 </span>
               </span>
+              {card.imageCover ? (
+                <Link
+                  href={topicGalleryHref(card.id)}
+                  aria-label={`浏览《${card.title}》的图片`}
+                  className="relative z-10 size-14 shrink-0 overflow-hidden rounded-lg border border-foreground/10 bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <GalleryImage
+                    src={card.imageCover.thumbUrl}
+                    alt=""
+                    imageClassName="size-full object-cover transition duration-quick ease-weave group-hover:scale-[1.03] motion-reduce:transition-none"
+                  />
+                </Link>
+              ) : null}
               <StatusDot status={card.status} />
               <Link
                 href={`/docs/${card.id}`}

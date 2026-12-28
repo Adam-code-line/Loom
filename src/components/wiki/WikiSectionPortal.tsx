@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, BookOpen } from "lucide-react";
 
+import { GalleryImage } from "@/components/gallery/GalleryImage";
 import { SectionMark } from "@/components/wiki/SectionMark";
 import { SectionHeading } from "@/components/wiki/WikiHomeSections";
 import { GenerateIndexIntroButton } from "@/components/wiki/GenerateIndexIntroButton";
@@ -12,6 +13,7 @@ import {
   type WikiSectionTilesView,
   type WikiTutorialDoc,
 } from "@/lib/wiki/navigation";
+import type { TopicImageCover } from "@/lib/wiki/topics";
 
 /**
  * 分区门户（docs/04-知识区与Wiki/索引即分区方案.md §5.2 / P2）：
@@ -25,10 +27,13 @@ export function WikiSectionIntro({
   section,
   lead,
   frozen = false,
+  cover = null,
 }: {
   section: WikiSection;
   lead?: string;
   frozen?: boolean;
+  /** 根索引子树封面（与主题卡同一推导口径）；null = 无图不占位。 */
+  cover?: TopicImageCover | null;
 }) {
   if (!section.rootIndexId) return null;
 
@@ -74,6 +79,14 @@ export function WikiSectionIntro({
             )}
           </div>
         </div>
+        {cover ? (
+          <GalleryImage
+            src={cover.thumbUrl}
+            alt=""
+            className="hidden w-28 shrink-0 rounded-lg border border-foreground/10 bg-muted sm:block"
+            imageClassName="aspect-[4/3] object-cover"
+          />
+        ) : null}
       </div>
     </section>
   );
@@ -135,7 +148,16 @@ function SectionTile({ tile }: { tile: WikiSectionTile }) {
       href={`/docs/${tile.id}`}
       className="group flex items-center gap-2.5 rounded-xl border border-foreground/10 bg-card/70 p-3 shadow-panel transition duration-quick ease-weave hover:-translate-y-0.5 hover:border-brand/35 hover:bg-card motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
-      <SectionMark sectionKey={tile.id} title={tile.title} className="size-8" />
+      {tile.imageCover ? (
+        <GalleryImage
+          src={tile.imageCover.thumbUrl}
+          alt=""
+          className="size-10 shrink-0 rounded-lg border border-foreground/10 bg-muted"
+          imageClassName="size-full object-cover transition duration-quick ease-weave group-hover:scale-[1.03] motion-reduce:transition-none"
+        />
+      ) : (
+        <SectionMark sectionKey={tile.id} title={tile.title} className="size-8" />
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-xs font-medium text-foreground transition group-hover:text-brand">
           {tile.title}

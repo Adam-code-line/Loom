@@ -208,6 +208,17 @@ async function main() {
     "主题卡图片数 / 封面一次批量取（不逐卡查库）",
     wikiLoad.includes("loadSourceImageBadges") && !wikiLoad.includes("await loadSourceImageBadges(ownerId, [id])"),
   );
+  const homeSections = await readSource("src/components/wiki/WikiHomeSections.tsx");
+  const sectionPortal = await readSource("src/components/wiki/WikiSectionPortal.tsx");
+  check(
+    "首页精选 / 分区瓦片 / 简介卡同用封面（索引子树一次批量取，无图不占位）",
+    readModel.includes("loadIndexCovers") &&
+      (await readSource("src/lib/wiki/navigation.ts")).includes("indexCovers") &&
+      homeSections.includes("lead.imageCover") &&
+      homeSections.includes("card.imageCover") &&
+      sectionPortal.includes("tile.imageCover") &&
+      sectionPortal.includes("cover.thumbUrl"),
+  );
   const issuesPage = await readSource("src/app/docs/wiki/issues/page.tsx");
   check(
     "体检问题页对图片缺描述给出画廊筛选入口",

@@ -258,6 +258,29 @@ describe("分区门户（P2）", () => {
     expect(view.total).toBe(3);
   });
 
+  it("瓦片封面：主题取自身 imageCover，索引取子树封面，都没有就缺省", () => {
+    const tech = findWikiSection(sections, "idx-tech");
+    const topicCover = {
+      attachmentId: "att-topic",
+      thumbUrl: "/api/attachments/att-topic?w=480",
+      width: 640,
+      height: 480,
+    };
+    const indexCover = {
+      attachmentId: "att-index",
+      thumbUrl: "/api/attachments/att-index?w=480",
+      width: 800,
+      height: 600,
+    };
+    const withCovers = topics.map((card) => (card.id === "d" ? { ...card, imageCover: topicCover } : card));
+    const view = pickSectionTiles(tech, withCovers, 12, new Map([["idx-fe", indexCover]]));
+    expect(view.tiles.map((tile) => [tile.id, tile.imageCover?.attachmentId ?? null])).toEqual([
+      ["idx-fe", "att-index"],
+      ["d", "att-topic"],
+      ["c", null],
+    ]);
+  });
+
   it("「全部」瓦片 = 根索引；未归入索引瓦片 = 兜底主题", () => {
     const all = pickSectionTiles(findWikiSection(sections, SECTION_ALL_KEY), topics);
     expect(all.tiles.map((tile) => tile.id)).toEqual(["idx-tech", "idx-community"]);

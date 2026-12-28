@@ -127,11 +127,12 @@ export function WikiFeaturedTopics({
                 <Link
                   href={topicGalleryHref(card.id)}
                   aria-label={`浏览《${card.title}》的图片`}
-                  className="relative z-10 size-14 shrink-0 overflow-hidden rounded-lg border border-foreground/10 bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="relative z-10 shrink-0 overflow-hidden rounded-lg border border-foreground/10 bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <GalleryImage
                     src={card.imageCover.thumbUrl}
                     alt=""
+                    className="size-14"
                     imageClassName="size-full object-cover transition duration-quick ease-weave group-hover:scale-[1.03] motion-reduce:transition-none"
                   />
                 </Link>

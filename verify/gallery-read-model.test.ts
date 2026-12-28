@@ -219,6 +219,13 @@ async function main() {
       sectionPortal.includes("tile.imageCover") &&
       sectionPortal.includes("cover.thumbUrl"),
   );
+  const docCardGrid = await readSource("src/components/docs/DocCardGrid.tsx");
+  check(
+    "全部文档网格卡复用封面（批量取、无图不占位、整卡仍是文档入口）",
+    docCardGrid.includes("<GalleryImage") &&
+      docCardGrid.includes("covers?.get(doc.id)") &&
+      (await readSource("src/app/docs/all/page.tsx")).includes("loadSourceImageBadges"),
+  );
   const issuesPage = await readSource("src/app/docs/wiki/issues/page.tsx");
   check(
     "体检问题页对图片缺描述给出画廊筛选入口",

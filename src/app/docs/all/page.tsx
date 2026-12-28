@@ -25,6 +25,7 @@ import {
 } from "@/lib/documents/list";
 import { DOC_KINDS, docKindLabel, INDEX_DOC_KIND, TOPIC_DOC_KIND } from "@/lib/documents/taxonomy";
 import { loadProfileDocId } from "@/lib/documents/profile";
+import { loadSourceImageBadges } from "@/lib/media/gallery";
 import { redirectToLogin, sessionUser } from "@/lib/session";
 import { AppShell } from "@/components/layout/AppShell";
 import { buildTree, descendantIds, flattenTree, folderPath } from "@/lib/documents/folders";
@@ -175,6 +176,12 @@ export default async function DocsPage({
   const publishedTotal = published.total;
   const hitChunks = published.chunks;
   const drafts = draftList.docs;
+  // 网格卡封面：与主题卡同一批量口径（正式文档、排除被并页、只看本人），
+  // 只有含图文档才有封面，无图不占位；列表视图不取（行式排版放不下）。
+  const covers =
+    view === "grid" && docs.length > 0
+      ? (await loadSourceImageBadges(user.id, docs.map((doc) => doc.id))).covers
+      : undefined;
   const { byFolder: folderCounts, unfiled: unfiledCount } = folderCountData;
   /** 草稿总数来自 count，不是列表长度：`take` 截断不影响它（AGENTS §7.2-17）。 */
   const draftCount = draftList.total;
@@ -559,6 +566,7 @@ export default async function DocsPage({
                     groupBy={groupBy}
                     folderNames={folderNames}
                     unfiledIds={coverageMarks}
+                    covers={covers}
                     actions={(doc) => (
                       <DocRowActions
                         id={doc.id}

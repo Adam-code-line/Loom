@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { FileText, Folder, Star } from "lucide-react";
 
+import { GalleryImage } from "@/components/gallery/GalleryImage";
 import { DocList } from "@/components/docs/DocList";
 import { formatRelativeTime } from "@/lib/format";
 import { groupDocsByDay } from "@/lib/documents/group-days";
@@ -42,6 +43,7 @@ export function DocCardGrid({
   groupBy = "day",
   folderNames,
   unfiledIds,
+  covers,
 }: {
   docs: DocSummary[];
   actions?: (doc: DocSummary) => ReactNode;
@@ -51,6 +53,8 @@ export function DocCardGrid({
   folderNames?: Map<string, string>;
   /** 知识轴未归档 id 集合（TopicIndex 派生）：命中才打「未归档」徽标。 */
   unfiledIds?: Set<string>;
+  /** 文档 id → 封面（批量取好的；无图文档不在表里，卡片不占位）。 */
+  covers?: ReadonlyMap<string, { thumbUrl: string }>;
 }) {
   const groups = groupDocs(docs, groupBy);
   return (
@@ -65,7 +69,15 @@ export function DocCardGrid({
           ) : null}
           <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2.5">
             {group.docs.map((doc) => (
-              <DocCard key={doc.id} doc={doc} actions={actions} chunks={chunks} folderNames={folderNames} unfiledIds={unfiledIds} />
+              <DocCard
+                key={doc.id}
+                doc={doc}
+                actions={actions}
+                chunks={chunks}
+                folderNames={folderNames}
+                unfiledIds={unfiledIds}
+                cover={covers?.get(doc.id) ?? null}
+              />
             ))}
           </div>
         </section>
@@ -80,12 +92,14 @@ function DocCard({
   chunks,
   folderNames,
   unfiledIds,
+  cover,
 }: {
   doc: DocSummary;
   actions?: (doc: DocSummary) => ReactNode;
   chunks?: Record<string, Array<{ text: string }>>;
   folderNames?: Map<string, string>;
   unfiledIds?: Set<string>;
+  cover?: { thumbUrl: string } | null;
 }) {
   const extraTags = Math.max(0, doc.tags.length - 3);
   const type = typeLabel(doc);
@@ -114,7 +128,20 @@ function DocCard({
         ) : null}
       </div>
       <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{titleFor(doc, chunks)}</p>
-      <div className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-1 pt-2 text-3xs text-muted-foreground">
+      {cover ? (
+        // 封面是卡片正文的装饰：点击仍是整卡进文档（不额外分流）。
+        <GalleryImage
+          src={cover.thumbUrl}
+          alt=""
+          className="pointer-events-none absolute bottom-3 right-3 size-12 rounded-lg border border-foreground/10 bg-muted"
+          imageClassName="size-full object-cover transition duration-quick ease-weave group-hover:scale-[1.03] motion-reduce:transition-none"
+        />
+      ) : null}
+      <div
+        className={`mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-1 pt-2 text-3xs text-muted-foreground ${
+          cover ? "pr-14" : ""
+        }`}
+      >
         {type ? (
           <span className="rounded border border-foreground/12 bg-secondary/50 px-1 py-0.5">
             {type}

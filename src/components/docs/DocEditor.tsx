@@ -584,6 +584,47 @@ export function DocEditor({
   /** `/` 命令候选（P1 §6.1）：与插入菜单同一数据源，语义统一。 */
   const slashItems = useMemo(() => (readOnly ? undefined : insertableBlocks()), [readOnly]);
 
+  // 正文图片失效（剪藏外链签名过期 / 源站删除）：破图时浏览器只画 alt（文件名），
+  // 看起来像文档坏了。这里把 alt 换成人话并打 `data-broken`，样式在 globals.css。
+  // 监听容器捕获阶段的 error：编辑面与只读面共用 rootRef，一处覆盖两条路径。
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const mark = (img: HTMLImageElement) => {
+      if (img.dataset.broken === "1" || img.naturalWidth > 0) return;
+      img.dataset.broken = "1";
+      img.alt = "图片无法加载（原图链接可能已失效）";
+    };
+    const onError = (event: Event) => {
+      if (event.target instanceof HTMLImageElement) mark(event.target);
+    };
+    const scan = (node: ParentNode) => {
+      node.querySelectorAll("img").forEach((img) => {
+        if (img.complete && img.naturalWidth === 0) mark(img);
+      });
+    };
+    root.addEventListener("error", onError, true);
+    // 挂载前就已失败的图不会再触发 error，先扫一遍存量。
+    scan(root);
+    // 编辑态新插入的图片（粘贴外链）也要提示：只看新增子树，开销与输入量同阶。
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (node instanceof HTMLImageElement) {
+            if (node.complete && node.naturalWidth === 0) mark(node);
+          } else if (node instanceof HTMLElement) {
+            scan(node);
+          }
+        });
+      }
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => {
+      root.removeEventListener("error", onError, true);
+      observer.disconnect();
+    };
+  }, []);
+
   // 多标签页预警（P0 §5.3）：听到对端保存就轻提示几秒。
   const [peerNote, setPeerNote] = useState(false);
   useEffect(() => {

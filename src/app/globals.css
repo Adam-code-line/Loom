@@ -87,6 +87,25 @@
     background-size: 200% 100%;
   }
 
+  /* ---------- 正文失效图片 ----------
+     破图时浏览器只画 alt：成交给 `useEffect`（DocEditor）换成人话并打标记，
+     这里给一个虚线占位框，避免"只剩一串文件名"看起来像文档坏了。 */
+  img[data-broken="1"] {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-height: 6rem;
+    padding: 2rem 1rem;
+    border: 1px dashed hsl(var(--foreground) / 0.16);
+    border-radius: 0.5rem;
+    background: hsl(var(--muted) / 0.5);
+    color: hsl(var(--muted-foreground));
+    font-size: 0.6875rem;
+    line-height: 1.6;
+    text-align: center;
+  }
+
   /* ---------- 对话输入框的滚动条纪律 ----------
      弹性长高的 textarea 平时不显示滚动条（.chat-input-area）；
      内容超过弹性上限、真正可以滚动了（.is-scrollable 由组件按量高结果挂上），

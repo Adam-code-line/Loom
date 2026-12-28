@@ -15,6 +15,7 @@ import {
   type TopicCard,
   type TopicCategory,
   type TopicDocInput,
+  type TopicImageCover,
   type TopicIndex,
   type TopicStatus,
 } from "./topics";
@@ -25,13 +26,15 @@ export const SECTION_ALL_KEY = "all";
 /** 虚拟分区：没有归入任何索引的正式主题。 */
 export const SECTION_UNPLACED_KEY = "unplaced";
 
-/** 分区瓦片：子索引或直属主题（P2 门户用；首字圆标由组件渲染）。 */
+/** 分区瓦片：子索引或直属主题（P2 门户用；无封面时退回首字圆标）。 */
 export interface WikiSectionTile {
   kind: "index" | "topic";
   id: string;
   title: string;
   /** 索引 = 子树主题数；主题 = 来源文档数。 */
   count: number;
+  /** 封面（索引 = 子树最新有描述附图；主题 = 自身来源封面）；null = 无图不占位。 */
+  imageCover: TopicImageCover | null;
 }
 
 export interface WikiSection {
@@ -88,7 +91,7 @@ export interface WikiQuery {
 }
 
 function topicTile(topic: WikiNavTopic): WikiSectionTile {
-  return { kind: "topic", id: topic.id, title: topic.title, count: topic.sourceCount };
+  return { kind: "topic", id: topic.id, title: topic.title, count: topic.sourceCount, imageCover: null };
 }
 
 function collectTopicIds(node: WikiNavIndex, into: Set<string>): void {
@@ -144,6 +147,7 @@ export function buildIndexSections(nav: WikiIndexNav, topics: TopicCard[]): Wiki
         id: root.id,
         title: root.title,
         count: root.topicCount,
+        imageCover: null,
       })),
     },
   ];
@@ -162,7 +166,13 @@ export function buildIndexSections(nav: WikiIndexNav, topics: TopicCard[]): Wiki
       indexIds,
       children: root.children.map((child) =>
         child.kind === "index"
-          ? { kind: "index" as const, id: child.id, title: child.title, count: child.topicCount }
+          ? {
+              kind: "index" as const,
+              id: child.id,
+              title: child.title,
+              count: child.topicCount,
+              imageCover: null,
+            }
           : topicTile(child),
       ),
       rootIndexId: root.id,
@@ -204,11 +214,15 @@ export interface WikiSectionTilesView {
 /**
  * 分区门户瓦片：子索引保持树内顺序，直属主题按「置顶 → 来源数 → 更新时间」排序；
  * 每区最多 `limit` 片，超出由调用方渲染「查看全部」（D6）。
+ *
+ * 封面与主题卡同一逻辑：主题瓦片取自身 `TopicCard.imageCover`，
+ * 索引瓦片取调用方批量算好的子树封面（`loadIndexCovers`）；都没有就缺省。
  */
 export function pickSectionTiles(
   section: WikiSection,
   topics: TopicCard[],
   limit = 12,
+  indexCovers: ReadonlyMap<string, TopicImageCover> = new Map(),
 ): WikiSectionTilesView {
   const byId = new Map(topics.map((card) => [card.id, card]));
   const topicTiles = section.children
@@ -222,7 +236,13 @@ export function pickSectionTiles(
       if (b) return 1;
       return left.title.localeCompare(right.title, "zh") || left.id.localeCompare(right.id);
     });
-  const ordered = [...section.children.filter((tile) => tile.kind === "index"), ...topicTiles];
+  const indexTiles = section.children
+    .filter((tile) => tile.kind === "index")
+    .map((tile) => ({ ...tile, imageCover: indexCovers.get(tile.id) ?? null }));
+  const ordered = [
+    ...indexTiles,
+    ...topicTiles.map((tile) => ({ ...tile, imageCover: byId.get(tile.id)?.imageCover ?? null })),
+  ];
   return { tiles: ordered.slice(0, Math.max(0, limit)), total: ordered.length };
 }
 
@@ -384,6 +404,11 @@ export function pickMergeTopics(topics: TopicCard[], limit = 6): TopicCard[] {
 /** 首页右栏锚点：待处理（含待编译）与维护控制台。 */
 export const WIKI_RAIL_PENDING_ANCHOR = "wiki-rail-pending";
 export const WIKI_RAIL_MAINTENANCE_ANCHOR = "wiki-rail-maintenance";
+
+/** 主题封面 / 「N 图」徽标共用的画廊入口：只取该主题来源的正式附图。 */
+export function topicGalleryHref(topicId: string): string {
+  return `/docs/gallery?topic=${encodeURIComponent(topicId)}&inbox=formal`;
+}
 
 /**
  * 分类门户页地址：分类 key 原样编码进路径，可分享、可后退。

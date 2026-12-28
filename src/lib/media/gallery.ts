@@ -441,20 +441,27 @@ export interface SourceImageBadges {
   covers: Map<string, GalleryCover>;
 }
 
+/** 封面扫描结果：每文档计数 + 封面（优先有描述的）+ 出现顺序（最新在前）。 */
+interface ImageCoverScan {
+  counts: Map<string, number>;
+  covers: Map<string, GalleryCover>;
+  /** 文档在扫描结果中的出现顺序（= 该文档最新附图的时间降序，用于跨文档挑封面）。 */
+  docOrder: string[];
+}
+
 /**
- * 批量取"来源文档"的图片数与封面候选（主题卡 / 索引页用）。
+ * 批量扫"文档附图的计数与封面候选"（主题卡 / 索引子树共用一次实现）。
  *
  * 三条口径与画廊一致：正式文档（`inbox:false`）、排除被并页、只看本人。
  * 封面是**展示降级**：最近 `COVER_SCAN_LIMIT` 张里挑不到就不显示，不承诺全量。
  */
-export async function loadSourceImageBadges(
+async function scanImageCovers(
   ownerId: string,
   docIds: readonly string[],
-): Promise<SourceImageBadges> {
+): Promise<ImageCoverScan> {
   const ids = [...new Set(docIds)];
-  const counts = new Map<string, number>();
-  const covers = new Map<string, GalleryCover>();
-  if (ids.length === 0) return { counts, covers };
+  const scan: ImageCoverScan = { counts: new Map(), covers: new Map(), docOrder: [] };
+  if (ids.length === 0) return scan;
 
   const where: Prisma.DocumentAttachmentWhereInput = {
     documentId: { in: ids },
@@ -477,7 +484,7 @@ export async function loadSourceImageBadges(
   ]);
 
   for (const group of groups) {
-    if (group.documentId) counts.set(group.documentId, group._count._all);
+    if (group.documentId) scan.counts.set(group.documentId, group._count._all);
   }
 
   const newest = new Map<string, GalleryCover>();
@@ -490,13 +497,69 @@ export async function loadSourceImageBadges(
       width: row.width,
       height: row.height,
     };
-    if (!newest.has(row.documentId)) newest.set(row.documentId, cover);
+    if (!newest.has(row.documentId)) {
+      newest.set(row.documentId, cover);
+      scan.docOrder.push(row.documentId);
+    }
     if (row.caption && !captioned.has(row.documentId)) captioned.set(row.documentId, cover);
   }
   for (const [docId, cover] of newest) {
-    covers.set(docId, captioned.get(docId) ?? cover);
+    scan.covers.set(docId, captioned.get(docId) ?? cover);
   }
-  return { counts, covers };
+  return scan;
+}
+
+/** 批量取"来源文档"的图片数与封面候选（主题卡 / 索引页用）。 */
+export async function loadSourceImageBadges(
+  ownerId: string,
+  docIds: readonly string[],
+): Promise<SourceImageBadges> {
+  const scan = await scanImageCovers(ownerId, docIds);
+  return { counts: scan.counts, covers: scan.covers };
+}
+
+/**
+ * 批量取"索引子树"的封面（分区门户瓦片 / 简介卡用）。
+ *
+ * 子树成员来自统一索引树（口径同 `indexSubtreeDocIds`），一次扫描后按子树聚合：
+ * 取子树内最新的有描述封面，没有描述则退回最新一张；子树无图时缺省（不占位）。
+ */
+export async function loadIndexCovers(
+  ownerId: string,
+  indexIds: readonly string[],
+): Promise<Map<string, GalleryCover>> {
+  const ids = [...new Set(indexIds)];
+  const result = new Map<string, GalleryCover>();
+  if (ids.length === 0) return result;
+
+  const tree = await loadWikiIndexTree(ownerId);
+  const subtreeByIndex = new Map<string, Set<string>>();
+  const allDocIds = new Set<string>();
+  for (const indexId of ids) {
+    const subtree = new Set<string>();
+    if (tree.nodeById.has(indexId)) {
+      subtree.add(indexId);
+      for (const [docId, path] of tree.pathByDocId) {
+        if (path.includes(indexId)) subtree.add(docId);
+      }
+    }
+    subtreeByIndex.set(indexId, subtree);
+    for (const docId of subtree) allDocIds.add(docId);
+  }
+  if (allDocIds.size === 0) return result;
+
+  const scan = await scanImageCovers(ownerId, [...allDocIds]);
+  for (const [indexId, subtree] of subtreeByIndex) {
+    for (const docId of scan.docOrder) {
+      if (!subtree.has(docId)) continue;
+      const cover = scan.covers.get(docId);
+      if (cover) {
+        result.set(indexId, cover);
+        break;
+      }
+    }
+  }
+  return result;
 }
 
 /** 单个文档的图片统计（体检「图片缺描述」用）。 */

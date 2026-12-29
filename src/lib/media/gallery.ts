@@ -6,13 +6,13 @@ import { loadSourceDocIdsMap, resolveSourceDocIds } from "@/lib/documents/source
 import { mergedDocWhere } from "@/lib/documents/taxonomy";
 import {
   decodeGalleryCursor,
+  DEFAULT_IMAGE_THUMB_WIDTH,
   encodeGalleryCursor,
-  GALLERY_DEFAULT_THUMB_WIDTH,
   galleryImageUrl,
   galleryThumbUrl,
   type GalleryItem,
   type GalleryStats,
-  type GalleryThumbWidth,
+  type ImageThumbWidth,
 } from "@/lib/media/gallery-shared";
 import { searchAllDocumentIds } from "@/lib/retrieval";
 import { buildIndexPathsByDocId, type WikiIndexPathCrumb } from "@/lib/wiki/index-nav";
@@ -67,7 +67,7 @@ export interface GalleryPageOptions {
   take?: number;
   sort?: "recent" | "oldest";
   /** 缩略图宽度档位（卡片 URL 用；详情大图始终是原图）。 */
-  thumbWidth?: GalleryThumbWidth;
+  thumbWidth?: ImageThumbWidth;
   /** 是否加载索引路径（知识区页面要，右栏不要）。 */
   withIndexPath?: boolean;
 }
@@ -230,7 +230,7 @@ function buildWhere(
 
 function toItem(
   row: GalleryRow,
-  thumbWidth: GalleryThumbWidth,
+  thumbWidth: ImageThumbWidth,
   indexPath: WikiIndexPathCrumb[],
 ): GalleryItem | null {
   const doc = row.document;
@@ -316,7 +316,7 @@ export async function loadGalleryPage(
 ): Promise<GalleryPage> {
   const take = Math.min(Math.max(options.take ?? GALLERY_PAGE_DEFAULT, 1), GALLERY_PAGE_MAX);
   const sort = options.sort ?? "recent";
-  const thumbWidth = options.thumbWidth ?? GALLERY_DEFAULT_THUMB_WIDTH;
+  const thumbWidth = options.thumbWidth ?? DEFAULT_IMAGE_THUMB_WIDTH;
   const cursor = decodeGalleryCursor(options.cursor ?? null);
 
   const docIds = await resolveScopeDocIds(scope);
@@ -402,7 +402,7 @@ export async function loadGalleryDocTitle(
 export async function loadGalleryItem(
   attachmentId: string,
   viewer: Visibility,
-  options: { thumbWidth?: GalleryThumbWidth; withIndexPath?: boolean } = {},
+  options: { thumbWidth?: ImageThumbWidth; withIndexPath?: boolean } = {},
 ): Promise<GalleryItem | null> {
   const row = await prisma.documentAttachment.findFirst({
     where: {
@@ -418,7 +418,7 @@ export async function loadGalleryItem(
     : new Map<string, WikiIndexPathCrumb[]>();
   return toItem(
     row,
-    options.thumbWidth ?? GALLERY_DEFAULT_THUMB_WIDTH,
+    options.thumbWidth ?? DEFAULT_IMAGE_THUMB_WIDTH,
     paths.get(row.document.id) ?? [],
   );
 }

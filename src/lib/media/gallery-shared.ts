@@ -1,11 +1,11 @@
 import type { WikiIndexPathCrumb } from "@/lib/wiki/index-nav";
 
 /**
- * 图片画廊的共享口径（客户端可安全 import：无 prisma、无 node 内置模块）。
+ * 图片读取的共享口径（客户端可安全 import：无 prisma、无 node 内置模块）。
  *
  * 单一来源清单：
- *   - 缩略图宽度档位（附件路由 `?w=` 只认这两个值，生成侧同源）；
- *   - 图片 / 缩略图 URL 拼法；
+ *   - 缩略图宽度档位（附件路由 `?w=` 只认这几个值，生成侧同源）；
+ *   - 图片 / 缩略图 URL 拼法，以及正文渲染层的档位改写；
  *   - 卡片与详情共用的 `GalleryItem` 形状；
  *   - 游标编解码（`(createdAt, id)` keyset）。
  *
@@ -13,17 +13,19 @@ import type { WikiIndexPathCrumb } from "@/lib/wiki/index-nav";
  * 页面与右栏只消费本文件 + 查询模块，不自己拼 URL 或游标。
  */
 
-/** 缩略图宽度档位：右栏 320、知识区瀑布流 480。 */
-export const GALLERY_THUMB_WIDTHS = [320, 480] as const;
-export type GalleryThumbWidth = (typeof GALLERY_THUMB_WIDTHS)[number];
-export const GALLERY_DEFAULT_THUMB_WIDTH: GalleryThumbWidth = 480;
+/** 缩略图宽度档位：右栏 320、知识区瀑布流 480、正文 960。 */
+export const IMAGE_THUMB_WIDTHS = [320, 480, 960] as const;
+export type ImageThumbWidth = (typeof IMAGE_THUMB_WIDTHS)[number];
+export const DEFAULT_IMAGE_THUMB_WIDTH: ImageThumbWidth = 480;
+/** 正文只读面 / 分享页的档位：覆盖 48rem 正文在 1.25x 屏的清晰度。 */
+export const BODY_IMAGE_THUMB_WIDTH: ImageThumbWidth = 960;
 
 /** 规范化 `?w=`：非法值返回 null（调用方保留原图，不报错）。 */
-export function parseThumbWidth(raw: string | null | undefined): GalleryThumbWidth | null {
+export function parseThumbWidth(raw: string | null | undefined): ImageThumbWidth | null {
   if (!raw) return null;
   const value = Number.parseInt(raw, 10);
-  return (GALLERY_THUMB_WIDTHS as readonly number[]).includes(value)
-    ? (value as GalleryThumbWidth)
+  return (IMAGE_THUMB_WIDTHS as readonly number[]).includes(value)
+    ? (value as ImageThumbWidth)
     : null;
 }
 
@@ -33,9 +35,23 @@ export function galleryImageUrl(attachmentId: string): string {
 
 export function galleryThumbUrl(
   attachmentId: string,
-  width: GalleryThumbWidth = GALLERY_DEFAULT_THUMB_WIDTH,
+  width: ImageThumbWidth = DEFAULT_IMAGE_THUMB_WIDTH,
 ): string {
   return `/api/attachments/${attachmentId}?w=${width}`;
+}
+
+/** 站内附件 URL（无 query）的严格形态：正文渲染只认这一种，外链与已带参数的都不动。 */
+const ATTACHMENT_URL_RE = /^\/api\/attachments\/[A-Za-z0-9_-]+$/;
+
+/**
+ * 正文渲染档位改写（文档只读面 / 分享页 / 对话共用）。
+ *
+ * **只改渲染，不改原文**：`Document.content` 与 `DocSnapshot.content` 里始终是
+ * 无参数的附件 URL；编辑面（BlockNote）不走这里，避免参数回流正文。
+ */
+export function withBodyThumbWidth(url: string): string {
+  if (!ATTACHMENT_URL_RE.test(url)) return url;
+  return `${url}?w=${BODY_IMAGE_THUMB_WIDTH}`;
 }
 
 /** 一张图的卡片 + 详情字段（来源文档与索引路径随条目带出，页面不再二次查库）。 */

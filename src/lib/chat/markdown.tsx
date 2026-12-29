@@ -8,6 +8,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { CodeBlock, codeLanguage } from "@/components/render/CodeBlock";
 import { InlineImage } from "@/components/render/InlineImage";
 import { isInlineImageDataUrl } from "@/lib/documents/images";
+import { withBodyThumbWidth } from "@/lib/media/gallery-shared";
 import { findSegmentBoundary } from "@/lib/chat/stream-split";
 import { useWikiLinkMap } from "@/components/wiki/WikiLinkProvider";
 import { renderWikiLinks } from "@/lib/wiki/wiki-links";
@@ -149,7 +150,8 @@ function MarkdownBody({ source }: { source: string }) {
             <CodeBlock language={codeLanguage(children)}>{children}</CodeBlock>
           ),
           // 用户附图（定稿写进 content 的 data URL）：小缩略 + 点击灯箱，
-          // 多图并排也不占版面。普通外链图片保持默认渲染，只补基础样式，
+          // 多图并排也不占版面。站内附件图（`/api/attachments/<id>`）在渲染层补
+          // `?w=960`（只改 DOM，不改原文）；普通外链图片保持默认渲染，只补基础样式，
           // 不把 AI 写的插图也缩成小图。
           img: ({ node, src, alt, ...props }) => {
             const url = typeof src === "string" ? src : "";
@@ -160,9 +162,10 @@ function MarkdownBody({ source }: { source: string }) {
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 {...props}
-                src={src}
+                src={withBodyThumbWidth(url) || src}
                 alt={alt}
                 loading="lazy"
+                decoding="async"
                 className="my-2 max-w-full rounded-lg border border-foreground/10"
               />
             );

@@ -15,8 +15,9 @@ import {
   encodeGalleryCursor,
   galleryImageUrl,
   galleryThumbUrl,
-  GALLERY_THUMB_WIDTHS,
+  IMAGE_THUMB_WIDTHS,
   parseThumbWidth,
+  withBodyThumbWidth,
 } from "../src/lib/media/gallery-shared";
 import { galleryHref } from "../src/lib/media/gallery-href";
 import {
@@ -52,8 +53,8 @@ async function main() {
 
   // ── 2. 缩略图档位：只认白名单（生成侧与读取侧同源）────────────
   check(
-    "缩略图档位只认 320 / 480，其余返回 null（回退原图）",
-    GALLERY_THUMB_WIDTHS.every((width) => parseThumbWidth(String(width)) === width) &&
+    "缩略图档位只认 320 / 480 / 960，其余返回 null（回退原图）",
+    IMAGE_THUMB_WIDTHS.every((width) => parseThumbWidth(String(width)) === width) &&
       parseThumbWidth("640") === null &&
       parseThumbWidth("abc") === null &&
       parseThumbWidth(null) === null,
@@ -65,6 +66,14 @@ async function main() {
       galleryThumbUrl("a1") === "/api/attachments/a1?w=480" &&
       galleryThumbUrl("a1", 320) === "/api/attachments/a1?w=320",
     galleryThumbUrl("a1", 320),
+  );
+  check(
+    "正文渲染只给站内附件 URL 补 960 档（外链 / 已带参数 / data URL 不动）",
+    withBodyThumbWidth("/api/attachments/abc") === "/api/attachments/abc?w=960" &&
+      withBodyThumbWidth("/api/attachments/abc?w=480") === "/api/attachments/abc?w=480" &&
+      withBodyThumbWidth("https://example.com/a.png") === "https://example.com/a.png" &&
+      withBodyThumbWidth("data:image/png;base64,AAA") === "data:image/png;base64,AAA",
+    withBodyThumbWidth("/api/attachments/abc"),
   );
 
   // ── 3. URL 状态：只写非默认参数（可分享、可后退）────────────────

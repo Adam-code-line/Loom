@@ -3,11 +3,12 @@ import { jsonError, route } from "@/lib/api";
 import { sessionUser } from "@/lib/session";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
 import { readAttachment } from "@/lib/documents/attachments";
+import { buildAttachmentEtag, matchesIfNoneMatch } from "@/lib/media/attachment-etag";
 import { parseThumbWidth } from "@/lib/media/gallery-shared";
 import { loadThumbnail } from "@/lib/media/thumbs";
 
 /**
- * GET /api/attachments/[id][?w=320|480]
+ * GET /api/attachments/[id][?w=320|480|960]
  *
  * 附件读取（D3）。文件在 `data/uploads/`，不挂 public，所以这里是唯一出口：
  *
@@ -16,10 +17,12 @@ import { loadThumbnail } from "@/lib/media/thumbs";
  *   - 文档已发布（shareId 非空）→ 允许匿名读取（公开分享页的图片要能显示）；
  *   - 其余一律 404（项目口径：无权 = 不存在）。
  *
- * `?w=` 是图片画廊的缩略图档位：命中 / 按需生成 WebP（lib/media/thumbs），
+ * `?w=` 是缩略图档位：命中 / 按需生成 WebP（lib/media/thumbs），
  * 生成失败回退原图——**不新增第二个鉴权出口**，权限逻辑只有上面这一份。
  *
  * 缓存用 private：同一 URL 的可见性可能随撤共享变化，不做共享缓存。
+ * 补了弱 ETag + `If-None-Match`（304），`max-age` 过期后的重验证不再整包重下；
+ * 回退原图时 ETag 同步切到 `orig` 形态，避免同一 URL 两种字节的校验错配。
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,6 +59,8 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   let body: Buffer | null = null;
   let contentType = attachment.mime;
   let cacheControl = "private, max-age=3600";
+  /** 实际发出的档位：null = 原图（含缩略图失败回退）。 */
+  let servedWidth: number | null = null;
 
   if (width && attachment.mime.startsWith("image/")) {
     body = await loadThumbnail(attachment.storageKey, width);
@@ -63,6 +68,7 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       contentType = "image/webp";
       // 缩略图内容稳定（由原件派生），可以比原图缓存更久；仍是 private。
       cacheControl = "private, max-age=86400";
+      servedWidth = width;
     }
   }
 
@@ -75,6 +81,14 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     }
   }
 
+  const etag = buildAttachmentEtag(attachment.storageKey, servedWidth);
+  if (matchesIfNoneMatch(req.headers.get("if-none-match"), etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: { ETag: etag, "Cache-Control": cacheControl },
+    });
+  }
+
   return new Response(new Uint8Array(body), {
     headers: {
       "Content-Type": contentType,
@@ -82,6 +96,7 @@ export const GET = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(attachment.originalName)}`,
       "Cache-Control": cacheControl,
       "X-Content-Type-Options": "nosniff",
+      ETag: etag,
     },
   });
 });

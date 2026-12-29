@@ -134,9 +134,7 @@ async function main() {
   const publicHealth = await readSource("src/app/api/health/route.ts");
   check(
     "容量观测单独走登录态端点，公开 /api/health 不掺容量数据",
-    storageRoute.includes("sessionUser()") &&
-      storageRoute.includes("401") &&
-      !publicHealth.includes("uploadRoot"),
+    storageRoute.includes("requireUser(") && !publicHealth.includes("uploadRoot"),
     "",
   );
 }

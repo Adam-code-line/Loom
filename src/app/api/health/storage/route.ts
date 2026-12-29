@@ -1,10 +1,9 @@
 import { statfs } from "node:fs/promises";
 
-import { NextResponse } from "next/server";
-
 import { prisma } from "@/lib/db";
+import { route } from "@/lib/api";
 import { uploadRoot } from "@/lib/documents/attachments";
-import { sessionUser } from "@/lib/session";
+import { requireUser } from "@/lib/session";
 
 /**
  * GET /api/health/storage
@@ -19,11 +18,8 @@ import { sessionUser } from "@/lib/session";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(): Promise<NextResponse> {
-  const user = await sessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "未登录" }, { status: 401 });
-  }
+export const GET = route(async (req: Request): Promise<Response> => {
+  await requireUser(req);
 
   const [aggregate, diskFreeBytes] = await Promise.all([
     prisma.documentAttachment.aggregate({ _count: { _all: true }, _sum: { size: true } }),
@@ -32,7 +28,7 @@ export async function GET(): Promise<NextResponse> {
       .catch(() => null),
   ]);
 
-  return NextResponse.json(
+  return Response.json(
     {
       attachments: aggregate._count._all,
       bytes: aggregate._sum.size ?? 0,
@@ -41,4 +37,4 @@ export async function GET(): Promise<NextResponse> {
     },
     { headers: { "Cache-Control": "no-store" } },
   );
-}
+});

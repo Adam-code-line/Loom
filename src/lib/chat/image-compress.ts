@@ -1,4 +1,5 @@
-import { estimateImageBytes, MAX_IMAGE_BYTES } from "./image-context";
+import { estimateImageBytes } from "@/lib/media/message-image";
+import { MAX_IMAGE_BYTES } from "./image-context";
 import type { MessageImage } from "@/lib/extensions/types";
 
 /**

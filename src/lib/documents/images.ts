@@ -6,8 +6,9 @@ import type { MessageImage } from "@/lib/extensions/types";
  * 消息里用户发的图片（输入栏贴图 / 画板浮层「发给 AI」导出的 PNG）存在
  * `Message.attachments`，与 `content` 分离。而文档按决策 #3「定稿即断开」
  * 以 `Document.content` 为**唯一事实源**，所以定稿时要把图片本体搬进 content：
- * 一张图一行 markdown image，data URL 内联——文档自包含，分享快照、版本、
- * 导出（原样下发 content）全都自动带上，不需要给 Document 加字段或做迁移。
+ * 一张图一行 markdown image。P1 起消息图片落库即外置，这里优先写附件 URL；
+ * 历史消息仍是 data URL，内联保留（文档自包含，分享快照 / 版本 / 导出自动带上）。
+ * 文档行建立后由 `linkMessageImagesToDocument` 把附件归属到本篇（进画廊）。
  *
  * 代价是 content 里出现大段 base64（单图上限 2MB）。因此**所有派生路径**
  * （检索列、AI 摘要、切片嵌入、blocks 索引）都必须先过 `stripInlineImages`，
@@ -33,7 +34,10 @@ export function isInlineImageDataUrl(url: string): boolean {
 /**
  * 图片数组 → markdown 图片行（一张一行）。
  *
- * 损坏的 / 不在白名单里的 dataUrl 直接跳过：定稿不能因为一条坏附件整个失败，
+ * 优先写站内附件 URL（P1 起消息图片落库即外置）：文档外置化路径因此不再需要
+ * 把 base64 搬一遍；历史消息仍是 data URL，走回退分支。
+ *
+ * 损坏的 / 不在白名单里的 dataUrl 与空引用直接跳过：定稿不能因为一条坏附件整个失败，
  * 也不让任意协议（尤其 `data:image/svg+xml`）借文档的 img 渲染器进页面。
  * 编号用过滤后的下标，保证「用户附图 1、2、3」连续。
  */
@@ -42,9 +46,22 @@ export function inlineImageLines(
   label = "用户附图",
 ): string[] {
   if (!images || images.length === 0) return [];
-  return images
-    .filter((img) => typeof img?.dataUrl === "string" && isInlineImageDataUrl(img.dataUrl))
-    .map((img, i) => `![${label} ${i + 1}](${img.dataUrl})`);
+  const lines: string[] = [];
+  let index = 0;
+  for (const image of images) {
+    if (!image) continue;
+    const attachmentId =
+      typeof image.attachmentId === "string" ? image.attachmentId : "";
+    const dataUrl =
+      typeof image.dataUrl === "string" && isInlineImageDataUrl(image.dataUrl)
+        ? image.dataUrl
+        : "";
+    if (!attachmentId && !dataUrl) continue;
+    index += 1;
+    const url = attachmentId ? `/api/attachments/${attachmentId}` : dataUrl;
+    lines.push(`![${label} ${index}](${url})`);
+  }
+  return lines;
 }
 
 /**

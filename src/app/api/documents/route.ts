@@ -5,7 +5,7 @@ import { docWriteData, parseAttachments, toDoc } from "@/lib/db-mappers";
 import { scheduleSemantics } from "@/lib/context/semantics";
 import { composeDraft, composeConversationDraft, mergeConversationSections, mergeIntoDoc, titleFromAnswer } from "@/lib/documents/compose";
 import { logEvent } from "@/lib/observability";
-import { externalizeInlineImages } from "@/lib/documents/image-externalize";
+import { claimInlineAttachments, externalizeInlineImages } from "@/lib/documents/image-externalize";
 import { snapshotDocument } from "@/lib/documents/revisions";
 import { syncDocumentLinks } from "@/lib/wiki/links-sync";
 import { loadDocListPage } from "@/lib/documents/list";
@@ -52,9 +52,13 @@ async function settleInlineImages(
   ownerId: string,
 ): Promise<string> {
   const result = await externalizeInlineImages(row.content, { ownerId, documentId: row.id });
-  if (result.saved === 0) return row.content;
-  await prisma.document.update({ where: { id: row.id }, data: { content: result.content } });
-  return result.content;
+  const content = result.saved > 0 ? result.content : row.content;
+  if (result.saved > 0) {
+    await prisma.document.update({ where: { id: row.id }, data: { content } });
+  }
+  // 消息图片落库即外置（P1）：正文里的附件引用要归属到本篇，才会进画廊。
+  await claimInlineAttachments(content, { ownerId, documentId: row.id });
+  return content;
 }
 
 /**
@@ -259,6 +263,11 @@ export const POST = route(async (req: Request): Promise<Response> => {
           },
         });
         await syncDocumentLinks(existing.id, user.id, write.content); // 双链派生表重算（P3）
+        // 追加进来的图（消息外置后的附件引用）归属到本篇，才会进画廊。
+        await claimInlineAttachments(write.content, {
+          ownerId: user.id,
+          documentId: existing.id,
+        });
         return Response.json({ document: toDoc(row), appended: true }, { status: 201 });
       }
     }

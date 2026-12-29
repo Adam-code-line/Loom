@@ -239,7 +239,7 @@ export function ChatContextPanel({
                         className="size-11 overflow-hidden rounded-lg border border-foreground/10 bg-foreground/[0.04] transition hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <img
-                          src={image.dataUrl}
+                          src={image.src}
                           alt="对话来源图片"
                           className="size-full object-cover"
                         />
@@ -318,7 +318,7 @@ export function ChatContextPanel({
           <DialogTitle className="sr-only">图片预览</DialogTitle>
           {previewImage ? (
             <img
-              src={previewImage.dataUrl}
+              src={previewImage.src}
               alt="对话来源图片预览"
               className="mx-auto max-h-[75vh] w-auto rounded-xl object-contain"
             />

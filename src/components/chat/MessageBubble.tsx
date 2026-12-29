@@ -7,6 +7,7 @@ import { parseBlocks } from "@/lib/chat/blocks-parser";
 import { DOC_REF_MODE_LABELS } from "@/lib/chat/doc-refs";
 import { editableProps } from "@/lib/chat/block-patch";
 import type { PatchBlockFn } from "@/lib/chat/block-patch";
+import { messageImageKey, messageImageSrc } from "@/lib/media/message-image";
 import { useMascotStore } from "@/lib/mascot/store";
 import { useBlockContext } from "@/components/render/block-context";
 import { BlockEditPanel } from "@/components/render/BlockEditPanel";
@@ -93,9 +94,14 @@ export const MessageBubble = memo(function MessageBubble({
               <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
                 {images.map((img, i) => (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <a key={i} href={img.dataUrl} target="_blank" rel="noreferrer">
+                  <a
+                    key={messageImageKey(img, i)}
+                    href={messageImageSrc(img)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
                     <img
-                      src={img.dataUrl}
+                      src={messageImageSrc(img)}
                       alt={`附件图片 ${i + 1}`}
                       className="max-h-32 max-w-[12rem] rounded-lg border border-foreground/10 object-cover"
                     />

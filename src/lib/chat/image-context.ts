@@ -12,6 +12,7 @@
  * 完整图片，不受这里的收敛影响——收敛只影响"发给模型的那一份"。
  */
 import type { ChatMessage, MessageImage } from "@/lib/extensions/types";
+import { messageImageBytes } from "@/lib/media/message-image";
 
 /** 最近多少条消息内的图片随请求携带（评审定案：6）。 */
 export const IMAGE_KEEP_LAST_MESSAGES = 6;
@@ -21,12 +22,6 @@ export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
 /** 单条消息最多几张图（贴图场景多图合理，但要有界）。 */
 export const MAX_IMAGES_PER_MESSAGE = 4;
-
-/** base64 data URL → 解码后的字节数（base64 每 4 字符 3 字节，扣掉 data: 前缀）。 */
-export function estimateImageBytes(dataUrl: string): number {
-  const base64 = dataUrl.split(",")[1] ?? "";
-  return Math.floor((base64.length * 3) / 4);
-}
 
 /**
  * 清洗一条消息的图片：超过数量/体积上限的丢弃。
@@ -40,7 +35,7 @@ export function sanitizeImages(images: MessageImage[] | undefined): {
   const kept = images
     .filter((img) => typeof img?.dataUrl === "string" && img.dataUrl.startsWith("data:"))
     .slice(0, MAX_IMAGES_PER_MESSAGE)
-    .filter((img) => estimateImageBytes(img.dataUrl) <= MAX_IMAGE_BYTES);
+    .filter((img) => messageImageBytes(img) <= MAX_IMAGE_BYTES);
   return { images: kept, dropped: images.length - kept.length };
 }
 

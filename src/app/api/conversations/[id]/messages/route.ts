@@ -5,8 +5,10 @@ import { taskIdsFromMessages } from "@/lib/chat/agent-task";
 import {
   deriveBlockRows,
   messageWriteData,
+  parseAttachments,
   titleFromPrompt,
 } from "@/lib/db-mappers";
+import { persistMessageImages } from "@/lib/media/message-image-store";
 import { requireUser } from "@/lib/session";
 import type { ChatMessage } from "@/lib/chat/types";
 
@@ -75,7 +77,7 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
     // 防御：同一个 id 落到了别的会话（例如客户端复用了 id），跳过而不是改错地方。
     const existing = await prisma.message.findUnique({
       where: { id: message.id },
-      select: { conversationId: true },
+      select: { conversationId: true, attachments: true },
     });
     if (existing && existing.conversationId !== conversationId) {
       // eslint-disable-next-line no-console
@@ -85,9 +87,16 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
       continue;
     }
 
+    // 图片外置（P1）：dataUrl 搬成附件行，JSON 只留附件引用；DB 不再存 base64。
+    // 同一消息重复 upsert 时按"同下标 + 同 mime + 同字节"复用旧附件，不重复落盘。
+    const persisted = await persistMessageImages(message.images, {
+      ownerId: user.id,
+      existing: parseAttachments(existing?.attachments ?? null),
+    });
+
     const { id, conversationId: _ignored, ...data } = messageWriteData(
       conversationId,
-      message,
+      { ...message, images: persisted.images },
     );
     // 块索引每次整体重建：解析规则可能升级，增量对齐反而会留下陈旧行。
     const blocks = deriveBlockRows(message.content);

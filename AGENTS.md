@@ -115,6 +115,7 @@ pnpm agent:worker --once / agent:worker:watch  # 单轮跑一条 / 迭代 agent 
 pnpm mcp:server / mcp:smoke    # MCP 出口与端到端验证
 pnpm wiki:lint                 # Wiki 体检；wiki:links-backfill / wiki:index-rebuild 为一次性修复脚本
 pnpm db:relocalize-clip-images # 存量剪藏正文里的外链图回填为站内附件（默认 dry-run，--apply 落库）
+pnpm db:migrate-message-images # 存量对话贴图从 Message.attachments 的 base64 外置为附件（默认 dry-run，--apply + --backup）
 pnpm ctx:check / probe:semantics / probe:vector / probe:sse  # 上下文与链路自检
 pnpm eval:retrieval            # 检索评测（黄金集 recall@K / MRR / 空结果率，改检索前后必跑）
 pnpm eval:topics               # 主题评测（判重 / 簇覆盖 / 合并四节黄金用例，改主题判重或合并前后必跑）
@@ -486,7 +487,7 @@ Agent 编排（任务/提案/签收）、智库能力层与感知层、网页剪
 | `docs/04-知识区与Wiki/索引树可视化维护与自动归位方案.md` | 动索引自动归位 / 结构工作台 / 拖拽排序 / 导航审计与撤销前 |
 | `docs/04-知识区与Wiki/今日上下文重构方案.md` | 动知识库首页「今日上下文」（`WikiToday` / `today/digest` / `daily_brief` 定时派发）前（**P0–P2 已实施 2026-12-26**：信号面板替代每日 AI 日报，空库与无变化不跑模型） |
 | `docs/04-知识区与Wiki/图片画廊与对话图片引用方案.md` | 动图片画廊 / 对话右栏「图片」Tab / 把库内图片引入对话 / 主题卡封面与索引页图片带 / 缺描述体检前（**P0–P3 已实施 2026-12-27**：读模型 `lib/media/gallery.ts` + `?w=` 按需缩略图 + 画廊页与右栏入口 + 深链 / 预挂图 / 含共享 + AI 描述（`IMAGE_CAPTION_MODEL` 显式配置）+ 定稿内联图外置 + MCP `list_images` + `?topic=` / `?caption=missing` 与 `images_missing_caption` 体检；不新建图片实体、不新造权限与索引） |
-| `docs/04-知识区与Wiki/图片存储与加载策略方案.md` | 动附件存储 / 图片读取缓存 / 对话贴图 / 缩略档位 / 附件巡检前（**P0 已实施 2026-12-29**：正文 960 档位 + 弱 ETag/304 + 缩略图并发去重；P1 对话贴图外置、P2 `sha256` + 巡检 + 容量观测、P3 分享引用冻结待实施；不引对象存储、不做文件去重共享） |
+| `docs/04-知识区与Wiki/图片存储与加载策略方案.md` | 动附件存储 / 图片读取缓存 / 对话贴图 / 缩略档位 / 附件巡检前（**P0 + P1 已实施 2026-12-29**：正文 960 档位 + 弱 ETag/304 + 缩略图并发去重；对话贴图落库外置 + 请求还原 + 存量迁移脚本；P2 `sha256` + 巡检 + 容量观测、P3 分享引用冻结待实施；不引对象存储、不做文件去重共享） |
 | `docs/05-对话与Agent/Agent编排方案.md` | 动 `src/lib/agent/*` 前；**Agent 永不直接改定稿文档** |
 | `docs/05-对话与Agent/Agent任务预算与上下文治理方案.md` | 动任务预算 / token 统计 / 软着陆 / 上下文裁剪前（**P0–P3 已实施 2026-12-23**：软预算 + 优雅收尾 + 上下文治理；P4 按需触发，Redis/Agent 框架仅预留边界） |
 | `docs/05-对话与Agent/任务对话与对话内任务交互方案.md` | 动对话派发 / 左栏会话分流 / 任务卡 / 工作台派发入口前（**已实施 P1–P3**；任务对话分流、对话内任务工作卡、完成后追问再派发；P4 运行中补充说明暂缓） |

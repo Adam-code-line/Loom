@@ -17,11 +17,11 @@ import { parseBlocks } from "../src/lib/chat/blocks-parser";
 import { WhiteboardBlockSchema } from "../src/lib/chat/blocks-schema";
 import {
   applyImageContext,
-  estimateImageBytes,
   sanitizeImages,
   IMAGE_KEEP_LAST_MESSAGES,
   MAX_IMAGES_PER_MESSAGE,
 } from "../src/lib/chat/image-context";
+import { estimateImageBytes } from "../src/lib/media/message-image";
 import {
   parseAttachments,
   messageWriteData,
@@ -101,7 +101,7 @@ function img(kb: number): MessageImage {
 
 check(
   "estimateImageBytes 与 base64 换算一致",
-  Math.abs(estimateImageBytes(img(100).dataUrl) - 100 * 1024) < 64,
+  Math.abs(estimateImageBytes(img(100).dataUrl ?? "") - 100 * 1024) < 64,
 );
 
 const many: MessageImage[] = Array.from({ length: 6 }, () => img(10));

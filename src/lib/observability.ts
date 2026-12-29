@@ -260,6 +260,21 @@ export type LoomEvent =
    */
   | "doc.images"
   /**
+   * 消息图片外置（图片存储与加载策略方案 §3.3 / P1）：落库前把 dataUrl 搬成附件。
+   * result = ok / partial（单张失败保留 dataUrl，不阻断保存）。
+   */
+  | "message.image.persist"
+  /**
+   * 消息图片还原（P1）：`/api/chat` 组装请求前把附件引用读回 dataUrl。
+   * result = missing 表示有图解析不到（已删 / 越权 / 文件丢失），只记张数。
+   */
+  | "message.image.resolve"
+  /**
+   * 存量消息图片迁移（P1 脚本 `db:migrate-message-images`）：
+   * 只记扫描 / 改动 / 成功 / 失败计数，不记消息内容。
+   */
+  | "message.image.migrate"
+  /**
    * 文档体检（智库实施方案 P2，scripts/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。
    */

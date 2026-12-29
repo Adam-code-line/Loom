@@ -150,11 +150,21 @@ export interface ModelInfo {
 
 /**
  * 一条消息附带的图片（画板「发给 AI」的 PNG、输入栏贴图）。
- * dataUrl 是 base64 data URL，provider 组装请求时合成 OpenAI 多模态 content 数组。
+ *
+ * 两种形态共存（图片存储与加载策略方案 §3.3）：
+ *   - `dataUrl`：历史数据与降级回退，provider 组装请求时合成多模态数组；
+ *   - `attachmentId`：新数据（落库即外置），字节在站内附件里，请求组装前由服务端还原。
+ * 两者同时存在时以 `attachmentId` 为准（渲染与解析同口径）。
  */
 export interface MessageImage {
   mimeType: string;
-  dataUrl: string;
+  /** base64 data URL（历史数据 / 上传失败时的回退）。 */
+  dataUrl?: string;
+  /** 站内附件引用（`POST /api/uploads` 或落库时外置得到）。 */
+  attachmentId?: string;
+  /** 像素宽高（有就用于缩略图占位，没有不推断）。 */
+  width?: number | null;
+  height?: number | null;
   /**
    * 图片说明（P2 图片画廊引入时附带）：模型不支持视觉时用它兜底，
    * 让"引入对话"至少带上可读的图片信息。持久化照常（attachments JSON）。

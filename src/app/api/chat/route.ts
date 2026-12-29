@@ -27,10 +27,11 @@ import {
 import { taskFrameFromToolMeta } from "@/lib/chat/agent-task";
 import {
   applyImageContext,
-  estimateImageBytes,
   MAX_IMAGES_PER_MESSAGE,
   MAX_IMAGE_BYTES,
 } from "@/lib/chat/image-context";
+import { resolveChatMessageImages } from "@/lib/media/message-image-resolve";
+import { estimateImageBytes } from "@/lib/media/message-image";
 import { decideContextIntent } from "@/lib/chat/context-intent";
 import { buildContextPack } from "@/lib/retrieval";
 import { loadDocRefContext } from "@/lib/chat/doc-ref-context";
@@ -161,6 +162,12 @@ export const POST = route(async function (req: NextRequest): Promise<Response> {
       { status: 400 },
     );
   }
+  // 历史消息的图片落库后只有附件引用（P1 外置）：组装请求前还原成 dataUrl。
+  // 在这里解析一次，后面的体积闸门 / 视觉闸门 / 上下文收敛全部零改动。
+  // 解析不到（已删 / 越权 / 文件丢失）的图会被丢弃并留痕，不阻断整轮回答。
+  const resolved = await resolveChatMessageImages(params.messages ?? [], user.id);
+  params.messages = resolved.messages;
+
   // 图片入参约束（docs/02-3D与世界块/画板方案.md §4.2）：数量与体积双重上限，超限明确拒绝。
   const hasImages = params.messages.some(
     (m) => Array.isArray(m?.images) && m.images.length > 0,

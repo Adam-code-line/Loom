@@ -27,12 +27,13 @@ import { ModelSwitcher } from "./ModelSwitcher";
 import { AUTO_MODEL } from "@/lib/chat/model-option";
 import { mascotSend } from "@/lib/mascot/store";
 import type { MessageImage } from "@/lib/extensions/types";
-import type { ChatUsage, ModelCatalog, ModelOption } from "@/lib/chat/types";
 import {
-  estimateImageBytes,
-  MAX_IMAGES_PER_MESSAGE,
-  MAX_IMAGE_BYTES,
-} from "@/lib/chat/image-context";
+  messageImageBytes,
+  messageImageKey,
+  messageImageSrc,
+} from "@/lib/media/message-image";
+import type { ChatUsage, ModelCatalog, ModelOption } from "@/lib/chat/types";
+import { MAX_IMAGES_PER_MESSAGE, MAX_IMAGE_BYTES } from "@/lib/chat/image-context";
 import {
   MAX_FILES_PER_MESSAGE,
   MAX_TEXT_FILE_BYTES,
@@ -251,7 +252,7 @@ export function InputBar({
         return prev;
       }
       const accepted = incoming.slice(0, room).filter((img) => {
-        if (estimateImageBytes(img.dataUrl) <= MAX_IMAGE_BYTES) return true;
+        if (messageImageBytes(img) <= MAX_IMAGE_BYTES) return true;
         setNotice("有图片超过 2MB，已忽略");
         return false;
       });
@@ -458,10 +459,10 @@ export function InputBar({
                 </div>
               ))}
               {pendingImages.map((img, i) => (
-                <div key={`${i}:${img.dataUrl.slice(-16)}`} className="relative size-11 shrink-0">
+                <div key={messageImageKey(img, i)} className="relative size-11 shrink-0">
                   <div className="size-full overflow-hidden rounded-xl border border-foreground/10 bg-muted shadow-panel">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={img.dataUrl} alt={`附件图 ${i + 1}`} className="size-full object-cover" />
+                    <img src={messageImageSrc(img)} alt={`附件图 ${i + 1}`} className="size-full object-cover" />
                   </div>
                   <button
                     type="button"

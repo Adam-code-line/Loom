@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { ChatMessage } from "@/lib/chat/types";
+import { messageImageKey } from "@/lib/media/message-image";
 import {
   conversationKey,
   conversationsRootKey,
@@ -93,7 +94,9 @@ export function useConversationSync(options: {
    */
   const signature = messages
     .map((m) => {
-      const imageTail = (m.images ?? []).map((img) => img.dataUrl.slice(-64)).join("");
+      const imageTail = (m.images ?? [])
+        .map((img, index) => messageImageKey(img, index))
+        .join("");
       // 任务卡是附加状态：只派发、没有正文变化时也要触发保存（B2）。
       const taskTail = m.task ? `task:${m.task.id}:${m.task.kind}` : "";
       // 文档引用同理：只切换整篇/引用模式也要落库。

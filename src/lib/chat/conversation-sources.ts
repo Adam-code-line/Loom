@@ -1,5 +1,6 @@
 import { splitAttachedFiles } from "./file-attachments";
 import { normalizeDocRefs, type ChatDocRefMode } from "./doc-refs";
+import { messageImageSrc } from "@/lib/media/message-image";
 import type { ChatMessage } from "./types";
 
 /**
@@ -15,7 +16,8 @@ export type ConversationSource =
       id: string;
       messageId: string;
       mimeType: string;
-      dataUrl: string;
+      /** 渲染 URL：站内附件走 `/api/attachments/<id>`，历史数据是 data URL。 */
+      src: string;
       createdAt: number;
     }
   | {
@@ -123,7 +125,7 @@ export function extractConversationSources(
         id: `${message.id}:image:${index}`,
         messageId: message.id,
         mimeType: image.mimeType,
-        dataUrl: image.dataUrl,
+        src: messageImageSrc(image),
         createdAt: message.createdAt,
       });
     });

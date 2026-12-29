@@ -331,12 +331,18 @@ check("损坏的 tags 退化成空数组而不是抛错", brokenTags.tags.length
    用户画的图存在 Message.attachments，以前定稿只搬 content，
    整段对话存成文档后就只剩 AI 的回答。以下锁住整条搬运链与派生路径。 */
 
-const IMG_A: MessageImage = { mimeType: "image/png", dataUrl: "data:image/png;base64,QUJD" };
-const IMG_B: MessageImage = { mimeType: "image/jpeg", dataUrl: "data:image/jpeg;base64,RAJTQ===" };
-const BAD_IMG: MessageImage = {
+const IMG_A = {
+  mimeType: "image/png",
+  dataUrl: "data:image/png;base64,QUJD",
+} satisfies MessageImage;
+const IMG_B = {
+  mimeType: "image/jpeg",
+  dataUrl: "data:image/jpeg;base64,RAJTQ===",
+} satisfies MessageImage;
+const BAD_IMG = {
   mimeType: "image/svg+xml",
   dataUrl: "data:image/svg+xml,<svg/onload=alert(1)>",
-};
+} satisfies MessageImage;
 
 check(
   "内联图片白名单：只放行站内会产生的位图 data URL",

@@ -3,6 +3,7 @@ import { normalizeDocRefs } from "@/lib/chat/doc-refs";
 import type { ChatMessage } from "@/lib/chat/types";
 import type { Doc, DocSemantics, DocSummary } from "@/lib/documents/types";
 import { markdownToPlainText } from "@/lib/format";
+import { normalizeMessageImages } from "@/lib/media/message-image";
 import { buildSearchText } from "@/lib/search/tokenize";
 import { stripInlineImages } from "@/lib/documents/images";
 
@@ -39,15 +40,8 @@ export interface MessageRow {
 export function parseAttachments(raw: string | null): ChatMessage["images"] {
   if (!raw) return undefined;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return undefined;
-    const images = parsed.filter(
-      (item): item is NonNullable<ChatMessage["images"]>[number] =>
-        typeof item === "object" &&
-        item !== null &&
-        typeof (item as Record<string, unknown>).mimeType === "string" &&
-        typeof (item as Record<string, unknown>).dataUrl === "string",
-    );
+    // 形状口径收在 lib/media/message-image（兼容旧 dataUrl 与新 attachmentId）。
+    const images = normalizeMessageImages(JSON.parse(raw));
     return images.length > 0 ? images : undefined;
   } catch {
     return undefined;

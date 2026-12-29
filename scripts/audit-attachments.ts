@@ -132,4 +132,10 @@ async function main(): Promise<void> {
   console.log(`[loom] 已删除 ${removed}/${counts.deletable} 个无主文件`);
 }
 
-await main();
+void main().then(
+  () => process.exit(0),
+  (error) => {
+    console.error(error);
+    process.exit(1);
+  },
+);

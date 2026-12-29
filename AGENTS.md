@@ -442,6 +442,7 @@ AI 在回复里写围栏，客户端增量解析成块。10 种 kind 见 `src/li
 | 公网只配了 qwen，Auto 却报「[deepseek] 未配置 API Key」 | Auto 的落点**不许在客户端写死**：服务端 `/c/new` 与 `/c/[id]` 调 `resolveDefaultChatModel()`（第一个配好 Key 的供应商的第一个模型，与 `oneshot.resolveDefaultModel` 同口径），作为 `fallbackModel` 传给 ChatPanel；目录未到也落在可用模型上（`lib/chat/model-option.server.ts`，守卫 `verify/model-option.test.ts`） |
 | 生成出错后气泡永远停在「正在思考… 已等待 Ns」 | 等待态判据是 `!done && !content`，而错误帧 / 断流都不写 done：`useChatStream` 的 `finally` 必须调 `finalizeAssistantMessage`（有正文 → done；一个字都没有 → 整条移除），`/api/chat` 的错误帧后补 done 帧、并有首帧 60s / 空闲 120s 看门狗（`chat.watchdog` 事件，守卫 `verify/chat-stream-finalize.test.ts`） |
 | 剪藏只拿到站点介绍 / 页脚短文本 | Next.js 流式 SSR 把正文包在 `<div hidden id="S:N">` 里（`$RC` 脚本才移除 hidden），Readability 会整块删掉；剪藏先放行被点名的壳再提取，过弱则回退 `<article>/<main>` → JSON-LD，相对 URL 要绝对化（`src/lib/wiki/clip.ts`，守卫 `verify/wiki-clip.test.ts`） |
+| 对话贴图让消息行几 MB、数据库备份只涨不消 | 贴图在落库时外置为附件（`persistMessageImages`，`POST /api/conversations/[id]/messages`），DB 只留附件引用；`/api/chat` 入口用 `resolveChatMessageImages` 还原 dataUrl；正文渲染只在渲染层补 `?w=`，禁止写回 `Document.content`（方案 §3.3 / §3.4） |
 | 老剪藏文档里的图变成文件名 / 破图 | 图片本地化 2026-12-22 才上线，此前的正文是源站外链；签名 CDN（byteimg 等）过期后 403、CORP/防盗链也会拦。先跑 `pnpm db:relocalize-clip-images`（默认 dry-run）能救的救回；仍失败的只能删除后按原链接重剪（剪藏按 URL 幂等，不删不会更新正文）。正文失效图由 `DocEditor` 打 `data-broken` 换成「图片无法加载」占位（`verify/doc-broken-images.test.ts`） |
 | 自然语言问句搜不到任何文档 / 对话上下文总是 `docs=0` | 向量候选回查**不能带查询词条件**（`tsquery`）：语义相似但字面不命中的文档会被整片过滤，混合检索退化成"词法重排"。筛选走 `filterSql`、查询词走 `lexicalSql`（`retrieval/recall.ts`）；度量 `pnpm eval:retrieval`，守卫 `verify/retrieval-eval.test.ts` |
 | 打开 `LOOM_RERANK` 后每次检索几十秒 / 重排总 `empty_output` | 重排模型**必须显式配 `RETRIEVAL_RERANK_MODEL` 且用快模型**：旗舰思考模型 12 条候选实测 40s+（预算耗在 reasoning、content 为空）。没配就跳过是设计行为（`retrieval/rerank.ts`，事件 `retrieval.rerank`），不要加"随便取默认模型"的兜底 |
@@ -489,7 +490,7 @@ Agent 编排（任务/提案/签收）、智库能力层与感知层、网页剪
 | `docs/04-知识区与Wiki/索引树可视化维护与自动归位方案.md` | 动索引自动归位 / 结构工作台 / 拖拽排序 / 导航审计与撤销前 |
 | `docs/04-知识区与Wiki/今日上下文重构方案.md` | 动知识库首页「今日上下文」（`WikiToday` / `today/digest` / `daily_brief` 定时派发）前（**P0–P2 已实施 2026-12-26**：信号面板替代每日 AI 日报，空库与无变化不跑模型） |
 | `docs/04-知识区与Wiki/图片画廊与对话图片引用方案.md` | 动图片画廊 / 对话右栏「图片」Tab / 把库内图片引入对话 / 主题卡封面与索引页图片带 / 缺描述体检前（**P0–P3 已实施 2026-12-27**：读模型 `lib/media/gallery.ts` + `?w=` 按需缩略图 + 画廊页与右栏入口 + 深链 / 预挂图 / 含共享 + AI 描述（`IMAGE_CAPTION_MODEL` 显式配置）+ 定稿内联图外置 + MCP `list_images` + `?topic=` / `?caption=missing` 与 `images_missing_caption` 体检；不新建图片实体、不新造权限与索引） |
-| `docs/04-知识区与Wiki/图片存储与加载策略方案.md` | 动附件存储 / 图片读取缓存 / 对话贴图 / 缩略档位 / 附件巡检前（**P0–P2 已实施 2026-12-29**：正文 960 档位 + 弱 ETag/304 + 缩略图并发去重；对话贴图落库外置 + 请求还原 + 存量迁移脚本；`sha256` + 巡检 + 容量观测；P3 分享引用冻结待实施；不引对象存储、不做文件去重共享） |
+| `docs/04-知识区与Wiki/图片存储与加载策略方案.md` | 动附件存储 / 图片读取缓存 / 对话贴图 / 缩略档位 / 附件巡检前（**P0–P3 已实施 2026-12-29**：正文 960 档位 + 弱 ETag/304 + 缩略图并发去重；对话贴图落库外置 + 请求还原 + 存量迁移脚本；`sha256` + 巡检 + 容量观测；分享引用冻结；不引对象存储、不做文件去重共享） |
 | `docs/05-对话与Agent/Agent编排方案.md` | 动 `src/lib/agent/*` 前；**Agent 永不直接改定稿文档** |
 | `docs/05-对话与Agent/Agent任务预算与上下文治理方案.md` | 动任务预算 / token 统计 / 软着陆 / 上下文裁剪前（**P0–P3 已实施 2026-12-23**：软预算 + 优雅收尾 + 上下文治理；P4 按需触发，Redis/Agent 框架仅预留边界） |
 | `docs/05-对话与Agent/任务对话与对话内任务交互方案.md` | 动对话派发 / 左栏会话分流 / 任务卡 / 工作台派发入口前（**已实施 P1–P3**；任务对话分流、对话内任务工作卡、完成后追问再派发；P4 运行中补充说明暂缓） |

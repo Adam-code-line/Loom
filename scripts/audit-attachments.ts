@@ -70,6 +70,10 @@ async function main(): Promise<void> {
   const report = auditAttachments(rows, files, {
     now: Date.now(),
     orphanGraceMs: ORPHAN_GRACE_MS,
+    // 分享冻结过的文件（frozenAt 非空）永不删：宁可留孤儿，也不让已发布页面的图消失。
+    protectedKeys: new Set(
+      rows.flatMap((row) => (row.frozenAt ? [row.storageKey] : [])),
+    ),
   });
 
   const counts = {

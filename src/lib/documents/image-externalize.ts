@@ -40,8 +40,13 @@ export function hasInlineImages(content: string): boolean {
   return content.includes("data:image/");
 }
 
-/** 正文里出现的站内附件 URL（去重后给 `claimInlineAttachments` 用）。 */
+/** 正文里出现的站内附件 URL（去重后给归属 / 冻结用）。 */
 const ATTACHMENT_URL_RE = /\/api\/attachments\/([A-Za-z0-9_-]+)/g;
+
+/** 提取正文引用的附件 id（去重）。纯函数，供归属与分享冻结共用。 */
+export function listInlineAttachmentIds(content: string): string[] {
+  return [...new Set([...content.matchAll(ATTACHMENT_URL_RE)].map((match) => match[1]))];
+}
 
 /**
  * 把正文里引用的站内附件归属到本文档（P1 消息图片外置后的收尾）。
@@ -54,13 +59,30 @@ export async function claimInlineAttachments(
   content: string,
   ctx: { ownerId: string; documentId: string },
 ): Promise<number> {
-  const ids = [
-    ...new Set([...content.matchAll(ATTACHMENT_URL_RE)].map((match) => match[1])),
-  ];
+  const ids = listInlineAttachmentIds(content);
   if (ids.length === 0) return 0;
   const result = await prisma.documentAttachment.updateMany({
     where: { id: { in: ids }, ownerId: ctx.ownerId, documentId: null },
     data: { documentId: ctx.documentId },
+  });
+  return result.count;
+}
+
+/**
+ * 分享引用冻结（P3）：发布快照时给正文引用的附件打 `frozenAt`。
+ *
+ * 已冻结的只留最早时间（重复发布不刷新时间）；**不做解冻**：
+ * 撤下某张图不改变"它曾被分享过"这个事实，清理侧保守一点更安全。
+ */
+export async function freezeInlineAttachments(
+  content: string,
+  ctx: { ownerId: string },
+): Promise<number> {
+  const ids = listInlineAttachmentIds(content);
+  if (ids.length === 0) return 0;
+  const result = await prisma.documentAttachment.updateMany({
+    where: { id: { in: ids }, ownerId: ctx.ownerId, frozenAt: null },
+    data: { frozenAt: new Date() },
   });
   return result.count;
 }

@@ -34,6 +34,11 @@ export interface AuditOptions {
   now: number;
   /** 无主文件的删除宽限期（暂存态：文件已落盘、行还没建）。 */
   orphanGraceMs: number;
+  /**
+   * 受保护的文件键（P3 分享冻结）。即便某文件被判成无主，
+   * 只要它的 storageKey 在保护集里也永不进 `deletable`。
+   */
+  protectedKeys?: ReadonlySet<string>;
 }
 
 export interface OrphanFile {
@@ -93,9 +98,13 @@ export function auditAttachments(
     }
   }
 
-  // 冻结的文件不在此列（无主文件本来就没有行可冻结），宽限期兜住"文件先、行后"的暂存态。
+  // 冻结的文件（分享过的）即便无主也不删：先保住"分享出去的东西"，
+  // 宽限期再兜住"文件先、行后"的暂存态。
+  const protectedKeys = options.protectedKeys ?? new Set<string>();
   const deletable = orphans.filter(
-    (file) => options.now - file.mtimeMs >= options.orphanGraceMs,
+    (file) =>
+      !protectedKeys.has(file.storageKey) &&
+      options.now - file.mtimeMs >= options.orphanGraceMs,
   );
 
   return { orphans, missing, sizeMismatch, hashMismatch, metaMissing, deletable };

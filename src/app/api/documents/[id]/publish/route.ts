@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { jsonError, route } from "@/lib/api";
 import { docVisibleWhere, loadVisibility } from "@/lib/documents/access";
+import { freezeInlineAttachments } from "@/lib/documents/image-externalize";
 import { requireUser } from "@/lib/session";
 import { newShareId } from "@/lib/db-mappers";
 import { snapshotDocument } from "@/lib/documents/revisions";
@@ -67,6 +68,10 @@ export const POST = route(async (req: Request, ctx: Ctx): Promise<Response> => {
   ]);
 
   await snapshotDocument(doc.id, "发布", user.id);
+
+  // 分享引用冻结（P3）：正文引用的附件打 frozenAt，巡检与清理永不删这些文件——
+  // "分享出去的东西"从此有显式事实记录，不再只靠快照的活引用。
+  await freezeInlineAttachments(doc.content, { ownerId: user.id });
 
   return Response.json({
     shareId,

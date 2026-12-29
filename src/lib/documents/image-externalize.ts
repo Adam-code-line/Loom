@@ -92,7 +92,7 @@ export async function externalizeInlineImages(
       if (!checked.ok) throw new Error(checked.error);
 
       const dims = await readImageSize(bytes);
-      const storageKey = await saveAttachment(bytes, checked.ext);
+      const { storageKey, sha256 } = await saveAttachment(bytes, checked.ext);
       let attachmentId: string;
       try {
         const row = await prisma.documentAttachment.create({
@@ -105,6 +105,7 @@ export async function externalizeInlineImages(
             size: bytes.byteLength,
             width: dims?.width ?? null,
             height: dims?.height ?? null,
+            sha256,
           },
           select: { id: true },
         });

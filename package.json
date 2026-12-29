@@ -41,6 +41,8 @@
     "db:externalize-inline-images": "tsx scripts/externalize-inline-images.ts",
     "db:relocalize-clip-images": "tsx scripts/relocalize-clip-images.ts",
     "db:migrate-message-images": "tsx scripts/migrate-message-images.ts",
+    "db:audit-attachments": "tsx scripts/audit-attachments.ts",
+    "db:backfill-attachment-hash": "tsx scripts/backfill-attachment-hash.ts",
     "db:cleanup-thumbs": "tsx scripts/cleanup-thumbs.ts",
     "db:rename-orphan-tag": "tsx scripts/rename-orphan-tag.ts",
     "ctx:check": "tsx scripts/context-status.ts",

@@ -70,7 +70,7 @@ export type ClipImageDownload =
 
 export interface ClipImageDeps {
   download: (url: string, maxBytes: number, timeoutMs: number) => Promise<ClipImageDownload>;
-  store: (bytes: Uint8Array, ext: AttachmentExt) => Promise<string>;
+  store: (bytes: Uint8Array, ext: AttachmentExt) => Promise<{ storageKey: string; sha256: string }>;
   newId: () => string;
   now?: () => number;
 }
@@ -204,12 +204,13 @@ export async function localizeImageUrlsWith(
     }
     const id = deps.newId();
     try {
-      const storageKey = await deps.store(downloaded.bytes, validation.ext);
+      const stored = await deps.store(downloaded.bytes, validation.ext);
       // 尺寸只用于画廊占位：解析失败留空，不影响本地化结果。
       const dims = await readImageSize(downloaded.bytes);
       attachments.push({
         id,
-        storageKey,
+        storageKey: stored.storageKey,
+        sha256: stored.sha256,
         originalName: clipImageOriginalName(url),
         mime: validation.mime,
         size,

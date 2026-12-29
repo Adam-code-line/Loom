@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
+import { randomUUID, createHash } from "node:crypto";
+import { mkdir, readFile, readdir, statfs, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { INGEST_FILE_MAX_BYTES } from "@/lib/limits";
+import { logEvent } from "@/lib/observability";
 
 /**
  * 文档附件（D3 图片上传管线）的校验与本地存储。
@@ -155,17 +156,61 @@ export function thumbRoot(): string {
   return path.join(uploadRoot(), "thumbs");
 }
 
-/** 落盘：目录不存在就建；返回存储键（也是 URL 的最后一段）。 */
-export async function saveAttachment(bytes: Uint8Array, ext: AttachmentExt): Promise<string> {
+/** 落盘：目录不存在就建；返回存储键（也是 URL 的最后一段）与内容哈希。 */
+export async function saveAttachment(
+  bytes: Uint8Array,
+  ext: AttachmentExt,
+): Promise<{ storageKey: string; sha256: string }> {
   const storageKey = `${randomUUID()}.${ext}`;
   const root = uploadRoot();
   await mkdir(root, { recursive: true });
   await writeFile(attachmentPath(storageKey), bytes);
-  return storageKey;
+  // 低盘量是静默失败路径（上传开始报 EACCES / ENOSPC 之前没人知道）：顺手探一眼。
+  void warnIfDiskLow();
+  return { storageKey, sha256: sha256Hex(bytes) };
+}
+
+/** 内容哈希（sha256 hex）：完整性巡检与迁移比对；不做去重共享。 */
+export function sha256Hex(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 export async function readAttachment(storageKey: string): Promise<Buffer> {
   return readFile(attachmentPath(storageKey));
+}
+
+/**
+ * 剩余可写空间低于阈值（默认 1GB，`LOOM_UPLOADS_WARN_FREE_BYTES` 可覆盖）时打一条 warn。
+ *
+ * 磁盘写满是"先静默、后全面失败"的路径：上传报 ENOSPC 之前用户完全无感。
+ * 每次落盘顺手探一眼 `statfs`（很便宜），每小时最多一条事件，不刷日志。
+ */
+const DISK_WARN_INTERVAL_MS = 60 * 60 * 1000;
+let lastDiskWarnAt = 0;
+
+async function warnIfDiskLow(): Promise<void> {
+  const threshold = Number(
+    process.env.LOOM_UPLOADS_WARN_FREE_BYTES ?? 1024 * 1024 * 1024,
+  );
+  if (!Number.isFinite(threshold) || threshold <= 0) return;
+  if (Date.now() - lastDiskWarnAt < DISK_WARN_INTERVAL_MS) return;
+  try {
+    const info = await statfs(uploadRoot());
+    const free = Number(info.bavail) * Number(info.bsize);
+    if (free < threshold) {
+      lastDiskWarnAt = Date.now();
+      logEvent(
+        "storage.warn",
+        {
+          freeMb: Math.round(free / 1024 / 1024),
+          thresholdMb: Math.round(threshold / 1024 / 1024),
+        },
+        "warn",
+      );
+    }
+  } catch {
+    // statfs 不可用（旧内核 / 特殊文件系统）：不阻断上传。
+  }
 }
 
 /** 数据库写入失败时回滚已落盘的文件（避免半截状态）；返回是否实际删除了文件。 */
@@ -212,6 +257,8 @@ export interface StagedAttachment {
   originalName: string;
   mime: string;
   size: number;
+  /** 内容哈希（sha256 hex）：随附件行一起落库，供巡检比对。 */
+  sha256?: string;
   /** 像素宽高（图片才有；取不到时为空，图片画廊按默认比例占位）。 */
   width?: number | null;
   height?: number | null;

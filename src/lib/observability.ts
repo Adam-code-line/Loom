@@ -274,6 +274,13 @@ export type LoomEvent =
    * 只记扫描 / 改动 / 成功 / 失败计数，不记消息内容。
    */
   | "message.image.migrate"
+  /** 附件盘余量不足（写路径 `statfs` 探测，每小时最多一条）：只记 MB 数。 */
+  | "storage.warn"
+  /**
+   * 附件巡检（`pnpm db:audit-attachments`）：无主 / 缺失 / 大小不符 / 哈希不符 / 缺尺寸。
+   * 只记五类计数，不记文件名。
+   */
+  | "attachment.audit"
   /**
    * 文档体检（智库实施方案 P2，scripts/wiki-lint.ts）：每次跑一条 summary，
    * 记 checked 与三类问题的计数——跨次运行对比趋势，这就是"LINT 先事件留痕"。

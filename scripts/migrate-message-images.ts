@@ -118,7 +118,7 @@ async function main(): Promise<void> {
           if (!checked.ok) throw new Error(checked.error);
 
           const dims = await readImageSize(bytes);
-          const storageKey = await saveAttachment(bytes, checked.ext);
+          const { storageKey, sha256 } = await saveAttachment(bytes, checked.ext);
           let attachmentId: string;
           try {
             const created = await prisma.documentAttachment.create({
@@ -131,6 +131,7 @@ async function main(): Promise<void> {
                 size: bytes.byteLength,
                 width: dims?.width ?? image.width ?? null,
                 height: dims?.height ?? image.height ?? null,
+                sha256,
               },
               select: { id: true },
             });

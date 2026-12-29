@@ -59,7 +59,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
 
   // 尺寸只用于画廊占位：解析失败留空，不阻断上传（见 lib/media/image-meta）。
   const size = await readImageSize(bytes);
-  const storageKey = await saveAttachment(bytes, checked.ext);
+  const { storageKey, sha256 } = await saveAttachment(bytes, checked.ext);
   try {
     const attachment = await prisma.documentAttachment.create({
       data: {
@@ -71,6 +71,7 @@ export const POST = route(async (req: Request): Promise<Response> => {
         size: bytes.byteLength,
         width: size?.width ?? null,
         height: size?.height ?? null,
+        sha256,
       },
     });
     return Response.json({ id: attachment.id, url: `/api/attachments/${attachment.id}` }, { status: 201 });

@@ -991,6 +991,10 @@ model DocumentAttachment {
   caption          String?
   captionRejected  Boolean   @default(false)
   captionEdited    Boolean   @default(false)
+  /// 内容哈希（sha256 hex）：完整性巡检与迁移比对；不做去重共享（storageKey 仍 unique）。
+  sha256           String?
+  /// 分享冻结时间（P3）：发布快照时置位，巡检与清理永久跳过这些文件。
+  frozenAt         DateTime?
   createdAt    DateTime  @default(now())
 
   @@index([ownerId, createdAt])

@@ -101,7 +101,10 @@ function makeDeps(overrides: Partial<ClipImageDeps> = {}): ClipImageDeps {
   let seq = 0;
   return {
     download: async () => ({ ok: true, bytes: PNG }),
-    store: async (_bytes, ext) => `00000000-0000-0000-0000-00000000000${++seq}.${ext}`,
+    store: async (_bytes, ext) => ({
+      storageKey: `00000000-0000-0000-0000-00000000000${++seq}.${ext}`,
+      sha256: "hash",
+    }),
     newId: () => `id-${++seq}`,
     now: () => 1000,
     ...overrides,
@@ -173,7 +176,7 @@ const twoImages = '<p><img src="https://a.example/1.png"></p><p><img src="https:
       download: async () => ({ ok: true, bytes: TEXT }),
       store: async () => {
         stored += 1;
-        return "should-not-happen.png";
+        return { storageKey: "should-not-happen.png", sha256: "hash" };
       },
     }),
     STRICT_LIMITS,

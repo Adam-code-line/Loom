@@ -100,6 +100,7 @@ async function main(): Promise<void> {
             size: attachment.size,
             width: attachment.width ?? null,
             height: attachment.height ?? null,
+            sha256: attachment.sha256 ?? null,
           })),
         });
       });

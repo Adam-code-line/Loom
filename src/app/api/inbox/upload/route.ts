@@ -126,13 +126,14 @@ export const POST = route(async (req: Request): Promise<Response> => {
 async function stageOriginal(bytes: Uint8Array, filename: string): Promise<StagedAttachment | null> {
   const checked = validateIngestFile(bytes, filename);
   if (!checked.ok) return null;
-  const storageKey = await saveAttachment(bytes, checked.ext);
+  const { storageKey, sha256 } = await saveAttachment(bytes, checked.ext);
   return {
     id: randomUUID(),
     storageKey,
     originalName: filename.slice(0, 200),
     mime: checked.mime,
     size: bytes.byteLength,
+    sha256,
   };
 }
 
